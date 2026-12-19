@@ -39,6 +39,10 @@ export type Scan = {
   where?: 'live' | 'github' | 'laptop'
   /** How many versions main holds. */
   versions?: number
+  /** What to settle before the next step: true and false are read from the project, null is a question for her. */
+  gate?: { stage: string; items: { text: string; isDone: boolean | null }[] } | null
+  /** The newest picture of the live site, when one was taken. */
+  shot?: { url: string; at: string; sha: string; file: string } | null
   /** Whether there were style files to count colours in. */
   hasStyles?: boolean
   cleanup: { laptopBranches: number; githubBranches: number; worktrees: number }
@@ -164,6 +168,8 @@ export type PanelState = {
   verdicts?: Record<string, Verdict>
   /** The Coordinator's own task list, copied as it works. It belongs to the session, not to a project. */
   plan?: PlanStep[]
+  /** True once she opened Vibe Team in this chat. Until then the plugin adds nothing to it. */
+  isAwake?: boolean
   /** Folder names directly inside ~/dev that are git projects, most recently worked on first: what she can switch to. */
   projects?: string[]
 }

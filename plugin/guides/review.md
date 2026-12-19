@@ -2,7 +2,7 @@
 
 Does Vibe Team really solve the problems it was built for? Write the answer into ~/dev/vibe-team/panel/reviews.json, under the project's folder name. Keep the other projects. Copy the shape of the "vibe-team" entry. The page shows it within 5 seconds.
 
-- problems: the five in ~/dev/vibe-team/docs/PROBLEMS.md, same titles and order. Judge each on what happened in this project: answer "yes", "mostly", "partly" or "not-yet", and a note of two short sentences: what the panel does, what is still missing. "It has a feature for that" is not an answer.
+- problems: the five in ~/dev/vibe-team/docs/PROBLEMS.md, same titles and order. Each has parts: what it takes to solve it, every one {text, isDone}. The page counts them ("3 of 4"), so never grade by feel. isDone is true only when you saw it work. Parts say what exists; whether it helped goes in the reason, from what happened in a real project.
 - verdict and reason: take a side, starting from those five. It may be "not worth it".
 - compare: only numbers you measured or can count. basis says how, and how small the sample is. No number: leave the row out. Do not run the same work twice just to compare unless she asks.
 - good: at most four, things that happened.

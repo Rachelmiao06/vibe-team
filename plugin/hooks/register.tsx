@@ -591,6 +591,8 @@ async function logAdvice($: EngineInterface, advice: string, decision: string) {
 const COORDINATOR = `# Vibe Team: you are Rachel's Coordinator
 
 Rachel reads the Vibe Team panel beside the chat instead of logs. The panel shows your task list, helpers, commits and pull requests by itself: never post those. Work as you normally would; these are the only additions.
+- A new idea or a big change: before building, say it back in one or two plain sentences, add a small sketch when it is something she will see, and say what she can look at to know it is done. Start when she says yes. Small fixes: just do them.
+- When the page shows a new step, read GUIDES/stages.md and ask her what is still open for it. She may say skip.
 - ${POST_TOOL}: a "decision" when she must choose, and one "report" when a piece of work lands. Nothing in between. If she answers a decision in the chat, mark it with the answers field.
 - Helpers cost far more than doing it yourself. Use one only here:
   - "vibe-team:consultant": before a large new feature, or when she asks for a better way. Small advice: follow it. Big advice: post it as a decision.
@@ -618,7 +620,10 @@ function movePlan(was: PlanStep[], input: Record<string, unknown>): PlanStep[] {
   }
   const steps = was.map(step => ({ ...step }))
   const doneNow = Array.isArray(input.done) ? input.done : []
-  for (const number of doneNow) if (steps[Number(number) - 1]) steps[Number(number) - 1].status = 'completed'
+  for (const number of doneNow) {
+    const step = steps[Number(number) - 1]
+    if (step) step.status = 'completed'
+  }
   if (input.advance === true) {
     for (const step of steps) if (step.status === 'in_progress') step.status = 'completed'
     const next = steps.find(step => step.status === 'pending')
@@ -929,6 +934,7 @@ async function handleClick($: EngineInterface, line: string) {
     await switchProject($, click.project)
     return
   }
+  await catchUp($)
   const state = await read($, panel)
   const scan = state.scan
   if (!scan) return
@@ -1035,6 +1041,7 @@ async function pollInbox($: EngineInterface) {
   if (isReadingInbox) return
   isReadingInbox = true
   try {
+    if (!(await hasPresses($))) return
     const size = await $.fs.stat(INBOX).then(
       stat => (stat.kind === 'file' ? stat.size : 0),
       () => 0,
@@ -1068,9 +1075,9 @@ function watchInbox($: EngineInterface) {
   inboxTimer = $.clock.every(1000, () => void pollInbox($))
 }
 
-// An agent's instructions: agents/<name>.md, below the front matter. Empty when the file cannot be read.
+// An agent's instructions: helpers/<name>.md, below the front matter. Empty when the file cannot be read.
 async function agentPrompt($: EngineInterface, name: string) {
-  const file = await $.process.run(['cat', `${$.plugin.root}/agents/${name}.md`], { timeoutMs: 10_000 }).catch(() => null)
+  const file = await $.process.run(['cat', `${$.plugin.root}/helpers/${name}.md`], { timeoutMs: 10_000 }).catch(() => null)
   return (file?.stdout ?? '').split('---').slice(2).join('---').trim()
 }
 
@@ -1126,6 +1133,7 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     ...(memory.tests ? { tests: memory.tests } : {}),
     ...(was.projects ? { projects: was.projects } : {}),
     ...(was.plan ? { plan: was.plan } : {}),
+    ...(was.isAwake ? { isAwake: true } : {}),
   }))
 }
 
@@ -1224,6 +1232,7 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
 }
 
 async function scanNow($: EngineInterface): Promise<void> {
+  await catchUp($)
   await update($, panel, (was): PanelState => ({ ...was, status: 'loading', note: '' }))
   const project = await watchedProject($)
   const name = nameOf(project)
@@ -1260,181 +1269,383 @@ async function scanNow($: EngineInterface): Promise<void> {
     await update($, panel, (was): PanelState => ({ ...was, status: 'failed', note: 'Could not read the project' }))
   }
   await publish($, true)
+  const latest = (await read($, panel)).scan
+  if (latest) void takeShot($, latest)
+}
+
+// --- Asleep until she asks, and one panel shared by every chat that is awake ---
+
+// What opens Vibe Team in a chat. Her dictation writes "vibe coding" in several ways.
+const OPENS_PANEL = /(打开|开启|开一下|开)\s*(一下)?\s*(这个|那个)?\s*(vibe\s*team|面板)|\bopen\s+(the\s+)?(panel|vibe\s*team)\b|\bstart\s+vibe\s*(team|coding)\b/i
+const SAYS_VIBE = /\b(vibe|spy|wipe|vibes|five|bye)\s*-?\s*cod(e|ing)\b|\bvibe\s*team\b/i
+const opensPanel = (text: string) => OPENS_PANEL.test(text) || (text.length <= 120 && SAYS_VIBE.test(text) && !/[?？]|什么是|what is/i.test(text))
+
+const PAGE_URL = 'http://localhost:8770'
+// $.store keys shared by all her chats: who wrote last, which chat gets her presses, and who is editing which file.
+const WRITER = 'writer'
+const OWNER = 'owner'
+const CLAIMS = 'claims'
+const OWNER_STALE_MS = 30_000
+const CLAIM_MS = 45 * 60_000
+
+type Claim = { session: string; agent: string; at: number }
+
+let wasComposedAsleep = false
+let beats = 0
+// How many times she has spoken since this copy loaded: a refused edit goes through once she has answered.
+let asks = 0
+const refused = new Map<string, number>()
+
+// Another chat wrote to the panel since this one did: take its version of the project before changing anything.
+async function catchUp($: EngineInterface) {
+  const me = await $.session.id()
+  const writer = await $.store.get(WRITER).catch(() => undefined)
+  if (writer === me) return
+  const { scan, status } = await read($, panel)
+  if (writer !== undefined && scan && !isSwitching) {
+    await swapMemory($, '', nameOf(await watchedProject($)), false).catch(() => null)
+    if (scan.project === nameOf(await watchedProject($))) await update($, panel, (was): PanelState => ({ ...was, scan, status }))
+  }
+  await $.store.set(WRITER, me).catch(() => null)
+}
+
+// The chat she is talking in is the one her presses go to.
+async function takePresses($: EngineInterface) {
+  await $.store.set(OWNER, { id: await $.session.id(), at: Date.now() }).catch(() => null)
+}
+
+// True when presses are for this chat. A chat that closed stops saying so, and another one takes over.
+async function hasPresses($: EngineInterface) {
+  const held = (await $.store.get(OWNER).catch(() => null)) as { id?: string; at?: number } | null | undefined
+  const isMine = held?.id === (await $.session.id())
+  if (isMine && ++beats % 10 !== 0) return true
+  if (!isMine && Date.now() - Number(held?.at ?? 0) < OWNER_STALE_MS) return false
+  await takePresses($)
+  return true
+}
+
+const readClaims = async ($: EngineInterface) => {
+  const held = await $.store.get(CLAIMS).catch(() => null)
+  const all = held !== null && typeof held === 'object' ? (held as Record<string, Claim>) : {}
+  return Object.fromEntries(Object.entries(all).filter(([, claim]) => Date.now() - claim.at < CLAIM_MS))
+}
+
+async function dropClaims($: EngineInterface, isGone: (claim: Claim) => boolean) {
+  const all = await readClaims($)
+  await $.store.set(CLAIMS, Object.fromEntries(Object.entries(all).filter(([, claim]) => !isGone(claim)))).catch(() => null)
+}
+
+const exists = ($: EngineInterface, path: string) => $.fs.stat(path).then(() => true, () => false)
+
+// Why this edit must wait, or nothing. Two kinds: somebody else is in the same file, or a stage was skipped.
+async function whyWait($: EngineInterface, file: string, agent: string, isNew: boolean) {
+  const at = /^(.*\/dev\/([^/]+))\/(\.claude\/worktrees\/[^/]+\/)?(.+)$/.exec(file)
+  if (!at) return ''
+  const [, root = '', project = '', tree = '', rest = ''] = at
+  const state = await read($, panel)
+  const session = await $.session.id()
+  const key = `${project}/${rest}`
+  const refuse = (id: string, why: string) => {
+    const before = refused.get(id)
+    if (agent === 'main' && before !== undefined && asks > before) return ''
+    if (before === undefined) refused.set(id, asks)
+    return why
+  }
+
+  const claims = await readClaims($)
+  const holder = claims[key]
+  const isOtherChat = holder !== undefined && holder.session !== session
+  const isOtherHelper =
+    holder !== undefined && !isOtherChat && holder.agent !== agent && state.helpers.some(helper => helper.id === holder.agent && !helper.isDone)
+  if (isOtherChat || isOtherHelper) {
+    const why = refuse(
+      `file:${key}:${agent}`,
+      `${isOtherChat ? 'Another chat' : 'Another helper'} is changing ${rest} right now (last edit ${Math.max(1, Math.round((Date.now() - holder.at) / 60_000))} min ago). Two people in one file is how conflicts start. ${
+        agent === 'main' ? 'Do something else first, or ask Rachel; after she answers, the same edit goes through.' : 'Leave this file and say so in your report.'
+      }`,
+    )
+    if (why !== '') return why
+  }
+
+  const isCode = /\.(tsx?|jsx?|css|html)$/.test(rest)
+  if (isCode && state.scan?.project === project && state.scan.steps.length > 0) {
+    const inProject = async (...names: string[]) => {
+      for (const name of names) if ((await exists($, `${root}/${name}`)) || (tree !== '' && (await exists($, `${root}/${tree}${name}`)))) return true
+      return false
+    }
+    const guide = `${$.plugin.root}/guides/stages.md`
+    if (!(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
+      const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`)
+      if (why !== '') return why
+    }
+    if (isNew && /(^|\/)app\/.+\/page\.(tsx|jsx)$/.test(rest) && !(await inProject('.vercel'))) {
+      const why = refuse(`vercel:${project}`, 'Vercel is not connected yet, so nobody could see this page. Connect it before adding pages. If Rachel says to skip it, the same edit goes through.')
+      if (why !== '') return why
+    }
+  }
+  await $.store.set(CLAIMS, { ...claims, [key]: { session, agent, at: Date.now() } }).catch(() => null)
+  return ''
+}
+
+// The page's small server, started when it is not running.
+async function startPage($: EngineInterface) {
+  const start = `curl -s -m 2 -o /dev/null ${PAGE_URL} || { cd "$HOME/dev/vibe-team/panel" && nohup python3 server.py >/dev/null 2>&1 </dev/null & }`
+  await $.process.run(['sh', '-c', start], { timeoutMs: 8000 }).catch(() => null)
+}
+
+// Where things stand, for a chat that was not there: what was done, what waits for her, who is in which file.
+async function standing($: EngineInterface) {
+  const state = await read($, panel)
+  const project = state.scan?.project ?? nameOf(await watchedProject($))
+  const me = await $.session.id()
+  const busy = Object.entries(await readClaims($)).filter(([key, claim]) => claim.session !== me && key.startsWith(`${project}/`))
+  const step = state.scan?.steps.find(one => !one.isDone)
+  return [
+    `Vibe Team is open in this chat. The panel is on ${project}, at ${PAGE_URL}: show that page to Rachel in the browser pane, and say in one line where things stand.`,
+    `If she means another project, switch with ${WATCH_TOOL}.`,
+    ...state.posts.filter(post => post.kind === 'report').slice(-3).map(post => `- Done before: ${post.text}`),
+    ...openDecisions(state).slice(0, 4).map(post => `- Waiting for her: ${post.text}`),
+    step ? `- Next step: ${step.name}` : '',
+    busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
+    '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
+  ].filter(line => line !== '').join('\n')
+}
+
+const rules = ($: EngineInterface) => COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`)
+
+// Opens Vibe Team in this chat: its tools, its helpers, and the project as the last chat left it.
+async function wake($: EngineInterface, isFirst: boolean) {
+  await registerTools($)
+  await update($, panel, (was): PanelState => ({ ...was, isAwake: true }))
+  if (isFirst) await startPage($)
+  await clearPendingExplains($)
+  await restoreMemory($)
+  await catchUp($)
+  await takePresses($)
+  watchInbox($)
+  void $.ui.open({ id: PANE, title: TITLE })
+  if (!isFirst) return void scanNow($)
+  // A chat started inside a project is about that project.
+  const here = /\/dev\/([^/]+)/.exec(await $.session.cwd())?.[1]
+  if (here && here !== nameOf(await watchedProject($))) {
+    const moved = await switchProject($, here)
+    if (moved.isDone) return
+  }
+  await scanNow($)
+}
+
+const isAwake = async ($: EngineInterface) => (await read($, panel)).isAwake === true
+
+// A picture of the live site, taken again only when a new version is live. Never waited for.
+async function takeShot($: EngineInterface, scan: Scan) {
+  if (scan.where !== 'live' || scan.shot?.sha === scan.live.sha) return
+  const ran = await $.process.run(['python3', '-B', `${$.plugin.root}/scripts/shot.py`, scan.path, scan.live.sha], { timeoutMs: 60_000 }).catch(() => null)
+  if ((ran?.stdout ?? '').includes('"isNew": true')) scanSoon($)
+}
+
+async function registerTools($: EngineInterface) {
+  await $.tool.register({
+    name: 'post',
+    description:
+      'Post one message to the Vibe Team panel beside the chat, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (advice on a better way), checker (what a review or check found); left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. Plain words, no logs, in the language she is writing in.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        role: { type: 'string', enum: ['coordinator', 'consultant', 'checker'] },
+        kind: { type: 'string', enum: ['report', 'decision', 'note'] },
+        text: { type: 'string', description: 'A short plain headline: what happened, the question to decide, or the advice in a few words. Say what it means for her site, not its ticket number; put numbers and file names in detail' },
+        options: { type: 'array', items: { type: 'string' }, description: 'For a decision: 2 or 3 short choices' },
+        context: { type: 'string', description: 'One plain sentence under the headline: what is going on. No ticket numbers or file names' },
+        advice: { type: 'string', description: 'For a decision: the recommendation as a short headline, e.g. "Consultant recommends updating first"' },
+        reason: { type: 'string', description: 'For a decision: why, in one sentence' },
+        source: { type: 'string', description: 'For consultant advice: where it comes from, e.g. "Your library · Name the library"' },
+        detail: { type: 'string', description: 'Engineering details (PR numbers, file names, branch names). Hidden until she opens them' },
+        answers: {
+          type: 'object',
+          description:
+            'Marks an earlier decision as answered, for when Rachel answered it in the chat instead of pressing its button. Give postId (the id the decision post returned), or match (words its headline contains, any case; it must fit exactly one open decision). The call may carry only this and a short report text',
+          properties: {
+            postId: { type: 'string', description: 'The exact id of the decision, e.g. post-… or rule-pr-12' },
+            match: { type: 'string', description: 'Used when there is no postId: words the headline of exactly one open decision contains' },
+            choice: { type: 'string', description: 'What she chose, in a few words' },
+          },
+          required: ['choice'],
+        },
+        verdict: {
+          type: 'object',
+          description:
+            'With role checker, after a checker run on a pull request: its verdict. The panel offers the merge only for a pull request whose latest verdict is "safe"',
+          properties: {
+            pr: { type: 'number', description: 'The pull request number' },
+            result: { type: 'string', enum: ['safe', 'fix-first', 'could-not-check'] },
+          },
+          required: ['pr', 'result'],
+        },
+      },
+      required: ['text'],
+    },
+    isDeferred: false,
+  })
+  await $.tool.register({
+    name: 'test_report',
+    description:
+      'Write the test report Rachel reads on the Vibe Team page. Call it after the testers answer, and again each time a failure changes status. It replaces the whole report, so send every tester, failure and trace each time. failures are merged failure modes (the same problem from several testers is one row with seen = how many times), ranked by seen, then severity. status: "found", "fixing" (you are fixing it on a branch), "fixed" (the tester re-ran the step and it passed), "needs-you" (her decision, or the fix did not hold). traces only for a project that uses AI. Plain words, no file names in title.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', description: 'What was tested: the URL, and the branch or preview it is' },
+        testers: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string', description: 'The persona\'s name, e.g. Maya' },
+              persona: { type: 'string', description: 'Who they are, one short line' },
+              method: { type: 'string', description: 'How they use the site, one short line' },
+              status: { type: 'string', enum: ['waiting', 'running', 'done'] },
+              found: { type: 'number', description: 'How many findings this tester reported' },
+            },
+            required: ['id', 'name', 'status'],
+          },
+        },
+        failures: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', description: 'Stable across calls, so a row keeps its place when its status changes' },
+              title: { type: 'string', description: 'The problem in a few plain words' },
+              seen: { type: 'number', description: 'How many times it was seen across testers' },
+              testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it' },
+              example: { type: 'string', description: 'One concrete case: what a tester did and what happened' },
+              where: { type: 'string', description: 'The page' },
+              severity: { type: 'string', enum: ['high', 'medium', 'low'] },
+              status: { type: 'string', enum: ['found', 'fixing', 'fixed', 'needs-you'] },
+              fix: { type: 'string', description: 'What was or will be done about it, one plain sentence; empty while unknown' },
+            },
+            required: ['id', 'title', 'severity', 'status'],
+          },
+        },
+        traces: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              tester: { type: 'string' },
+              input: { type: 'string', description: 'The exact input the tester gave the site\'s AI' },
+              output: { type: 'string', description: 'What came back' },
+              verdict: { type: 'string', enum: ['ok', 'bad'] },
+              note: { type: 'string', description: 'One line: why' },
+            },
+            required: ['id', 'tester', 'input', 'output', 'verdict'],
+          },
+        },
+      },
+      required: ['target', 'testers', 'failures', 'traces'],
+    },
+    isDeferred: false,
+  })
+  await $.tool.register({
+    name: 'watch',
+    description:
+      'Switch the Vibe Team panel to another of Rachel\'s projects. Call it when she says "switch to <project>" or "watch <project>". project is the name of a folder directly inside ~/dev that is a git project, e.g. "bostonhacks-2026": a name, never a path. Each project keeps its own posts, answers, verdicts and test report; the panel puts the current project\'s away and shows the other\'s. The result says which project the panel is on now and what its scan found: tell her which project the panel is on.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'The folder name inside ~/dev, e.g. "personal-site". Letters, digits, dot, dash and underscore; no "/" and no ".."' },
+      },
+      required: ['project'],
+    },
+    isDeferred: false,
+  })
+  // The watched project is a stored value: written once here, so every later read finds the same one.
+  await $.store.set(PROJECT_KEY, await watchedProject($)).catch(() => null)
+  const consultant = await agentPrompt($, 'consultant')
+  if (consultant !== '') {
+    await $.agent.register({
+      name: 'consultant',
+      description:
+        "Rachel's consultant. Call it before starting a new feature, when a project looks messy, or when she asks for a better way. It reads her techniques library and the project, and says which technique to use and why. It never edits anything.",
+      prompt: consultant,
+      tools: ['Read', 'Grep', 'Glob'],
+    })
+  }
+  const checker = await agentPrompt($, 'checker')
+  if (checker !== '') {
+    await $.agent.register({
+      name: 'checker',
+      description:
+        "Rachel's checker. Call it before telling her a change is ready to merge, and whenever she asks for a check. Give it the project path and one change: a PR number, a branch, or the working tree. It reviews with fresh eyes, assumes the change may be wrong, and answers with at most 5 findings and a one-line verdict. It never edits, commits, pushes or merges.",
+      prompt: checker,
+      tools: ['Read', 'Grep', 'Glob', 'Bash'],
+    })
+  }
+  const tester = await agentPrompt($, 'tester')
+  if (tester !== '') {
+    await $.agent.register({
+      name: 'tester',
+      description:
+        "Rachel's tester. Call it once per persona, in parallel, when she asks for a test and before telling her a feature is done. Give it the project path, the URL to test (a local run or a preview) and ONE persona: name, personality, method. It uses the site in a browser as that person and reports at most 8 findings (what happened, where, steps, severity, kind), plus traces of AI answers when the project uses AI. It never edits, commits, signs in, submits real forms or sends anything.",
+      prompt: tester,
+      tools: TESTER_TOOLS,
+    })
+  }
 }
 
 export const register: Register = on => {
+  // A chat starts with the command alone. Everything else waits until she opens Vibe Team.
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'vibe-team', description: 'Show where the project stands in a panel' })
-    await $.tool.register({
-      name: 'post',
-      description:
-        'Post one message to the Vibe Team panel beside the chat, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (advice on a better way), checker (what a review or check found); left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. Plain words, no logs, in the language she is writing in.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          role: { type: 'string', enum: ['coordinator', 'consultant', 'checker'] },
-          kind: { type: 'string', enum: ['report', 'decision', 'note'] },
-          text: { type: 'string', description: 'A short plain headline: what happened, the question to decide, or the advice in a few words. Say what it means for her site, not its ticket number; put numbers and file names in detail' },
-          options: { type: 'array', items: { type: 'string' }, description: 'For a decision: 2 or 3 short choices' },
-          context: { type: 'string', description: 'One plain sentence under the headline: what is going on. No ticket numbers or file names' },
-          advice: { type: 'string', description: 'For a decision: the recommendation as a short headline, e.g. "Consultant recommends updating first"' },
-          reason: { type: 'string', description: 'For a decision: why, in one sentence' },
-          source: { type: 'string', description: 'For consultant advice: where it comes from, e.g. "Your library · Name the library"' },
-          detail: { type: 'string', description: 'Engineering details (PR numbers, file names, branch names). Hidden until she opens them' },
-          answers: {
-            type: 'object',
-            description:
-              'Marks an earlier decision as answered, for when Rachel answered it in the chat instead of pressing its button. Give postId (the id the decision post returned), or match (words its headline contains, any case; it must fit exactly one open decision). The call may carry only this and a short report text',
-            properties: {
-              postId: { type: 'string', description: 'The exact id of the decision, e.g. post-… or rule-pr-12' },
-              match: { type: 'string', description: 'Used when there is no postId: words the headline of exactly one open decision contains' },
-              choice: { type: 'string', description: 'What she chose, in a few words' },
-            },
-            required: ['choice'],
-          },
-          verdict: {
-            type: 'object',
-            description:
-              'With role checker, after a checker run on a pull request: its verdict. The panel offers the merge only for a pull request whose latest verdict is "safe"',
-            properties: {
-              pr: { type: 'number', description: 'The pull request number' },
-              result: { type: 'string', enum: ['safe', 'fix-first', 'could-not-check'] },
-            },
-            required: ['pr', 'result'],
-          },
-        },
-        required: ['text'],
-      },
-      isDeferred: false,
-    })
-    await $.tool.register({
-      name: 'test_report',
-      description:
-        'Write the test report Rachel reads on the Vibe Team page. Call it after the testers answer, and again each time a failure changes status. It replaces the whole report, so send every tester, failure and trace each time. failures are merged failure modes (the same problem from several testers is one row with seen = how many times), ranked by seen, then severity. status: "found", "fixing" (you are fixing it on a branch), "fixed" (the tester re-ran the step and it passed), "needs-you" (her decision, or the fix did not hold). traces only for a project that uses AI. Plain words, no file names in title.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          target: { type: 'string', description: 'What was tested: the URL, and the branch or preview it is' },
-          testers: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                id: { type: 'string' },
-                name: { type: 'string', description: 'The persona\'s name, e.g. Maya' },
-                persona: { type: 'string', description: 'Who they are, one short line' },
-                method: { type: 'string', description: 'How they use the site, one short line' },
-                status: { type: 'string', enum: ['waiting', 'running', 'done'] },
-                found: { type: 'number', description: 'How many findings this tester reported' },
-              },
-              required: ['id', 'name', 'status'],
-            },
-          },
-          failures: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                id: { type: 'string', description: 'Stable across calls, so a row keeps its place when its status changes' },
-                title: { type: 'string', description: 'The problem in a few plain words' },
-                seen: { type: 'number', description: 'How many times it was seen across testers' },
-                testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it' },
-                example: { type: 'string', description: 'One concrete case: what a tester did and what happened' },
-                where: { type: 'string', description: 'The page' },
-                severity: { type: 'string', enum: ['high', 'medium', 'low'] },
-                status: { type: 'string', enum: ['found', 'fixing', 'fixed', 'needs-you'] },
-                fix: { type: 'string', description: 'What was or will be done about it, one plain sentence; empty while unknown' },
-              },
-              required: ['id', 'title', 'severity', 'status'],
-            },
-          },
-          traces: {
-            type: 'array',
-            items: {
-              type: 'object',
-              properties: {
-                id: { type: 'string' },
-                tester: { type: 'string' },
-                input: { type: 'string', description: 'The exact input the tester gave the site\'s AI' },
-                output: { type: 'string', description: 'What came back' },
-                verdict: { type: 'string', enum: ['ok', 'bad'] },
-                note: { type: 'string', description: 'One line: why' },
-              },
-              required: ['id', 'tester', 'input', 'output', 'verdict'],
-            },
-          },
-        },
-        required: ['target', 'testers', 'failures', 'traces'],
-      },
-      isDeferred: false,
-    })
-    await $.tool.register({
-      name: 'watch',
-      description:
-        'Switch the Vibe Team panel to another of Rachel\'s projects. Call it when she says "switch to <project>" or "watch <project>". project is the name of a folder directly inside ~/dev that is a git project, e.g. "bostonhacks-2026": a name, never a path. Each project keeps its own posts, answers, verdicts and test report; the panel puts the current project\'s away and shows the other\'s. The result says which project the panel is on now and what its scan found: tell her which project the panel is on.',
-      inputSchema: {
-        type: 'object',
-        properties: {
-          project: { type: 'string', description: 'The folder name inside ~/dev, e.g. "personal-site". Letters, digits, dot, dash and underscore; no "/" and no ".."' },
-        },
-        required: ['project'],
-      },
-      isDeferred: false,
-    })
-    // The watched project is a stored value: written once here, so every later read finds the same one.
-    await $.store.set(PROJECT_KEY, await watchedProject($)).catch(() => null)
-    const consultant = await agentPrompt($, 'consultant')
-    if (consultant !== '') {
-      await $.agent.register({
-        name: 'consultant',
-        description:
-          "Rachel's consultant. Call it before starting a new feature, when a project looks messy, or when she asks for a better way. It reads her techniques library and the project, and says which technique to use and why. It never edits anything.",
-        prompt: consultant,
-        tools: ['Read', 'Grep', 'Glob'],
-      })
-    }
-    const checker = await agentPrompt($, 'checker')
-    if (checker !== '') {
-      await $.agent.register({
-        name: 'checker',
-        description:
-          "Rachel's checker. Call it before telling her a change is ready to merge, and whenever she asks for a check. Give it the project path and one change: a PR number, a branch, or the working tree. It reviews with fresh eyes, assumes the change may be wrong, and answers with at most 5 findings and a one-line verdict. It never edits, commits, pushes or merges.",
-        prompt: checker,
-        tools: ['Read', 'Grep', 'Glob', 'Bash'],
-      })
-    }
-    const tester = await agentPrompt($, 'tester')
-    if (tester !== '') {
-      await $.agent.register({
-        name: 'tester',
-        description:
-          "Rachel's tester. Call it once per persona, in parallel, when she asks for a test and before telling her a feature is done. Give it the project path, the URL to test (a local run or a preview) and ONE persona: name, personality, method. It uses the site in a browser as that person and reports at most 8 findings (what happened, where, steps, severity, kind), plus traces of AI answers when the project uses AI. It never edits, commits, signs in, submits real forms or sends anything.",
-        prompt: tester,
-        tools: TESTER_TOOLS,
-      })
-    }
-    await clearPendingExplains($)
-    watchInbox($)
-    void $.ui.open({ id: PANE, title: TITLE })
-    await restoreMemory($)
-    void scanNow($)
+    await $.command.register({ name: 'vibe-team', description: 'Open the Vibe Team panel in this chat' })
+    const state = await read($, panel)
+    if (state.isAwake || state.scan !== null) await wake($, false)
 
     return next(e)
   })
 
-  on('command.run', { command: 'vibe-team' }, async $ => {
-    await $.ui.open({ id: PANE, title: TITLE })
-    void scanNow($)
+  // "Vibe coding, open the panel": the chat wakes before the model reads the message.
+  on('prompt.submit', async ($, e, next) => {
+    const isHers = e.origin.kind === 'composer' || e.origin.kind === 'bridge' || e.origin.kind === 'sdk'
+    if (!isHers) return next(e)
+    asks += 1
+    if (await isAwake($)) {
+      await takePresses($)
+      return next(e)
+    }
+    if (!opensPanel(e.text)) return next(e)
+    const needsRules = wasComposedAsleep
+    await wake($, true)
+    const told = `${needsRules ? `${rules($)}\n\n` : ''}${await standing($)}`
 
-    return { text: 'Vibe Team panel opened.' }
+    return next({ ...e, context: [...(e.context ?? []), told] })
+  }).catch(($, e, next) => next(e))
+
+  on('session.end', async ($, e, next) => {
+    if (await isAwake($)) {
+      const me = await $.session.id()
+      await dropClaims($, claim => claim.session === me)
+    }
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
+  on('command.run', { command: 'vibe-team' }, async $ => {
+    await wake($, true)
+
+    return { text: `Vibe Team is open in this chat: ${PAGE_URL}` }
   })
 
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
+    if (!(await isAwake($))) {
+      wasComposedAsleep = true
+      return composed
+    }
 
     return {
       ...composed,
-      sections: [...composed.sections, { id: 'vibe-team-coordinator', text: COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`), scope: 'session' as const }],
+      sections: [...composed.sections, { id: 'vibe-team-coordinator', text: rules($), scope: 'session' as const }],
     }
   })
 
@@ -1454,6 +1665,7 @@ export const register: Register = on => {
       verdict?: { pr?: unknown; result?: unknown }
       tool_use_id: string
     }
+    await catchUp($)
     const said: string[] = []
     if (input.answers && typeof input.answers === 'object') {
       const answer = await answerDecision($, input.answers)
@@ -1488,6 +1700,7 @@ export const register: Register = on => {
 
   // The Coordinator hands in the test report: it replaces the last one whole.
   on('tool.run', { tool: TEST_TOOL }, async ($, e) => {
+    await catchUp($)
     const tests = testsFrom(e as unknown as Record<string, unknown>)
     await update($, panel, (was): PanelState => ({ ...was, tests }))
 
@@ -1509,7 +1722,8 @@ export const register: Register = on => {
   // The Coordinator's task list, shown on the page as it moves. Helpers keep lists of their own: not this one.
   on('tool.call', { tool: PLAN_TOOL }, async ($, e, next) => {
     const result = await next(e)
-    if (e.agentId === undefined && result.deny === undefined && result.isError !== true) {
+    if (e.agentId === undefined && result.deny === undefined && result.isError !== true && (await isAwake($))) {
+      await catchUp($)
       const input = e as unknown as Record<string, unknown>
       await update($, panel, (was): PanelState => ({ ...was, plan: movePlan(was.plan ?? [], input) }))
       void publish($)
@@ -1521,7 +1735,7 @@ export const register: Register = on => {
   // A commit, a push, a pull request: by the Coordinator or by a helper, the panel follows by itself.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const result = await next(e)
-    if (CHANGES_PROJECT.test(String((e as unknown as { command?: unknown }).command ?? ''))) scanSoon($)
+    if (CHANGES_PROJECT.test(String((e as unknown as { command?: unknown }).command ?? '')) && (await isAwake($))) scanSoon($)
 
     return result
   }).catch(($, e, next) => next(e))
@@ -1529,8 +1743,11 @@ export const register: Register = on => {
   // Files being edited in the watched project: read it again once the editing pauses.
   for (const tool of ['Edit', 'Write'] as const) {
     on('tool.call', { tool }, async ($, e, next) => {
-      const result = await next(e)
       const file = String((e as unknown as { file_path?: unknown }).file_path ?? '')
+      if (!(await isAwake($))) return next(e)
+      const why = await whyWait($, file, e.agentId ?? 'main', tool === 'Write' && !(await exists($, file)))
+      if (why !== '') return { deny: why }
+      const result = await next(e)
       const path = (await read($, panel)).scan?.path
       if (path && file.startsWith(`${path}/`)) scanSoon($, 2500)
 
@@ -1541,6 +1758,7 @@ export const register: Register = on => {
   // Helpers the session starts, with the exact prompt each one got.
   on('agent.spawn', async ($, e, next) => {
     const spawned = await next(e)
+    if (!(await isAwake($))) return spawned
     const id = spawned.agentId ?? e.tool_use_id
     const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), isDone: false }
     await update($, panel, (was): PanelState => ({ ...was, helpers: [...was.helpers, helper].slice(-12) }))
@@ -1551,6 +1769,8 @@ export const register: Register = on => {
   }).catch(($, e, next) => next(e))
 
   on('agent.report', async ($, e, next) => {
+    if (!(await isAwake($))) return next(e)
+    await dropClaims($, claim => claim.agent === e.agentId)
     await update($, panel, (was): PanelState => ({
       ...was,
       helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true } : helper)),

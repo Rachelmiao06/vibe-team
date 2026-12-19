@@ -1,8 +1,8 @@
 {
   "vibe-team": {
     "at": "2026-12-19",
-    "verdict": "It solves one of your five problems well, three partly, and one not yet.",
-    "reason": "You can see what is going on. Understanding each other before the work starts is still the weak spot. On a small change, plain Claude is enough.",
+    "verdict": "Almost every part is built. Whether it helps is not proven yet.",
+    "reason": "The counts say what exists, not that it worked. The next real project will show if conflicts drop and if you stop translating for Claude. On a small change, plain Claude is enough.",
     "basis": "One small task (a dark mode button), two runs each. The old rules cost $0.60 and up to 125 seconds",
     "compare": [
       {
@@ -52,28 +52,100 @@
     "problems": [
       {
         "title": "Sessions do not know about each other",
-        "answer": "partly",
-        "note": "The panel shows every open branch and where two of them touch the same file. Other chats do not read it, so they can still collide."
+        "parts": [
+          {
+            "text": "One shared status for every chat",
+            "isDone": true
+          },
+          {
+            "text": "Two chats cannot change the same file at once",
+            "isDone": true
+          },
+          {
+            "text": "Merges happen one at a time, on your click",
+            "isDone": true
+          },
+          {
+            "text": "A new chat knows what the last one did",
+            "isDone": false
+          }
+        ]
       },
       {
         "title": "You cannot see where things stand",
-        "answer": "mostly",
-        "note": "What is live, what is waiting and what is only on your laptop are on one page, in plain words. One project at a time."
+        "parts": [
+          {
+            "text": "What is live, in plain words",
+            "isDone": true
+          },
+          {
+            "text": "A picture of the live site",
+            "isDone": true
+          },
+          {
+            "text": "What is waiting for you",
+            "isDone": true
+          },
+          {
+            "text": "What is only on your laptop",
+            "isDone": true
+          }
+        ]
       },
       {
         "title": "No checkpoint at each stage",
-        "answer": "partly",
-        "note": "Website projects show which steps are done. Nothing stops the work or asks you the questions a stage should start with."
+        "parts": [
+          {
+            "text": "The steps, and which ones are done",
+            "isDone": true
+          },
+          {
+            "text": "Questions before each step",
+            "isDone": true
+          },
+          {
+            "text": "No code before a plan, no new page before Vercel",
+            "isDone": true
+          },
+          {
+            "text": "Automatic checks on every change",
+            "isDone": true
+          }
+        ]
       },
       {
         "title": "What you learn gets lost",
-        "answer": "partly",
-        "note": "15 techniques are saved and the Consultant reads them. A new chat does not."
+        "parts": [
+          {
+            "text": "A library of 15 techniques",
+            "isDone": true
+          },
+          {
+            "text": "The Consultant looks there first",
+            "isDone": true
+          },
+          {
+            "text": "New ones can be saved",
+            "isDone": true
+          },
+          {
+            "text": "A new chat can use it",
+            "isDone": false
+          }
+        ]
       },
       {
         "title": "You and Claude misunderstand each other",
-        "answer": "not-yet",
-        "note": "Explain helps after the fact. Nothing makes Claude say your idea back before it starts. It misread \"friction\" today."
+        "parts": [
+          {
+            "text": "Says your idea back, with a sketch",
+            "isDone": true
+          },
+          {
+            "text": "Says what you can look at to know it is done",
+            "isDone": true
+          }
+        ]
       }
     ],
     "past": [

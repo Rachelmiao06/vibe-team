@@ -342,7 +342,13 @@
   .basis { margin: 14px 0 0; }
   .marks { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
   .marks li { display: flex; gap: 12px; } .marks .icon { width: 16px; height: 16px; margin-top: 3px; }
-  .marks.good .icon { color: var(--done); }
+  .marks.good .icon, .marks .ok .icon { color: var(--done); } .marks .icon { color: var(--ink-faint); }
+  .marks.small { gap: 3px; margin-top: 4px; font-size: 13px; line-height: 18px; color: var(--ink-body); } .marks.small li { gap: 8px; } .marks.small .icon { width: 12px; height: 12px; margin-top: 3px; }
+  .gate { margin-bottom: var(--gap-section); }
+  .shot { display: block; margin-bottom: var(--gap-section); text-decoration: none; color: var(--ink-body); border-radius: var(--radius-card); overflow: hidden; background: var(--white); box-shadow: var(--shadow-float); transition: transform .3s var(--ease); }
+  .shot:hover { transform: translateY(-2px); } .shot:active { transform: scale(.99); }
+  .shot img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; object-position: top; border-bottom: 1px solid var(--line); }
+  .shot > span { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 16px; } .shot b { font-weight: 600; color: var(--ink); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .snag { padding: 13px 0; border-bottom: 1px solid var(--line); }
   .snag b { font-weight: 600; color: var(--ink); }
 

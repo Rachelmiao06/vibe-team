@@ -315,6 +315,26 @@ def main():
     is_other = not is_site and any(f.endswith(other_code) for f in lines(['git', 'ls-files'], project))
     result['steps'] = [] if is_other else steps
 
+    # What to settle before the next step. True and false are facts from the folder; None is a question only she can answer.
+    asks = {
+        'Plan': [('A written plan', steps[0]['isDone']), ('Who it is for, and the one thing they come to do', None),
+                 ('Does it save anything, or need accounts?', None), ('What you will look at to know it is done', None)],
+        'Skeleton': [('Vercel connected', has('.vercel')), ('One change already seen live', None)],
+        'Rules': [('Rules written down', has('CLAUDE.md')), ('Automatic checks on every change', has('.github/workflows'))],
+        'Look': [('A look picked from two or three directions', None),
+                 ('Colours set once, not typed by hand' + (f' ({colours} still are)' if colours > 10 else ''), colours <= 10)],
+        'Build': [('Tasks written as a list', len(issues) > 0), ('Which tasks can run at the same time', None)],
+        'Go live': [('Vercel connected', has('.vercel')), ('Looked at on a phone', None)],
+    }
+    due = next((step['name'] for step in result['steps'] if not step['isDone']), None)
+    result['gate'] = {'stage': due, 'items': [{'text': text, 'isDone': done} for text, done in asks[due]]} if due else None
+
+    # The newest picture of the live site, when shot.py has taken one.
+    try:
+        result['shot'] = json.loads(read_text(os.path.expanduser(f'~/dev/vibe-team/panel/shots/{name}.json')) or 'null')
+    except ValueError:
+        result['shot'] = None
+
     # What the consultant can draw on: her techniques library.
     library = os.path.expanduser('~/dev/vibe-team/library/techniques.md')
     try:

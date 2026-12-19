@@ -201,6 +201,21 @@ function tip(post) {
     </div>`
 }
 
+// What to settle before the next step. A filled mark is read from the project; an empty ring is hers to answer.
+function gateBlock(gate) {
+  if (!gate?.items?.length) return ''
+  const marks = gate.items.map(item => `<li class="${item.isDone ? 'ok' : ''}">${icon(item.isDone ? 'check' : 'ring')}<span>${esc(item.text)}</span></li>`).join('')
+  return `<section class="gate"><h2>To finish ${esc(gate.stage)}</h2><ul class="marks">${marks}</ul></section>`
+}
+
+// The live site as a visitor sees it now.
+function shotBlock(shot, live) {
+  if (!shot?.file || !/^https:\/\//.test(shot.url)) return ''
+  const isOld = shot.sha !== live.sha
+  return `<a class="shot" href="${esc(shot.url)}" target="_blank" rel="noopener"><img src="shots/${encodeURIComponent(shot.file)}?${encodeURIComponent(shot.sha)}" alt="The live site">
+    <span><b>${esc(shot.url.replace(/^https:\/\//, '').replace(/\/$/, ''))}</b><span class="meta">${isOld ? 'Before the latest version' : `Live since ${esc(day(live.date))}`}</span></span></a>`
+}
+
 function advice(notes, library) {
   const shown = notes.slice(0, 2)
   const hidden = notes.slice(2)
@@ -466,8 +481,6 @@ function testsPage(run, ai) {
 // The Review page: was Vibe Team worth it on this project, what it was compared with, and what got in her way.
 let reviews = {}
 
-const ANSWERS = { yes: ['Solved', 'a-yes'], mostly: ['Mostly', 'a-yes'], partly: ['Partly', 'a-part'], 'not-yet': ['Not yet', 'a-no'] }
-
 // The five problems Vibe Team was built for, on one sheet of glass floating over the review: does it really solve them?
 function problemNotes(review) {
   const asked = reviews['vibe-team']?.problems ?? []
@@ -478,8 +491,12 @@ function problemNotes(review) {
     <aside class="notes" aria-label="The problems you started with">
       <div class="meta notes-head">The problems you started with</div>
       ${notes.map((one, index) => {
-        const [word, look] = ANSWERS[one.answer] ?? ['Not judged', 'a-none']
-        return `<div class="note"><span class="num">${index + 1}</span><div><div class="note-top"><b>${esc(one.title)}</b><span class="state ${look}">${word}</span></div>${one.note ? `<div class="soft">${esc(one.note)}</div>` : ''}</div></div>`
+        const parts = one.parts ?? []
+        const done = parts.filter(part => part.isDone).length
+        const word = parts.length ? `${done} of ${parts.length}` : 'Not judged'
+        const look = !parts.length ? 'a-none' : done === parts.length ? 'a-yes' : done ? 'a-part' : 'a-no'
+        const rows = parts.map(part => `<li class="${part.isDone ? 'ok' : ''}">${icon(part.isDone ? 'check' : 'ring')}<span>${esc(part.text)}</span></li>`).join('')
+        return `<div class="note"><span class="num">${index + 1}</span><div><div class="note-top"><b>${esc(one.title)}</b><span class="state ${look}">${word}</span></div>${rows ? `<ul class="marks small">${rows}</ul>` : ''}</div></div>`
       }).join('')}
     </aside>`
 }
@@ -608,7 +625,7 @@ function draw(state) {
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
-    now: () => `${planBlock(state.plan ?? [], state.helpers)}<div class="grid">${coordinator(posts, state.updatedAt)}${advice(notes, scan.library)}</div>${team(state.helpers, state.checks)}`,
+    now: () => `${planBlock(state.plan ?? [], state.helpers)}<div class="grid">${coordinator(posts, state.updatedAt)}<div>${shotBlock(scan.shot, scan.live)}${gateBlock(scan.gate)}${advice(notes, scan.library)}</div></div>${team(state.helpers, state.checks)}`,
     git: () => project(scan, state.copy, focusPr),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
     review: () => reviewPage(reviews[scan.project]),
