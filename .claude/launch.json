@@ -1,0 +1,6 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    { "name": "vibe-team-panel", "runtimeExecutable": "python3", "runtimeArgs": ["panel/server.py"], "port": 8770 }
+  ]
+}

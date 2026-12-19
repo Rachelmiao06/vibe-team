@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="zh">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Vibe Team</title>
+<!-- The look is copied from mockup/index.html: change it there first, then copy the style block here. -->
+<style>
+  /* Design tokens (docs/DESIGN.md, "Floating" look). Nothing below types a colour directly. */
+  :root {
+    /* surfaces */
+    --canvas: #F7F7F8;        /* the one clean background; most things sit straight on it */
+    --white: #FFFFFF;         /* what floats: decision cards, bubbles, pills, buttons */
+    --line: #E9E9EC;          /* the few hairlines */
+    --halo: rgba(14,14,16,.06); /* soft ring around the live point and the steps */
+    /* text */
+    --ink: #0E0E10;
+    --ink-soft: #55565B;
+    --ink-faint: #9A9B9F;
+    /* meaning */
+    --accent: #6563D6;        /* the one accent: consultant, open branches, links */
+    --done: #3F9A52;
+    --blocked: #C8473D;
+    --main-line: #B9B9BD;     /* the main branch */
+    /* one colour per helper */
+    --helper-consultant: #6563D6;
+    --helper-checker: #B7791F;
+    --helper-builder-a: #3A7BD5;
+    --helper-builder-b: #2E9C8C;
+    /* depth */
+    --shadow-float: 0 0 0 1px rgba(14,14,16,.04), 0 2px 4px rgba(14,14,16,.03), 0 22px 40px -22px rgba(30,30,70,.22);
+    --shadow-pill: 0 0 0 1px rgba(14,14,16,.05), 0 1px 2px rgba(14,14,16,.04), 0 10px 20px -10px rgba(30,30,70,.2);
+    --shadow-drop: rgba(30,30,70,.13);
+    /* shape */
+    --radius-card: 24px; --radius-bubble: 20px; --radius-full: 999px;
+    /* type */
+    --font: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif;
+    --mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+    /* motion: slow, opacity first, nothing loops except three small "alive" marks */
+    --ease: cubic-bezier(.3, 0, .2, 1);
+    --t-fade: .9s;
+    --t-draw: 1.6s;
+    --t-breathe: 3.6s;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font);
+         font-size: 15px; line-height: 23px; font-weight: 400; letter-spacing: -0.015em;
+         -webkit-font-smoothing: antialiased; }
+  .panel { width: 470px; max-width: 100%; margin: 0 auto; padding: 22px 18px 72px; }
+  section { margin-top: 40px; }
+  h2 { font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-faint); margin: 0 0 12px 12px; }
+  .sample { display: inline-block; font-size: 11px; line-height: 16px; color: var(--ink-faint); border: 1px dashed var(--line);
+            border-radius: var(--radius-full); padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
+  .sample.real { border-style: solid; }
+  .mark { width: 20px; height: 20px; flex: none; }
+  .mark.small { width: 16px; height: 16px; }
+  .fade { opacity: 0; animation: fade var(--t-fade) var(--ease) forwards; }
+
+  /* Only what needs her floats: a white face, no border, lifted by a soft shadow. */
+  .face { background: var(--white); border-radius: var(--radius-card); box-shadow: var(--shadow-float); }
+
+  /* 1 · small strip: what is live, and which step of the plan */
+  .live .face { border-radius: var(--radius-full); display: flex; align-items: center; gap: 12px; padding: 14px 20px; font-size: 16px;
+                box-shadow: var(--shadow-pill); }
+  .live .where { color: var(--ink-faint); }
+  .live-dot { width: 10px; height: 10px; border-radius: 50%; background: var(--done); flex: none; box-shadow: 0 0 0 5px var(--halo);
+              animation: breathe var(--t-breathe) ease-in-out infinite; }
+  .steps { display: flex; margin: 22px 6px 0; }
+  .step { flex: 1; display: grid; justify-items: center; gap: 5px; font-size: 12px; line-height: 16px; color: var(--ink-faint); position: relative; }
+  .step + .step::before { content: ""; position: absolute; top: 9px; right: calc(50% + 15px); width: calc(100% - 30px);
+                          border-top: 1.5px solid var(--line); }
+  .step.done { color: var(--ink-soft); } .step.done .mark { color: var(--done); }
+  .step.now { color: var(--ink); } .step.now .mark { color: var(--accent); }
+  .steps-note { margin: 12px 12px 0; font-size: 13px; line-height: 18px; color: var(--ink-faint); }
+
+  /* 2 · Coordinator: the main area */
+  .stream { display: grid; gap: 24px; }
+  .who { font-size: 13px; line-height: 18px; color: var(--ink-faint); margin: 0 0 8px 12px; }
+  .bubble { display: inline-block; max-width: 92%; background: var(--white); box-shadow: var(--shadow-pill);
+            border-radius: 8px var(--radius-bubble) var(--radius-bubble) var(--radius-bubble); padding: 11px 17px; }
+  .decision .face { padding: 22px 24px 22px; }
+  .q { font-size: 18px; line-height: 26px; letter-spacing: -0.025em; }
+  .ctx { color: var(--ink-faint); margin-top: 3px; }
+  .advice { display: flex; gap: 11px; margin-top: 18px; padding-top: 17px; border-top: 1px solid var(--line); }
+  .advice .mark { margin-top: 2px; color: var(--helper-consultant); }
+  .advice b { font-weight: 500; }
+  .advice .why { color: var(--ink-soft); }
+  .choices { display: flex; align-items: center; gap: 10px; margin-top: 20px; }
+  button { font: inherit; letter-spacing: inherit; cursor: pointer; background: var(--white); color: var(--ink);
+           border: 1px solid transparent; border-radius: var(--radius-full); padding: 7px 18px;
+           box-shadow: var(--shadow-pill); transition: background .25s var(--ease), color .25s var(--ease), border-color .25s var(--ease); }
+  button.main { background: var(--ink); border-color: var(--ink); color: var(--white); }
+  button.quiet { background: transparent; border-color: transparent; box-shadow: none; color: var(--ink-faint); margin-left: auto; padding-right: 2px; }
+  button.picked { background: var(--white); border-color: var(--done); color: var(--done); box-shadow: none; }
+  .filled { display: none; font-size: 13px; line-height: 18px; color: var(--ink-faint); margin: 14px 2px 0; }
+  .filled.on { display: block; opacity: 0; animation: fade var(--t-fade) var(--ease) forwards; }
+  .typing { display: inline-flex; gap: 5px; padding: 15px 16px; }
+  .typing i { width: 6px; height: 6px; border-radius: 50%; background: var(--ink-faint); animation: breathe var(--t-breathe) ease-in-out infinite; }
+  .typing i:nth-child(2) { animation-delay: .4s; } .typing i:nth-child(3) { animation-delay: .8s; }
+
+  /* 3 · notes from the consultant and the Checker: they fade in once and stay */
+  .notes .face, .crew .face, .git .face { background: none; box-shadow: none; border-radius: 0; padding: 0 12px; }
+  .note { display: flex; gap: 12px; padding: 0 0 18px; }
+  .note .mark { margin-top: 2px; }
+  .note .t { font-size: 13px; line-height: 18px; color: var(--ink-faint); }
+  .note p { margin: 2px 0 0; }
+  .by-consultant .mark, .by-consultant .t b { color: var(--helper-consultant); }
+  .by-checker .mark, .by-checker .t b { color: var(--helper-checker); }
+  .note .t b { font-weight: 500; }
+
+  /* 4 · who is working now: one colour per helper */
+  .agent { display: flex; align-items: baseline; gap: 12px; padding: 0 0 14px; }
+  .agent .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; align-self: center;
+                animation: breathe var(--t-breathe) ease-in-out infinite; }
+  .agent .name { width: 78px; flex: none; color: var(--ink); }
+  .agent .doing { flex: 1; min-width: 0; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+                  transition: opacity var(--t-fade) var(--ease); }
+  .agent .doing.out { opacity: 0; }
+  .agent code { font-family: var(--mono); font-size: 12.5px; color: var(--ink-soft); letter-spacing: 0; }
+  .h-a { color: var(--helper-builder-a); } .h-b { color: var(--helper-builder-b); } .h-k { color: var(--helper-checker); }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 16px; padding: 0 0 0 21px; font-size: 13px; line-height: 18px; color: var(--ink-soft); }
+  .check { display: inline-flex; align-items: center; gap: 6px; }
+  .check.ok .mark { color: var(--done); } .check.bad .mark { color: var(--blocked); } .check.run .mark { color: var(--helper-checker); }
+  .check.bad { color: var(--blocked); }
+  .check.run .mark { animation: turn 9s linear infinite; }
+
+  /* 5 · GitHub and Vercel: the branch drawing */
+  .git .face { padding: 0; }
+  .git svg { display: block; width: 100%; height: auto; font-family: var(--font); overflow: visible; }
+  .ln { fill: none; stroke-linecap: round; stroke-width: 3.5; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0;
+        animation: draw var(--t-draw) var(--ease) forwards; }
+  .ln.main { stroke: url(#main-fade); stroke-width: 4; stroke-dasharray: none; opacity: 1; animation: none; }
+  .ln.open { stroke: var(--accent); }
+  .ln.draft { stroke: var(--accent); --to: .4; }
+  .ln.local { stroke: var(--main-line); --to: .6; }
+  .ln.merged { stroke: var(--accent); --to: .32; stroke-width: 3.5; }
+  .pt, .lbl, .live-pill { opacity: 0; animation: fade var(--t-fade) var(--ease) forwards 1.2s; }
+  .pt.conflict { fill: var(--blocked); } .pt.local { fill: var(--main-line); }
+  .pt.draft { fill: var(--canvas); stroke: var(--accent); stroke-width: 2.5; stroke-opacity: .5; }
+  .halo { fill: var(--halo); transform-origin: 392px 300px; animation: breathe var(--t-breathe) ease-in-out infinite; }
+  .core { fill: var(--done); }
+  .lbl { font-size: 13px; fill: var(--ink); letter-spacing: -0.01em; }
+  .lbl.state { font-size: 12px; fill: var(--ink-faint); text-anchor: end; }
+  .lbl.state.conflict { fill: var(--blocked); }
+  .lbl.num { font-size: 11.5px; fill: var(--ink-faint); text-anchor: middle; }
+  .lbl.time { font-size: 12.5px; fill: var(--ink-faint); text-anchor: middle; }
+  .live-pill { filter: drop-shadow(0 10px 12px var(--shadow-drop)); }
+  .live-pill path { fill: var(--white); stroke: var(--line); stroke-width: .75; }
+  .live-pill circle { fill: var(--done); }
+  .live-pill text { font-size: 13.5px; fill: var(--ink); }
+  .rows { margin: 14px 12px 0; }
+  .row { display: flex; align-items: baseline; gap: 12px; padding: 12px 0; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .row .k { color: var(--ink-faint); width: 40px; flex: none; }
+  .row .v { flex: 1; }
+  .row a { color: var(--accent); text-decoration: none; }
+
+  @keyframes fade { to { opacity: var(--to, 1); } }
+  @keyframes draw { 0% { opacity: 0; } 8% { opacity: var(--to, 1); } 100% { opacity: var(--to, 1); stroke-dashoffset: 0; } }
+  @keyframes breathe { 50% { opacity: .45; } }
+  @keyframes turn { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
+  }
+
+  /* Added for the live page */
+  .empty, .source { color: var(--ink-faint); font-size: 13px; line-height: 18px; margin: 0 12px 14px; }
+  .notes .note, .crew .agent-wrap, .crew .checks { margin-left: 12px; margin-right: 12px; }
+  .note-body { flex: 1; min-width: 0; }
+  .note-actions { display: flex; gap: 16px; margin-top: 6px; }
+  button.link { background: none; box-shadow: none; border: 0; padding: 0; color: var(--accent); font-size: 13px; line-height: 18px; }
+  .note-actions button.link + button.link { color: var(--ink-faint); }
+  .note .filled { margin: 6px 0 0; }
+  .agent-wrap summary { list-style: none; cursor: pointer; }
+  .agent-wrap summary::-webkit-details-marker { display: none; }
+  .agent .name { width: 92px; }
+  .agent .state { font-size: 12px; color: var(--ink-faint); flex: none; }
+  .agent.is-done .dot { color: var(--main-line); animation: none; }
+  .agent.is-done .name { color: var(--ink-faint); }
+  .h-c { color: var(--helper-consultant); }
+  .prompt { font-family: var(--font); font-size: 13px; line-height: 19px; color: var(--ink-soft); white-space: pre-wrap; margin: 0 0 16px 21px;
+            padding: 12px 14px; background: var(--white); border-radius: 14px; box-shadow: var(--shadow-pill); max-height: 240px; overflow: auto; }
+  .ln.open { stroke: var(--accent); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <circle id="ring" cx="10" cy="10" r="8.2" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="3.2 2.5" stroke-linecap="round"/>
+  </defs>
+  <symbol id="m-empty" viewBox="0 0 20 20"><use href="#ring"/></symbol>
+  <symbol id="m-check" viewBox="0 0 20 20"><use href="#ring"/><path d="M6.4 10.4l2.5 2.5 4.8-5.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="m-dot" viewBox="0 0 20 20"><use href="#ring"/><circle cx="10" cy="10" r="2.6" fill="currentColor"/></symbol>
+  <symbol id="m-cross" viewBox="0 0 20 20"><use href="#ring"/><path d="M7.2 7.2l5.6 5.6M12.8 7.2l-5.6 5.6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+</svg>
+<div class="panel" id="app"></div>
+<script src="app.js"></script>
+</body>
+</html>
