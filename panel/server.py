@@ -19,13 +19,23 @@ INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
 NEEDS_POST = ('choice', 'do', 'explain', 'skip')
 NO_POST = ('sync', 'tidy')
+# A project's folder name inside ~/dev: what "watch" may carry. The mod checks that the folder exists.
+PROJECT = re.compile(r'[A-Za-z0-9_.-]{1,60}')
 
 
 def action(body):
     """The one inbox line for a button press, or None if the body is not exactly a known action."""
-    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice'}:
+    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project'}:
         return None
     kind, post_id, choice = body.get('kind'), body.get('postId'), body.get('choice')
+    if kind == 'watch':
+        # Switch the panel to another project: a folder name and nothing else.
+        project = body.get('project')
+        if set(body) != {'kind', 'project'} or not isinstance(project, str) or not PROJECT.fullmatch(project) or '..' in project:
+            return None
+        return {'at': int(time.time() * 1000), 'kind': kind, 'postId': None, 'choice': None, 'project': project}
+    if 'project' in body:
+        return None
     if kind in NEEDS_POST:
         if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id):
             return None

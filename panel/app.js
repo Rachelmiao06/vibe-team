@@ -3,9 +3,27 @@
 // for her to paste into the chat instead. Nothing here changes a project.
 
 const seen = new Set(JSON.parse(sessionStorage.getItem('seen') ?? '[]'))
-const skipped = new Set(JSON.parse(localStorage.getItem('skipped') ?? '[]'))
+// "Not now" and what was already sent belong to one project: two projects can have an item with the same id.
+// Both are loaded for the project on show (scopeTo). What was kept before projects could be switched was personal-site's.
+for (const [store, key] of [[localStorage, 'skipped'], [sessionStorage, 'sent']]) {
+  const old = store.getItem(key)
+  if (old !== null && store.getItem(`${key}:personal-site`) === null) store.setItem(`${key}:personal-site`, old)
+  store.removeItem(key)
+}
+let scope = null
+let skipped = new Set()
 // What was already sent this session, so a redraw keeps the buttons pressed: post id -> choice index or 'do'.
-const sent = new Map(JSON.parse(sessionStorage.getItem('sent') ?? '[]'))
+let sent = new Map()
+const list = text => { try { const value = JSON.parse(text ?? '[]'); return Array.isArray(value) ? value : [] } catch { return [] } }
+function scopeTo(project) {
+  if (project === scope) return
+  scope = project
+  skipped = new Set(list(localStorage.getItem(`skipped:${project}`)))
+  sent = new Map(list(sessionStorage.getItem(`sent:${project}`)))
+}
+// The project list under the top pill: open or not, the project being switched to, and a line to show under the pill.
+const switcher = { isOpen: false, pending: null, since: 0, note: '' }
+const SWITCH_WAIT_MS = 150_000
 const SENT = 'Sent to the Coordinator.'
 const COPIED = 'Copied. Paste it into the chat and press send.'
 const EXPLAINING = 'Explaining… the answer will appear here.'
@@ -44,7 +62,29 @@ const keyOf = (kind, item, index) => `${kind}-${item.id ?? index}`
 const roleName = { coordinator: 'Coordinator', consultant: 'Consultant', checker: 'Checker' }
 const roleIcon = { coordinator: 'note', consultant: 'star', checker: 'shield' }
 
-function strip(scan, stepNote) {
+// The top pill names the project on show. Its name opens the list of projects she can switch to.
+function pill(scan, projects) {
+  if (switcher.pending) {
+    return `<div class="switcher"><div class="live" role="status"><span class="live-dot"></span><span>Switching…</span><span class="where">${esc(switcher.pending)}</span></div></div>`
+  }
+  const names = projects.includes(scan.project) ? projects : [scan.project, ...projects]
+  const canSwitch = names.length > 1
+  const name = canSwitch
+    ? `<button class="where pick" data-switch aria-haspopup="true" aria-expanded="${switcher.isOpen}" title="Switch project">${esc(scan.project)}${chev}</button>`
+    : `<span class="where">${esc(scan.project)}</span>`
+  const rows = names
+    .map(one => `<button class="pop-row" data-watch="${esc(one)}"${one === scan.project ? ' aria-current="true"' : ''}><span><b>${esc(one)}</b></span>${one === scan.project ? icon('check', 'tick') : ''}</button>`)
+    .join('')
+  return `
+    <div class="switcher">
+      <div class="live"><span class="live-dot"></span>${name}<span class="sep"></span><span class="where">main</span>
+        <span>is live · ${esc(day(scan.live.date))}</span></div>
+      ${canSwitch && switcher.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${rows}</div>` : ''}
+      ${switcher.note ? `<div class="meta switch-note" role="status">${esc(switcher.note)}</div>` : ''}
+    </div>`
+}
+
+function strip(scan, stepNote, projects) {
   const now = scan.steps.findIndex(step => !step.isDone)
   const steps = scan.steps
     .map((step, index) => {
@@ -55,8 +95,7 @@ function strip(scan, stepNote) {
   const note = now < 0 ? `All ${scan.steps.length} steps done` : `Step ${now + 1} of ${scan.steps.length} · ${esc(stepNote)}`
   return `
     <div class="top">
-      <div class="live"><span class="live-dot"></span><span class="where">${esc(scan.project)}</span><span class="sep"></span><span class="where">main</span>
-        <span>is live · ${esc(day(scan.live.date))}</span></div>
+      ${pill(scan, projects)}
       <div class="progress"><div class="steps">${steps}</div><div class="meta">${note}</div></div>
     </div>`
 }
@@ -149,6 +188,24 @@ function advice(notes, library) {
       ${more}
       <div class="library">${icon('book')}Techniques library · ${library.total} entries${library.drafts ? ` · ${library.drafts} drafts` : ''}</div>
     </section>`
+}
+
+// What the Coordinator is doing: the current step, how far along, and the whole list when opened.
+function planBlock(plan, helpers) {
+  if (!plan.length) return ''
+  const done = plan.filter(step => step.status === 'completed').length
+  const now = plan.find(step => step.status === 'in_progress')
+  const busy = helpers.filter(helper => !helper.isDone)
+  const label = { completed: 'done', in_progress: 'now', pending: 'next' }
+  const pill = { completed: 'done', in_progress: 'working', pending: 'waiting' }
+  const title = now ? now.text : done === plan.length ? 'Everything on the list is done' : plan.find(step => step.status === 'pending').text
+  return `
+    <details class="plan" data-keep="plan"${opened.has('plan') ? ' open' : ''}>
+      <summary><span class="plan-bar" aria-hidden="true"><i style="transform:scaleX(${done / plan.length})"></i></span>
+        <span class="plan-now">${esc(title)}</span>
+        <span class="soft">${done} of ${plan.length} done${busy.length ? ` · ${busy.length} helper${busy.length === 1 ? '' : 's'} at the same time` : ''}</span>${chev}</summary>
+      <ol>${plan.map(step => `<li class="${step.status}"><span>${esc(step.text)}</span><span class="state ${pill[step.status]}">${label[step.status]}</span></li>`).join('')}</ol>
+    </details>`
 }
 
 function team(helpers, checks) {
@@ -372,8 +429,48 @@ function pick(id) {
   document.querySelector('.errs')?.removeAttribute('open')
 }
 
+// Draws only the top again, so opening the project list does not restart the page below it.
+function redrawTop(focus) {
+  const top = document.querySelector('.top')
+  if (!top || !lastState) return
+  top.outerHTML = strip(lastState.scan, lastState.stepNote, lastState.projects ?? [])
+  if (focus) document.querySelector(focus)?.focus()
+}
+
+function closeSwitcher(isFocusBack) {
+  if (!switcher.isOpen) return
+  switcher.isOpen = false
+  redrawTop(isFocusBack ? '[data-switch]' : null)
+}
+
+// She picked a project in the list. The mod switches; the pill says so until the new project's state arrives.
+async function watch(name) {
+  switcher.isOpen = false
+  switcher.note = ''
+  if (!lastState || name === lastState.scan.project) return redrawTop('[data-switch]')
+  let isSent = false
+  try {
+    const answer = await fetch('act', { method: 'POST', body: JSON.stringify({ kind: 'watch', project: name }), signal: AbortSignal.timeout(3000) })
+    isSent = answer.ok
+  } catch {
+    isSent = false
+  }
+  if (isSent) {
+    switcher.pending = name
+    switcher.since = Date.now()
+  } else {
+    await navigator.clipboard.writeText(`Switch the Vibe Team panel to ${name}.`).catch(() => null)
+    switcher.note = COPIED
+  }
+  redrawTop(isSent ? null : '[data-switch]')
+}
+
+let drawnFor = null
+
 function draw(state) {
   const { scan } = state
+  scopeTo(scan.project)
+  if (switcher.pending === scan.project) switcher.pending = null
   const posts = state.posts.filter(post => !skipped.has(post.id))
   const notes = posts.filter(post => post.kind === 'note' && !post.answered)
   const counts = {
@@ -385,12 +482,16 @@ function draw(state) {
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
-    now: () => `<div class="grid">${coordinator(posts, state.updatedAt)}${advice(notes, scan.library)}</div>`,
+    now: () => `${planBlock(state.plan ?? [], state.helpers)}<div class="grid">${coordinator(posts, state.updatedAt)}${advice(notes, scan.library)}</div>`,
     team: () => team(state.helpers, state.checks),
     project: () => project(scan, state.copy, focusPr),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
   }[page()]()
-  document.getElementById('app').innerHTML = `${strip(scan, state.stepNote)}${tabs(counts)}${body}`
+  // A redraw while she is looking at older history must not throw her back to the newest end.
+  const before = document.querySelector('.stage')
+  const looked = before && before.scrollLeft + before.clientWidth < before.scrollWidth - 4 && drawnFor === scan.project ? before.scrollLeft : null
+  drawnFor = scan.project
+  document.getElementById('app').innerHTML = `${strip(scan, state.stepNote, state.projects ?? [])}${tabs(counts)}${body}`
   remember(posts.map(post => post.id))
   if (page() === 'tests' && state.tests) {
     const ids = (kind, list) => (list ?? []).map((item, index) => keyOf(kind, item, index))
@@ -402,13 +503,19 @@ function draw(state) {
     if (picked) pick(picked)
     // Start at the newest end; older history is a scroll to the left.
     const stage = document.querySelector('.stage')
-    stage.scrollLeft = stage.scrollWidth
+    stage.scrollLeft = looked ?? stage.scrollWidth
     stage.addEventListener('scroll', () => stage.classList.toggle('at-start', stage.scrollLeft < 4), { passive: true })
     stage.classList.toggle('at-start', stage.scrollLeft < 4)
   }
 }
 
 async function refresh() {
+  // A switch that never arrived (no session is open, or the project could not be read): stop waiting and say so.
+  if (switcher.pending && Date.now() - switcher.since > SWITCH_WAIT_MS) {
+    switcher.note = `Could not switch to ${switcher.pending}. Still on ${lastState?.scan.project ?? 'the same project'}.`
+    switcher.pending = null
+    redrawTop(null)
+  }
   try {
     const state = await (await fetch(`state.json?${Date.now()}`)).json()
     if (state.updatedAt === lastUpdate) return
@@ -447,21 +554,35 @@ async function send(button) {
 
 const markSent = (key, value) => {
   sent.set(key, value)
-  sessionStorage.setItem('sent', JSON.stringify([...sent]))
+  sessionStorage.setItem(`sent:${scope}`, JSON.stringify([...sent]))
 }
 
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && switcher.isOpen) closeSwitcher(true)
+})
+
 document.addEventListener('click', async event => {
+  if (event.target.closest('[data-switch]')) {
+    switcher.isOpen = !switcher.isOpen
+    switcher.note = ''
+    return redrawTop('[data-switch]')
+  }
+  const row = event.target.closest('[data-watch]')
+  if (row) return watch(row.dataset.watch)
+  // A click anywhere else closes the project list, and still does what it was for.
+  if (!event.target.closest('.switcher .pop')) closeSwitcher(false)
   const branch = event.target.closest('[data-branch]')
   if (branch) return pick(branch.dataset.branch)
   const button = event.target.closest('button')
   if (!button || button.disabled) return
-  if (button.dataset.log) {
-    fetch('log', { method: 'POST', body: JSON.stringify({ advice: button.dataset.log, decision: button.dataset.decision }) }).catch(() => null)
-  }
+  // While the panel is moving to another project, what is on screen is the old one: no press is sent about it.
+  if (switcher.pending) return
+  // The advice record is written by the Vibe Team mod when it accepts the press (choice, Do it, Not now),
+  // never from here: two writers made two rows for one press.
   if (button.dataset.skip) {
     send(button)
     skipped.add(button.dataset.skip)
-    localStorage.setItem('skipped', JSON.stringify([...skipped]))
+    localStorage.setItem(`skipped:${scope}`, JSON.stringify([...skipped]))
     if (lastState) draw(lastState)
     return
   }
@@ -499,4 +620,19 @@ document.addEventListener('click', async event => {
 })
 
 refresh()
-setInterval(refresh, 3000)
+setInterval(refresh, 1000)
+
+// The page itself was changed: an open tab loads the new version by itself, never while she has the project list open.
+let version = null
+async function checkVersion() {
+  try {
+    const marks = await Promise.all(['app.js', 'index.html'].map(async file => (await fetch(file, { method: 'HEAD', cache: 'no-store' })).headers.get('last-modified')))
+    const found = marks.join('|')
+    if (version !== null && found !== version && !switcher.isOpen && !switcher.pending) return location.reload()
+    version ??= found
+  } catch {
+    // The server is restarting: the next check finds it.
+  }
+}
+checkVersion()
+setInterval(checkVersion, 5000)
