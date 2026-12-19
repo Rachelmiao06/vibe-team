@@ -5,10 +5,30 @@
     "reason": "On one small task the result was the same either way, and Vibe Team cost a little more. Nothing has been measured on a large feature yet.",
     "basis": "One small task (a dark mode button), two runs each. The old rules cost $0.60 and up to 125 seconds",
     "compare": [
-      { "what": "Cost", "without": "$0.15", "with": "$0.19", "better": "without" },
-      { "what": "Time", "without": "19 seconds", "with": "24 seconds", "better": "without" },
-      { "what": "Result", "without": "Works", "with": "Works", "better": "same" },
-      { "what": "Seeing what is going on", "without": "Read the chat", "with": "One page, updated live", "better": "with" }
+      {
+        "what": "Cost",
+        "without": "$0.15",
+        "with": "$0.19",
+        "better": "without"
+      },
+      {
+        "what": "Time",
+        "without": "19 seconds",
+        "with": "24 seconds",
+        "better": "without"
+      },
+      {
+        "what": "Result",
+        "without": "Works",
+        "with": "Works",
+        "better": "same"
+      },
+      {
+        "what": "Seeing what is going on",
+        "without": "Read the chat",
+        "with": "One page, updated live",
+        "better": "with"
+      }
     ],
     "good": [
       "Steps, saved versions and decisions show up by themselves within about 4 seconds.",
@@ -21,11 +41,53 @@
       "The plugin's backup is a copy, so it has to be refreshed after each change."
     ],
     "friction": [
-      { "text": "Clicks were sometimes lost", "note": "The glow under the status pill covered the tabs, and the page redrew under the pointer. Both are fixed.", "status": "fixed" },
-      { "text": "Too many pages for little content", "note": "Now and Team are one page.", "status": "fixed" },
-      { "text": "\"Project\" did not say what it was", "note": "It is called Git.", "status": "fixed" },
-      { "text": "Too many rules and helpers", "note": "Rules cut from 807 words to about 250. Helpers only when they earn their cost.", "status": "fixed" },
-      { "text": "A new chat does not have Vibe Team", "note": "It can be turned on for one project at a time. Not tried yet.", "status": "open" }
+      {
+        "text": "Clicks were sometimes lost",
+        "note": "The glow under the status pill covered the tabs, and the page redrew under the pointer. Both are fixed.",
+        "status": "fixed",
+        "by": "you",
+        "at": "2026-12-19"
+      },
+      {
+        "text": "Too many pages for little content",
+        "note": "Now and Team are one page.",
+        "status": "fixed",
+        "by": "you",
+        "at": "2026-12-19"
+      },
+      {
+        "text": "\"Project\" did not say what it was",
+        "note": "It is called Git.",
+        "status": "fixed",
+        "by": "you",
+        "at": "2026-12-19"
+      },
+      {
+        "text": "Too many rules and helpers",
+        "note": "Rules cut from 807 words to about 250. Helpers only when they earn their cost.",
+        "status": "fixed",
+        "by": "you",
+        "at": "2026-12-19"
+      },
+      {
+        "text": "A new chat does not have Vibe Team",
+        "note": "It can be turned on for one project at a time. Not tried yet.",
+        "status": "open"
+      },
+      {
+        "text": "Helper colours disappeared",
+        "note": "They turned grey when done. Each role now keeps its own colour.",
+        "status": "fixed",
+        "by": "you",
+        "at": "2026-12-19"
+      },
+      {
+        "text": "The status area had no motion",
+        "note": "The glow drifts and a soft shine crosses the dots.",
+        "status": "fixed",
+        "by": "you",
+        "at": "2026-12-19"
+      }
     ]
   }
 }

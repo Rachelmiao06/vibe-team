@@ -480,20 +480,20 @@ function reviewPage(review) {
   const order = { open: 0, fixed: 1 }
   const friction = [...(review.friction ?? [])]
     .sort((a, b) => (order[a.status] ?? 0) - (order[b.status] ?? 0))
-    .map(item => `<div class="snag"><div><b>${esc(item.text)}</b>${item.note ? `<div class="soft">${esc(item.note)}</div>` : ''}</div><span class="state ${item.status === 'fixed' ? 'fixed' : 'needs'}">${item.status === 'fixed' ? 'Fixed' : 'Open'}</span></div>`)
+    .map(item => `<div class="snag"><div><b>${esc(item.text)}</b>${item.note ? `<div class="soft">${esc(item.note)}</div>` : ''}${item.by === 'you' ? `<div class="meta">You said${item.at ? ` · ${esc(day(item.at))}` : ''}</div>` : ''}</div><span class="state ${item.status === 'fixed' ? 'fixed' : 'needs'}">${item.status === 'fixed' ? 'Fixed' : 'Open'}</span></div>`)
     .join('')
   return `
     <section class="review">
-      <h2 class="titled">${esc(review.verdict)}</h2>
-      <p class="lede">${esc(review.reason)}</p>
+      ${review.verdict ? `<h2 class="titled">${esc(review.verdict)}</h2>
+      <p class="lede">${esc(review.reason)}</p>` : '<h2 class="titled">No verdict yet</h2><p class="lede">The comparison comes when the project is wrapping up. What got in your way is kept here from day one.</p>'}
       ${compare ? `<div class="vs vs-head meta"><span></span><span>Without Vibe Team</span><span>With Vibe Team</span></div>${compare}` : ''}
       ${review.basis ? `<p class="meta basis">${esc([review.basis, review.at ? day(review.at) : ''].filter(Boolean).join(' · '))}</p>` : ''}
-      <div class="grid sides">
+      ${review.good?.length || review.bad?.length ? `<div class="grid sides">
         <div><h2>What helps</h2><ul class="marks good">${list(review.good, 'check')}</ul></div>
         <div><h2>What does not</h2><ul class="marks bad">${list(review.bad, 'cross')}</ul></div>
-      </div>
+      </div>` : ''}
       <h2 class="sub">Friction<span class="count">${(review.friction ?? []).length || ''}</span></h2>
-      ${friction || '<p class="empty">Nothing noted. Tell the Coordinator whenever something gets in your way.</p>'}
+      ${friction || '<p class="empty">Nothing noted. Say it in the chat whenever something gets in your way, and it is added here.</p>'}
     </section>`
 }
 
