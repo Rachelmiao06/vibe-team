@@ -78,9 +78,7 @@ function coordinator(posts, updatedAt) {
   const decisions = posts.filter(post => post.kind === 'decision')
   const [first, ...rest] = decisions
   const bubbles = reports.map(post => `<div class="bubble${fresh(post.id)}">${esc(post.text)}</div>`).join('')
-  const next = rest.length
-    ? `<details class="upnext"><summary><b>Up next · ${rest.length}</b><span class="first">${esc(rest[0].text)}</span>${chev}</summary>${rest.map(post => decision(post, false)).join('')}</details>`
-    : ''
+  const next = rest.map(post => decision(post, false)).join('')
   return `
     <section>
       <div class="speaker"><div class="avatar">C</div>

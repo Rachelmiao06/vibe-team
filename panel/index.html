@@ -112,10 +112,11 @@
   .bubble { display: inline-block; margin-top: 6px; background: var(--white); box-shadow: var(--shadow-pill); color: var(--ink-body);
             border-radius: 6px var(--radius-bubble) var(--radius-bubble) var(--radius-bubble); padding: 9px 16px; }
   .bubble + .bubble { display: block; width: fit-content; }
+  .card + .card { margin-top: 30px; }
   .card { background: linear-gradient(var(--white), #FBFBFC); border-radius: var(--radius-card); box-shadow: var(--shadow-bevel); padding: var(--pad-card); }
   .needs { display: flex; align-items: center; gap: 9px; font-size: 13px; color: var(--ink-soft); }
   .needs::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
-  .q { font-size: 23px; line-height: 30px; font-weight: 600; color: var(--ink); letter-spacing: -0.035em; margin-top: 10px; }
+  .q { font-size: 17px; line-height: 24px; font-weight: 550; color: var(--ink); letter-spacing: -0.02em; margin-top: 10px; }
   .ctx { margin-top: var(--gap-title); color: var(--ink-body); }
   .recommend { display: flex; gap: 12px; margin-top: var(--gap-group); background: var(--accent-soft); border-radius: var(--radius-box); padding: 13px 16px; }
   .recommend .icon { color: var(--role-consultant); margin-top: 2px; }
