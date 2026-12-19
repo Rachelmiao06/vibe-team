@@ -18,7 +18,7 @@
     "bad": [
       "It costs about a quarter more on a small task.",
       "It works only in the chat where it was built.",
-      "Its own code is not backed up yet."
+      "The plugin's backup is a copy, so it has to be refreshed after each change."
     ],
     "friction": [
       { "text": "Clicks were sometimes lost", "note": "The glow under the status pill covered the tabs, and the page redrew under the pointer. Both are fixed.", "status": "fixed" },
