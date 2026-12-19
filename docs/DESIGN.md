@@ -65,3 +65,8 @@ All three fonts are free (Google Fonts). The reference also uses a paid serif (T
 - Icons (suggest Lucide, as in her course notes).
 - Dark theme (suggest none for now).
 - How the circle view is drawn (suggest React Flow; see the pre-build list).
+
+## References Rachel added on 2026-12-19 (these override Attio where they differ)
+- `reference/status-card.png`: soft white cards with a pale bezel; a header pill "project • main is going live…"; a checklist of plain sentences, each with a dashed circle and a check.
+- `reference/branch-merging.png`, `reference/branch-pushing.png`: how branches are drawn. Main is a thick grey horizontal line; a branch leaves it in a soft S-curve, runs parallel above it, and curves back down when merged. Round dots mark points; a time sits under the point; a white pill names what is happening.
+- She does not want the Squadra look.
