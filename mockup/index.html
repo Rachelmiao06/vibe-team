@@ -104,8 +104,8 @@
   /* floating notes from the consultant and the checker */
   .floats { position: fixed; top: 14px; right: 14px; width: 280px; display: grid; gap: 10px; z-index: 5; pointer-events: none; }
   .float { background: var(--background); border: 1px solid var(--border); border-radius: 18px; padding: 11px 13px;
-           box-shadow: var(--shadow-float); display: flex; gap: 10px; opacity: 0; transform: translateX(24px) scale(.96);
-           animation: visit 16s cubic-bezier(.2,.9,.2,1) infinite; }
+           box-shadow: var(--shadow-float); display: flex; gap: 10px; opacity: 0;
+           animation: visit .8s ease forwards; }
   .float .t { font-size: 12px; color: var(--text-tertiary); } .float .t b { font-weight: 600; }
   .float p { margin: 2px 0 0; font-size: 13px; color: var(--foreground); }
   .float.consultant .t b { color: var(--consultant); } .float.checker .t b { color: var(--checker); }
@@ -149,9 +149,7 @@
   .ring { width: 18px; height: 18px; flex: none; }
 
   @keyframes rise { to { opacity: 1; transform: none; } }
-  @keyframes visit { 0% { opacity: 0; transform: translateX(24px) scale(.96); } 4%, 20% { opacity: 1; transform: none; }
-                     12% { opacity: 1; transform: translateY(-4px); } 40% { opacity: 1; transform: none; }
-                     46%, 100% { opacity: 0; transform: translateY(-10px) scale(.98); } }
+  @keyframes visit { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
   @keyframes ping { 0% { opacity: .7; transform: scale(.6); } 100% { opacity: 0; transform: scale(1.6); } }
   @keyframes pulse { 50% { opacity: .35; transform: scale(.8); } }
   @keyframes blink { 0%, 60%, 100% { opacity: .25; } 30% { opacity: 1; } }
