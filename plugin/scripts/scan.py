@@ -1,0 +1,334 @@
+#!/usr/bin/env python3
+"""Read one project's state from git and GitHub and print it as JSON.
+
+Read-only: it runs `git fetch` (refreshes the view of GitHub) and nothing that
+changes files, branches, GitHub or Vercel.
+
+Usage: scan.py /path/to/project
+"""
+import json
+import os
+import re
+import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timezone
+
+
+def run(argv, cwd, timeout=40):
+    try:
+        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        return done.returncode, done.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ''
+
+
+def lines(argv, cwd):
+    code, out = run(argv, cwd)
+    return [line for line in out.splitlines() if line.strip()] if code == 0 else []
+
+# Packages that mean "this project talks to an AI model".
+AI_NPM = {'openai', '@anthropic-ai/sdk', 'anthropic', 'ai', 'langchain', '@google/generative-ai', 'replicate',
+          'cohere-ai', 'ollama', '@huggingface/inference', 'together-ai', 'groq-sdk'}
+AI_NPM_SCOPES = ('@ai-sdk/', '@langchain/')
+AI_PY = {'openai', 'anthropic', 'langchain', 'google-generativeai', 'google-genai', 'replicate', 'cohere', 'ollama',
+         'huggingface-hub', 'together', 'groq'}
+AI_PY_PREFIXES = ('langchain-',)
+AI_PY_MODULES = r'openai|anthropic|langchain\w*|google\.generativeai|google\.genai|replicate|cohere|ollama|huggingface_hub|together|groq'
+AI_ENV = re.compile(r'^(OPENAI|ANTHROPIC|CLAUDE|GEMINI|GOOGLE_GENERATIVE_AI|GOOGLE_AI|REPLICATE|COHERE|GROQ|TOGETHER|'
+                    r'HUGGINGFACE|HUGGING_FACE|HF|MISTRAL|OPENROUTER|OLLAMA|AI_GATEWAY)_'
+                    r'(API_KEY|API_TOKEN|TOKEN|KEY|HOST|BASE_URL|MODEL)$')
+AI_HOSTS = re.compile(r'api\.openai\.com|api\.anthropic\.com|generativelanguage\.googleapis\.com')
+AI_SKIP = {'node_modules', '.next', '.git', '.claude', 'dist', 'build', '.vercel', '__pycache__', '.venv', 'venv'}
+PY_QUOTED = re.compile(r'["\']([A-Za-z0-9][A-Za-z0-9._-]*)\s*(?:\[[^\]]*\])?\s*(?:[<>=!~^][^"\']*)?["\']')
+PY_KEYED = re.compile(r'^\s*([A-Za-z0-9][A-Za-z0-9._-]*)\s*=', flags=re.M)
+JS_IMPORT = re.compile(
+    r'(?:from|require\(|import\(|import)\s*["\']((?:%s)|@ai-sdk/[^"\'/]+|@langchain/[^"\'/]+)(?:/[^"\']*)?["\']'
+    % '|'.join(re.escape(name) for name in sorted(AI_NPM, key=len, reverse=True)))
+PY_IMPORT = re.compile(r'^\s*(?:import|from)\s+(?:%s)\b' % AI_PY_MODULES, flags=re.M)
+
+
+def is_ai_npm(name):
+    return name in AI_NPM or name.startswith(AI_NPM_SCOPES)
+
+
+def is_ai_py(name):
+    name = name.lower().replace('_', '-')
+    return name in AI_PY or name.startswith(AI_PY_PREFIXES)
+
+
+def read_text(path, limit=300_000):
+    try:
+        with open(path, encoding='utf-8', errors='ignore') as file:
+            return file.read(limit)
+    except OSError:
+        return ''
+
+
+def find_ai(project):
+    """Does the project use an AI model? Reads names only: never .env or .env.local, never a value."""
+    packages, env_names, callers = [], [], []
+
+    try:
+        manifest = json.loads(read_text(os.path.join(project, 'package.json')) or '{}')
+    except ValueError:
+        manifest = {}
+    for group in ('dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'):
+        deps = manifest.get(group) if isinstance(manifest, dict) else None
+        for name in (deps if isinstance(deps, dict) else {}):
+            if is_ai_npm(name) and name not in packages:
+                packages.append(name)
+
+    # Python: one requirement per line, or names in pyproject.toml.
+    for line in read_text(os.path.join(project, 'requirements.txt')).splitlines():
+        name = re.match(r'\s*([A-Za-z0-9][A-Za-z0-9._-]*)', line.split('#')[0])
+        if name and is_ai_py(name.group(1)) and name.group(1) not in packages:
+            packages.append(name.group(1))
+    pyproject = read_text(os.path.join(project, 'pyproject.toml'))
+    for name in PY_QUOTED.findall(pyproject) + PY_KEYED.findall(pyproject):
+        if is_ai_py(name) and name not in packages:
+            packages.append(name)
+
+    # Only the example files, which hold names and placeholders, never the real ones.
+    for example in ('.env.example', '.env.sample', '.env.template'):
+        for line in read_text(os.path.join(project, example)).splitlines():
+            name = re.match(r'\s*(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=', line)
+            if name and AI_ENV.match(name.group(1).upper()) and name.group(1) not in env_names:
+                env_names.append(name.group(1))
+
+    # Files that import one of the packages, or call a model's address directly. The walk is capped.
+    seen = 0
+    for root in ('src', 'app', 'lib'):
+        for folder, folders, files in os.walk(os.path.join(project, root)):
+            folders[:] = sorted(f for f in folders if f not in AI_SKIP)
+            for file in sorted(files):
+                if seen >= 1500 or len(callers) >= 5:
+                    break
+                is_py = file.endswith('.py')
+                if not is_py and not file.endswith(('.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs')):
+                    continue
+                seen += 1
+                text = read_text(os.path.join(folder, file))
+                if (PY_IMPORT if is_py else JS_IMPORT).search(text) or AI_HOSTS.search(text):
+                    callers.append(os.path.relpath(os.path.join(folder, file), project))
+
+    groups = [['uses the %s package' % name for name in packages],
+              ['asks for %s' % name for name in env_names],
+              ['%s calls a model' % path for path in callers]]
+    # One from each kind in turn, so five lines show the range of proof.
+    evidence = []
+    while len(evidence) < 5 and any(groups):
+        for group in groups:
+            if group and len(evidence) < 5:
+                evidence.append(group.pop(0))
+    return {'has': len(evidence) > 0, 'evidence': evidence}
+
+
+def main():
+    project = os.path.expanduser(sys.argv[1])
+    name = project.rstrip('/').split('/')[-1]
+    result = {'project': name, 'path': project, 'ok': True, 'problems': []}
+
+    code, _ = run(['git', 'rev-parse', '--git-dir'], project)
+    if code != 0:
+        print(json.dumps({'project': name, 'ok': False, 'problems': ['not a git project']}))
+        return
+
+    # GitHub is asked three things at the same time. A project that has no GitHub copy is read from the laptop alone.
+    has_remote = run(['git', 'remote'], project)[1] != ''
+    pr_code, pr_raw, issue_code, issue_raw = 0, '[]', 0, '[]'
+    if has_remote:
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            fetching = pool.submit(run, ['git', 'fetch', '--quiet', '--prune'], project)
+            asking_prs = pool.submit(run, ['gh', 'pr', 'list', '--state', 'open', '--limit', '30', '--json',
+                                           'number,title,headRefName,headRefOid,isDraft,updatedAt,mergeable,'
+                                           'statusCheckRollup,files,url,comments'], project, 60)
+            asking_issues = pool.submit(run, ['gh', 'issue', 'list', '--state', 'all', '--limit', '200',
+                                              '--json', 'state'], project)
+            fetched, _ = fetching.result()
+            pr_code, pr_raw = asking_prs.result()
+            issue_code, issue_raw = asking_issues.result()
+        if fetched != 0:
+            result['problems'].append('could not reach GitHub; showing the last known state')
+
+    # The line everything is compared with: GitHub's main, or the laptop's own when there is no GitHub copy.
+    def exists(ref):
+        return run(['git', 'rev-parse', '--verify', '--quiet', ref], project)[0] == 0
+    on_github = exists('origin/main')
+    base = 'origin/main' if on_github else 'main' if exists('main') else 'HEAD'
+    is_site = any(os.path.exists(os.path.join(project, n)) for n in ('package.json', '.vercel'))
+    result['where'] = 'laptop' if not on_github else 'live' if is_site else 'github'
+    result['versions'] = int(run(['git', 'rev-list', '--count', base], project)[1] or 0)
+
+    # What is live: the newest commit on GitHub's main.
+    _, live = run(['git', 'log', base, '-1', '--format=%h|%cI|%s'], project)
+    sha, when, subject = (live.split('|', 2) + ['', '', ''])[:3]
+    merged_pr = re.search(r'#(\d+)', subject)
+    result['live'] = {'sha': sha, 'date': when[:10], 'subject': subject,
+                      'pr': int(merged_pr.group(1)) if merged_pr else None}
+
+    # Laptop main compared with GitHub main.
+    _, counts = run(['git', 'rev-list', '--left-right', '--count', 'main...origin/main'], project)
+    ahead, behind = (counts.split() + ['0', '0'])[:2] if counts else ('0', '0')
+    result['laptopMain'] = {'ahead': int(ahead), 'behind': int(behind)}
+
+    _, branch = run(['git', 'branch', '--show-current'], project)
+    result['current'] = {'branch': branch,
+                         'uncommitted': len(lines(['git', 'status', '--porcelain'], project))}
+
+    # Open pull requests.
+    code, raw = pr_code, pr_raw
+    prs = []
+    if code != 0:
+        result['problems'].append('could not read pull requests from GitHub')
+    else:
+        for pr in json.loads(raw or '[]'):
+            checks = pr.get('statusCheckRollup') or []
+            states = [(c.get('conclusion') or c.get('state') or '').upper() for c in checks]
+            failed = any(s in ('FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED') for s in states)
+            waiting = any(s in ('', 'PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED') for s in states)
+            preview = None
+            for comment in reversed(pr.get('comments') or []):
+                found = re.search(r'https://[A-Za-z0-9.-]+\.vercel\.app[^\s)\]"<]*', comment.get('body') or '')
+                if found:
+                    preview = found.group(0)
+                    break
+            prs.append({
+                'number': pr['number'], 'title': pr['title'], 'branch': pr['headRefName'],
+                'head': pr.get('headRefOid') or '',
+                'isDraft': bool(pr.get('isDraft')), 'updated': (pr.get('updatedAt') or '')[:10],
+                'hasConflict': pr.get('mergeable') == 'CONFLICTING',
+                'checks': 'failed' if failed else 'running' if waiting else 'passed' if states else 'none',
+                'preview': preview, 'url': pr.get('url'),
+                'files': [f['path'] for f in pr.get('files') or []],
+            })
+    prs.sort(key=lambda p: p['number'], reverse=True)
+
+    # Which open pull requests change the same file.
+    collisions = []
+    for i, first in enumerate(prs):
+        for second in prs[i + 1:]:
+            shared = sorted(set(first['files']) & set(second['files']))
+            if shared:
+                collisions.append({'a': first['number'], 'b': second['number'], 'files': shared[:6],
+                                   'count': len(shared)})
+    for pr in prs:
+        pr['fileCount'] = len(pr.pop('files'))
+    result['prs'] = prs
+    result['collisions'] = collisions
+
+    # Work that exists on the laptop but has no open pull request.
+    pr_branches = {pr['branch'] for pr in prs}
+    laptop = []
+    for row in lines(['git', 'for-each-ref', '--sort=-committerdate', 'refs/heads', '--no-merged', base,
+                      '--format=%(refname:short)|%(committerdate:short)|%(upstream:short)|%(subject)'], project):
+        ref, date, upstream, subject = (row.split('|', 3) + ['', '', '', ''])[:4]
+        if ref in pr_branches or ref == 'main':
+            continue
+        laptop.append({'branch': ref, 'date': date, 'isOnGitHub': bool(upstream), 'subject': subject})
+    result['laptopOnly'] = laptop[:12]
+
+    # The last few merges into main, newest first, for the branch drawing.
+    merges = []
+    for row in lines(['git', 'log', base, '--merges', '--first-parent', '-16', '--format=%cI|%s'], project):
+        date, subject = (row.split('|', 1) + [''])[:2]
+        number = re.search(r'#(\d+)', subject)
+        source = re.search(r'from [^/\s]+/(\S+)', subject)
+        merges.append({'date': date, 'pr': int(number.group(1)) if number else None,
+                       'branch': source.group(1) if source else subject[:40]})
+    # No merges: the work was saved straight onto main, so the saved versions themselves are the history.
+    if not merges:
+        for row in lines(['git', 'log', base, '--first-parent', '-16', '--format=%cI|%s'], project):
+            date, subject = (row.split('|', 1) + [''])[:2]
+            merges.append({'date': date, 'pr': None, 'branch': subject[:80], 'isCommit': True})
+    result['recentMerges'] = merges
+
+    # Where each open branch left main: how many of those merges happened after it.
+    def merges_since(ref):
+        code, fork = run(['git', 'merge-base', base, ref], project)
+        if code != 0 or not fork:
+            return len(merges)
+        _, base_date = run(['git', 'log', '-1', '--format=%cI', fork], project)
+        return sum(1 for merge in merges if merge['date'] > base_date)
+
+    for pr in prs:
+        pr['mergesSince'] = merges_since('origin/' + pr['branch'])
+    for item in result['laptopOnly']:
+        item['mergesSince'] = merges_since(item['branch'])
+    for merge in merges:
+        merge['date'] = merge['date'][:10]
+
+    # What can be tidied.
+    local_merged = [b.strip() for b in lines(['git', 'branch', '--merged', base], project)
+                    if not b.startswith('*') and not b.startswith('+') and b.strip() != 'main']
+    remote_merged = [b.strip() for b in lines(['git', 'branch', '-r', '--merged', base], project)
+                     if 'HEAD' not in b and b.strip() != 'origin/main']
+    worktrees = [w for w in lines(['git', 'worktree', 'list', '--porcelain'], project) if w.startswith('worktree ')]
+    result['cleanup'] = {'laptopBranches': len(local_merged), 'githubBranches': len(remote_merged),
+                         'worktrees': max(0, len(worktrees) - 1)}
+
+    # Does the site use an AI model? Decides whether the AI tester is sent.
+    result['ai'] = find_ai(project)
+
+    # Where the project is on the course path: each step is a fact read from the folder.
+    def has(*names):
+        return any(os.path.exists(os.path.join(project, n)) for n in names)
+
+    colours = 0
+    styled = 0
+    for root in ('src', 'app', 'components'):
+        base = os.path.join(project, root)
+        for folder, _, files in os.walk(base):
+            for file in files:
+                if not file.endswith(('.tsx', '.ts', '.jsx', '.css')) or file == 'globals.css':
+                    continue
+                try:
+                    text = open(os.path.join(folder, file), encoding='utf-8', errors='ignore').read()
+                except OSError:
+                    continue
+                styled += 1
+                colours += len(re.findall(r'#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b(?![0-9a-fA-F])|rgba?\(', text))
+    result['hardCodedColours'] = colours
+    result['hasStyles'] = styled > 0
+
+    code, raw = issue_code, issue_raw
+    issues = json.loads(raw or '[]') if code == 0 else []
+    closed = sum(1 for issue in issues if issue.get('state') == 'CLOSED')
+    result['issues'] = {'total': len(issues), 'closed': closed}
+
+    steps = [
+        {'name': 'Plan', 'isDone': has('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md')},
+        {'name': 'Skeleton', 'isDone': has('package.json') and has('components.json', 'src/components/ui', 'components/ui')},
+        {'name': 'Rules', 'isDone': has('CLAUDE.md') and has('.github/workflows')},
+        {'name': 'Look', 'isDone': has('src/app/globals.css', 'app/globals.css') and colours <= 10},
+        {'name': 'Build', 'isDone': len(issues) > 0 and closed == len(issues)},
+        {'name': 'Go live', 'isDone': has('.vercel') and bool(sha)},
+    ]
+    # The steps are one path: a step counts as done only when every step before it is done.
+    # (What is live is shown on its own, so "Go live" here means this round of work.)
+    reached = True
+    for step in steps:
+        reached = reached and step['isDone']
+        step['isDone'] = reached
+    # The path is for websites. A project with code of another kind (a script, a menu bar tool) has no such steps.
+    other_code = ('.py', '.js', '.mjs', '.swift', '.html', '.sh', '.ts', '.tsx', '.go', '.rs')
+    is_other = not is_site and any(f.endswith(other_code) for f in lines(['git', 'ls-files'], project))
+    result['steps'] = [] if is_other else steps
+
+    # What the consultant can draw on: her techniques library.
+    library = os.path.expanduser('~/dev/vibe-team/library/techniques.md')
+    try:
+        text = open(library, encoding='utf-8').read()
+    except OSError:
+        text = ''
+    result['library'] = {
+        'total': len(re.findall(r'^## ', text, flags=re.M)),
+        'drafts': len(re.findall(r'^- (状态：草稿|Status: draft)', text, flags=re.M)),
+    }
+
+    result['scannedAt'] = datetime.now(timezone.utc).isoformat(timespec='seconds')
+    print(json.dumps(result))
+
+
+if __name__ == '__main__':
+    main()

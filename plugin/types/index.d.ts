@@ -1,0 +1,198 @@
+export type PullRequest = {
+  number: number
+  title: string
+  branch: string
+  /** The id of its newest commit. Absent in a scan kept from before this field. */
+  head?: string
+  isDraft: boolean
+  updated: string
+  hasConflict: boolean
+  checks: 'passed' | 'failed' | 'running' | 'none'
+  preview: string | null
+  url: string
+  fileCount: number
+  mergesSince: number
+}
+
+export type LaptopBranch = {
+  branch: string
+  date: string
+  isOnGitHub: boolean
+  subject: string
+  mergesSince: number
+}
+
+export type Scan = {
+  project: string
+  path: string
+  ok: boolean
+  problems: string[]
+  live: { sha: string; date: string; subject: string; pr: number | null }
+  laptopMain: { ahead: number; behind: number }
+  current: { branch: string; uncommitted: number }
+  prs: PullRequest[]
+  collisions: { a: number; b: number; files: string[]; count: number }[]
+  laptopOnly: LaptopBranch[]
+  /** The last merges into main; for a project with no merges, its last saved versions (isCommit, branch is the message). */
+  recentMerges: { date: string; pr: number | null; branch: string; isCommit?: boolean }[]
+  /** Where main is: a live website, GitHub only, or only this laptop. Absent in a scan kept from before this field. */
+  where?: 'live' | 'github' | 'laptop'
+  /** How many versions main holds. */
+  versions?: number
+  /** Whether there were style files to count colours in. */
+  hasStyles?: boolean
+  cleanup: { laptopBranches: number; githubBranches: number; worktrees: number }
+  hardCodedColours: number
+  issues: { total: number; closed: number }
+  steps: { name: string; isDone: boolean }[]
+  library: { total: number; drafts: number }
+  /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
+  ai?: { has: boolean; evidence: string[] }
+  scannedAt: string
+}
+
+export type Role = 'coordinator' | 'consultant' | 'checker'
+
+/** One message in the panel: a report, a decision for Rachel, or a note to notice. */
+export type Post = {
+  id: string
+  role: Role
+  kind: 'report' | 'decision' | 'note'
+  text: string
+  /** For a decision: the choices she can pick. */
+  options: string[]
+  /** For a decision: the consultant's recommendation, as one short headline. */
+  advice: string
+  /** One plain sentence under the headline: what is going on. */
+  context?: string
+  /** Why the consultant recommends it, one sentence. */
+  reason?: string
+  /** Where the advice comes from, e.g. "Your library · Design tokens". */
+  source?: string
+  /** Engineering details (numbers, file names), shown only when she opens them. */
+  detail?: string
+  /** True when a rule made it from the project's state, false when a session posted it. */
+  isFromRules: boolean
+  /** What Rachel answered for this post: the option's label or "Do it" pressed on the web page, or the choice she gave in the chat. Absent while it is open. */
+  answered?: string
+  /** The plain explanation shown under it on the web page, written when she pressed Explain. */
+  explanation?: string
+  /** True while that explanation is being written. */
+  explainPending?: boolean
+}
+
+/** One persona's run in a test. */
+export type TestTester = {
+  id: string
+  name: string
+  persona: string
+  method: string
+  status: 'waiting' | 'running' | 'done'
+  found: number
+}
+
+/** One problem the testers met, merged across testers. */
+export type TestFailure = {
+  id: string
+  title: string
+  /** How many times it was seen. */
+  seen: number
+  /** The names of the testers who met it. */
+  testers: string[]
+  example: string
+  where: string
+  severity: 'high' | 'medium' | 'low'
+  status: 'found' | 'fixing' | 'fixed' | 'needs-you'
+  fix: string
+}
+
+/** One exchange with the site's AI: what a tester typed and what came back. */
+export type TestTrace = {
+  id: string
+  tester: string
+  input: string
+  output: string
+  verdict: 'ok' | 'bad'
+  note: string
+}
+
+/** The latest test report. The Coordinator sends all of it but ranAt, which the mod adds. */
+export type Tests = {
+  target: string
+  testers: TestTester[]
+  failures: TestFailure[]
+  traces: TestTrace[]
+  /** ISO time the report was last written. */
+  ranAt: string
+}
+
+/** What the Checker said about one pull request, and which commit it had looked at. */
+export type Verdict = {
+  result: 'safe' | 'fix-first' | 'could-not-check'
+  /** The pull request's newest commit when the verdict was given; '' when it could not be read. */
+  head: string
+}
+
+/** A helper the session started, with the exact prompt it was given. */
+export type Helper = {
+  id: string
+  name: string
+  type: string
+  prompt: string
+  isDone: boolean
+}
+
+export type PlanStep = { text: string; status: 'pending' | 'in_progress' | 'completed' }
+
+export type PanelState = {
+  status: 'idle' | 'loading' | 'ready' | 'failed'
+  scan: Scan | null
+  note: string
+  posts: Post[]
+  helpers: Helper[]
+  dismissed: string[]
+  openHelper: string
+  /** Answers to rule posts, by post id: rule posts are rebuilt on every scan, so their answer is kept here. */
+  answered?: Record<string, string>
+  /** Explanations of rule posts, by post id, kept for the same reason. */
+  explained?: Record<string, string>
+  /** Ids of rule posts whose explanation is being written. */
+  explaining?: string[]
+  /** The latest test report, replaced whole by the test_report tool. */
+  tests?: Tests
+  /** The Checker's latest verdict on each open pull request, by its number. */
+  verdicts?: Record<string, Verdict>
+  /** The Coordinator's own task list, copied as it works. It belongs to the session, not to a project. */
+  plan?: PlanStep[]
+  /** Folder names directly inside ~/dev that are git projects, most recently worked on first: what she can switch to. */
+  projects?: string[]
+}
+
+/**
+ * What the panel remembers about one project, kept in $.store under "bundle:<folder name>" while another
+ * project is watched. Rule posts are not in it: they come from that project's next scan.
+ */
+export type ProjectMemory = {
+  posts: Post[]
+  dismissed: string[]
+  answered: Record<string, string>
+  explained: Record<string, string>
+  verdicts: Record<string, Verdict>
+  tests: Tests | null
+}
+
+/** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
+export type Click = {
+  at?: number
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'watch'
+  postId?: string | null
+  choice?: number | null
+  /** For kind "watch": the folder name inside ~/dev to switch the panel to. */
+  project?: string
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'vibe-team': { panel: Shaped<PanelState> }
+  }
+}

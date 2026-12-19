@@ -1,0 +1,6 @@
+{
+  "name": "vibe-team",
+  "version": "0.1.0",
+  "description": "A panel beside the chat that shows where a vibe-coding project stands: what is live, what waits for you, and its branches.",
+  "types": "./types/index.d.ts"
+}
