@@ -1,6 +1,6 @@
-# 建议记录
+# Advice record
 
-顾问每条被处理的建议记一行。"帮上忙了吗"之后回头填。没人采纳的技巧就该从技巧库里删。
+One row for each piece of the consultant's advice Rachel acted on. Fill in "Did it help?" later. A technique nobody follows should leave the library.
 
-| 日期 | 建议 | 你的决定 | 帮上忙了吗 |
+| Date | Advice | Your decision | Did it help? |
 | --- | --- | --- | --- |

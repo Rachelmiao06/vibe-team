@@ -1,114 +1,114 @@
-# 技巧库
+# Techniques library
 
-顾问只从这里和 vibe-coach 的课程笔记（`~/.claude/skills/vibe-coach/references/course-path.md`）给建议。
-每条一个技巧。状态是「草稿」的还没经过 Rachel 点头，顾问引用时要说明是草稿。
-新技巧：Rachel 说"记住这个"，顾问在最下面加一条草稿，她点头后把状态改成「已批准」。
+The consultant gives advice only from this file and the vibe-coach course notes (`~/.claude/skills/vibe-coach/references/course-path.md`).
+One technique per entry. An entry with status "draft" has not had Rachel's yes; the consultant says so when it cites one.
+New technique: Rachel says "remember this", the consultant adds a draft at the bottom, and its status changes to "approved" on her yes.
 
-格式：名字 / 状态 / 什么时候用 / 怎么用 / 为什么 / 来源。
+Format: name / status / when to use / how / why / source.
 
 ---
 
-## 先写完成的标准（acceptance criteria）
-- 状态：已批准（2026-12-19）
-- 什么时候用：开始任何一个新功能或页面之前。
-- 怎么用：用 3 到 5 句话写下"做成什么样算完成"，每句都能被检查。写进这个功能的 issue 里。
-- 为什么：没有标准，Checker 没东西可对照，做完了也说不清对不对。
-- 来源：Rachel 学到的 framework，2026-12-19 提到。
+## Write the acceptance criteria first
+- Status: approved (2026-12-19)
+- When to use: before starting any new feature or page.
+- How: write 3 to 5 sentences on what "done" looks like, each one checkable. Put them in the feature's issue.
+- Why: without criteria the Checker has nothing to compare against, and nobody can say whether finished work is right.
+- Source: a framework Rachel learned, mentioned 2026-12-19.
 
-## 骨架先做，功能再并行
-- 状态：已批准（2026-12-19）
-- 什么时候用：想让几个助手同时开工的时候。
-- 怎么用：第一轮只做骨架（共用的布局、每个页面一个空文件）。骨架合并以后，每个功能一个文件夹、一个分支、一个 PR，才能同时做。找素材、找声音这类不碰代码的事随时可以做。
-- 为什么：同时改同一批文件，就是代码冲突的来源。
-- 来源：vibe-project 的规则，和 2026-12-19 定下的"分轮次"。
+## Skeleton first, features in parallel after
+- Status: approved (2026-12-19)
+- When to use: when you want several helpers working at once.
+- How: round one builds only the skeleton (the shared layout, one empty file per page). Once it is merged, each feature gets one folder, one branch and one pull request, and those can run together. Work that touches no code, like finding assets or sounds, can happen any time.
+- Why: editing the same files at the same time is where code conflicts come from.
+- Source: the vibe-project rules, and the "rounds" agreed on 2026-12-19.
 
-## 一开始就连 Vercel
-- 状态：已批准（2026-12-19）
-- 什么时候用：项目骨架建好的当天。
-- 怎么用：把仓库连到 Vercel，确认 main 一合并就上线、每个 PR 都有预览链接。
-- 为什么：拖到最后才连，前面所有 PR 都没有预览可看，问题也堆到最后才暴露。
-- 来源：vibe-coach 课程；Rachel 说她常常到最后才发现没连。
+## Connect Vercel on day one
+- Status: approved (2026-12-19)
+- When to use: the day the project skeleton exists.
+- How: connect the repository to Vercel; confirm that a merge to main goes live and every pull request gets a preview link.
+- Why: connect it late and none of the earlier pull requests has a preview to look at, so problems pile up until the end.
+- Source: the vibe-coach course; Rachel said she often finds out at the end that it was never connected.
 
-## 写死的颜色多了就设 design token
-- 状态：已批准（2026-12-19）
-- 什么时候用：样子基本定了，或者代码里写死的颜色超过 10 处。
-- 怎么用：把颜色、字体、圆角、阴影按"用途"起名（比如 `--status-done`），集中放在一个文件里，页面只用名字。
-- 为什么：以后改一个颜色只改一处，不同助手做出来的页面也不会各有各的灰。
-- 来源：vibe-coach 课程第 5 阶段；Rachel 问过"我是不是该有 design token 了"。
+## Set design tokens once colours are typed by hand in many places
+- Status: approved (2026-12-19)
+- When to use: when the look is mostly settled, or the code has more than 10 hand-typed colours.
+- How: name colours, fonts, corner radii and shadows by their job (for example `--status-done`), keep them in one file, and let pages use only the names.
+- Why: changing a colour later is one edit, and pages built by different helpers do not each end up with their own grey.
+- Source: vibe-coach course, phase 5; Rachel asked "should I have design tokens by now?"
 
-## 拿一个喜欢的例子，反推出它的做法
-- 状态：已批准（2026-12-19）
-- 什么时候用：看到一个喜欢的效果，但说不清它好在哪。
-- 怎么用：把例子给助手，让它拆成：用了什么库、结构是什么、哪几个数值决定了观感。再把这些变成自己项目里的 token 或一条新技巧。
-- 为什么：说"做得像这个"不够准，拆出来的做法才能被重复使用。
-- 来源：Rachel 的习惯做法，2026-12-19 描述。
+## Take an example you like and work backwards to how it was made
+- Status: approved (2026-12-19)
+- When to use: when you see an effect you like and cannot say what makes it good.
+- How: give the example to a helper and have it break it down: which library, what structure, which few values decide the feel. Turn those into tokens in your project, or into a new technique here.
+- Why: "make it like this" is not precise enough; the method you extract can be reused.
+- Source: Rachel's own habit, described 2026-12-19.
 
-## 点名要用的库
-- 状态：已批准（2026-12-19）
-- 什么时候用：要做动画、3D、图表这类别人已经做得很好的东西。
-- 怎么用：在 prompt 里直接写库的名字（比如滚动动画用 GSAP，3D 或省资源的画面用 WebGL / three.js），不要让助手从零手写。
-- 为什么：成熟的库更稳、更省事；不点名，助手常常自己写一个差的。
-- 来源：vibe-coach 课程的 "name the library"；Rachel 提到 WebGL 的例子。
+## Name the library
+- Status: approved (2026-12-19)
+- When to use: for animation, 3D, charts and other things others have already built well.
+- How: write the library's name in the prompt (GSAP for scroll animation, WebGL / three.js for 3D or lighter-weight visuals). Do not let the helper hand-write it from nothing.
+- Why: a mature library is steadier and less work; unnamed, the helper often writes a worse one itself.
+- Source: "name the library" in the vibe-coach course; Rachel's WebGL example.
 
-## 先让功能到位，再做样子；每个画面要有理由
-- 状态：已批准（2026-12-19）
-- 什么时候用：想加一个新画面、新图或新动画的时候。
-- 怎么用：先回答两句：它回答我的哪个问题？看完我下一步做什么？答不出来就不做。画面只显示真实数据。
-- 为什么：Rachel 之前两个面板项目没成，原因就是功能没到位、画面没有理由。
-- 来源：2026-12-19 的教训。
+## Function before looks, and every view needs a reason
+- Status: approved (2026-12-19)
+- When to use: when you want to add a new view, picture or animation.
+- How: answer two questions first. Which question of mine does it answer? What do I do after seeing it? No answer, no view. Views show only real data.
+- Why: Rachel's two earlier panel projects failed because the function was not there and the views had no reason.
+- Source: the lesson of 2026-12-19.
 
-## 动手前先复述
-- 状态：已批准（2026-12-19）
-- 什么时候用：Rachel 描述了一个想法，尤其是比较长或比较新的。
-- 怎么用：助手先用自己的话复述要做什么、不做什么，她说对了再开始。
-- 为什么：误解越早发现越便宜，不用再去找别的工具帮忙翻译。
-- 来源：五个问题里的第 5 条（互相听不懂）。
+## Restate before starting
+- Status: approved (2026-12-19)
+- When to use: when Rachel describes an idea, especially a long or new one.
+- How: the helper first says in its own words what it will do and what it will not; it starts once she says that is right.
+- Why: a misunderstanding found early is cheap, and she does not need another tool to translate.
+- Source: problem 5 of the five problems (each side not understanding the other).
 
-## 先看样子，再搭页面
-- 状态：已批准（2026-12-19）
-- 什么时候用：要做任何她会在意好不好看的东西。
-- 怎么用：先收集参考图，做两三个方向给她挑，定了再写完整的页面。
-- 为什么：跳过这一步直接搭，做出来的东西会"跟我想象的完全不一样"。
-- 来源：vibe-coach 课程第 3 阶段；2026-12-19 面板第一版的教训。
+## See the look before building the page
+- Status: approved (2026-12-19)
+- When to use: for anything where she will care how it looks.
+- How: collect reference pictures, make two or three directions for her to pick from, and write the full page only after she picks.
+- Why: skip this and what gets built is "nothing like what I imagined".
+- Source: vibe-coach course, phase 3; the lesson of the panel's first version on 2026-12-19.
 
-## 先把计划写下来
-- 状态：已批准（2026-12-19）
-- 什么时候用：比小修小补大的任何事，动手之前。
-- 怎么用：对助手说"先别写代码。先问我问题，然后把计划写进一个文件。"她说可以再开始。
-- 为什么：写下来的计划，每个助手都能照着做；只在对话里说过的，换一个助手就没了。
-- 来源：Bun 大改写的案例（Rachel 2026-12-19 贴来的六条规则，第 1 条）。和"动手前先复述"的区别：复述是一两句话，这条是一份文件。
+## Write the plan down first
+- Status: approved (2026-12-19)
+- When to use: before anything bigger than a small fix.
+- How: say to the helper: "Don't code yet. Ask me questions, then write the plan to a file." It starts on her OK.
+- Why: a written plan can be followed by every helper; one that only lived in a chat is gone with the next helper.
+- Source: the Bun rewrite case (six rules Rachel pasted on 2026-12-19, rule 1). Different from "Restate before starting": that is a sentence or two, this is a file.
 
-## 先做一小块试试
-- 状态：已批准（2026-12-19）
-- 什么时候用：要做一批相似的东西（好几个页面、好多文件）之前。
-- 怎么用：对助手说"先做一个页面。停下来给我看。"这一块对了，再铺开。
-- 为什么：方向错了，只错一小块，不用整批返工。
-- 来源：同上，第 2 条（他们先试 3 个文件，再做全部 1,448 个）。
+## Try a small piece first
+- Status: approved (2026-12-19)
+- When to use: before making a batch of similar things (several pages, many files).
+- How: say to the helper: "Build one page first. Stop and show me." Expand once that piece is right.
+- Why: if the direction is wrong, only one small piece is wrong, not the whole batch.
+- Source: same case, rule 2 (they tried 3 files before doing all 1,448).
 
-## 让一个新的助手来审
-- 状态：已批准（2026-12-19）
-- 什么时候用：任何一块工作说"做完了"之前。这也是 Checker 的固定做法。
-- 怎么用：开一个没看过过程的新助手，只给它看改动，让它假设改动是错的，专门找会坏的地方。
-- 为什么：做的人自己审，容易觉得没问题；新的眼睛才看得出"看起来做完其实没做完"。
-- 来源：同上，第 3 条。
+## Have a fresh helper review it
+- Status: approved (2026-12-19)
+- When to use: before any piece of work is called done. This is also the Checker's standing method.
+- How: start a new helper that has not seen the work being done, show it only the changes, and tell it to assume they are wrong and look for ways they break.
+- Why: the one who built it tends to see no problem; fresh eyes catch work that looks finished but is not.
+- Source: same case, rule 3.
 
-## 让助手各干各的地方
-- 状态：已批准（2026-12-19）
-- 什么时候用：同时有两个以上助手在改代码。
-- 怎么用：每个助手一个自己的分支和自己的工作文件夹（worktree），不共用一个文件夹。
-- 为什么：共用文件夹时，一个助手的 git 操作会打乱另一个的工作。
-- 来源：同上，第 4 条。和"骨架先做，功能再并行"配合用：那条管先后顺序，这条管各自的地方。
+## Keep helpers apart
+- Status: approved (2026-12-19)
+- When to use: when two or more helpers are changing code at the same time.
+- How: each helper gets its own branch and its own working folder (worktree); they do not share one folder.
+- Why: in a shared folder, one helper's git commands disrupt another's work.
+- Source: same case, rule 4. Use with "Skeleton first, features in parallel after": that one sets the order, this one sets the place.
 
-## 不许假修
-- 状态：已批准（2026-12-19）
-- 什么时候用：一直。这是给 Builder 的规矩，也是 Checker 每次要查的一项。
-- 怎么用：对助手说"修原因。不要把函数掏空、跳过测试或把报错藏起来。"做完要说清楚测试真的跑了没有、哪些没测。
-- 为什么：为了让检查通过而掏空功能，结果是检查全绿但东西是坏的。
-- 来源：同上，第 5 条。
+## No fake fixes
+- Status: approved (2026-12-19)
+- When to use: always. A rule for builders, and something the Checker looks for every time.
+- How: say to the helper: "Fix the cause. Don't stub a function, skip a test or hide the error." When done, it says whether the tests really ran and what was not tested.
+- Why: emptying out a function so the checks pass gives all-green checks on something that is broken.
+- Source: same case, rule 5.
 
-## 同样的错出现两次，就改规矩
-- 状态：已批准（2026-12-19）
-- 什么时候用：同一个错误第二次出现。
-- 怎么用：对助手说"加一条规则，让这件事不再发生。"规则写进项目的 CLAUDE.md，或者作为新技巧进这个库。
-- 为什么：只手动修这一次，下一个助手还会再犯。
-- 来源：同上，第 6 条。
+## When the same mistake happens twice, change the rules
+- Status: approved (2026-12-19)
+- When to use: the second time the same mistake appears.
+- How: say to the helper: "Add a rule so this doesn't happen again." The rule goes in the project's CLAUDE.md, or into this library as a new technique.
+- Why: fix it by hand once more and the next helper makes it again.
+- Source: same case, rule 6.
