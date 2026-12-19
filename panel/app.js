@@ -143,67 +143,103 @@ function team(helpers, checks) {
     </section>`
 }
 
-// The branch drawing: main along the bottom with what was merged, open work rising from it.
-function graph(scan) {
-  const items = [
-    ...scan.prs.filter(pr => !pr.isDraft).map(pr => ({ label: headline(pr.title), kind: 'open', state: pr.hasConflict ? 'Conflict' : 'Ready', isBad: pr.hasConflict })),
-    ...scan.prs.filter(pr => pr.isDraft).map(pr => ({ label: headline(pr.title), kind: 'draft', state: 'Draft' })),
-    ...scan.laptopOnly.map(item => ({ label: shortBranch(item.branch), kind: 'local', state: item.isOnGitHub ? 'No PR yet' : 'Laptop only' })),
+// The Project page: main along the bottom, merged work as small arches on it, open work rising and running on.
+let picked = null
+
+function branchItems(scan, focusPr) {
+  const clash = number => scan.collisions.filter(hit => hit.a === number || hit.b === number).map(hit => (hit.a === number ? hit.b : hit.a))
+  const titleOf = number => { const pr = scan.prs.find(one => one.number === number); return pr ? headline(pr.title) : null }
+  return [
+    ...scan.prs.map(pr => ({
+      id: `pr-${pr.number}`, name: headline(pr.title), summary: pr.title, isFocus: pr.number === focusPr,
+      kind: pr.isDraft ? 'draft' : 'open', isBad: pr.hasConflict, state: pr.hasConflict ? 'conflict' : pr.isDraft ? 'draft' : 'ready',
+      behind: pr.mergesSince, preview: pr.preview,
+      facts: [`${pr.fileCount} files changed`, `checks ${pr.checks}`, `last updated ${day(pr.updated)}`],
+      shares: [...new Set(clash(pr.number).map(titleOf).filter(Boolean))], tech: `#${pr.number} · ${pr.branch}`,
+    })),
+    ...scan.laptopOnly.map(item => ({
+      id: `local-${item.branch}`, name: shortBranch(item.branch), summary: item.subject, kind: 'local', isBad: false,
+      state: item.isOnGitHub ? 'no PR yet' : 'laptop only', behind: item.mergesSince, preview: '',
+      facts: [item.isOnGitHub ? 'On GitHub, not proposed yet' : 'Only on your laptop', `last changed ${day(item.date)}`], shares: [], tech: item.branch,
+    })),
   ].slice(0, 6)
-  const main = 84 + 36 * items.length
-  const height = main + 92
-  const merges = [...scan.recentMerges].slice(0, 4).reverse()
-  let out = `<path class="ln main" d="M8 ${main} H392"/>`
-  merges.forEach((merge, index) => {
-    const x = 378 - 50 * (merges.length - index)
-    out += `<path class="ln merged" pathLength="1" style="animation-delay:${0.1 * (index + 1)}s" d="M${x} ${main} C${x + 12} ${main} ${x + 12} ${main - 30} ${x + 24} ${main - 30} H${x + 26} C${x + 38} ${main - 30} ${x + 38} ${main} ${x + 50} ${main}"/>`
-    out += `<text class="lbl num" x="${x + 25}" y="${main - 41}">#${esc(merge.pr)}</text>`
-  })
-  items.forEach((item, index) => {
-    const y = main - 78 - 36 * index
-    const start = 104 - 16 * index
-    const tone = item.isBad ? 'conflict' : item.kind
-    out += `<path class="ln ${item.kind}" pathLength="1" style="animation-delay:${0.5 + 0.1 * index}s" d="M${start} ${main} C${start + 26 + 4 * index} ${main} ${start + 24 + 4 * index} ${y} ${start + 50 + 8 * index} ${y} H410"/>`
-    out += `<circle class="pt ${tone}" cx="410" cy="${y}" r="${item.kind === 'draft' ? 5.5 : 6.5}"/>`
-    out += `<text class="lbl" x="166" y="${y - 12}">${esc(clip(item.label, 22))}</text><text class="lbl state ${item.isBad ? 'conflict' : ''}" x="398" y="${y - 12}">${esc(item.state)}</text>`
-  })
-  const liveMerge = scan.recentMerges.find(merge => String(merge.pr) === String(scan.live.pr))
-  const liveText = `${scan.live.pr ? `#${scan.live.pr} ` : ''}${liveMerge ? clip(shortBranch(liveMerge.branch), 18) + ' ' : ''}is live`
-  const width = [...liveText].reduce((sum, char) => sum + (char.charCodeAt(0) > 0x2e7f ? 13.5 : 7.2), 0)
-  const left = Math.min(411 - width - 18, 360)
-  out += `
-    <circle class="halo" cx="392" cy="${main}" r="17" style="transform-origin:392px ${main}px"/>
-    <circle class="core" cx="392" cy="${main}" r="7"/>
-    <text class="lbl time" x="392" y="${main + 33}">${esc(day(scan.live.date))}</text>
-    <g class="live-pill">
-      <path d="M${left} ${main + 48} H384 L392 ${main + 40} L400 ${main + 48} H411 a17 17 0 0 1 0 34 H${left} a17 17 0 0 1 0 -34 Z"/>
-      <circle cx="${left + 5}" cy="${main + 65}" r="4.5"/>
-      <text x="${left + 18}" y="${main + 69.5}">${esc(liveText)}</text>
-    </g>`
-  return `
-    <svg class="graph" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 ${height}" role="img" aria-label="${esc(scan.project)} branches">
-      <defs><linearGradient id="main-fade" gradientUnits="userSpaceOnUse" x1="8" y1="0" x2="70" y2="0">
-        <stop offset="0" style="stop-color:var(--main-line);stop-opacity:0"/><stop offset="1" style="stop-color:var(--main-line);stop-opacity:1"/>
-      </linearGradient></defs>
-      ${out}
-    </svg>`
 }
 
-function project(scan, copy) {
-  const previews = scan.prs.filter(pr => pr.preview)
+function graph(scan, items) {
+  const count = items.length
+  const main = 84 + 40 * count
+  const height = main + 78
+  const liveX = 520
+  const end = 780
+  const merges = [...scan.recentMerges].slice(0, 5).reverse()
+  const at = index => (merges.length > 1 ? 96 + (index * (liveX - 96)) / (merges.length - 1) : liveX)
+  let out = `<path class="main" d="M24 ${main} H${liveX}"/><path class="main future" d="M${liveX} ${main} H${end + 60}"/><text class="t name" x="${end + 72}" y="${main + 4}">main</text>`
+  merges.forEach((merge, index) => {
+    const x = at(index)
+    const isLive = String(merge.pr) === String(scan.live.pr)
+    out += `<path class="arch" d="M${x - 46} ${main} V${main - 20} Q${x - 46} ${main - 30} ${x - 36} ${main - 30} H${x - 10} Q${x} ${main - 30} ${x} ${main - 20} V${main}"/>`
+    out += isLive
+      ? `<circle class="halo" cx="${x}" cy="${main}" r="11"/><circle class="core" cx="${x}" cy="${main}" r="4.5"/>`
+      : `<rect class="node" x="${x - 3.5}" y="${main - 3.5}" width="7" height="7" rx="1.5"/>`
+    out += `<text class="t mid ${isLive ? 'live' : 'name'}" x="${x}" y="${main + 24}">${isLive ? 'Live' : `#${esc(merge.pr)}`}</text>`
+    out += `<text class="t mid faint" x="${x}" y="${main + 39}">${esc(clip(shortBranch(merge.branch), 16))}</text><text class="t mid faint" x="${x}" y="${main + 53}">${esc(day(merge.date))}</text>`
+  })
+  items.forEach((item, index) => {
+    const y = main - 62 - 40 * index
+    const start = 150 + 20 * (count - 1 - index)
+    const tone = item.isFocus ? 'focus' : item.kind
+    const rise = `M${start} ${main} V${y + 12} Q${start} ${y} ${start + 12} ${y} H${liveX + 40}`
+    out += `
+      <g class="br ${tone}" data-branch="${esc(item.id)}" style="animation-delay:${0.12 * index}s">
+        <path class="hit" d="${rise} H${end + 260}"/>
+        <path class="l" d="${rise}"/><path class="l dash" d="M${liveX + 40} ${y} H${end}"/>
+        <circle class="${item.isBad ? 'dot bad' : 'dot'}" cx="${end}" cy="${y}" r="4.5"/>
+        <text class="t name" x="${end + 14}" y="${y + 4}">${esc(clip(item.name, 26))}<tspan class="${item.isBad ? 'bad' : 'soft'}"> · ${esc(item.state)}</tspan></text>
+      </g>`
+  })
+  return `<svg class="graph" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 ${height}" role="img" aria-label="${esc(scan.project)} branches">${out}</svg>`
+}
+
+function branchCard(item) {
+  return `
+    <div class="bcard" data-for="${esc(item.id)}">
+      <div class="bhead"><b>${esc(item.name)}</b><span class="state ${item.isBad ? 'bad' : 'done'}">${esc(item.state)}</span>
+        ${item.preview ? `<a href="${esc(item.preview)}" target="_blank" rel="noopener">Open preview ↗</a>` : ''}</div>
+      <div class="bsum">${esc(item.summary)}</div>
+      <div class="soft">${item.facts.map(esc).join(' · ')}${item.behind ? ` · ${item.behind} merges behind main` : ''}</div>
+      ${item.shares.length ? `<div class="soft warn">Touches the same files as ${item.shares.map(name => `"${esc(name)}"`).join(' and ')}.</div>` : ''}
+      <div class="meta">${esc(item.tech)}</div>
+    </div>`
+}
+
+function project(scan, copy, focusPr) {
+  const items = branchItems(scan, focusPr)
+  const bad = items.filter(item => item.isBad)
   const old = scan.cleanup.laptopBranches + scan.cleanup.githubBranches
+  if (!items.some(item => item.id === picked)) picked = (items.find(item => item.isFocus) ?? items[0])?.id ?? null
+  const errors = bad.length
+    ? `<details class="errs"><summary><i></i>${bad.length} ${bad.length === 1 ? 'conflict' : 'conflicts'}</summary>
+        <div class="pop"><div class="pop-title">Branches that need attention</div>
+          ${bad.map(item => `<button class="pop-row" data-branch="${esc(item.id)}"><span><b>${esc(item.name)}</b><span class="meta">${item.behind} merges behind main</span></span><em>Conflict</em></button>`).join('')}
+        </div></details>`
+    : ''
   const facts = [
-    `<div class="fact"><span class="k">Live</span><span class="v">${scan.live.pr ? `#${esc(scan.live.pr)}, ` : ''}since ${esc(day(scan.live.date))}</span></div>`,
-    previews.length ? `<div class="fact"><span class="k">Previews</span><span class="v">${previews.map(pr => `<a href="${esc(pr.preview)}" target="_blank" rel="noopener">${esc(headline(pr.title))} ↗</a>`).join('')}</span></div>` : '',
     scan.laptopMain.behind > 0 ? `<div class="fact"><span class="k">Laptop</span><span class="v">${scan.laptopMain.behind} steps behind GitHub</span><button class="link go" data-copy="${esc(copy.syncMain)}">Update</button></div>` : '',
     old > 0 ? `<div class="fact"><span class="k">Old branches</span><span class="v">${old} already merged, safe to clean up</span><button class="link go" data-copy="${esc(copy.tidy)}">Clean up</button></div>` : '',
   ]
   return `
-    <section class="git narrow">
-      <h2>${icon('branch')}GitHub · Vercel</h2>
-      ${graph(scan)}
-      <div class="facts">${facts.join('')}</div>
+    <section class="git">
+      <div class="git-head"><h2>${icon('branch')}GitHub · Vercel</h2>${errors}</div>
+      <div class="stage" data-picked="${esc(picked ?? '')}">${graph(scan, items)}</div>
+      <div class="bcards">${items.map(branchCard).join('')}</div>
+      <div class="facts narrow">${facts.join('')}</div>
     </section>`
+}
+
+function pick(id) {
+  picked = id
+  document.querySelectorAll('.br, .bcard').forEach(node => node.classList.toggle('on', (node.dataset.branch ?? node.dataset.for) === id))
+  document.querySelector('.errs')?.removeAttribute('open')
 }
 
 function draw(state) {
@@ -215,13 +251,16 @@ function draw(state) {
     team: state.helpers.filter(helper => !helper.isDone).length,
     project: 0,
   }
+  const lead = posts.find(post => post.kind === 'decision')
+  const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
     now: () => `<div class="grid">${coordinator(posts, state.updatedAt)}${advice(notes, scan.library)}</div>`,
     team: () => team(state.helpers, state.checks),
-    project: () => project(scan, state.copy),
+    project: () => project(scan, state.copy, focusPr),
   }[page()]()
   document.getElementById('app').innerHTML = `${strip(scan, state.stepNote)}${tabs(counts)}${body}`
   remember(posts.map(post => post.id))
+  if (page() === 'project' && picked) pick(picked)
 }
 
 async function refresh() {
@@ -239,6 +278,8 @@ async function refresh() {
 window.addEventListener('hashchange', () => lastState && draw(lastState))
 
 document.addEventListener('click', async event => {
+  const branch = event.target.closest('[data-branch]')
+  if (branch) return pick(branch.dataset.branch)
   const button = event.target.closest('button')
   if (!button) return
   if (button.dataset.log) {

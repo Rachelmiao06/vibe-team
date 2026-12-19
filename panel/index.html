@@ -26,6 +26,7 @@
     --done: #3F9A52;
     --done-soft: #E9F5EC;
     --blocked: #C8473D;
+    --blocked-soft: #FBE9E7;
     --main-line: #B9B9BD;
     --quiet-fill: #EFEFF1;
     /* one colour per role, used on small marks only */
@@ -181,28 +182,39 @@
   .check.ok .icon { color: var(--done); } .check.bad .icon { color: var(--blocked); } .check.run .icon { color: var(--ink-faint); }
 
   /* GitHub and Vercel */
-  .git h2 { display: flex; align-items: center; gap: 10px; }
-  .git svg.graph { display: block; width: 100%; max-width: 560px; margin: 8px 0 20px; height: auto; font-family: var(--font); overflow: visible; }
-  .ln { fill: none; stroke-linecap: round; stroke-width: 3.5; stroke-dasharray: 1; stroke-dashoffset: 1; opacity: 0; animation: draw var(--t-draw) var(--ease) forwards; }
-  .ln.main { stroke: url(#main-fade); stroke-width: 4; stroke-dasharray: none; opacity: 1; animation: none; }
-  .ln.open { stroke: var(--accent); }
-  .ln.draft { stroke: var(--accent); --to: .4; }
-  .ln.local { stroke: var(--main-line); --to: .6; }
-  .ln.merged { stroke: var(--accent); --to: .32; }
-  .pt, .lbl, .live-pill { opacity: 0; animation: fade var(--t-fade) var(--ease) forwards 1.2s; }
-  .pt.open { fill: var(--accent); } .pt.conflict { fill: var(--blocked); } .pt.local { fill: var(--main-line); }
-  .pt.draft { fill: var(--canvas); stroke: var(--accent); stroke-width: 2.5; stroke-opacity: .5; }
-  .halo { fill: var(--halo); animation: breathe var(--t-breathe) ease-in-out infinite; }
-  .core { fill: var(--done); }
-  .lbl { font-size: 13px; fill: var(--ink); font-weight: 500; }
-  .lbl.state { font-size: 12px; fill: var(--ink-soft); font-weight: 400; text-anchor: end; }
-  .lbl.state.conflict { fill: var(--blocked); }
-  .lbl.num { font-size: 11.5px; fill: var(--ink-soft); font-weight: 400; text-anchor: middle; }
-  .lbl.time { font-size: 12.5px; fill: var(--ink-soft); font-weight: 400; text-anchor: middle; }
-  .live-pill { filter: drop-shadow(0 10px 12px var(--shadow-drop)); }
-  .live-pill path { fill: var(--white); stroke: var(--line); stroke-width: .75; }
-  .live-pill circle { fill: var(--done); }
-  .live-pill text { font-size: 13.5px; fill: var(--ink); }
+  .git-head { display: flex; align-items: center; justify-content: space-between; position: relative; }
+  .git h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
+  .errs summary { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; line-height: 18px; color: var(--blocked); background: var(--blocked-soft);
+                  border-radius: var(--radius-full); padding: 5px 14px 5px 12px; font-weight: 500; }
+  .errs summary i { width: 7px; height: 7px; border-radius: 50%; background: var(--blocked); }
+  .pop { position: absolute; right: 0; top: 40px; z-index: 2; width: 340px; background: var(--white); border-radius: var(--radius-box); box-shadow: var(--shadow-float); padding: 8px; }
+  .pop-title { font-size: 13px; font-weight: 600; color: var(--ink); padding: 8px 10px 10px; }
+  .pop-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; text-align: left; background: none; border: 0;
+             border-top: 1px solid var(--line); padding: 10px; }
+  .pop-row b { display: block; font-weight: 500; color: var(--ink); } .pop-row em { font-style: normal; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--blocked); }
+  .stage { margin: 18px 0 6px; }
+  .git svg.graph { display: block; width: 100%; height: auto; font-family: var(--font); overflow: visible; }
+  .graph .main { fill: none; stroke: var(--ink-soft); stroke-width: 1.5; }
+  .graph .main.future { stroke: var(--main-line); stroke-dasharray: 4 5; }
+  .graph .arch { fill: none; stroke: var(--main-line); stroke-width: 1.25; }
+  .graph .node { fill: var(--canvas); stroke: var(--ink-soft); stroke-width: 1.5; }
+  .graph .halo { fill: var(--done); opacity: .16; animation: breathe var(--t-breathe) ease-in-out infinite; } .graph .core { fill: var(--done); }
+  .graph .t { font-size: 12.5px; fill: var(--ink-soft); } .graph .t.name { fill: var(--ink); font-weight: 500; } .graph .t.live { fill: var(--done); font-weight: 600; }
+  .graph .t.mid { text-anchor: middle; } .graph .t.faint { font-size: 11px; fill: var(--ink-faint); }
+  .graph tspan.soft { fill: var(--ink-soft); font-weight: 400; } .graph tspan.bad { fill: var(--blocked); font-weight: 400; }
+  .br { cursor: pointer; opacity: 0; animation: fade var(--t-fade) var(--ease) forwards; transition: opacity .35s var(--ease); --to: .3; }
+  .br.on { opacity: 1 !important; }
+  .br .hit { fill: none; stroke: transparent; stroke-width: 26; }
+  .br .l { fill: none; stroke: var(--ink-soft); stroke-width: 1.5; stroke-linecap: round; } .br .l.dash { stroke-dasharray: 4 5; }
+  .br .dot { fill: var(--ink-soft); } .br .dot.bad { fill: var(--blocked); }
+  .br.focus .l { stroke: var(--accent); stroke-width: 2; } .br.focus .dot:not(.bad) { fill: var(--accent); }
+  .br.draft .l, .br.local .l { stroke: var(--main-line); } .br.draft .dot, .br.local .dot { fill: var(--canvas); stroke: var(--main-line); stroke-width: 1.5; }
+  .bcard { display: none; max-width: 720px; background: linear-gradient(var(--white), #FBFBFC); border-radius: var(--radius-card); box-shadow: var(--shadow-bevel); padding: 20px var(--pad-card); margin: 14px 8px 34px; }
+  .bcard.on { display: block; }
+  .bhead { display: flex; align-items: center; gap: 12px; } .bhead b { font-size: 17px; line-height: 24px; font-weight: 550; color: var(--ink); letter-spacing: -0.02em; }
+  .bhead a { margin-left: auto; color: var(--accent); font-weight: 600; text-decoration: none; font-size: 13px; }
+  .state.bad { background: var(--blocked-soft); color: var(--blocked); }
+  .bsum { margin: var(--gap-title) 0 10px; color: var(--ink-body); } .bcard .warn { margin-top: 4px; color: var(--blocked); } .bcard .meta { margin-top: 12px; }
   .facts { margin-top: 8px; }
   .fact { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; }
   .fact + .fact { border-top: 1px solid var(--line); }
