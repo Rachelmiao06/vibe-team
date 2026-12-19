@@ -147,19 +147,21 @@ function team(helpers, checks) {
 let picked = null
 
 function branchItems(scan, focusPr) {
+  // The scan only looks back over the merges it lists, so a count that reaches the end means "at least".
+  const far = count => (count >= scan.recentMerges.length ? `${count}+` : `${count}`)
   const clash = number => scan.collisions.filter(hit => hit.a === number || hit.b === number).map(hit => (hit.a === number ? hit.b : hit.a))
   const titleOf = number => { const pr = scan.prs.find(one => one.number === number); return pr ? headline(pr.title) : null }
   return [
     ...scan.prs.map(pr => ({
       id: `pr-${pr.number}`, name: headline(pr.title), summary: pr.title, isFocus: pr.number === focusPr,
       kind: pr.isDraft ? 'draft' : 'open', isBad: pr.hasConflict, state: pr.hasConflict ? 'conflict' : pr.isDraft ? 'draft' : 'ready',
-      behind: pr.mergesSince, preview: pr.preview,
+      behind: pr.mergesSince, behindText: far(pr.mergesSince), preview: pr.preview,
       facts: [`${pr.fileCount} files changed`, `checks ${pr.checks}`, `last updated ${day(pr.updated)}`],
       shares: [...new Set(clash(pr.number).map(titleOf).filter(Boolean))], tech: `#${pr.number} · ${pr.branch}`,
     })),
     ...scan.laptopOnly.map(item => ({
       id: `local-${item.branch}`, name: shortBranch(item.branch), summary: item.subject, kind: 'local', isBad: false,
-      state: item.isOnGitHub ? 'no PR yet' : 'laptop only', behind: item.mergesSince, preview: '',
+      state: item.isOnGitHub ? 'no PR yet' : 'laptop only', behind: item.mergesSince, behindText: far(item.mergesSince), preview: '',
       facts: [item.isOnGitHub ? 'On GitHub, not proposed yet' : 'Only on your laptop', `last changed ${day(item.date)}`], shares: [], tech: item.branch,
     })),
   ].slice(0, 6)
@@ -169,15 +171,17 @@ function graph(scan, items) {
   const count = items.length
   const main = 84 + 40 * count
   const height = main + 78
-  const liveX = 520
-  const end = 780
-  const merges = [...scan.recentMerges].slice(0, 5).reverse()
-  const at = index => (merges.length > 1 ? 96 + (index * (liveX - 96)) / (merges.length - 1) : liveX)
-  let out = `<path class="main" d="M24 ${main} H${liveX}"/><path class="main future" d="M${liveX} ${main} H${end + 60}"/><text class="t name" x="${end + 72}" y="${main + 4}">main</text>`
+  const gap = 150
+  const merges = [...scan.recentMerges].slice(0, 16).reverse()
+  const at = index => 110 + gap * index
+  const liveX = at(Math.max(merges.length - 1, 0))
+  const end = liveX + 250
+  const width = end + 300
+  let out = `<path class="main" d="M0 ${main} H${liveX}"/><path class="main future" d="M${liveX} ${main} H${end + 60}"/><text class="t name" x="${end + 72}" y="${main + 4}">main</text>`
   merges.forEach((merge, index) => {
     const x = at(index)
     const isLive = String(merge.pr) === String(scan.live.pr)
-    out += `<path class="arch" d="M${x - 46} ${main} V${main - 20} Q${x - 46} ${main - 30} ${x - 36} ${main - 30} H${x - 10} Q${x} ${main - 30} ${x} ${main - 20} V${main}"/>`
+    out += `<path class="arch draw" pathLength="1" style="animation-delay:${0.04 * index}s" d="M${x - 46} ${main} V${main - 20} Q${x - 46} ${main - 30} ${x - 36} ${main - 30} H${x - 10} Q${x} ${main - 30} ${x} ${main - 20} V${main}"/>`
     out += isLive
       ? `<circle class="halo" cx="${x}" cy="${main}" r="11"/><circle class="core" cx="${x}" cy="${main}" r="4.5"/>`
       : `<rect class="node" x="${x - 3.5}" y="${main - 3.5}" width="7" height="7" rx="1.5"/>`
@@ -186,18 +190,20 @@ function graph(scan, items) {
   })
   items.forEach((item, index) => {
     const y = main - 62 - 40 * index
-    const start = 150 + 20 * (count - 1 - index)
+    // It leaves main just after the last merge it already contains.
+    const from = at(Math.max(merges.length - 1 - (item.behind ?? 0), 0))
+    const start = Math.max(24, Math.min(from + 22, liveX - 30) + 14 * (count - 1 - index) - 14 * count)
     const tone = item.isFocus ? 'focus' : item.kind
     const rise = `M${start} ${main} V${y + 12} Q${start} ${y} ${start + 12} ${y} H${liveX + 40}`
     out += `
-      <g class="br ${tone}" data-branch="${esc(item.id)}" style="animation-delay:${0.12 * index}s">
+      <g class="br ${tone}" data-branch="${esc(item.id)}" style="--wait:${0.3 + 0.12 * index}s">
         <path class="hit" d="${rise} H${end + 260}"/>
-        <path class="l" d="${rise}"/><path class="l dash" d="M${liveX + 40} ${y} H${end}"/>
-        <circle class="${item.isBad ? 'dot bad' : 'dot'}" cx="${end}" cy="${y}" r="4.5"/>
-        <text class="t name" x="${end + 14}" y="${y + 4}">${esc(clip(item.name, 26))}<tspan class="${item.isBad ? 'bad' : 'soft'}"> · ${esc(item.state)}</tspan></text>
+        <path class="l draw" pathLength="1" d="${rise}"/><path class="l dash late" d="M${liveX + 40} ${y} H${end}"/>
+        <circle class="${item.isBad ? 'dot bad' : 'dot'} late" cx="${end}" cy="${y}" r="4.5"/>
+        <text class="t name late" x="${end + 14}" y="${y + 4}">${esc(clip(item.name, 26))}<tspan class="${item.isBad ? 'bad' : 'soft'}"> · ${esc(item.state)}</tspan></text>
       </g>`
   })
-  return `<svg class="graph" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1060 ${height}" role="img" aria-label="${esc(scan.project)} branches">${out}</svg>`
+  return `<svg class="graph" xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${esc(scan.project)} branches">${out}</svg>`
 }
 
 function branchCard(item) {
@@ -206,7 +212,7 @@ function branchCard(item) {
       <div class="bhead"><b>${esc(item.name)}</b><span class="state ${item.isBad ? 'bad' : 'done'}">${esc(item.state)}</span>
         ${item.preview ? `<a href="${esc(item.preview)}" target="_blank" rel="noopener">Open preview ↗</a>` : ''}</div>
       <div class="bsum">${esc(item.summary)}</div>
-      <div class="soft">${item.facts.map(esc).join(' · ')}${item.behind ? ` · ${item.behind} merges behind main` : ''}</div>
+      <div class="soft">${item.facts.map(esc).join(' · ')}${item.behind ? ` · ${item.behindText} merges behind main` : ''}</div>
       ${item.shares.length ? `<div class="soft warn">Touches the same files as ${item.shares.map(name => `"${esc(name)}"`).join(' and ')}.</div>` : ''}
       <div class="meta">${esc(item.tech)}</div>
     </div>`
@@ -220,7 +226,7 @@ function project(scan, copy, focusPr) {
   const errors = bad.length
     ? `<details class="errs"><summary><i></i>${bad.length} ${bad.length === 1 ? 'conflict' : 'conflicts'}</summary>
         <div class="pop"><div class="pop-title">Branches that need attention</div>
-          ${bad.map(item => `<button class="pop-row" data-branch="${esc(item.id)}"><span><b>${esc(item.name)}</b><span class="meta">${item.behind} merges behind main</span></span><em>Conflict</em></button>`).join('')}
+          ${bad.map(item => `<button class="pop-row" data-branch="${esc(item.id)}"><span><b>${esc(item.name)}</b><span class="meta">${item.behindText} merges behind main</span></span><em>Conflict</em></button>`).join('')}
         </div></details>`
     : ''
   const facts = [
@@ -260,7 +266,14 @@ function draw(state) {
   }[page()]()
   document.getElementById('app').innerHTML = `${strip(scan, state.stepNote)}${tabs(counts)}${body}`
   remember(posts.map(post => post.id))
-  if (page() === 'project' && picked) pick(picked)
+  if (page() === 'project') {
+    if (picked) pick(picked)
+    // Start at the newest end; older history is a scroll to the left.
+    const stage = document.querySelector('.stage')
+    stage.scrollLeft = stage.scrollWidth
+    stage.addEventListener('scroll', () => stage.classList.toggle('at-start', stage.scrollLeft < 4), { passive: true })
+    stage.classList.toggle('at-start', stage.scrollLeft < 4)
+  }
 }
 
 async function refresh() {

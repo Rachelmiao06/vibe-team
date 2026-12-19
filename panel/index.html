@@ -192,8 +192,11 @@
   .pop-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; text-align: left; background: none; border: 0;
              border-top: 1px solid var(--line); padding: 10px; }
   .pop-row b { display: block; font-weight: 500; color: var(--ink); } .pop-row em { font-style: normal; font-size: 11px; letter-spacing: .04em; text-transform: uppercase; color: var(--blocked); }
-  .stage { margin: 18px 0 6px; }
-  .git svg.graph { display: block; width: 100%; height: auto; font-family: var(--font); overflow: visible; }
+  .stage { margin: 18px 0 6px; overflow-x: auto; overflow-y: hidden; padding: 4px 0 14px; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+           -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 40px), transparent); }
+  .stage.at-start { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  .stage::-webkit-scrollbar { height: 6px; } .stage::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
+  .git svg.graph { display: block; max-width: none; font-family: var(--font); }
   .graph .main { fill: none; stroke: var(--ink-soft); stroke-width: 1.5; }
   .graph .main.future { stroke: var(--main-line); stroke-dasharray: 4 5; }
   .graph .arch { fill: none; stroke: var(--main-line); stroke-width: 1.25; }
@@ -202,10 +205,14 @@
   .graph .t { font-size: 12.5px; fill: var(--ink-soft); } .graph .t.name { fill: var(--ink); font-weight: 500; } .graph .t.live { fill: var(--done); font-weight: 600; }
   .graph .t.mid { text-anchor: middle; } .graph .t.faint { font-size: 11px; fill: var(--ink-faint); }
   .graph tspan.soft { fill: var(--ink-soft); font-weight: 400; } .graph tspan.bad { fill: var(--blocked); font-weight: 400; }
-  .br { cursor: pointer; opacity: 0; animation: fade var(--t-fade) var(--ease) forwards; transition: opacity .35s var(--ease); --to: .3; }
-  .br.on { opacity: 1 !important; }
+  .graph .draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: trace 1.1s var(--ease) forwards; }
+  .br .draw { animation-delay: var(--wait); }
+  .br .late { opacity: 0; animation: fade .7s var(--ease) forwards; animation-delay: calc(var(--wait) + .8s); }
+  .br { cursor: pointer; opacity: .3; transition: opacity .45s var(--ease); }
+  .br:hover { opacity: .65; } .br.on { opacity: 1; }
+  .bcard.on { animation: settle .45s var(--ease); }
   .br .hit { fill: none; stroke: transparent; stroke-width: 26; }
-  .br .l { fill: none; stroke: var(--ink-soft); stroke-width: 1.5; stroke-linecap: round; } .br .l.dash { stroke-dasharray: 4 5; }
+  .br .l { fill: none; stroke: var(--ink-soft); stroke-width: 1.5; stroke-linecap: round; } .br .l.dash { stroke-dasharray: 4 5; stroke-dashoffset: 0; }
   .br .dot { fill: var(--ink-soft); } .br .dot.bad { fill: var(--blocked); }
   .br.focus .l { stroke: var(--accent); stroke-width: 2; } .br.focus .dot:not(.bad) { fill: var(--accent); }
   .br.draft .l, .br.local .l { stroke: var(--main-line); } .br.draft .dot, .br.local .dot { fill: var(--canvas); stroke: var(--main-line); stroke-width: 1.5; }
@@ -223,6 +230,8 @@
   .fact a { color: var(--ink-body); text-decoration: none; margin-right: 16px; }
   .fact a:hover { color: var(--accent); }
 
+  @keyframes trace { to { stroke-dashoffset: 0; } }
+  @keyframes settle { from { opacity: 0; transform: translateY(6px); } }
   @keyframes fade { to { opacity: var(--to, 1); } }
   @keyframes draw { 0% { opacity: 0; } 8% { opacity: var(--to, 1); } 100% { opacity: var(--to, 1); stroke-dashoffset: 0; } }
   @keyframes breathe { 50% { opacity: .45; } }
