@@ -29,7 +29,7 @@ const COPIED = 'Copied. Paste it into the chat and press send.'
 const EXPLAINING = 'Explaining… the answer will appear here.'
 const off = isOff => (isOff ? ' disabled' : '')
 const hint = id => `<div class="copied${sent.has(id) ? ' on still' : ''}">${sent.has(id) ? SENT : COPIED}</div>`
-const PAGES = ['now', 'team', 'project', 'tests']
+const PAGES = ['now', 'git', 'tests', 'review']
 let lastUpdate = 0
 let lastState = null
 
@@ -45,7 +45,10 @@ const shortBranch = branch => branch.replace(/^(claude|rachel)\//, '').replace(/
 const headline = title => title.split(/[,:(]/)[0].trim() || title
 const icon = (name, extra = '') => `<svg class="icon ${extra}"><use href="#i-${name}"/></svg>`
 const chev = `<svg class="chev"><use href="#i-chev"/></svg>`
-const page = () => (PAGES.includes(location.hash.slice(1)) ? location.hash.slice(1) : 'now')
+const page = () => {
+  const name = location.hash.slice(1)
+  return PAGES.includes(name) ? name : name === 'project' ? 'git' : 'now'
+}
 
 // A new item fades in once; one already shown stays put.
 const fresh = id => (seen.has(id) ? '' : ' fade')
@@ -106,8 +109,24 @@ function strip(scan, stepNote, projects) {
 }
 
 function tabs(counts) {
-  const label = { now: 'Now', team: 'Team', project: 'Project', tests: 'Tests' }
-  return `<nav class="tabs">${PAGES.map(name => `<a href="#${name}" class="${name === page() ? 'on' : ''}">${label[name]}${counts[name] ? `<span>${counts[name]}</span>` : ''}</a>`).join('')}</nav>`
+  const label = { now: 'Now', git: 'Git', tests: 'Tests', review: 'Review' }
+  return `<nav class="tabs">${PAGES.map(name => `<a href="#${name}">${label[name]}${counts[name] ? `<span>${counts[name]}</span>` : ''}</a>`).join('')}<i class="tab-line" aria-hidden="true"></i></nav>`
+}
+
+// The line under the open tab slides to the next one, so it is moved, never drawn again.
+function markTab(isNew) {
+  const line = document.querySelector('.tab-line')
+  document.querySelectorAll('.tabs a').forEach(link => {
+    const isOn = link.hash === `#${page()}`
+    link.classList.toggle('on', isOn)
+    if (isOn) link.setAttribute('aria-current', 'page')
+    else link.removeAttribute('aria-current')
+    if (!isOn || !line) return
+    if (isNew) line.style.transition = 'none'
+    line.style.width = `${link.offsetWidth}px`
+    line.style.transform = `translateX(${link.offsetLeft}px)`
+    if (isNew) requestAnimationFrame(() => (line.style.transition = ''))
+  })
 }
 
 // The Coordinator's answer to "Explain", shown right under the item it explains.
@@ -129,7 +148,7 @@ function decision(post, isMain) {
   const choices = post.choices
     .map((choice, index) => `<button class="btn ${look(index)}"${off(isSent)} data-act="choice" data-post="${esc(post.id)}" data-choice="${index}" data-copy="${esc(choice.copy)}" data-log="${esc(post.advice)}" data-decision="Chose: ${esc(choice.label)}">${esc(choice.label)}</button>`)
     .join('')
-  const tech = post.detail ? `<details class="tech"><summary>${chev}Technical details</summary><p>${esc(post.detail)}</p></details>` : ''
+  const tech = post.detail ? `<details class="tech" ${keep(`tech-${post.id}`)}><summary>${chev}Technical details</summary><p>${esc(post.detail)}</p></details>` : ''
   return `
     <div class="card${isMain ? fresh(post.id) : ''}">
       <div class="needs">Needs your decision</div>
@@ -185,7 +204,7 @@ function tip(post) {
 function advice(notes, library) {
   const shown = notes.slice(0, 2)
   const hidden = notes.slice(2)
-  const more = hidden.length ? `<details class="more"><summary>${chev}View ${hidden.length} more</summary>${hidden.map(tip).join('')}</details>` : ''
+  const more = hidden.length ? `<details class="more" ${keep('more')}><summary>${chev}View ${hidden.length} more</summary>${hidden.map(tip).join('')}</details>` : ''
   return `
     <section>
       <h2>Advice and reminders<span class="count">${notes.length || ''}</span></h2>
@@ -213,30 +232,43 @@ function planBlock(plan, helpers) {
     </details>`
 }
 
+// Each kind of helper has its own colour and mark, while it works and after.
+function roleOf(helper) {
+  const kind = `${helper.type} ${helper.name}`.toLowerCase()
+  if (/consult|advis/.test(kind)) return ['Consultant', 'w-c', 'star']
+  if (/tester|re-test/.test(kind)) return ['Tester', 'w-b', 'ring']
+  if (/review|checker/.test(kind)) return ['Checker', 'w-k', 'shield']
+  return ['Builder', 'w-a', 'branch']
+}
+
 function team(helpers, checks) {
-  const colours = ['w-a', 'w-b']
-  const rows = helpers.slice(-6).map((helper, index) => {
-    const kind = `${helper.type} ${helper.name}`.toLowerCase()
-    const colour = /review|check/.test(kind) ? 'w-k' : /consult|advis/.test(kind) ? 'w-c' : colours[index % 2]
-    const label = helper.type === 'general-purpose' || !helper.type ? `Helper ${index + 1}` : helper.type.replace('vibe-team:', '')
+  // Whoever is working comes first; of the finished ones, only the latest few.
+  const busy = helpers.filter(helper => !helper.isDone)
+  const shown = [...busy, ...helpers.filter(helper => helper.isDone).slice(-3).reverse()]
+  const rows = shown.map(helper => {
+    const [label, colour, mark] = roleOf(helper)
     return `
-      <details class="worker${helper.isDone ? ' is-done' : ''}">
-        <summary><span class="dot ${colour}"></span><span class="who">${esc(label)}</span><span class="doing">${esc(helper.name)}</span>
+      <details class="worker${helper.isDone ? ' is-done' : ''}" ${keep(`helper-${helper.id ?? helper.name}`)}>
+        <summary><span class="badge ${colour}">${icon(mark)}</span><span class="who ${colour}">${esc(label)}</span><span class="doing">${esc(helper.name)}</span>
           <span class="state ${helper.isDone ? 'done' : 'working'}">${helper.isDone ? 'done' : 'working'}</span>${chev}</summary>
         <pre class="told">${esc(helper.prompt)}</pre>
       </details>`
   })
   const marks = { ok: 'check', bad: 'cross', run: 'ring' }
   return `
-    <section class="narrow">
-      <h2>Working now</h2>
-      ${rows.join('') || '<p class="empty">No helpers are working right now. They appear here when the Coordinator hands out work.</p>'}
-      <h2 class="sub">Checks</h2>
+    <div class="grid team">
+    <section>
+      <h2>Helpers${busy.length ? `<span class="count">${busy.length} working</span>` : ''}</h2>
+      ${rows.join('') || '<p class="empty">Nobody is helping right now.</p>'}
+    </section>
+    <section>
+      <h2>Checks</h2>
       ${checks.length ? '' : '<p class="empty">This project has no automatic checks yet.</p>'}<div class="checks">${checks.map(check => `<div class="check ${check.tone}">${icon(marks[check.tone])}${esc(check.text)}</div>`).join('')}</div>
-    </section>`
+    </section>
+    </div>`
 }
 
-// The Project page: main along the bottom, merged work as small arches on it, open work rising and running on.
+// The Git page: main along the bottom, merged work as small arches on it, open work rising and running on.
 let picked = null
 
 function branchItems(scan, focusPr) {
@@ -349,7 +381,7 @@ function testerCards(list) {
     const name = String(tester.name ?? `Tester ${index + 1}`)
     return `
       <div class="card tester${fresh(keyOf('tester', tester, index))}">
-        <div class="thead"><span class="face f-${(index % 5) + 1}">${esc(name.trim().charAt(0).toUpperCase())}</span><b>${esc(name)}</b>
+        <div class="thead"><span class="face f-${(index % 5) + 1}${status === 'running' ? ' is-on' : ''}">${esc(name.trim().charAt(0).toUpperCase())}</span><b>${esc(name)}</b>
           <span class="state ${pill[status]}">${status}</span></div>
         ${tester.persona ? `<div class="persona" title="${esc(tester.persona)}">${esc(tester.persona)}</div>` : ''}
         ${tester.method ? `<div class="soft">${esc(tester.method)}</div>` : ''}
@@ -431,6 +463,51 @@ function testsPage(run, ai) {
     </section>`
 }
 
+// The Review page: was Vibe Team worth it on this project, what it was compared with, and what got in her way.
+let reviews = {}
+
+function reviewPage(review) {
+  if (!review) {
+    return `
+      <section class="narrow">
+        <h2>Was Vibe Team worth it here?</h2>
+        <p class="empty">No review yet. When the project is wrapping up, or any time you ask for a review, the Coordinator compares working with and without Vibe Team here.</p>
+      </section>`
+  }
+  const list = (items, mark) => (items ?? []).map(text => `<li>${icon(mark)}<span>${esc(text)}</span></li>`).join('')
+  const side = (row, name) => `<span class="${row.better === name ? 'wins' : ''}" data-side="${name === 'with' ? 'With' : 'Without'}">${esc(row[name])}${row.better === name ? icon('check') : ''}</span>`
+  const compare = (review.compare ?? []).map(row => `<div class="vs"><b>${esc(row.what)}</b>${side(row, 'without')}${side(row, 'with')}</div>`).join('')
+  const order = { open: 0, fixed: 1 }
+  const friction = [...(review.friction ?? [])]
+    .sort((a, b) => (order[a.status] ?? 0) - (order[b.status] ?? 0))
+    .map(item => `<div class="snag"><div><b>${esc(item.text)}</b>${item.note ? `<div class="soft">${esc(item.note)}</div>` : ''}</div><span class="state ${item.status === 'fixed' ? 'fixed' : 'needs'}">${item.status === 'fixed' ? 'Fixed' : 'Open'}</span></div>`)
+    .join('')
+  return `
+    <section class="review">
+      <h2 class="titled">${esc(review.verdict)}</h2>
+      <p class="lede">${esc(review.reason)}</p>
+      ${compare ? `<div class="vs vs-head meta"><span></span><span>Without Vibe Team</span><span>With Vibe Team</span></div>${compare}` : ''}
+      ${review.basis ? `<p class="meta basis">${esc([review.basis, review.at ? day(review.at) : ''].filter(Boolean).join(' · '))}</p>` : ''}
+      <div class="grid sides">
+        <div><h2>What helps</h2><ul class="marks good">${list(review.good, 'check')}</ul></div>
+        <div><h2>What does not</h2><ul class="marks bad">${list(review.bad, 'cross')}</ul></div>
+      </div>
+      <h2 class="sub">Friction<span class="count">${(review.friction ?? []).length || ''}</span></h2>
+      ${friction || '<p class="empty">Nothing noted. Tell the Coordinator whenever something gets in your way.</p>'}
+    </section>`
+}
+
+async function loadReviews() {
+  try {
+    const found = await (await fetch('reviews.json')).json()
+    if (JSON.stringify(found) === JSON.stringify(reviews) || isHeld()) return
+    reviews = found
+    if (lastState) draw(lastState)
+  } catch {
+    // No reviews yet, or one is being written: the next look finds it.
+  }
+}
+
 function pick(id) {
   picked = id
   document.querySelectorAll('.br, .bcard').forEach(node => node.classList.toggle('on', (node.dataset.branch ?? node.dataset.for) === id))
@@ -441,8 +518,24 @@ function pick(id) {
 function redrawTop(focus) {
   const top = document.querySelector('.top')
   if (!top || !lastState) return
-  top.outerHTML = strip(lastState.scan, lastState.stepNote, lastState.projects ?? [])
+  fill('top', strip(lastState.scan, lastState.stepNote, lastState.projects ?? []))
   if (focus) document.querySelector(focus)?.focus()
+}
+
+// The page has three parts. One whose content did not change is left alone: its buttons stay put under
+// the pointer and its motion runs on instead of starting again.
+const filled = {}
+function fill(part, html) {
+  if (filled[part] === html) return false
+  filled[part] = html
+  document.getElementById(part).innerHTML = html
+  return true
+}
+
+const isCalm = matchMedia('(prefers-reduced-motion: reduce)')
+function rise(node) {
+  if (!node || isCalm.matches) return
+  node.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2, .7, .2, 1)' })
 }
 
 function closeSwitcher(isFocusBack) {
@@ -474,6 +567,7 @@ async function watch(name) {
 }
 
 let drawnFor = null
+let drawnPage = null
 
 function draw(state) {
   const { scan } = state
@@ -483,23 +577,30 @@ function draw(state) {
   const notes = posts.filter(post => post.kind === 'note' && !post.answered)
   const counts = {
     now: posts.filter(post => post.kind === 'decision' && !post.answered).length,
-    team: state.helpers.filter(helper => !helper.isDone).length,
-    project: 0,
+    git: 0,
     tests: (state.tests?.failures ?? []).filter(failure => failure.status !== 'fixed').length,
+    review: 0,
   }
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
-    now: () => `${planBlock(state.plan ?? [], state.helpers)}<div class="grid">${coordinator(posts, state.updatedAt)}${advice(notes, scan.library)}</div>`,
-    team: () => team(state.helpers, state.checks),
-    project: () => project(scan, state.copy, focusPr),
+    now: () => `${planBlock(state.plan ?? [], state.helpers)}<div class="grid">${coordinator(posts, state.updatedAt)}${advice(notes, scan.library)}</div>${team(state.helpers, state.checks)}`,
+    git: () => project(scan, state.copy, focusPr),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
+    review: () => reviewPage(reviews[scan.project]),
   }[page()]()
   // A redraw while she is looking at older history must not throw her back to the newest end.
   const before = document.querySelector('.stage')
   const looked = before && before.scrollLeft + before.clientWidth < before.scrollWidth - 4 && drawnFor === scan.project ? before.scrollLeft : null
+  const isOther = drawnFor !== null && drawnFor !== scan.project
+  const isTurned = drawnPage !== null && drawnPage !== page()
   drawnFor = scan.project
-  document.getElementById('app').innerHTML = `${strip(scan, state.stepNote, state.projects ?? [])}${tabs(counts)}${body}`
+  drawnPage = page()
+  fill('top', strip(scan, state.stepNote, state.projects ?? []))
+  markTab(fill('tabs', tabs(counts)))
+  const isDrawn = fill('body', body)
+  if (isOther) rise(document.querySelector('.live'))
+  if (isOther || isTurned) rise(document.getElementById('body'))
   remember(posts.map(post => post.id))
   if (page() === 'tests' && state.tests) {
     const ids = (kind, list) => (list ?? []).map((item, index) => keyOf(kind, item, index))
@@ -507,7 +608,7 @@ function draw(state) {
   }
   // Once the Coordinator has answered a post, its sent mark is no longer needed.
   state.posts.filter(post => post.answered).forEach(post => sent.delete(post.id))
-  if (page() === 'project') {
+  if (page() === 'git' && isDrawn) {
     if (picked) pick(picked)
     // Start at the newest end; older history is a scroll to the left.
     const stage = document.querySelector('.stage')
@@ -516,6 +617,28 @@ function draw(state) {
     stage.classList.toggle('at-start', stage.scrollLeft < 4)
   }
 }
+
+// A redraw replaces every button, so one that lands between press and release would lose the click.
+// While something is pressed or being sent, the page waits; it catches up right after.
+let isPressing = false
+let sending = 0
+const isHeld = () => isPressing || sending > 0
+
+function release() {
+  if (!isPressing) return
+  // The click arrives just after the release: let it through before drawing again.
+  setTimeout(() => {
+    isPressing = false
+    refresh()
+  }, 50)
+}
+const press = event => { if (event.target.closest?.('button, a, summary, [data-branch]')) isPressing = true }
+document.addEventListener('pointerdown', press)
+window.addEventListener('pointerup', release)
+window.addEventListener('pointercancel', release)
+document.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') press(event) })
+window.addEventListener('keyup', release)
+window.addEventListener('blur', release)
 
 async function refresh() {
   // A switch that never arrived (no session is open, or the project could not be read): stop waiting and say so.
@@ -526,12 +649,12 @@ async function refresh() {
   }
   try {
     const state = await (await fetch(`state.json?${Date.now()}`)).json()
-    if (state.updatedAt === lastUpdate) return
+    if (state.updatedAt === lastUpdate || isHeld()) return
     lastUpdate = state.updatedAt
     lastState = state
     draw(state)
   } catch {
-    if (!lastState) document.getElementById('app').innerHTML = '<p class="empty">No project state yet. It appears here once the Vibe Team panel is open in the chat.</p>'
+    if (!lastState) fill('body', '<p class="empty">No project state yet. It appears here once the Vibe Team panel is open in the chat.</p>')
   }
 }
 
@@ -543,6 +666,8 @@ document.addEventListener('toggle', event => {
   else opened.delete(key)
 }, true)
 
+window.addEventListener('resize', () => markTab(true))
+document.fonts?.ready.then(() => markTab(true))
 window.addEventListener('hashchange', () => lastState && draw(lastState))
 
 // Tell the Coordinator which button was pressed. True only when the server took it.
@@ -596,7 +721,13 @@ document.addEventListener('click', async event => {
   }
   if (!button.dataset.copy) return
   const { act, post } = button.dataset
+  // Shows at once that the press was taken, and a second press does not send it twice.
+  if (button.classList.contains('sending')) return
+  button.classList.add('sending')
+  sending += 1
   const isSent = await send(button)
+  sending -= 1
+  button.classList.remove('sending')
   if (!isSent) await navigator.clipboard.writeText(button.dataset.copy).catch(() => null)
   const box = button.closest('.card, .tip-body')
   const isChoice = button.classList.contains('btn') && !button.classList.contains('ghost')
@@ -629,6 +760,8 @@ document.addEventListener('click', async event => {
 
 refresh()
 setInterval(refresh, 1000)
+loadReviews()
+setInterval(loadReviews, 5000)
 
 // The page itself was changed: an open tab loads the new version by itself, never while she has the project list open.
 let version = null
@@ -636,7 +769,7 @@ async function checkVersion() {
   try {
     const marks = await Promise.all(['app.js', 'index.html'].map(async file => (await fetch(file, { method: 'HEAD', cache: 'no-store' })).headers.get('last-modified')))
     const found = marks.join('|')
-    if (version !== null && found !== version && !switcher.isOpen && !switcher.pending) return location.reload()
+    if (version !== null && found !== version && !isHeld() && !switcher.isOpen && !switcher.pending) return location.reload()
     version ??= found
   } catch {
     // The server is restarting: the next check finds it.

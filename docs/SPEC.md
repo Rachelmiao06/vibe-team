@@ -48,3 +48,8 @@ Claude 桌面 app 里聊天旁边的一个面板，是 Rachel 在 vibe coding �
 - 面板的名字。
 - 圈用什么画。
 - Squadra 插件留不留。
+
+## Pages (19 December)
+
+Now (Coordinator, advice, helpers, checks) · Git · Tests · Review. Error analysis is a part of Tests and appears only for a project with AI output. Review data lives in panel/reviews.json, one entry per project.
+Only the part of the page that changed is drawn again, and never while something is pressed.
