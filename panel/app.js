@@ -468,12 +468,13 @@ let reviews = {}
 
 const ANSWERS = { yes: ['Solved', 'a-yes'], mostly: ['Mostly', 'a-yes'], partly: ['Partly', 'a-part'], 'not-yet': ['Not yet', 'a-no'] }
 
-// The five problems Vibe Team was built for, floating beside the review like messages: does it really solve them?
+// The five problems Vibe Team was built for, on one sheet of glass floating over the review: does it really solve them?
 function problemNotes(review) {
   const asked = reviews['vibe-team']?.problems ?? []
   const notes = review?.problems ?? asked.map(one => ({ title: one.title }))
   if (!notes.length) return ''
   return `
+    <div class="notes-light" aria-hidden="true"></div>
     <aside class="notes" aria-label="The problems you started with">
       <div class="meta notes-head">The problems you started with</div>
       ${notes.map((one, index) => {
@@ -483,18 +484,18 @@ function problemNotes(review) {
     </aside>`
 }
 
-// They slide in one after another when she opens the page, and stay still on later updates.
+// The sheet glides in when she opens the page, and does not do it again on later updates.
 let hasArrived = false
 function arrive() {
-  const notes = document.querySelectorAll('.notes .note')
+  const sheet = document.querySelector('.notes')
   if (page() !== 'review') hasArrived = false
-  if (page() !== 'review' || hasArrived || !notes.length) return
+  if (page() !== 'review' || hasArrived || !sheet) return
   hasArrived = true
   if (isCalm.matches) return
-  notes.forEach((note, index) => note.animate(
-    [{ opacity: 0, transform: 'translateX(48px) scale(.97)' }, { opacity: 1, transform: 'none' }],
-    { duration: 620, delay: 120 + index * 110, easing: 'cubic-bezier(.2, .9, .25, 1)', fill: 'backwards' },
-  ))
+  sheet.animate(
+    [{ opacity: 0, transform: 'translate(56px, -10px) scale(.97)' }, { opacity: 1, transform: 'none' }],
+    { duration: 760, easing: 'cubic-bezier(.2, .9, .25, 1)' },
+  )
 }
 
 function reviewPage(review) {
