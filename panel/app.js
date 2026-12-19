@@ -8,9 +8,10 @@ const skipped = new Set(JSON.parse(localStorage.getItem('skipped') ?? '[]'))
 const sent = new Map(JSON.parse(sessionStorage.getItem('sent') ?? '[]'))
 const SENT = 'Sent to the Coordinator.'
 const COPIED = 'Copied. Paste it into the chat and press send.'
+const EXPLAINING = 'Explaining… the answer will appear here.'
 const off = isOff => (isOff ? ' disabled' : '')
 const hint = id => `<div class="copied${sent.has(id) ? ' on still' : ''}">${sent.has(id) ? SENT : COPIED}</div>`
-const PAGES = ['now', 'team', 'project']
+const PAGES = ['now', 'team', 'project', 'tests']
 let lastUpdate = 0
 let lastState = null
 
@@ -35,6 +36,11 @@ const remember = ids => {
   sessionStorage.setItem('seen', JSON.stringify([...seen]))
 }
 
+// Rows she opened stay open when the page redraws.
+const opened = new Set()
+const keep = key => `data-keep="${esc(key)}"${opened.has(key) ? ' open' : ''}`
+const keyOf = (kind, item, index) => `${kind}-${item.id ?? index}`
+
 const roleName = { coordinator: 'Coordinator', consultant: 'Consultant', checker: 'Checker' }
 const roleIcon = { coordinator: 'note', consultant: 'star', checker: 'shield' }
 
@@ -56,9 +62,18 @@ function strip(scan, stepNote) {
 }
 
 function tabs(counts) {
-  const label = { now: 'Now', team: 'Team', project: 'Project' }
+  const label = { now: 'Now', team: 'Team', project: 'Project', tests: 'Tests' }
   return `<nav class="tabs">${PAGES.map(name => `<a href="#${name}" class="${name === page() ? 'on' : ''}">${label[name]}${counts[name] ? `<span>${counts[name]}</span>` : ''}</a>`).join('')}</nav>`
 }
+
+// The Coordinator's answer to "Explain", shown right under the item it explains.
+function explained(post) {
+  if (post.explainPending) return `<div class="recommend explained">${icon('help')}<div><span>Explaining…</span></div></div>`
+  if (!post.explanation) return ''
+  return `<div class="recommend explained">${icon('help')}<div><b>Explained</b><span>${esc(post.explanation)}</span></div></div>`
+}
+// Explain rests while an answer is on its way, and stays open once there is one so she can ask again.
+const explainOff = (post, isSent) => `${off(post.explainPending || (isSent && !post.explanation))}${post.explanation ? ' data-again="1"' : ''}`
 
 function decision(post, isMain) {
   const recommend = post.advice
@@ -77,8 +92,9 @@ function decision(post, isMain) {
       <div class="q">${esc(post.text)}</div>
       ${post.context ? `<div class="ctx">${esc(post.context)}</div>` : ''}
       ${recommend}
-      <div class="choices">${choices}<button class="btn ghost"${off(isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">${icon('help')}Explain</button></div>
+      <div class="choices">${choices}<button class="btn ghost"${explainOff(post, isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">${icon('help')}Explain</button></div>
       ${hint(post.id)}
+      ${explained(post)}
       ${tech}
     </div>`
 }
@@ -114,9 +130,10 @@ function tip(post) {
         <div class="acts">
           <button class="link go"${off(isSent)} data-act="do" data-post="${esc(post.id)}" data-copy="${esc(post.doIt)}" data-log="${post.role === 'consultant' ? esc(post.text) : ''}" data-decision="Do it">Do it</button>
           <button class="link"${off(isSent)} data-act="skip" data-post="${esc(post.id)}" data-skip="${esc(post.id)}" data-log="${post.role === 'consultant' ? esc(post.text) : ''}" data-decision="Not now">Not now</button>
-          <button class="link"${off(isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">Explain</button>
+          <button class="link"${explainOff(post, isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">Explain</button>
         </div>
         ${hint(post.id)}
+        ${explained(post)}
       </div>
     </div>`
 }
@@ -256,6 +273,99 @@ function project(scan, copy, focusPr) {
     </section>`
 }
 
+// The Tests page: who tried the site, what broke, and (for a project with AI output) how the AI answered.
+const CAST = ['Maya, rushed recruiter on a phone', 'Sam, taps everything', 'Lin, reads every link', 'Omar, slow network', 'Ivy, keyboard only']
+
+function testerCards(list) {
+  if (!list.length) return '<p class="empty">No test users have started yet.</p>'
+  const pill = { waiting: 'waiting', running: 'working', done: 'done' }
+  const cards = list.map((tester, index) => {
+    const status = pill[tester.status] ? tester.status : 'waiting'
+    const name = String(tester.name ?? `Tester ${index + 1}`)
+    return `
+      <div class="card tester${fresh(keyOf('tester', tester, index))}">
+        <div class="thead"><span class="face f-${(index % 5) + 1}">${esc(name.trim().charAt(0).toUpperCase())}</span><b>${esc(name)}</b>
+          <span class="state ${pill[status]}">${status}</span></div>
+        ${tester.persona ? `<div class="persona" title="${esc(tester.persona)}">${esc(tester.persona)}</div>` : ''}
+        ${tester.method ? `<div class="soft">${esc(tester.method)}</div>` : ''}
+        <div class="meta">found ${Number(tester.found) || 0}</div>
+      </div>`
+  })
+  return `<div class="testers">${cards.join('')}</div>`
+}
+
+function failureRows(list, total) {
+  if (!list.length) return '<p class="empty">No problems found so far.</p>'
+  const pill = { found: ['found', 'Found'], fixing: ['fixing', 'Fixing'], fixed: ['fixed', 'Fixed'], 'needs-you': ['needs', 'Needs you'] }
+  const rows = list.map((failure, index) => {
+    const key = keyOf('fail', failure, index)
+    const names = failure.testers ?? []
+    const count = failure.seen ?? names.length
+    const seen = total ? `${count} of ${total} testers` : `${count} ${count === 1 ? 'tester' : 'testers'}`
+    const [look, word] = pill[failure.status] ?? pill.found
+    const status = failure.status === 'fixed' && failure.fix ? `${word} · ${failure.fix}` : word
+    const example = String(failure.example ?? '')
+    return `
+      <details class="fail${fresh(key)}" ${keep(key)}>
+        <summary class="f-grid">
+          <span class="issue"><b>${failure.severity === 'high' ? '<i class="sev" title="High severity"></i>' : ''}${esc(failure.title)}</b>${failure.where ? `<span class="soft">${esc(failure.where)}</span>` : ''}</span>
+          <span class="soft" title="${esc(names.join(', '))}">${esc(seen)}</span>
+          <span class="one soft">${esc(example)}</span>
+          <span class="state ${look}" title="${esc(status)}">${esc(status)}</span>${chev}
+        </summary>
+        <pre class="told">${esc(example || 'No example recorded.')}</pre>
+      </details>`
+  })
+  return `
+    <div class="cols f-grid meta"><span>Issue</span><span>Seen</span><span>Example</span><span>Status</span><span></span></div>
+    ${rows.join('')}`
+}
+
+function analysis(ai, traces) {
+  const evidence = (ai.evidence ?? []).map(line => String(line).trim().replace(/\.$/, '')).filter(Boolean)
+  const rows = traces.map((trace, index) => {
+    const key = keyOf('trace', trace, index)
+    const isBad = trace.verdict === 'bad'
+    return `
+      <details class="trace${fresh(key)}" ${keep(key)}>
+        <summary class="t-grid">
+          <b>${esc(trace.tester)}</b><span class="clamp">${esc(trace.input)}</span><span class="clamp">${esc(trace.output)}</span>
+          <span class="state ${isBad ? 'bad' : 'fixed'}">${isBad ? 'bad' : 'ok'}</span><span class="clamp soft">${esc(trace.note)}</span>${chev}
+        </summary>
+      </details>`
+  })
+  return `
+    <h2 class="sub">Error analysis<span class="count">${traces.length || ''}</span></h2>
+    <p class="soft lede">This project uses AI${evidence.length ? `: ${esc(evidence.join(', '))}` : ''}.</p>
+    ${rows.length ? `<div class="cols t-grid meta"><span>Tester</span><span>Asked</span><span>Answered</span><span>Verdict</span><span>Note</span><span></span></div>${rows.join('')}` : '<p class="empty">No traces recorded yet.</p>'}`
+}
+
+function testsPage(run, ai) {
+  const hasAi = ai?.has === true
+  const tail = hasAi ? analysis(ai, run?.traces ?? []) : '<p class="meta tail">Error analysis appears here when a project has AI output.</p>'
+  if (!run) {
+    return `
+      <section class="tests">
+        <h2>Test users</h2>
+        <p class="empty">No test run yet. Ask the Coordinator to test the site and the test users will appear here.</p>
+        <p class="soft">${CAST.map(esc).join(' · ')}</p>
+        ${tail}
+      </section>`
+  }
+  const testers = run.testers ?? []
+  const failures = run.failures ?? []
+  const when = [run.target, run.ranAt ? day(String(run.ranAt).slice(0, 10)) : ''].filter(Boolean).join(' · ')
+  return `
+    <section class="tests">
+      <h2${when ? ' class="titled"' : ''}>Test users</h2>
+      ${when ? `<div class="meta lede">Tested ${esc(when)}</div>` : ''}
+      ${testerCards(testers)}
+      <h2 class="sub">Failure modes<span class="count">${failures.length || ''}</span></h2>
+      ${failureRows(failures, testers.length)}
+      ${tail}
+    </section>`
+}
+
 function pick(id) {
   picked = id
   document.querySelectorAll('.br, .bcard').forEach(node => node.classList.toggle('on', (node.dataset.branch ?? node.dataset.for) === id))
@@ -270,6 +380,7 @@ function draw(state) {
     now: posts.filter(post => post.kind === 'decision' && !post.answered).length,
     team: state.helpers.filter(helper => !helper.isDone).length,
     project: 0,
+    tests: (state.tests?.failures ?? []).filter(failure => failure.status !== 'fixed').length,
   }
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
@@ -277,9 +388,14 @@ function draw(state) {
     now: () => `<div class="grid">${coordinator(posts, state.updatedAt)}${advice(notes, scan.library)}</div>`,
     team: () => team(state.helpers, state.checks),
     project: () => project(scan, state.copy, focusPr),
+    tests: () => testsPage(state.tests ?? null, scan?.ai),
   }[page()]()
   document.getElementById('app').innerHTML = `${strip(scan, state.stepNote)}${tabs(counts)}${body}`
   remember(posts.map(post => post.id))
+  if (page() === 'tests' && state.tests) {
+    const ids = (kind, list) => (list ?? []).map((item, index) => keyOf(kind, item, index))
+    remember([...ids('tester', state.tests.testers), ...ids('fail', state.tests.failures), ...ids('trace', state.tests.traces)])
+  }
   // Once the Coordinator has answered a post, its sent mark is no longer needed.
   state.posts.filter(post => post.answered).forEach(post => sent.delete(post.id))
   if (page() === 'project') {
@@ -303,6 +419,14 @@ async function refresh() {
     if (!lastState) document.getElementById('app').innerHTML = '<p class="empty">No project state yet. It appears here once the Vibe Team panel is open in the chat.</p>'
   }
 }
+
+// "toggle" does not bubble, so it is caught on the way down.
+document.addEventListener('toggle', event => {
+  const key = event.target.dataset?.keep
+  if (!key) return
+  if (event.target.open) opened.add(key)
+  else opened.delete(key)
+}, true)
 
 window.addEventListener('hashchange', () => lastState && draw(lastState))
 
@@ -353,8 +477,8 @@ document.addEventListener('click', async event => {
   }
   if (isSent) {
     // An answer closes the whole item; asking for an explanation only rests that one button.
-    if (act === 'explain') button.disabled = true
-    else if (box) box.querySelectorAll('button').forEach(other => (other.disabled = true))
+    if (act === 'explain') button.disabled = !button.dataset.again
+    else if (box) box.querySelectorAll('button').forEach(other => (other.disabled = !other.dataset.again))
     else button.disabled = true
     if (act === 'choice') markSent(post, Number(button.dataset.choice))
     else if (act === 'do') markSent(post, 'do')
@@ -362,7 +486,7 @@ document.addEventListener('click', async event => {
   }
   const note = box?.querySelector('.copied')
   if (note) {
-    note.textContent = isSent ? SENT : COPIED
+    note.textContent = !isSent ? COPIED : act === 'explain' ? EXPLAINING : SENT
     note.classList.remove('still')
     note.classList.add('on')
   } else if (isSent) {

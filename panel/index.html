@@ -37,6 +37,8 @@
     --role-checker-soft: #FBF3E4;
     --role-builder-a: #3A7BD5;
     --role-builder-b: #2E9C8C;
+    /* test users: muted, only on their small initials */
+    --avatar-1: #4F73AD; --avatar-2: #3F8C80; --avatar-3: #7D6CBA; --avatar-4: #A87A3A; --avatar-5: #A9616E;
     /* depth */
     --glow: rgba(112,118,224,.30);
     --glow-dot: rgba(101,99,214,.38);
@@ -237,6 +239,39 @@
   .fact a { color: var(--ink-body); text-decoration: none; margin-right: 16px; }
   .fact a:hover { color: var(--accent); }
 
+  /* tests: who tried the site, what broke, how the AI answered */
+  h2.titled { margin-bottom: 2px; }
+  .lede { margin: 0 0 var(--gap-group); }
+  h2.sub + .lede { margin-top: calc(6px - var(--gap-group)); }
+  .explained span { white-space: pre-line; }
+  .testers { display: grid; grid-template-columns: repeat(auto-fill, minmax(204px, 1fr)); gap: 28px; padding: 8px; }
+  .testers .card { margin-top: 0; padding: 18px 20px; min-width: 0; }
+  .thead { display: flex; align-items: center; gap: 10px; }
+  .thead b { flex: 1; min-width: 0; font-weight: 600; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .face { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; flex: none; font-size: 12px; font-weight: 600; color: var(--white); background: var(--avatar-1); }
+  .f-2 { background: var(--avatar-2); } .f-3 { background: var(--avatar-3); } .f-4 { background: var(--avatar-4); } .f-5 { background: var(--avatar-5); }
+  .tester .persona { margin-top: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tester .soft { margin-top: 2px; } .tester .meta { margin-top: 10px; }
+  .state.waiting { background: none; box-shadow: inset 0 0 0 1px var(--line); color: var(--ink-faint); }
+  .state.found { background: var(--quiet-fill); color: var(--ink-soft); }
+  .state.fixing { background: var(--accent-soft); color: var(--accent); }
+  .state.fixed { background: var(--done-soft); color: var(--done); }
+  .state.needs { background: var(--role-checker-soft); color: var(--role-checker); }
+  .f-grid, .t-grid { display: grid; gap: 4px 20px; align-items: start; }
+  .f-grid { grid-template-columns: minmax(0, 1.3fr) 118px minmax(0, 1.3fr) 136px 14px; }
+  .t-grid { grid-template-columns: 96px minmax(0, 1fr) minmax(0, 1fr) 52px minmax(0, .8fr) 14px; }
+  .cols { padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+  .fail > summary, .trace > summary { padding: 13px 0; border-bottom: 1px solid var(--line); }
+  .f-grid > .state, .t-grid > .state { justify-self: start; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .f-grid > .chev, .t-grid > .chev { margin-top: 4px; }
+  .issue b, .t-grid > b { display: block; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+  .sev { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--blocked); margin-right: 8px; vertical-align: 2px; }
+  .one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .fail .told { margin: 12px 0 14px; }
+  .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+  .trace[open] .clamp { display: block; white-space: pre-wrap; }
+  .tail { margin: var(--gap-section) 0 0; }
+
   @keyframes trace { to { stroke-dashoffset: 0; } }
   @keyframes settle { from { opacity: 0; transform: translateY(6px); } }
   @keyframes fade { to { opacity: var(--to, 1); } }
@@ -246,6 +281,8 @@
     .page { padding: 20px 18px 64px; }
     .grid { grid-template-columns: minmax(0, 1fr); }
     .progress { min-width: 0; max-width: none; flex-basis: 100%; }
+    .cols { display: none; }
+    .f-grid, .t-grid { grid-template-columns: minmax(0, 1fr) auto; }
   }
   @media (prefers-reduced-motion: reduce) {
     *, *::before, *::after { animation-duration: .01s !important; animation-delay: 0s !important; animation-iteration-count: 1 !important; transition: none !important; }
