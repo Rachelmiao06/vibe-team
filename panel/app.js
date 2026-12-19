@@ -63,6 +63,10 @@ const roleName = { coordinator: 'Coordinator', consultant: 'Consultant', checker
 const roleIcon = { coordinator: 'note', consultant: 'star', checker: 'shield' }
 
 // The top pill names the project on show. Its name opens the list of projects she can switch to.
+// Where main is, in her words: a live website, GitHub only, or only this laptop.
+const whereWords = { live: 'is live', github: 'is on GitHub', laptop: 'is saved on this laptop' }
+const whereOf = scan => scan.where ?? 'live'
+
 function pill(scan, projects) {
   if (switcher.pending) {
     return `<div class="switcher"><div class="live" role="status"><span class="live-dot"></span><span>Switching…</span><span class="where">${esc(switcher.pending)}</span></div></div>`
@@ -78,7 +82,7 @@ function pill(scan, projects) {
   return `
     <div class="switcher">
       <div class="live"><span class="live-dot"></span>${name}<span class="sep"></span><span class="where">main</span>
-        <span>is live · ${esc(day(scan.live.date))}</span></div>
+        <span>${scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day(scan.live.date))}` : 'has nothing saved yet'}</span></div>
       ${canSwitch && switcher.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${rows}</div>` : ''}
       ${switcher.note ? `<div class="meta switch-note" role="status">${esc(switcher.note)}</div>` : ''}
     </div>`
@@ -92,11 +96,12 @@ function strip(scan, stepNote, projects) {
       return `<div class="step ${state}"><i>${step.isDone ? '<svg><use href="#i-check"/></svg>' : ''}</i>${esc(step.name)}</div>`
     })
     .join('')
-  const note = now < 0 ? `All ${scan.steps.length} steps done` : `Step ${now + 1} of ${scan.steps.length} · ${esc(stepNote)}`
+  const saved = `${scan.versions ?? 0} version${scan.versions === 1 ? '' : 's'} saved${scan.current?.uncommitted ? ` · ${scan.current.uncommitted} file${scan.current.uncommitted === 1 ? '' : 's'} changed since` : ''}`
+  const note = !scan.steps.length ? saved : now < 0 ? `All ${scan.steps.length} steps done` : `Step ${now + 1} of ${scan.steps.length} · ${esc(stepNote)}`
   return `
     <div class="top">
       ${pill(scan, projects)}
-      <div class="progress"><div class="steps">${steps}</div><div class="meta">${note}</div></div>
+      <div class="progress">${steps ? `<div class="steps">${steps}</div>` : ''}<div class="meta">${note}</div></div>
     </div>`
 }
 
@@ -227,7 +232,7 @@ function team(helpers, checks) {
       <h2>Working now</h2>
       ${rows.join('') || '<p class="empty">No helpers are working right now. They appear here when the Coordinator hands out work.</p>'}
       <h2 class="sub">Checks</h2>
-      <div class="checks">${checks.map(check => `<div class="check ${check.tone}">${icon(marks[check.tone])}${esc(check.text)}</div>`).join('')}</div>
+      ${checks.length ? '' : '<p class="empty">This project has no automatic checks yet.</p>'}<div class="checks">${checks.map(check => `<div class="check ${check.tone}">${icon(marks[check.tone])}${esc(check.text)}</div>`).join('')}</div>
     </section>`
 }
 
@@ -268,13 +273,14 @@ function graph(scan, items) {
   let out = `<path class="main" d="M0 ${main} H${liveX}"/><path class="main future" d="M${liveX} ${main} H${end + 60}"/><text class="t name" x="${end + 72}" y="${main + 4}">main</text>`
   merges.forEach((merge, index) => {
     const x = at(index)
-    const isLive = String(merge.pr) === String(scan.live.pr)
-    out += `<path class="arch draw" pathLength="1" style="animation-delay:${0.04 * index}s" d="M${x - 46} ${main} V${main - 20} Q${x - 46} ${main - 30} ${x - 36} ${main - 30} H${x - 10} Q${x} ${main - 30} ${x} ${main - 20} V${main}"/>`
+    const isLive = merge.pr ? String(merge.pr) === String(scan.live.pr) : index === merges.length - 1
+    // A version saved straight onto main is a point on the line: only a merged branch gets an arch.
+    if (!merge.isCommit) out += `<path class="arch draw" pathLength="1" style="animation-delay:${0.04 * index}s" d="M${x - 46} ${main} V${main - 20} Q${x - 46} ${main - 30} ${x - 36} ${main - 30} H${x - 10} Q${x} ${main - 30} ${x} ${main - 20} V${main}"/>`
     out += isLive
       ? `<circle class="halo" cx="${x}" cy="${main}" r="11"/><circle class="core" cx="${x}" cy="${main}" r="4.5"/>`
       : `<rect class="node" x="${x - 3.5}" y="${main - 3.5}" width="7" height="7" rx="1.5"/>`
-    out += `<text class="t mid ${isLive ? 'live' : 'name'}" x="${x}" y="${main + 24}">${isLive ? 'Live' : `#${esc(merge.pr)}`}</text>`
-    out += `<text class="t mid faint" x="${x}" y="${main + 39}">${esc(clip(shortBranch(merge.branch), 16))}</text><text class="t mid faint" x="${x}" y="${main + 53}">${esc(day(merge.date))}</text>`
+    out += `<text class="t mid ${isLive ? 'live' : 'name'}" x="${x}" y="${main + 24}">${isLive ? (whereOf(scan) === 'live' ? 'Live' : 'Latest') : merge.pr ? `#${esc(merge.pr)}` : merge.isCommit ? 'Saved' : 'Merged'}</text>`
+    out += `<text class="t mid faint" x="${x}" y="${main + 39}">${esc(merge.isCommit ? clip(merge.branch, 22) : clip(shortBranch(merge.branch), 16))}</text><text class="t mid faint" x="${x}" y="${main + 53}">${esc(day(merge.date))}</text>`
   })
   items.forEach((item, index) => {
     const y = main - 62 - 40 * index
@@ -317,13 +323,15 @@ function project(scan, copy, focusPr) {
           ${bad.map(item => `<button class="pop-row" data-branch="${esc(item.id)}"><span><b>${esc(item.name)}</b><span class="meta">${item.behindText} merges behind main</span></span><em>Conflict</em></button>`).join('')}
         </div></details>`
     : ''
+  const changed = scan.current?.uncommitted ?? 0
   const facts = [
+    changed > 0 ? `<div class="fact"><span class="k">Not saved yet</span><span class="v">${changed} file${changed === 1 ? '' : 's'} changed since the last version</span></div>` : '',
     scan.laptopMain.behind > 0 ? `<div class="fact"><span class="k">Laptop</span><span class="v">${scan.laptopMain.behind} steps behind GitHub</span><button class="link go"${off(sent.has('sync'))} data-act="sync" data-copy="${esc(copy.syncMain)}">${sent.has('sync') ? 'Sent' : 'Update'}</button></div>` : '',
     old > 0 ? `<div class="fact"><span class="k">Old branches</span><span class="v">${old} already merged, safe to clean up</span><button class="link go"${off(sent.has('tidy'))} data-act="tidy" data-copy="${esc(copy.tidy)}">${sent.has('tidy') ? 'Sent' : 'Clean up'}</button></div>` : '',
   ]
   return `
     <section class="git">
-      <div class="git-head"><h2>${icon('branch')}GitHub · Vercel</h2>${errors}</div>
+      <div class="git-head"><h2>${icon('branch')}${{ live: 'GitHub · Vercel', github: 'GitHub', laptop: 'On this laptop' }[whereOf(scan)]}</h2>${errors}</div>
       <div class="stage" data-picked="${esc(picked ?? '')}">${graph(scan, items)}</div>
       <div class="bcards">${items.map(branchCard).join('')}</div>
       <div class="facts narrow">${facts.join('')}</div>
