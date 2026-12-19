@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -45,8 +45,21 @@
   body { margin: 0; background: var(--canvas); color: var(--ink); font-family: var(--font);
          font-size: 15px; line-height: 23px; font-weight: 400; letter-spacing: -0.015em;
          -webkit-font-smoothing: antialiased; }
-  .panel { width: 470px; max-width: 100%; margin: 0 auto; padding: 22px 18px 72px; }
+  .panel { max-width: 1160px; margin: 0 auto; padding: 22px 18px 72px; }
   section { margin-top: 40px; }
+
+  /* Wide first: the page uses the window. Coordinator on the left, everything else on the right.
+     In a narrow window the same sections stack in the same order. */
+  @media (min-width: 900px) {
+    .panel { padding: 32px 36px 88px; }
+    .top { display: flex; align-items: center; justify-content: space-between; gap: 40px; }
+    .top .live { flex: none; }
+    .top .plan { width: 420px; flex: none; }
+    .top .steps { margin-top: 0; }
+    .cols { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 72px; margin-top: 48px; align-items: start; }
+    .cols section:first-child { margin-top: 0; }
+    .decision .card, .bubble { max-width: 560px; }
+  }
   h2 { font-size: 13px; line-height: 18px; font-weight: 400; color: var(--ink-faint); margin: 0 0 12px 12px; }
   .sample { display: inline-block; font-size: 11px; line-height: 16px; color: var(--ink-faint); border: 1px dashed var(--line);
             border-radius: var(--radius-full); padding: 0 7px; margin-left: 6px; vertical-align: 1px; }
@@ -111,7 +124,7 @@
   .agent { display: flex; align-items: baseline; gap: 12px; padding: 0 0 14px; }
   .agent .dot { width: 9px; height: 9px; border-radius: 50%; background: currentColor; flex: none; align-self: center;
                 animation: breathe var(--t-breathe) ease-in-out infinite; }
-  .agent .name { width: 78px; flex: none; color: var(--ink); }
+  .agent .name { width: 80px; flex: none; color: var(--ink); }
   .agent .doing { flex: 1; min-width: 0; color: var(--ink-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
                   transition: opacity var(--t-fade) var(--ease); }
   .agent .doing.out { opacity: 0; }
@@ -150,7 +163,7 @@
   .rows { margin: 14px 12px 0; }
   .row { display: flex; align-items: baseline; gap: 12px; padding: 12px 0; }
   .row + .row { border-top: 1px solid var(--line); }
-  .row .k { color: var(--ink-faint); width: 40px; flex: none; }
+  .row .k { color: var(--ink-faint); width: 58px; flex: none; }
   .row .v { flex: 1; }
   .row a { color: var(--accent); text-decoration: none; }
 
@@ -178,54 +191,60 @@
 <div class="panel">
 
   <!-- 1 · where things stand, kept small -->
+  <header class="top">
   <div class="card live"><div class="face">
     <span class="live-dot"></span>
-    <span><span class="where">personal-site • main</span>&nbsp; 已上线 · 12月17日</span>
+    <span><span class="where">personal-site • main</span>&nbsp; is live · Dec 17</span>
   </div></div>
+  <div class="plan">
   <div class="steps">
-    <div class="step done"><svg class="mark"><use href="#m-check"/></svg>想法</div>
-    <div class="step done"><svg class="mark"><use href="#m-check"/></svg>样子</div>
-    <div class="step done"><svg class="mark"><use href="#m-check"/></svg>骨架</div>
-    <div class="step now"><svg class="mark"><use href="#m-dot"/></svg>做页面</div>
-    <div class="step"><svg class="mark"><use href="#m-empty"/></svg>上线</div>
+    <div class="step done"><svg class="mark"><use href="#m-check"/></svg>Idea</div>
+    <div class="step done"><svg class="mark"><use href="#m-check"/></svg>Look</div>
+    <div class="step done"><svg class="mark"><use href="#m-check"/></svg>Skeleton</div>
+    <div class="step now"><svg class="mark"><use href="#m-dot"/></svg>Pages</div>
+    <div class="step"><svg class="mark"><use href="#m-empty"/></svg>Launch</div>
   </div>
-  <div class="steps-note">第 4 步，共 5 步 · 说好的 5 个页面做完了 3 个 <span class="sample">示例</span></div>
+  <div class="steps-note">Step 4 of 5 · 3 of the 5 planned pages are done <span class="sample">sample</span></div>
+  </div>
+  </header>
 
+  <div class="cols">
+  <main>
   <!-- 2 · the Coordinator talks to her: the main area -->
   <section>
-    <h2>Coordinator <span class="sample">示例对话</span></h2>
+    <h2>Coordinator <span class="sample">sample conversation</span></h2>
     <div class="stream">
 
       <div class="fade" style="animation-delay:.2s">
-        <div class="who">Coordinator · 刚刚</div>
-        <div class="bubble">Projects 页做好了，Checker 看过，通过。预览可以看了。</div>
+        <div class="who">Coordinator · just now</div>
+        <div class="bubble">The Projects page is done. The Checker read it and it passed. The preview is ready to look at.</div>
       </div>
 
       <div class="decision fade" style="animation-delay:.7s">
-        <div class="who">Coordinator · 需要你决定</div>
+        <div class="who">Coordinator · needs your decision</div>
         <div class="card"><div class="face">
-          <div class="q">项目用卡片，还是用列表？</div>
-          <div class="ctx">Builder A 两种都能做。卡片要多 3 张封面图。</div>
+          <div class="q">Show projects as cards or as a list?</div>
+          <div class="ctx">Builder A can do either. Cards need 3 cover images.</div>
           <div class="advice"><svg class="mark"><use href="#m-dot"/></svg>
-            <span><b>顾问：用卡片。</b><span class="why">你的参考图都是卡片，而且首页只放 3 个项目，列表会显得空。</span></span></div>
+            <span><b>Consultant: use cards.</b> <span class="why">Your references are all cards, and with only 3 projects on the home page a list would look empty.</span></span></div>
           <div class="choices">
-            <button class="main" data-pick>卡片</button><button data-pick>列表</button><button class="quiet">Explain</button>
+            <button class="main" data-pick>Cards</button><button data-pick>List</button><button class="quiet">Explain</button>
           </div>
-          <div class="filled">已填进你的输入框，按发送才算数。</div>
+          <div class="filled">Put in your message box. Nothing happens until you press send.</div>
         </div></div>
       </div>
 
       <div class="decision fade" style="animation-delay:1.2s">
-        <div class="who">Coordinator · 需要你决定</div>
+        <div class="who">Coordinator · needs your decision</div>
         <div class="card"><div class="face">
-          <div class="q">#27 可以合并了吗？</div>
-          <div class="ctx">它和线上有冲突，要先更新。更新后我再请你看预览。</div>
+          <div class="q">Is #27 ready to merge?</div>
+          <div class="ctx">It conflicts with what is live and has to be updated first. I will ask you to look at the preview after that.</div>
           <div class="advice"><svg class="mark"><use href="#m-dot"/></svg>
-            <span><b>顾问：先让它更新。</b><span class="why">#27 和 #26 都改了 DECISIONS.md，先合 #27，再让 #26 跟上。</span></span></div>
+            <span><b>Consultant: update it first.</b> <span class="why">#27 and #26 both changed DECISIONS.md. Merge #27 first, then let #26 catch up.</span></span></div>
           <div class="choices">
-            <button class="main" data-pick>先更新 #27</button><button data-pick>先放着</button>
+            <button class="main" data-pick>Update #27 first</button><button data-pick>Leave it for now</button>
           </div>
-          <div class="filled">已填进你的输入框，按发送才算数。</div>
+          <div class="filled">Put in your message box. Nothing happens until you press send.</div>
         </div></div>
       </div>
 
@@ -236,49 +255,51 @@
     </div>
   </section>
 
+  </main>
+  <aside>
   <!-- 3 · things to notice, from the consultant and the Checker -->
   <section class="notes">
-    <h2>建议和提醒 <span class="sample">示例</span></h2>
+    <h2>Advice and reminders <span class="sample">sample</span></h2>
     <div class="card"><div class="face">
       <div class="note by-consultant fade" style="animation-delay:2.2s">
         <svg class="mark"><use href="#m-dot"/></svg>
-        <div><div class="t"><b>顾问</b> · 建议</div><p>该设 design token 了：写死的颜色已经有 14 处。</p></div>
+        <div><div class="t"><b>Consultant</b> · advice</div><p>Time to set up design tokens: 14 colours are typed in by hand already.</p></div>
       </div>
       <div class="note by-checker fade" style="animation-delay:3s">
         <svg class="mark"><use href="#m-dot"/></svg>
-        <div><div class="t"><b>Checker</b> · 注意</div><p>About 页有 2 处颜色没用 token，已经让 Builder A 改。</p></div>
+        <div><div class="t"><b>Checker</b> · heads-up</div><p>2 colours on the About page skip the tokens. Builder A is fixing them.</p></div>
       </div>
       <div class="note by-consultant fade" style="animation-delay:3.8s">
         <svg class="mark"><use href="#m-dot"/></svg>
-        <div><div class="t"><b>顾问</b> · 建议</div><p>时间线的滚动效果你上次拆过，用 GSAP，可以照搬。</p></div>
+        <div><div class="t"><b>Consultant</b> · advice</div><p>You already took apart a scrolling timeline last time. It used GSAP; reuse it.</p></div>
       </div>
     </div></div>
   </section>
 
   <!-- 4 · who is doing what right now -->
   <section class="crew">
-    <h2>正在干活 <span class="sample">示例</span></h2>
+    <h2>Working now <span class="sample">sample</span></h2>
     <div class="card"><div class="face">
       <div class="agent"><span class="dot h-a"></span><span class="name">Builder A</span>
-        <span class="doing" data-lines='["在做 About 页的时间线","改 <code>features/about/Timeline.tsx</code>","在手机宽度下检查排版"]'>在做 About 页的时间线</span></div>
+        <span class="doing" data-lines='["Building the About page timeline","Editing <code>features/about/Timeline.tsx</code>","Checking the layout at phone width"]'>Building the About page timeline</span></div>
       <div class="agent"><span class="dot h-b"></span><span class="name">Builder B</span>
-        <span class="doing" data-lines='["在找 3 段环境音","比较两个免费音效库","把选好的放进 <code>public/assets/sound</code>"]'>在找 3 段环境音</span></div>
+        <span class="doing" data-lines='["Looking for 3 ambient sounds","Comparing two free sound libraries","Saving the picks to <code>public/assets/sound</code>"]'>Looking for 3 ambient sounds</span></div>
       <div class="agent"><span class="dot h-k"></span><span class="name">Checker</span>
-        <span class="doing" data-lines='["在读 Projects 页的改动","对照“完成的标准”逐条看","在查有没有写死的颜色"]'>在读 Projects 页的改动</span></div>
+        <span class="doing" data-lines='["Reading the Projects page changes","Going through the done-means list","Looking for hand-typed colours"]'>Reading the Projects page changes</span></div>
       <div class="checks">
         <span class="check ok"><svg class="mark small"><use href="#m-check"/></svg>lint</span>
         <span class="check ok"><svg class="mark small"><use href="#m-check"/></svg>build</span>
-        <span class="check bad"><svg class="mark small"><use href="#m-cross"/></svg>2 处写死的颜色</span>
-        <span class="check run"><svg class="mark small"><use href="#m-empty"/></svg>手机截图</span>
+        <span class="check bad"><svg class="mark small"><use href="#m-cross"/></svg>2 hand-typed colours</span>
+        <span class="check run"><svg class="mark small"><use href="#m-empty"/></svg>phone screenshot</span>
       </div>
     </div></div>
   </section>
 
   <!-- 5 · GitHub and Vercel: real data from personal-site -->
   <section class="git">
-    <h2>GitHub · Vercel <span class="sample real">真实数据</span></h2>
+    <h2>GitHub · Vercel <span class="sample real">real data</span></h2>
     <div class="card"><div class="face">
-      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 392" role="img" aria-label="personal-site 的分支图">
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 392" role="img" aria-label="Branch graph of personal-site">
         <defs>
           <linearGradient id="main-fade" gradientUnits="userSpaceOnUse" x1="8" y1="0" x2="70" y2="0">
             <stop offset="0" style="stop-color:var(--main-line);stop-opacity:0"/>
@@ -300,46 +321,48 @@
         <!-- open pull requests -->
         <path class="ln open" pathLength="1" style="animation-delay:.5s" d="M104 300 C130 300 128 222 154 222 H410"/>
         <circle class="pt conflict" cx="410" cy="222" r="6.5"/>
-        <text class="lbl" x="166" y="210">#27 Tabs at the top,…</text><text class="lbl state conflict" x="398" y="210">有冲突</text>
+        <text class="lbl" x="166" y="210">#27 Tabs at the top,…</text><text class="lbl state conflict" x="398" y="210">conflict</text>
 
         <path class="ln open" pathLength="1" style="animation-delay:.6s" d="M88 300 C118 300 116 186 146 186 H410"/>
         <circle class="pt conflict" cx="410" cy="186" r="6.5"/>
-        <text class="lbl" x="166" y="174">#26 Add Databuddy an…</text><text class="lbl state conflict" x="398" y="174">有冲突</text>
+        <text class="lbl" x="166" y="174">#26 Add Databuddy an…</text><text class="lbl state conflict" x="398" y="174">conflict</text>
 
         <path class="ln draft" pathLength="1" style="animation-delay:.7s" d="M72 300 C106 300 104 150 138 150 H410"/>
         <circle class="pt draft" cx="410" cy="150" r="5.5"/>
-        <text class="lbl" x="166" y="138">#2 Explore F (Bluep…</text><text class="lbl state" x="398" y="138">草稿</text>
+        <text class="lbl" x="166" y="138">#2 Explore F (Bluep…</text><text class="lbl state" x="398" y="138">draft</text>
 
         <!-- only on her computer -->
         <path class="ln local" pathLength="1" style="animation-delay:.8s" d="M56 300 C94 300 92 114 130 114 H410"/>
         <circle class="pt local" cx="410" cy="114" r="6.5"/>
-        <text class="lbl" x="166" y="102">structural-change-mento…</text><text class="lbl state" x="398" y="102">只在电脑上</text>
+        <text class="lbl" x="166" y="102">structural-change-mento…</text><text class="lbl state" x="398" y="102">local only</text>
 
         <path class="ln local" pathLength="1" style="animation-delay:.9s" d="M40 300 C82 300 80 78 122 78 H410"/>
         <circle class="pt local" cx="410" cy="78" r="6.5"/>
-        <text class="lbl" x="166" y="66">pm-ai-generalist-resear…</text><text class="lbl state" x="398" y="66">只在电脑上</text>
+        <text class="lbl" x="166" y="66">pm-ai-generalist-resear…</text><text class="lbl state" x="398" y="66">local only</text>
 
         <path class="ln local" pathLength="1" style="animation-delay:1s" d="M24 300 C70 300 68 42 114 42 H410"/>
         <circle class="pt local" cx="410" cy="42" r="6.5"/>
-        <text class="lbl" x="166" y="30">letter-to-everyone</text><text class="lbl state" x="398" y="30">只在电脑上</text>
+        <text class="lbl" x="166" y="30">letter-to-everyone</text><text class="lbl state" x="398" y="30">local only</text>
 
         <!-- what is live -->
         <circle class="halo" cx="392" cy="300" r="17"/>
         <circle class="core" cx="392" cy="300" r="7"/>
-        <text class="lbl time" x="392" y="333">12月17日</text>
+        <text class="lbl time" x="392" y="333">Dec 17</text>
         <g class="live-pill">
           <path d="M235 348 H384 L392 340 L400 348 H411 a17 17 0 0 1 0 34 H235 a17 17 0 0 1 0 -34 Z"/>
           <circle cx="240" cy="365" r="4.5"/>
-          <text x="253" y="369.5">#47 headline-trim 已上线</text>
+          <text x="253" y="369.5">#47 headline-trim is live</text>
         </g>
       </svg>
       <div class="rows">
-        <div class="row"><span class="k">线上</span><span class="v">#47 headline-trim · 12月17日</span><a href="#">打开网站</a></div>
-        <div class="row"><span class="k">预览</span><span class="v">#27、#26 各有一个预览</span><a href="#">看预览</a></div>
-        <div class="row"><span class="k">电脑</span><span class="v">main 比 GitHub 旧 312 步</span><a href="#">更新</a></div>
+        <div class="row"><span class="k">Live</span><span class="v">#47 headline-trim · Dec 17</span><a href="#">Open site</a></div>
+        <div class="row"><span class="k">Preview</span><span class="v">#27 and #26 each have one</span><a href="#">See previews</a></div>
+        <div class="row"><span class="k">Laptop</span><span class="v">main is 312 steps behind GitHub</span><a href="#">Update</a></div>
       </div>
     </div></div>
   </section>
+  </aside>
+  </div>
 </div>
 
 <script>

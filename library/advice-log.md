@@ -4,3 +4,7 @@ One row for each piece of the consultant's advice Rachel acted on. Fill in "Did 
 
 | Date | Advice | Your decision | Did it help? |
 | --- | --- | --- | --- |
+| 2026-12-19 | Motion (motion.dev). It gives soft spring entrances and staggered lists in a few lines, works on a plain page with no build step, and is small. GSAP is stronger for long choreographed scenes, which th | Chose: Keep it as is |  |
+| 2026-12-19 | Motion (motion.dev). It gives soft spring entrances and staggered lists in a few lines, works on a plain page with no build step, and is small. GSAP is stronger for long choreographed scenes, which th | Chose "Keep it as is" |  |
+| 2026-12-19 | Coordinator recommends redrawing it | Chose: Redraw it |  |
+| 2026-12-19 | Coordinator recommends redrawing it | Chose "Redraw it" |  |
