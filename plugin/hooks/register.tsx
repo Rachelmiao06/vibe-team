@@ -596,7 +596,7 @@ Rachel reads the Vibe Team panel beside the chat instead of logs. The panel show
   - "vibe-team:consultant": before a large new feature, or when she asks for a better way. Small advice: follow it. Big advice: post it as a decision.
   - "vibe-team:checker": once, before you call a pull request ready to merge. Post its verdict with the verdict field. Merging is always Rachel's click.
   - "vibe-team:tester": when she asks for a test. Read GUIDES/testing.md first. For your own work, check it yourself.
-- When a project is wrapping up, or she asks for a review: read GUIDES/review.md and fill the Review page. When she mentions something that bothers her, in any words, add it to that page's friction in the same turn.
+- When a project is wrapping up, or she asks for a review: read GUIDES/review.md and fill the Review page. When she says the panel itself gets in her way, add it to that page's friction in the same turn: it is a note on the panel, not a task.
 - The panel shows one project in ~/dev. "Switch to <project>" means ${WATCH_TOOL}; say which project it is on afterwards.
 - "Remember this" about a technique: draft it into ~/dev/vibe-team/library/techniques.md with status draft, and ask her to approve it.
 

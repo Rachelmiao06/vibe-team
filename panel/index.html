@@ -312,6 +312,18 @@
   .tail { margin: var(--gap-section) 0 0; }
 
   /* Review: with and without, side by side */
+  .review { display: grid; grid-template-columns: minmax(0, 1fr) 344px; gap: 52px; align-items: start; }
+  .notes { position: sticky; top: 20px; display: grid; gap: 10px; }
+  .notes-head { padding: 0 4px 2px; }
+  .note { display: flex; gap: 12px; padding: 14px 16px; border-radius: 20px; background: rgba(255,255,255,.78); backdrop-filter: blur(18px) saturate(1.4); box-shadow: var(--shadow-float); transition: transform .3s var(--ease); }
+  .note:hover { transform: translateY(-2px); }
+  .note .num { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; flex: none; font-size: 12px; font-weight: 600; background: var(--accent-soft); color: var(--accent); }
+  .note > div { flex: 1; min-width: 0; }
+  .note-top { display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; margin-bottom: 3px; }
+  .note-top b { font-weight: 600; color: var(--ink); line-height: 20px; }
+  .state.a-yes { background: var(--done-soft); color: var(--done); } .state.a-part { background: var(--role-checker-soft); color: var(--role-checker); }
+  .state.a-no { background: var(--blocked-soft); color: var(--blocked); } .state.a-none { background: var(--quiet-fill); color: var(--ink-faint); }
+  .past { margin: 16px 0 0; color: var(--ink-faint); }
   .review .lede { max-width: 720px; margin: 0 0 var(--gap-section); }
   .vs { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr); gap: 20px; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--line); color: var(--ink-soft); }
   .vs b { font-weight: 600; color: var(--ink); }
@@ -319,11 +331,10 @@
   .vs .wins { color: var(--ink); font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
   .vs .wins .icon { width: 15px; height: 15px; color: var(--done); }
   .basis { margin: 14px 0 0; }
-  .sides { margin-top: var(--gap-section); }
   .marks { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
   .marks li { display: flex; gap: 12px; } .marks .icon { width: 16px; height: 16px; margin-top: 3px; }
-  .marks.good .icon { color: var(--done); } .marks.bad .icon { color: var(--blocked); }
-  .snag { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 13px 0; border-bottom: 1px solid var(--line); }
+  .marks.good .icon { color: var(--done); }
+  .snag { padding: 13px 0; border-bottom: 1px solid var(--line); }
   .snag b { font-weight: 600; color: var(--ink); }
 
   @keyframes trace { to { stroke-dashoffset: 0; } }
@@ -340,6 +351,7 @@
     .sky::before, .sky::after { left: 0; width: 88%; }
     .grid { grid-template-columns: minmax(0, 1fr); }
     .progress { min-width: 0; max-width: none; flex-basis: 100%; }
+    .review { grid-template-columns: minmax(0, 1fr); gap: var(--gap-section); } .notes { position: static; order: -1; }
     .cols, .vs-head { display: none; }
     .vs { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 16px; align-items: start; } .vs b { grid-column: 1 / -1; }
     .vs span::before { content: attr(data-side); display: block; font-size: 12px; font-weight: 400; color: var(--ink-faint); } .vs .wins { flex-wrap: wrap; } .vs .wins::before { flex-basis: 100%; }

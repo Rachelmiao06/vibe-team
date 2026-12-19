@@ -466,35 +466,58 @@ function testsPage(run, ai) {
 // The Review page: was Vibe Team worth it on this project, what it was compared with, and what got in her way.
 let reviews = {}
 
+const ANSWERS = { yes: ['Solved', 'a-yes'], mostly: ['Mostly', 'a-yes'], partly: ['Partly', 'a-part'], 'not-yet': ['Not yet', 'a-no'] }
+
+// The five problems Vibe Team was built for, floating beside the review like messages: does it really solve them?
+function problemNotes(review) {
+  const asked = reviews['vibe-team']?.problems ?? []
+  const notes = review?.problems ?? asked.map(one => ({ title: one.title }))
+  if (!notes.length) return ''
+  return `
+    <aside class="notes" aria-label="The problems you started with">
+      <div class="meta notes-head">The problems you started with</div>
+      ${notes.map((one, index) => {
+        const [word, look] = ANSWERS[one.answer] ?? ['Not judged', 'a-none']
+        return `<div class="note"><span class="num">${index + 1}</span><div><div class="note-top"><b>${esc(one.title)}</b><span class="state ${look}">${word}</span></div>${one.note ? `<div class="soft">${esc(one.note)}</div>` : ''}</div></div>`
+      }).join('')}
+    </aside>`
+}
+
+// They slide in one after another when she opens the page, and stay still on later updates.
+let hasArrived = false
+function arrive() {
+  const notes = document.querySelectorAll('.notes .note')
+  if (page() !== 'review') hasArrived = false
+  if (page() !== 'review' || hasArrived || !notes.length) return
+  hasArrived = true
+  if (isCalm.matches) return
+  notes.forEach((note, index) => note.animate(
+    [{ opacity: 0, transform: 'translateX(48px) scale(.97)' }, { opacity: 1, transform: 'none' }],
+    { duration: 620, delay: 120 + index * 110, easing: 'cubic-bezier(.2, .9, .25, 1)', fill: 'backwards' },
+  ))
+}
+
 function reviewPage(review) {
-  if (!review) {
-    return `
-      <section class="narrow">
-        <h2>Was Vibe Team worth it here?</h2>
-        <p class="empty">No review yet. When the project is wrapping up, or any time you ask for a review, the Coordinator compares working with and without Vibe Team here.</p>
-      </section>`
-  }
-  const list = (items, mark) => (items ?? []).map(text => `<li>${icon(mark)}<span>${esc(text)}</span></li>`).join('')
   const side = (row, name) => `<span class="${row.better === name ? 'wins' : ''}" data-side="${name === 'with' ? 'With' : 'Without'}">${esc(row[name])}${row.better === name ? icon('check') : ''}</span>`
-  const compare = (review.compare ?? []).map(row => `<div class="vs"><b>${esc(row.what)}</b>${side(row, 'without')}${side(row, 'with')}</div>`).join('')
-  const order = { open: 0, fixed: 1 }
-  const friction = [...(review.friction ?? [])]
-    .sort((a, b) => (order[a.status] ?? 0) - (order[b.status] ?? 0))
-    .map(item => `<div class="snag"><div><b>${esc(item.text)}</b>${item.note ? `<div class="soft">${esc(item.note)}</div>` : ''}${item.by === 'you' ? `<div class="meta">You said${item.at ? ` · ${esc(day(item.at))}` : ''}</div>` : ''}</div><span class="state ${item.status === 'fixed' ? 'fixed' : 'needs'}">${item.status === 'fixed' ? 'Fixed' : 'Open'}</span></div>`)
+  const compare = (review?.compare ?? []).map(row => `<div class="vs"><b>${esc(row.what)}</b>${side(row, 'without')}${side(row, 'with')}</div>`).join('')
+  const friction = (review?.friction ?? [])
+    .map(item => `<div class="snag"><b>${esc(item.text)}</b>${item.note ? `<div class="soft">${esc(item.note)}</div>` : ''}${item.by === 'you' ? `<div class="meta">You said${item.at ? ` · ${esc(day(item.at))}` : ''}</div>` : ''}</div>`)
     .join('')
   return `
-    <section class="review">
-      ${review.verdict ? `<h2 class="titled">${esc(review.verdict)}</h2>
-      <p class="lede">${esc(review.reason)}</p>` : '<h2 class="titled">No verdict yet</h2><p class="lede">The comparison comes when the project is wrapping up. What got in your way is kept here from day one.</p>'}
-      ${compare ? `<div class="vs vs-head meta"><span></span><span>Without Vibe Team</span><span>With Vibe Team</span></div>${compare}` : ''}
-      ${review.basis ? `<p class="meta basis">${esc([review.basis, review.at ? day(review.at) : ''].filter(Boolean).join(' · '))}</p>` : ''}
-      ${review.good?.length || review.bad?.length ? `<div class="grid sides">
-        <div><h2>What helps</h2><ul class="marks good">${list(review.good, 'check')}</ul></div>
-        <div><h2>What does not</h2><ul class="marks bad">${list(review.bad, 'cross')}</ul></div>
-      </div>` : ''}
-      <h2 class="sub">Friction<span class="count">${(review.friction ?? []).length || ''}</span></h2>
-      ${friction || '<p class="empty">Nothing noted. Say it in the chat whenever something gets in your way, and it is added here.</p>'}
-    </section>`
+    <div class="review">
+      <section>
+        <h2 class="titled">${review?.verdict ? esc(review.verdict) : 'No verdict on this project yet'}</h2>
+        <p class="lede">${review?.reason ? esc(review.reason) : 'It comes when the project is wrapping up, or any time you ask for a review.'}</p>
+        ${compare ? `<div class="vs vs-head meta"><span></span><span>Without Vibe Team</span><span>With Vibe Team</span></div>${compare}
+        ${review.basis ? `<p class="meta basis">${esc([review.basis, review.at ? day(review.at) : ''].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
+        ${review?.good?.length ? `<h2 class="sub">What helps</h2><ul class="marks good">${review.good.map(text => `<li>${icon('check')}<span>${esc(text)}</span></li>`).join('')}</ul>` : ''}
+        <h2 class="sub">Friction</h2>
+        <p class="soft">Where the panel itself gets in your way.</p>
+        ${friction || '<p class="empty">Nothing noted. Say it in the chat and it is added here.</p>'}
+        ${review?.past?.length ? `<p class="soft past">No longer: ${esc(review.past.join(' · '))}</p>` : ''}
+      </section>
+      ${problemNotes(review)}
+    </div>`
 }
 
 async function loadReviews() {
@@ -600,7 +623,8 @@ function draw(state) {
   markTab(fill('tabs', tabs(counts)))
   const isDrawn = fill('body', body)
   if (isOther) rise(document.querySelector('.live'))
-  if (isOther || isTurned) rise(document.getElementById('body'))
+  if (isOther || isTurned) rise(document.querySelector('#body > .review > section') ?? document.getElementById('body'))
+  arrive()
   remember(posts.map(post => post.id))
   if (page() === 'tests' && state.tests) {
     const ids = (kind, list) => (list ?? []).map((item, index) => keyOf(kind, item, index))

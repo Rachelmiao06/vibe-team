@@ -1,8 +1,8 @@
 {
   "vibe-team": {
     "at": "2026-12-19",
-    "verdict": "Worth it for bigger work. For a small change, plain Claude is enough.",
-    "reason": "On one small task the result was the same either way, and Vibe Team cost a little more. Nothing has been measured on a large feature yet.",
+    "verdict": "It solves one of your five problems well, three partly, and one not yet.",
+    "reason": "You can see what is going on. Understanding each other before the work starts is still the weak spot. On a small change, plain Claude is enough.",
     "basis": "One small task (a dark mode button), two runs each. The old rules cost $0.60 and up to 125 seconds",
     "compare": [
       {
@@ -35,59 +35,54 @@
       "A test run on your personal site turned up 20 problems.",
       "Buttons send the work to the Coordinator, so there is nothing to copy and paste."
     ],
-    "bad": [
-      "It costs about a quarter more on a small task.",
-      "It works only in the chat where it was built.",
-      "The plugin's backup is a copy, so it has to be refreshed after each change."
-    ],
     "friction": [
       {
-        "text": "Clicks were sometimes lost",
-        "note": "The glow under the status pill covered the tabs, and the page redrew under the pointer. Both are fixed.",
-        "status": "fixed",
-        "by": "you",
-        "at": "2026-12-19"
+        "text": "Only this chat has it",
+        "note": "Open a new chat and Vibe Team is not there."
       },
       {
-        "text": "Too many pages for little content",
-        "note": "Now and Team are one page.",
-        "status": "fixed",
-        "by": "you",
-        "at": "2026-12-19"
+        "text": "A press can wait",
+        "note": "If the Coordinator is busy, your button is picked up after it finishes."
       },
       {
-        "text": "\"Project\" did not say what it was",
-        "note": "It is called Git.",
-        "status": "fixed",
-        "by": "you",
-        "at": "2026-12-19"
-      },
-      {
-        "text": "Too many rules and helpers",
-        "note": "Rules cut from 807 words to about 250. Helpers only when they earn their cost.",
-        "status": "fixed",
-        "by": "you",
-        "at": "2026-12-19"
-      },
-      {
-        "text": "A new chat does not have Vibe Team",
-        "note": "It can be turned on for one project at a time. Not tried yet.",
-        "status": "open"
-      },
-      {
-        "text": "Helper colours disappeared",
-        "note": "They turned grey when done. Each role now keeps its own colour.",
-        "status": "fixed",
-        "by": "you",
-        "at": "2026-12-19"
-      },
-      {
-        "text": "The status area had no motion",
-        "note": "The glow drifts and a soft shine crosses the dots.",
-        "status": "fixed",
-        "by": "you",
-        "at": "2026-12-19"
+        "text": "It costs a little more",
+        "note": "About a quarter more on a small task."
       }
+    ],
+    "problems": [
+      {
+        "title": "Sessions do not know about each other",
+        "answer": "partly",
+        "note": "The panel shows every open branch and where two of them touch the same file. Other chats do not read it, so they can still collide."
+      },
+      {
+        "title": "You cannot see where things stand",
+        "answer": "mostly",
+        "note": "What is live, what is waiting and what is only on your laptop are on one page, in plain words. One project at a time."
+      },
+      {
+        "title": "No checkpoint at each stage",
+        "answer": "partly",
+        "note": "Website projects show which steps are done. Nothing stops the work or asks you the questions a stage should start with."
+      },
+      {
+        "title": "What you learn gets lost",
+        "answer": "partly",
+        "note": "15 techniques are saved and the Consultant reads them. A new chat does not."
+      },
+      {
+        "title": "You and Claude misunderstand each other",
+        "answer": "not-yet",
+        "note": "Explain helps after the fact. Nothing makes Claude say your idea back before it starts. It misread \"friction\" today."
+      }
+    ],
+    "past": [
+      "Clicks got lost",
+      "Too many pages for little content",
+      "A page called \"Project\" that was really Git",
+      "Too many rules and helpers",
+      "Helper colours turned grey",
+      "No motion around the status"
     ]
   }
 }
