@@ -1,8 +1,15 @@
 // The Vibe Team page. It only reads state.json (written by the panel mod) and draws it.
-// Buttons copy a sentence for Rachel to paste into the chat; nothing here changes a project.
+// Buttons send Rachel's choice to the Coordinator (POST act); if the server is down they copy a sentence
+// for her to paste into the chat instead. Nothing here changes a project.
 
 const seen = new Set(JSON.parse(sessionStorage.getItem('seen') ?? '[]'))
 const skipped = new Set(JSON.parse(localStorage.getItem('skipped') ?? '[]'))
+// What was already sent this session, so a redraw keeps the buttons pressed: post id -> choice index or 'do'.
+const sent = new Map(JSON.parse(sessionStorage.getItem('sent') ?? '[]'))
+const SENT = 'Sent to the Coordinator.'
+const COPIED = 'Copied. Paste it into the chat and press send.'
+const off = isOff => (isOff ? ' disabled' : '')
+const hint = id => `<div class="copied${sent.has(id) ? ' on still' : ''}">${sent.has(id) ? SENT : COPIED}</div>`
 const PAGES = ['now', 'team', 'project']
 let lastUpdate = 0
 let lastState = null
@@ -57,8 +64,11 @@ function decision(post, isMain) {
   const recommend = post.advice
     ? `<div class="recommend">${icon('star')}<div><b>${esc(post.advice)}</b>${post.reason ? `<span>${esc(post.reason)}</span>` : ''}</div></div>`
     : ''
+  const done = sent.get(post.id)
+  const isSent = sent.has(post.id)
+  const look = index => (done === index ? 'picked' : index === 0 && !isSent ? 'main' : '')
   const choices = post.choices
-    .map((choice, index) => `<button class="btn ${index === 0 ? 'main' : ''}" data-copy="${esc(choice.copy)}" data-log="${esc(post.advice)}" data-decision="Chose: ${esc(choice.label)}">${esc(choice.label)}</button>`)
+    .map((choice, index) => `<button class="btn ${look(index)}"${off(isSent)} data-act="choice" data-post="${esc(post.id)}" data-choice="${index}" data-copy="${esc(choice.copy)}" data-log="${esc(post.advice)}" data-decision="Chose: ${esc(choice.label)}">${esc(choice.label)}</button>`)
     .join('')
   const tech = post.detail ? `<details class="tech"><summary>${chev}Technical details</summary><p>${esc(post.detail)}</p></details>` : ''
   return `
@@ -67,15 +77,17 @@ function decision(post, isMain) {
       <div class="q">${esc(post.text)}</div>
       ${post.context ? `<div class="ctx">${esc(post.context)}</div>` : ''}
       ${recommend}
-      <div class="choices">${choices}<button class="btn ghost" data-copy="${esc(post.explain)}">${icon('help')}Explain</button></div>
-      <div class="copied">Copied. Paste it into the chat and press send.</div>
+      <div class="choices">${choices}<button class="btn ghost"${off(isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">${icon('help')}Explain</button></div>
+      ${hint(post.id)}
       ${tech}
     </div>`
 }
 
 function coordinator(posts, updatedAt) {
   const reports = posts.filter(post => post.kind === 'report').slice(-2)
-  const decisions = posts.filter(post => post.kind === 'decision')
+  const decisions = posts.filter(post => post.kind === 'decision' && !post.answered)
+  const answered = posts.filter(post => post.kind === 'decision' && post.answered)
+  const settled = answered.map(post => `<div class="answered">✓ ${esc(post.text)} — ${esc(post.answered)}</div>`).join('')
   const [first, ...rest] = decisions
   const bubbles = reports.map(post => `<div class="bubble${fresh(post.id)}">${esc(post.text)}</div>`).join('')
   const next = rest.map(post => decision(post, false)).join('')
@@ -85,10 +97,12 @@ function coordinator(posts, updatedAt) {
         <div><div class="name">Coordinator<span class="meta">${esc(clock(updatedAt))}</span></div>${bubbles || '<div class="bubble">Nothing new since you last looked.</div>'}</div></div>
       ${first ? decision(first, true) : '<p class="empty">No decisions are waiting for you.</p>'}
       ${next}
+      ${settled}
     </section>`
 }
 
 function tip(post) {
+  const isSent = sent.has(post.id)
   return `
     <div class="tip by-${post.role}${fresh(post.id)}">
       <div class="badge">${icon(roleIcon[post.role])}</div>
@@ -98,11 +112,11 @@ function tip(post) {
         ${post.context ? `<div class="soft">${esc(post.context)}</div>` : ''}
         ${post.source ? `<div class="source">${icon('book')}${esc(post.source)}</div>` : ''}
         <div class="acts">
-          <button class="link go" data-copy="${esc(post.doIt)}" data-log="${post.role === 'consultant' ? esc(post.text) : ''}" data-decision="Do it">Do it</button>
-          <button class="link" data-skip="${esc(post.id)}" data-log="${post.role === 'consultant' ? esc(post.text) : ''}" data-decision="Not now">Not now</button>
-          <button class="link" data-copy="${esc(post.explain)}">Explain</button>
+          <button class="link go"${off(isSent)} data-act="do" data-post="${esc(post.id)}" data-copy="${esc(post.doIt)}" data-log="${post.role === 'consultant' ? esc(post.text) : ''}" data-decision="Do it">Do it</button>
+          <button class="link"${off(isSent)} data-act="skip" data-post="${esc(post.id)}" data-skip="${esc(post.id)}" data-log="${post.role === 'consultant' ? esc(post.text) : ''}" data-decision="Not now">Not now</button>
+          <button class="link"${off(isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">Explain</button>
         </div>
-        <div class="copied">Copied. Paste it into the chat and press send.</div>
+        ${hint(post.id)}
       </div>
     </div>`
 }
@@ -230,8 +244,8 @@ function project(scan, copy, focusPr) {
         </div></details>`
     : ''
   const facts = [
-    scan.laptopMain.behind > 0 ? `<div class="fact"><span class="k">Laptop</span><span class="v">${scan.laptopMain.behind} steps behind GitHub</span><button class="link go" data-copy="${esc(copy.syncMain)}">Update</button></div>` : '',
-    old > 0 ? `<div class="fact"><span class="k">Old branches</span><span class="v">${old} already merged, safe to clean up</span><button class="link go" data-copy="${esc(copy.tidy)}">Clean up</button></div>` : '',
+    scan.laptopMain.behind > 0 ? `<div class="fact"><span class="k">Laptop</span><span class="v">${scan.laptopMain.behind} steps behind GitHub</span><button class="link go"${off(sent.has('sync'))} data-act="sync" data-copy="${esc(copy.syncMain)}">${sent.has('sync') ? 'Sent' : 'Update'}</button></div>` : '',
+    old > 0 ? `<div class="fact"><span class="k">Old branches</span><span class="v">${old} already merged, safe to clean up</span><button class="link go"${off(sent.has('tidy'))} data-act="tidy" data-copy="${esc(copy.tidy)}">${sent.has('tidy') ? 'Sent' : 'Clean up'}</button></div>` : '',
   ]
   return `
     <section class="git">
@@ -251,13 +265,13 @@ function pick(id) {
 function draw(state) {
   const { scan } = state
   const posts = state.posts.filter(post => !skipped.has(post.id))
-  const notes = posts.filter(post => post.kind === 'note')
+  const notes = posts.filter(post => post.kind === 'note' && !post.answered)
   const counts = {
-    now: posts.filter(post => post.kind === 'decision').length,
+    now: posts.filter(post => post.kind === 'decision' && !post.answered).length,
     team: state.helpers.filter(helper => !helper.isDone).length,
     project: 0,
   }
-  const lead = posts.find(post => post.kind === 'decision')
+  const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
     now: () => `<div class="grid">${coordinator(posts, state.updatedAt)}${advice(notes, scan.library)}</div>`,
@@ -266,6 +280,8 @@ function draw(state) {
   }[page()]()
   document.getElementById('app').innerHTML = `${strip(scan, state.stepNote)}${tabs(counts)}${body}`
   remember(posts.map(post => post.id))
+  // Once the Coordinator has answered a post, its sent mark is no longer needed.
+  state.posts.filter(post => post.answered).forEach(post => sent.delete(post.id))
   if (page() === 'project') {
     if (picked) pick(picked)
     // Start at the newest end; older history is a scroll to the left.
@@ -290,30 +306,68 @@ async function refresh() {
 
 window.addEventListener('hashchange', () => lastState && draw(lastState))
 
+// Tell the Coordinator which button was pressed. True only when the server took it.
+async function send(button) {
+  const { act, post, choice } = button.dataset
+  if (!act) return false
+  const body = { kind: act }
+  if (post) body.postId = post
+  if (act === 'choice') body.choice = Number(choice)
+  try {
+    const answer = await fetch('act', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(3000) })
+    return answer.ok
+  } catch {
+    return false
+  }
+}
+
+const markSent = (key, value) => {
+  sent.set(key, value)
+  sessionStorage.setItem('sent', JSON.stringify([...sent]))
+}
+
 document.addEventListener('click', async event => {
   const branch = event.target.closest('[data-branch]')
   if (branch) return pick(branch.dataset.branch)
   const button = event.target.closest('button')
-  if (!button) return
+  if (!button || button.disabled) return
   if (button.dataset.log) {
     fetch('log', { method: 'POST', body: JSON.stringify({ advice: button.dataset.log, decision: button.dataset.decision }) }).catch(() => null)
   }
   if (button.dataset.skip) {
+    send(button)
     skipped.add(button.dataset.skip)
     localStorage.setItem('skipped', JSON.stringify([...skipped]))
     if (lastState) draw(lastState)
     return
   }
   if (!button.dataset.copy) return
-  await navigator.clipboard.writeText(button.dataset.copy).catch(() => null)
+  const { act, post } = button.dataset
+  const isSent = await send(button)
+  if (!isSent) await navigator.clipboard.writeText(button.dataset.copy).catch(() => null)
   const box = button.closest('.card, .tip-body')
-  if (button.classList.contains('btn') && !button.classList.contains('ghost')) {
+  const isChoice = button.classList.contains('btn') && !button.classList.contains('ghost')
+  if (isChoice) {
     box.querySelectorAll('.btn').forEach(other => other.classList.remove('picked', 'main'))
     button.classList.add('picked')
   }
-  const hint = box?.querySelector('.copied')
-  if (hint) hint.classList.add('on')
-  else {
+  if (isSent) {
+    // An answer closes the whole item; asking for an explanation only rests that one button.
+    if (act === 'explain') button.disabled = true
+    else if (box) box.querySelectorAll('button').forEach(other => (other.disabled = true))
+    else button.disabled = true
+    if (act === 'choice') markSent(post, Number(button.dataset.choice))
+    else if (act === 'do') markSent(post, 'do')
+    else if (act === 'sync' || act === 'tidy') markSent(act, true)
+  }
+  const note = box?.querySelector('.copied')
+  if (note) {
+    note.textContent = isSent ? SENT : COPIED
+    note.classList.remove('still')
+    note.classList.add('on')
+  } else if (isSent) {
+    button.textContent = 'Sent'
+  } else {
     const was = button.textContent
     button.textContent = 'Copied'
     setTimeout(() => (button.textContent = was), 1600)

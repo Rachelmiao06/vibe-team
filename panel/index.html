@@ -132,6 +132,13 @@
   .btn.ghost { border-color: transparent; background: none; color: var(--ink-soft); font-weight: 400; display: inline-flex; align-items: center; gap: 6px; padding-left: 8px; }
   .copied { display: none; font-size: 13px; color: var(--ink-soft); margin-top: var(--gap-actions); }
   .copied.on { display: block; opacity: 0; animation: fade var(--t-fade) var(--ease) forwards; }
+  .copied.on.still { opacity: 1; animation: none; }
+  button:disabled { cursor: default; opacity: .45; }
+  .btn:disabled:not(.picked) { background: var(--quiet-fill); border-color: var(--line); color: var(--ink-soft); }
+  .btn.ghost:disabled { background: none; border-color: transparent; }
+  .btn.picked:disabled { opacity: 1; }
+  .answered { font-size: 13px; line-height: 19px; color: var(--ink-soft); margin: var(--gap-actions) 6px 0; }
+  .card + .answered { margin-top: var(--gap-group); }
   details > summary { list-style: none; cursor: pointer; }
   details > summary::-webkit-details-marker { display: none; }
   .chev { width: 14px; height: 14px; flex: none; color: var(--ink-faint); transition: transform .25s var(--ease); }
