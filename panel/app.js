@@ -42,8 +42,8 @@ function strip(scan, stepNote) {
   const note = now < 0 ? `All ${scan.steps.length} steps done` : `Step ${now + 1} of ${scan.steps.length} · ${esc(stepNote)}`
   return `
     <div class="top">
-      <div class="live"><span>${esc(scan.project)}</span><span class="where">main</span><span class="sep"></span>
-        <span class="live-dot"></span><span>Live · ${esc(day(scan.live.date))}</span></div>
+      <div class="live"><span class="live-dot"></span><span class="where">${esc(scan.project)}</span><span class="sep"></span><span class="where">main</span>
+        <span>is live · ${esc(day(scan.live.date))}</span></div>
       <div class="progress"><div class="steps">${steps}</div><div class="meta">${note}</div></div>
     </div>`
 }
@@ -148,39 +148,47 @@ function team(helpers, checks) {
 // The branch drawing: main along the bottom with what was merged, open work rising from it.
 function graph(scan) {
   const items = [
-    ...scan.prs.filter(pr => !pr.isDraft).map(pr => ({ label: headline(pr.title), kind: pr.hasConflict ? 'conflict' : 'open', state: pr.hasConflict ? 'conflict' : 'ready' })),
-    ...scan.prs.filter(pr => pr.isDraft).map(pr => ({ label: headline(pr.title), kind: 'draft', state: 'draft' })),
-    ...scan.laptopOnly.map(item => ({ label: shortBranch(item.branch), kind: 'local', state: item.isOnGitHub ? 'no PR yet' : 'laptop only' })),
+    ...scan.prs.filter(pr => !pr.isDraft).map(pr => ({ label: headline(pr.title), kind: 'open', state: pr.hasConflict ? 'Conflict' : 'Ready', isBad: pr.hasConflict })),
+    ...scan.prs.filter(pr => pr.isDraft).map(pr => ({ label: headline(pr.title), kind: 'draft', state: 'Draft' })),
+    ...scan.laptopOnly.map(item => ({ label: shortBranch(item.branch), kind: 'local', state: item.isOnGitHub ? 'No PR yet' : 'Laptop only' })),
   ].slice(0, 6)
-  const main = 50 + 34 * items.length
-  const height = main + 84
-  const end = 380
+  const main = 84 + 36 * items.length
+  const height = main + 92
   const merges = [...scan.recentMerges].slice(0, 4).reverse()
-  const mergeX = index => 60 + (index * 250) / Math.max(merges.length - 1, 1)
-  let out = `<path class="ln main" d="M16 ${main} H${end}"/>`
-  const span = Math.min(52, 210 / Math.max(items.length, 1))
-  items.forEach((item, index) => {
-    const y = 24 + 34 * index
-    const start = 40 + span * index
-    out += `<path class="ln ${item.kind}" pathLength="1" style="animation-delay:${0.15 * index}s" d="M${start} ${main} C${start + 56} ${main} ${start + 44} ${y} ${start + 100} ${y} H${end}"/>`
-    out += `<circle class="pt ${item.kind}" cx="${end}" cy="${y}" r="5"/>`
-    out += `<text class="lbl" x="${end + 16}" y="${y + 4.5}">${esc(clip(item.label, 22))}<tspan class="${item.kind === 'conflict' ? 'bad' : ''}"> · ${esc(item.state)}</tspan></text>`
-  })
+  let out = `<path class="ln main" d="M8 ${main} H392"/>`
   merges.forEach((merge, index) => {
-    out += `<circle class="pt merged" cx="${mergeX(index)}" cy="${main}" r="5"/><text class="lbl num" x="${mergeX(index)}" y="${main + 24}">#${esc(merge.pr)}</text>`
+    const x = 378 - 50 * (merges.length - index)
+    out += `<path class="ln merged" pathLength="1" style="animation-delay:${0.1 * (index + 1)}s" d="M${x} ${main} C${x + 12} ${main} ${x + 12} ${main - 30} ${x + 24} ${main - 30} H${x + 26} C${x + 38} ${main - 30} ${x + 38} ${main} ${x + 50} ${main}"/>`
+    out += `<text class="lbl num" x="${x + 25}" y="${main - 41}">#${esc(merge.pr)}</text>`
+  })
+  items.forEach((item, index) => {
+    const y = main - 78 - 36 * index
+    const start = 104 - 16 * index
+    const tone = item.isBad ? 'conflict' : item.kind
+    out += `<path class="ln ${item.kind}" pathLength="1" style="animation-delay:${0.5 + 0.1 * index}s" d="M${start} ${main} C${start + 26 + 4 * index} ${main} ${start + 24 + 4 * index} ${y} ${start + 50 + 8 * index} ${y} H410"/>`
+    out += `<circle class="pt ${tone}" cx="410" cy="${y}" r="${item.kind === 'draft' ? 5.5 : 6.5}"/>`
+    out += `<text class="lbl" x="166" y="${y - 12}">${esc(clip(item.label, 22))}</text><text class="lbl state ${item.isBad ? 'conflict' : ''}" x="398" y="${y - 12}">${esc(item.state)}</text>`
   })
   const liveMerge = scan.recentMerges.find(merge => String(merge.pr) === String(scan.live.pr))
-  const liveText = `${scan.live.pr ? `#${scan.live.pr} ` : ''}${liveMerge ? clip(shortBranch(liveMerge.branch), 20) + ' ' : ''}is live`
-  const half = liveText.length * 3.5 + 16
-  const centre = Math.min(mergeX(merges.length - 1), end - half)
+  const liveText = `${scan.live.pr ? `#${scan.live.pr} ` : ''}${liveMerge ? clip(shortBranch(liveMerge.branch), 18) + ' ' : ''}is live`
+  const width = [...liveText].reduce((sum, char) => sum + (char.charCodeAt(0) > 0x2e7f ? 13.5 : 7.2), 0)
+  const left = Math.min(411 - width - 18, 360)
   out += `
-    <circle class="halo" cx="${end}" cy="${main}" r="11"/><circle class="core" cx="${end}" cy="${main}" r="5.5"/>
-    <text class="lbl when" x="${end + 16}" y="${main + 4.5}">${esc(day(scan.live.date))}</text>
+    <circle class="halo" cx="392" cy="${main}" r="17" style="transform-origin:392px ${main}px"/>
+    <circle class="core" cx="392" cy="${main}" r="7"/>
+    <text class="lbl time" x="392" y="${main + 33}">${esc(day(scan.live.date))}</text>
     <g class="live-pill">
-      <path d="M${centre - half} ${main + 40} H${centre - 7} L${centre} ${main + 33} L${centre + 7} ${main + 40} H${centre + half} a15 15 0 0 1 0 30 H${centre - half} a15 15 0 0 1 0 -30 Z"/>
-      <text x="${centre}" y="${main + 59.5}">${esc(liveText)}</text>
+      <path d="M${left} ${main + 48} H384 L392 ${main + 40} L400 ${main + 48} H411 a17 17 0 0 1 0 34 H${left} a17 17 0 0 1 0 -34 Z"/>
+      <circle cx="${left + 5}" cy="${main + 65}" r="4.5"/>
+      <text x="${left + 18}" y="${main + 69.5}">${esc(liveText)}</text>
     </g>`
-  return `<svg class="graph" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 ${height}" role="img" aria-label="${esc(scan.project)} branches">${out}</svg>`
+  return `
+    <svg class="graph" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 ${height}" role="img" aria-label="${esc(scan.project)} branches">
+      <defs><linearGradient id="main-fade" gradientUnits="userSpaceOnUse" x1="8" y1="0" x2="70" y2="0">
+        <stop offset="0" style="stop-color:var(--main-line);stop-opacity:0"/><stop offset="1" style="stop-color:var(--main-line);stop-opacity:1"/>
+      </linearGradient></defs>
+      ${out}
+    </svg>`
 }
 
 function project(scan, copy) {
