@@ -2,6 +2,7 @@
 // Nothing here touches a real project or GitHub: both are stand-ins.
 import { describe, expect, mock, test } from 'claude-code/testing'
 import { anywayNumber, isMerge } from '../hooks/merge'
+import { verdictIn } from '../hooks/verdict'
 
 const SHOP = '/Users/mac/dev/shop'
 const HEAD = 'a'.repeat(40)
@@ -24,6 +25,7 @@ function world(on: any, pr: Record<string, unknown> | null = {}) {
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
   on('tool.register', (_: any, e: any) => ({ value: { tool: `mcp__vibe-team__${e.name}` } }))
   on('agent.register', (_: any, e: any) => ({ value: { agent: e.name } }))
+  on('agent.report', (_: any, e: any) => ({ text: e.text }))
   on('ui.close', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
@@ -51,7 +53,10 @@ function world(on: any, pr: Record<string, unknown> | null = {}) {
 
 const says = ($: any, text: string, kind = 'composer') => $.prompt.submit({ text, wait: false, origin: { kind } })
 const open = ($: any) => says($, 'vibe coding, open the panel')
-const verdict = ($: any, result: string) => $.tool.call({ tool: 'mcp__vibe-team__post', role: 'checker', verdict: { pr: 12, result } } as any)
+const line = (result: string, head = HEAD, project = 'shop') => `Verdict: ${result} | project ${project} | PR 12 | commit ${head}`
+const report = ($: any, text: string, more: Record<string, unknown> = {}) =>
+  $.agent.report({ agentId: 'checker-1', subagentType: 'vibe-team:checker', provider: { plugin: 'vibe-team', tier: 'user' }, status: 'completed', text, ...more } as any)
+const verdict = ($: any, result: string) => report($, `No findings.\n\n${line(result)}`)
 const MERGE = `cd ${SHOP} && gh pr merge 12 --merge`
 // Why a command was refused, or '' when it ran.
 async function why($: any, at: any, command = MERGE) {
@@ -278,5 +283,63 @@ describe('"merge 12 anyway"', () => {
     const at = await refusedOnce($, on)
     await says($, 'merge 12 anyway', 'plugin')
     expect(await why($, at)).toContain('not ready')
+  })
+})
+
+describe("the verdict is the Checker's own", () => {
+  const closed = async ($: any, at: any) => expect(await why($, at)).toContain('has not reviewed its newest version')
+
+  test('its report opens the merge, and the chat is told what was kept', async ($, on) => {
+    const at = world(on)
+    await open($)
+    expect((await report($, `Safe to merge\n\n${line('safe')}`)).text).toContain('shop #12 is safe at commit aaaaaaa')
+    expect(await why($, at)).toBe('')
+  })
+  test('a verdict typed by the chat does not count', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await $.tool.call({ tool: 'mcp__vibe-team__post', role: 'checker', text: 'Safe', verdict: { pr: 12, result: 'safe' } } as any)
+    await closed($, at)
+  })
+  const others: [string, Record<string, unknown>][] = [
+    ['another helper', { subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' } }], ['a helper that only has the name', { subagentType: 'checker', provider: { plugin: 'engine', tier: 'core' } }],
+    ['the Consultant', { subagentType: 'vibe-team:consultant' }], ['a Checker that was stopped', { status: 'stopped' }], ['a Checker that failed', { status: 'failed' }],
+  ]
+  for (const [who, more] of others) test(`the same words from ${who} do not count`, async ($, on) => {
+    const at = world(on)
+    await open($)
+    await report($, line('safe'), more)
+    await closed($, at)
+  })
+  test('a push while the Checker was reading: what it read is not what would be merged', async ($, on) => {
+    const at = world(on, { head: NEWER })
+    await open($)
+    await verdict($, 'safe')
+    await closed($, at)
+  })
+  test('a later review replaces an earlier one', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await verdict($, 'safe')
+    await verdict($, 'fix-first')
+    expect(await why($, at)).toContain('asked for fixes')
+  })
+  test('a project that is not on show keeps its own verdict', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await report($, line('safe', HEAD, 'cafe'))
+    await closed($, at)
+    expect(await why($, at, MERGE.replace('/shop', '/cafe'))).toBe('')
+  })
+  test('a report without the line keeps nothing and says so', async ($, on) => {
+    const at = world(on)
+    await open($)
+    expect((await report($, 'Safe to merge')).text).toContain('kept no verdict')
+    await closed($, at)
+  })
+  test('reading the line', async () => {
+    expect(verdictIn(`x\n**\`${line('safe')}\`**\n`)).toEqual({ result: 'safe', project: 'shop', pr: 12, head: HEAD })
+    for (const text of ['', 'Safe to merge', `${line('safe')}\nOne more thing`, `${line('fix-first')}\n${line('safe')}`, `Fix first\n${line('safe')}`, line('safe', 'abc1234'), line('safe', HEAD, '../x'), line('maybe'), `It said "${line('safe')}"`])
+      expect('why' in verdictIn(text)).toBe(true)
   })
 })

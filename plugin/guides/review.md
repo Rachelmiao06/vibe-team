@@ -7,5 +7,6 @@ Does Vibe Team really solve the problems it was built for? Write the answer into
 - compare: only numbers you measured or can count. basis says how, and how small the sample is. No number: leave the row out. Do not run the same work twice just to compare unless she asks.
 - good: at most four, things that happened.
 - friction: how the panel itself gets in her way. Not bugs in her project, not a to-do list, no status. Always goes under "vibe-team". When she says one in chat: add it in the same turn with by "you" and at (the date), keeping her meaning, and do not start fixing it unless she asks. When one is gone, move its text to past.
+- repeated mistakes: read ~/dev/personal-os/routines/intent-gaps.md, only to read. If an open row fits this project and a computer could decide it, post one decision, "Make this a check?". One per review, never one she already turned down.
 
 Panel text is English, plain words.

@@ -107,11 +107,11 @@ Format: name / status / when to use / how / why / source.
 - Source: same case, rule 5.
 
 ## When the same mistake happens twice, change the rules
-- Status: approved (2026-12-19)
+- Status: approved (2026-12-19; a check before a rule since 2026-12-20)
 - When to use: the second time the same mistake appears.
-- How: say to the helper: "Add a rule so this doesn't happen again." The rule goes in the project's CLAUDE.md, or into this library as a new technique.
-- Why: fix it by hand once more and the next helper makes it again.
-- Source: same case, rule 6.
+- How: first ask: can a computer decide this? Yes: say "Make this a check, and show it failing on the old mistake." That is a test, a lint rule or a refused command. No, it needs judgment: say "Add a rule so this doesn't happen again." The rule goes in the project's CLAUDE.md, or into this library as a new technique.
+- Why: fix it by hand once more and the next helper makes it again. A written rule can be ignored; a check cannot.
+- Source: same case, rule 6; Lauren Tan, "All Code Is Slop (Except Mine)".
 
 ## Pick where the work runs
 - Status: approved (2026-12-20)

@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
+import { verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import type { Click, Helper, LaptopBranch, PanelState, PlanStep, Post, ProjectMemory, PullRequest, Role, Scan, TestFailure, TestTester, TestTrace, Tests, Verdict } from '../types'
 
@@ -37,36 +38,6 @@ const INBOX_CHUNK = 1024 * 1024
 // A click older than this (the page was used while no session ran) is not acted on.
 const CLICK_MAX_AGE_MS = 10 * 60_000
 
-// Design tokens, from docs/DESIGN.md in the vibe-team folder. The drawing reads
-// only these; no colour is typed anywhere else in this file.
-const token = {
-  background: '#FFFFFF',
-  surfaceSubtle: '#FAFAFB',
-  surfaceMuted: '#F3F4F6',
-  foreground: '#1C1D1F',
-  textSecondary: '#505967',
-  textTertiary: '#717A88',
-  textFaint: '#8F99A8',
-  border: '#E6E7EA',
-  statusProgress: '#266DF0',
-  statusDone: '#1F9D62',
-  statusDoneSoft: '#E0FCED',
-  statusNeedsYou: '#9B69FF',
-  statusBlocked: '#FF5B59',
-  statusBlockedSoft: '#FFECEC',
-  coordinator: '#1C1D1F',
-  consultant: '#9B69FF',
-  consultantSoft: '#F3EDFF',
-  checker: '#E8912D',
-  checkerSoft: '#FFF4E5',
-  builderA: '#266DF0',
-  builderASoft: '#EAF1FE',
-  builderB: '#12A594',
-  builderBSoft: '#E3F7F4',
-  fontSans: "Inter, -apple-system, 'PingFang SC', 'Helvetica Neue', sans-serif",
-  fontMono: "'JetBrains Mono', ui-monospace, Menlo, monospace",
-}
-
 const EMPTY: PanelState = { status: 'idle', scan: null, note: '', posts: [], helpers: [], dismissed: [] }
 
 const panel = atom({ plugin: 'vibe-team', key: 'panel' } as const, EMPTY, { shape: 'panel-2' })
@@ -93,23 +64,23 @@ const stepReason = (scan: Scan, name: string) =>
       : 'this step is not finished'
 
 const chips = (scan: Scan) => {
-  const list: { text: string; color: string; soft: string }[] = []
+  const list: { text: string; tone: 'ok' | 'bad' | 'run' }[] = []
   for (const pr of scan.prs.filter(one => !one.isDraft)) {
     list.push(
       pr.checks === 'failed'
-        ? { text: `✕ #${pr.number} checks failed`, color: token.statusBlocked, soft: token.statusBlockedSoft }
+        ? { text: `✕ #${pr.number} checks failed`, tone: 'bad' }
         : pr.checks === 'running'
-          ? { text: `◌ #${pr.number} checks running`, color: token.checker, soft: token.checkerSoft }
+          ? { text: `◌ #${pr.number} checks running`, tone: 'run' }
           : pr.checks === 'none'
-            ? { text: `◌ #${pr.number} has no automatic checks`, color: token.checker, soft: token.checkerSoft }
-            : { text: `✓ #${pr.number} checks passed`, color: token.statusDone, soft: token.statusDoneSoft },
+            ? { text: `◌ #${pr.number} has no automatic checks`, tone: 'run' }
+            : { text: `✓ #${pr.number} checks passed`, tone: 'ok' },
     )
-    if (pr.hasConflict) list.push({ text: `✕ #${pr.number} has a conflict`, color: token.statusBlocked, soft: token.statusBlockedSoft })
+    if (pr.hasConflict) list.push({ text: `✕ #${pr.number} has a conflict`, tone: 'bad' })
   }
   if (scan.hasStyles !== false) list.push(
     scan.hardCodedColours > 0
-      ? { text: `✕ ${scan.hardCodedColours} hand-typed colours`, color: token.statusBlocked, soft: token.statusBlockedSoft }
-      : { text: '✓ all colours use tokens', color: token.statusDone, soft: token.statusDoneSoft },
+      ? { text: `✕ ${scan.hardCodedColours} hand-typed colours`, tone: 'bad' }
+      : { text: '✓ all colours use tokens', tone: 'ok' },
   )
   return list
 }
@@ -266,9 +237,8 @@ function pr_name(pr: PullRequest) {
 // what would be merged is no longer what was reviewed.
 function verdictOn(verdicts: Record<string, Verdict>, pr: PullRequest): Verdict['result'] | 'none' {
   const held = verdicts[String(pr.number)]
-  if (!held) return 'none'
-  if (held.head !== '' && pr.head && held.head !== pr.head) return 'none'
-  return held.result
+  // Without the Checker's run it was typed by a chat, as verdicts were before 2026-12-20.
+  return held?.agent && held.head !== '' && held.head === pr.head ? held.result : 'none'
 }
 
 // The ids of the rule posts one pull request can have, whatever the verdict.
@@ -340,16 +310,17 @@ async function logAdvice($: EngineInterface, advice: string, decision: string) {
 // What every session with this panel is told: how to be the Coordinator.
 const COORDINATOR = `# Vibe Team: you are Rachel's Coordinator
 
-Rachel reads the Vibe Team panel beside the chat instead of logs. The panel shows your task list (steps of a task from the project's own list begin with "Task 3: ", so they show under it), helpers, commits and pull requests by itself: never post those. Work as you normally would; these are the only additions.
-- A new idea or a big change: before building, say it back in one or two plain sentences, add a small sketch when it is something she will see, and say what she can look at to know it is done. Start when she says yes. Small fixes: just do them.
+Rachel reads the Vibe Team page instead of logs. The panel shows your task list (steps of a task from the project's own list begin with "Task 3: ", so they show under it), helpers, commits and pull requests by itself: never post those. Work as you normally would; these are the only additions.
+- A new idea or a big change: before building, say it back in one or two plain sentences, add a small sketch when it is something she will see (when it loads or saves something: also what she sees when it is empty, loading, failed and done), and say what she can look at to know it is done. Start when she says yes. Small fixes: just do them.
 - When the page shows a new step, read GUIDES/stages.md and ask her what is still open for it. She may say skip.
 - ${POST_TOOL}: a "decision" when she must choose, and one "report" when a piece of work lands. Nothing in between. If she answers a decision in the chat, mark it with the answers field.
 - Helpers cost far more than doing it yourself. Use one only here:
   - "vibe-team:consultant": before a large new feature, or when she asks for a better way. Small advice: follow it. Big advice: post it as a decision.
   - Where work should run is the consultant's advice too, but give it yourself, without a helper: when she brings a whole new piece of work for another project or topic, or a new piece of work after this chat was summarized, say once, before starting, that a new chat would suit it and why, and ask. Never for a question or a small fix.
   - The summary near the end is the consultant's too, and yours to give without a helper: when a piece of work lands and at most one task is still open, end your message with "Consultant:", what is left, what you would do next and why, and whether to go live. A website that is not online yet: suggest Vercel, and start on her yes. A tool that only runs on her Mac: say it does not need it.
-  - "vibe-team:checker": once, before you call a pull request ready to merge. Post its verdict with the verdict field. Merging is always Rachel's click.
+  - "vibe-team:checker": once, before you call a pull request ready to merge. Give it the project's folder in ~/dev and the number. The panel keeps the verdict from its own report. Merging is always Rachel's click.
   - "vibe-team:tester": when she asks for a test. Read GUIDES/testing.md first. For your own work, check it yourself.
+- When Rachel corrects the same thing a second time, or something a written rule already covers: fix it, then post one decision, "Make this a check?", with the options "Make it a check" and "Not now". A check is something the computer decides by itself: a test, a lint rule, a refused command. If only judgment can decide it, offer a written rule instead. Build it on her yes, and show it failing once on the old mistake.
 - The project's docs/DECISIONS.md holds what was decided and why. Before a change would reverse a line, post a decision that names the old reason. When she decides something that changes direction, add one line with the work (date · what · why · not: what was rejected). The why is only what she said: never make up the why, not even "she preferred it"; write "reason not given". Not for merges, fixes or the order of work.
 - When a project is wrapping up, or she asks for a review: read GUIDES/review.md and fill the Review page. When she says the panel itself gets in her way, add it to that page's friction in the same turn: it is a note on the panel, not a task.
 - The panel shows one project in ~/dev. "Switch to <project>" means ${WATCH_TOOL}; say which project it is on afterwards.
@@ -467,7 +438,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     queued: state.queued ?? [],
     checks: chips(scan).map(chip => ({
       text: chip.text.slice(2),
-      tone: chip.color === token.statusDone ? 'ok' : chip.color === token.statusBlocked ? 'bad' : 'run',
+      tone: chip.tone,
     })),
     stepNote: stepReason(scan, scan.steps.find(step => !step.isDone)?.name ?? ''),
     copy: { syncMain: say.syncMain(scan), tidy: say.tidy(scan) },
@@ -538,39 +509,34 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${keepReason(post, choice)}` }
 }
 
-const VERDICTS: readonly Verdict['result'][] = ['safe', 'fix-first', 'could-not-check']
-
-// Keeps the Checker's verdict on a pull request, with the commit it covers. A new verdict reopens that
-// pull request's rule posts: an old answer or "Not now" was about the state before it.
-async function keepVerdict($: EngineInterface, verdict: { pr?: unknown; result?: unknown }) {
-  const pr = typeof verdict.pr === 'number' && Number.isInteger(verdict.pr) && verdict.pr > 0 ? verdict.pr : 0
-  const result = VERDICTS.find(one => one === verdict.result)
-  if (pr === 0 || !result) return 'The verdict was not kept: it needs pr (a number) and result ("safe", "fix-first" or "could-not-check").'
-  const scan = (await read($, panel)).scan
-  let head = ''
-  if (scan) {
-    const asked = await $.process
-      .run(['gh', 'pr', 'view', String(pr), '--json', 'headRefOid', '--jq', '.headRefOid'], { cwd: scan.path, timeoutMs: 20_000 })
-      .catch(() => null)
-    head = (asked?.stdout ?? '').trim()
-  }
-  if (!/^[0-9a-f]{7,40}$/.test(head)) head = scan?.prs.find(one => one.number === pr)?.head ?? ''
-  const ids = prPostIds(pr)
+// Keeps the verdict in a Checker's report, with the commit it read and the run that gave it. A new verdict reopens that
+// pull request's rule posts: an old answer or "Not now" was about the state before it. Answers with what the chat is told.
+async function keepVerdict($: EngineInterface, report: string, agent: string): Promise<string> {
+  const found = verdictIn(report)
+  if ('why' in found) return `Vibe Team kept no verdict: ${found.why}. If this was a pull request, ask the same Checker to end with that line. Never write one for it.`
+  await catchUp($)
+  const { result, head } = found
+  const pr = String(found.pr)
+  const ids = prPostIds(found.pr)
   const without = (map: Record<string, string>) => Object.fromEntries(Object.entries(map).filter(([id]) => !ids.includes(id)))
-  await update($, panel, (was): PanelState => {
-    const before = (was.verdicts ?? {})[String(pr)]
-    const verdicts = { ...(was.verdicts ?? {}), [String(pr)]: { result, head } }
-    if (before && before.result === result && before.head === head) return { ...was, verdicts }
-    return {
-      ...was,
-      verdicts,
-      answered: without(was.answered ?? {}),
-      explained: without(was.explained ?? {}),
-      explaining: (was.explaining ?? []).filter(id => !ids.includes(id)),
-      dismissed: was.dismissed.filter(id => !ids.includes(id)),
-    }
+  const keep = (was: Pick<ProjectMemory, 'answered' | 'explained' | 'dismissed' | 'verdicts'>) => ({
+    verdicts: { ...was.verdicts, [pr]: { result, head, agent } },
+    ...(was.verdicts[pr]?.result === result && was.verdicts[pr]?.head === head
+      ? {}
+      : { answered: without(was.answered), explained: without(was.explained), dismissed: was.dismissed.filter(id => !ids.includes(id)) }),
   })
-  return `Checker verdict kept for #${pr}: ${result}.`
+  if (found.project === nameOf(await watchedProject($))) {
+    await update($, panel, (was): PanelState => ({
+      ...was,
+      ...keep({ answered: was.answered ?? {}, explained: was.explained ?? {}, dismissed: was.dismissed, verdicts: was.verdicts ?? {} }),
+      explaining: (was.explaining ?? []).filter(id => !ids.includes(id)),
+    }))
+  } else {
+    // Another project than the one on show: kept with that project, for when she switches and for the merge guard.
+    const memory = await loadMemory($, found.project)
+    await $.store.set(bundleKey(found.project), { ...memory, ...keep(memory) })
+  }
+  return `Vibe Team kept this verdict: ${found.project} #${pr} is ${result} at commit ${head.slice(0, 7)}. It stops counting when anything newer is pushed.`
 }
 
 // The question this turn leaves her with, by post id: the whole answer is added to it when the turn ends.
@@ -1243,7 +1209,7 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
     await catchUp($)
     const project = /\/dev\/([^/]+)/.exec(folder)?.[1] ?? ''
     const held = [(await read($, panel)).verdicts?.[number], project === '' ? undefined : (await loadMemory($, project)).verdicts[number]]
-    const verdict = held.find(one => one?.head === head)?.result
+    const verdict = held.find(one => one?.agent && one.head === head)?.result
     const why =
       pr.checks === 'failed'
         ? 'its automatic checks failed. Fix the cause.'
@@ -1256,7 +1222,7 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
               : verdict === 'could-not-check'
                 ? 'the Checker could not check it.'
                 : verdict !== 'safe'
-                  ? 'the Checker has not reviewed its newest version. Have the Checker read it and post the verdict, with the panel on this project.'
+                  ? 'the Checker has not reviewed its newest version. Have the vibe-team:checker helper review it; its verdict is kept by itself.'
                   : ''
     if (why !== '') {
       refusedMerges.set(number, head)
@@ -1337,7 +1303,7 @@ async function registerTools($: EngineInterface) {
   await $.tool.register({
     name: 'post',
     description:
-      'Post one message to the Vibe Team panel beside the chat, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (advice on a better way), checker (what a review or check found); left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. Plain words, no logs, in the language she is writing in.',
+      'Post one message to the Vibe Team page, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (advice on a better way), checker (what a review or check found); left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. Plain words, no logs, in the language she is writing in.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -1360,16 +1326,6 @@ async function registerTools($: EngineInterface) {
             choice: { type: 'string', description: 'What she chose, in a few words' },
           },
           required: ['choice'],
-        },
-        verdict: {
-          type: 'object',
-          description:
-            'With role checker, after a checker run on a pull request: its verdict. The panel offers the merge only for a pull request whose latest verdict is "safe"',
-          properties: {
-            pr: { type: 'number', description: 'The pull request number' },
-            result: { type: 'string', enum: ['safe', 'fix-first', 'could-not-check'] },
-          },
-          required: ['pr', 'result'],
         },
       },
       required: ['text'],
@@ -1477,7 +1433,7 @@ async function registerTools($: EngineInterface) {
     await $.agent.register({
       name: 'tester',
       description:
-        "Rachel's tester. Call it once per persona, in parallel, when she asks for a test and before telling her a feature is done. Give it the project path, the URL to test (a local run or a preview) and ONE persona: name, personality, method. It uses the site in a browser as that person and reports at most 8 findings (what happened, where, steps, severity, kind), plus traces of AI answers when the project uses AI. It never edits, commits, signs in, submits real forms or sends anything.",
+        "Rachel's tester. Call it once per persona, in parallel, when she asks for a test. Give it the project path, the URL to test (a local run or a preview) and ONE persona: name, personality, method. It uses the site in a browser as that person and reports at most 8 findings (what happened, where, steps, severity, kind), plus traces of AI answers when the project uses AI. It never edits, commits, signs in, submits real forms or sends anything.",
       prompt: tester,
       tools: TESTER_TOOLS,
     })
@@ -1559,7 +1515,7 @@ export const register: Register = on => {
       source?: string
       detail?: string
       answers?: { postId?: unknown; match?: unknown; choice?: unknown }
-      verdict?: { pr?: unknown; result?: unknown }
+      verdict?: unknown
       tool_use_id: string
     }
     await catchUp($)
@@ -1570,7 +1526,7 @@ export const register: Register = on => {
       if (!answer.isDone) return { result: answer.text }
       said.push(answer.text)
     }
-    if (input.verdict && typeof input.verdict === 'object') said.push(await keepVerdict($, input.verdict))
+    if (input.verdict !== undefined) said.push('No verdict was kept: it comes only from the Checker\'s own report.')
     const post: Post = {
       id: `post-${input.tool_use_id}`,
       role: input.role ?? 'coordinator',
@@ -1584,7 +1540,7 @@ export const register: Register = on => {
       detail: String(input.detail ?? '').slice(0, 400),
       isFromRules: false,
     }
-    // A call that only answers a decision or carries a verdict may come without words of its own.
+    // A call that only answers a decision may come without words of its own.
     if (post.text.trim() !== '') {
       await update($, panel, (was): PanelState => ({ ...was, posts: keepPosts([...was.posts, post]) }))
       if (post.kind === 'decision') askedNow = post.id
@@ -1736,9 +1692,12 @@ export const register: Register = on => {
       ...was,
       helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true } : helper)),
     }))
+    const isChecker = e.status === 'completed' && e.provider.plugin === 'vibe-team' && /(?:^|:)checker$/.test(e.subagentType)
+    const said = isChecker ? await keepVerdict($, e.text, e.agentId) : ''
 
     await publish($)
 
-    return next(e)
+    const answer = await next(e)
+    return said === '' || answer.consumed !== undefined ? answer : { ...answer, text: `${answer.text}\n\n${said}` }
   }).catch(($, e, next) => next(e))
 }

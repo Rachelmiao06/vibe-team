@@ -16,7 +16,7 @@ const scanOf = (more: Record<string, unknown> = {}) => ({
   library: { total: 14, drafts: 0 }, shot: { sha: 'abc1234' }, scannedAt: 'now', ...more,
 })
 const pull = (more: Record<string, unknown> = {}) => ({
-  number: 12, title: 'Add the cart', branch: 'cart', head: 'aaaaaaa1', isDraft: false, updated: '2026-12-19', hasConflict: false,
+  number: 12, title: 'Add the cart', branch: 'cart', head: 'a'.repeat(40), isDraft: false, updated: '2026-12-19', hasConflict: false,
   checks: 'passed', preview: null, url: '', fileCount: 2, mergesSince: 0, ...more,
 })
 
@@ -275,7 +275,7 @@ describe('she can ask why', () => {
 
 describe('when the page offers a merge', () => {
   const texts = (at: any) => at.shown().posts.map((post: any) => post.text)
-  const verdict = ($: any, result: string) => $.tool.call({ tool: 'mcp__vibe-team__post', role: 'checker', text: 'Checked', verdict: { pr: 12, result } } as any)
+  const verdict = ($: any, result: string) => $.agent.report({ agentId: 'checker-1', subagentType: 'vibe-team:checker', provider: { plugin: 'vibe-team', tier: 'user' }, status: 'completed', text: `No findings.\n\nVerdict: ${result} | project shop | PR 12 | commit ${'a'.repeat(40)}` } as any)
 
   test('no merge is offered before the Checker, only a review', async ($, on) => {
     const at = world(on, { scan: scanOf({ prs: [pull()] }) })
@@ -305,7 +305,7 @@ describe('when the page offers a merge', () => {
     await open($)
     await verdict($, 'safe')
     expect(texts(at)).toContain('Merge "Add the cart"?')
-    at.scan = scanOf({ prs: [pull({ head: 'bbbbbbb2' })] })
+    at.scan = scanOf({ prs: [pull({ head: 'b'.repeat(40) })] })
     await $.tool.call({ tool: 'Bash', command: 'git push' })
     await at.clock.advance(1000)
     expect(texts(at)).not.toContain('Merge "Add the cart"?')

@@ -150,8 +150,10 @@ export type Tests = {
 /** What the Checker said about one pull request, and which commit it had looked at. */
 export type Verdict = {
   result: 'safe' | 'fix-first' | 'could-not-check'
-  /** The pull request's newest commit when the verdict was given; '' when it could not be read. */
+  /** The commit the Checker read. */
   head: string
+  /** The Checker's run that gave it. Without one the verdict does not count. */
+  agent?: string
 }
 
 /** A helper the session started, with the exact prompt it was given. */
