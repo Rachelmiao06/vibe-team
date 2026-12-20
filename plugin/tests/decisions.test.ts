@@ -24,7 +24,7 @@ const pull = (more: Record<string, unknown> = {}) => ({
 
 // Everything around the plugin. `files` are the paths that exist; `page` is every state the web page was given.
 function world(on: any, { scan = scanOf(), files = [] as string[], log = '', store = {} as Record<string, unknown> } = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[] }
+  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', isUnreadable: false, scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[] }
   const clock = mock.clock(on)
   mock.store(on, { project: `~/dev/${WATCHED}`, inboxOffset: 0, ...store })
   on('session.id', () => ({ value: 'chat-1' }))
@@ -60,7 +60,10 @@ function world(on: any, { scan = scanOf(), files = [] as string[], log = '', sto
     if (script === 'scan.py') stdout = JSON.stringify(seen.scan)
     else if (script === 'projects.py') stdout = last.endsWith('.py') ? JSON.stringify([WATCHED, 'blog']) : JSON.stringify({ ok: true })
     else if (script === 'publish.py') seen.page.push(JSON.parse(last))
-    else if (argv.join(' ').includes('DECISIONS.md')) stdout = last === seen.scan.path ? log : ''
+    else if (argv.join(' ').includes('DECISIONS.md')) {
+      if (seen.isUnreadable) return { value: { exitCode: 1, stdout: '', stderr: 'no', isStdoutTruncated: false, isStderrTruncated: false } }
+      stdout = last === seen.scan.path ? log : ''
+    }
     else if (argv[0] === 'gh') stdout = (seen.scan.prs as any[])[0]?.head ?? ''
     else if (argv[0] === 'cat' && last.includes('/helpers/')) stdout = '---\nname: x\n---\nInstructions'
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -141,6 +144,13 @@ describe('an old decision is looked at before it is changed', () => {
     expect((((await says($, 'make it blue')) as any).context ?? []).join('\n')).toContain('docs/DECISIONS.md of blog')
     expect((((await says($, 'and bigger')) as any).context ?? []).join('\n')).not.toContain('Decided before')
   })
+  test('decisions that could not be read are named, and read with the next message', async ($, on) => {
+    const at = world(on, { log: '- 2026-11-02 · The home page is white · blue looked cold to her\n' })
+    at.isUnreadable = true
+    expect((((await open($)) as any).context ?? []).join('\n')).toContain('could not be read just now')
+    at.isUnreadable = false
+    expect((((await says($, 'make it blue')) as any).context ?? []).join('\n')).toContain('blue looked cold')
+  })
   test('nothing is cut without a word, and the newest are kept', async () => {
     const line = (day: number, end = '') => `- 2026-11-${String(day).padStart(2, '0')} · thing ${day}${end}`
     const days = Array.from({ length: 25 }, (_, index) => index + 1)
@@ -154,6 +164,11 @@ describe('an old decision is looked at before it is changed', () => {
     expect(decidedLines(line(1), 'shop')).not.toContain('There is more')
     expect(decidedLines('| date | what |\n', 'shop')).toContain('read it before reversing')
     expect(decidedLines('', 'shop')).toBe('')
+    // Numbered decisions count, and text that is no list is never passed over in silence.
+    const mixed = '# Log\n\n## Scope\n1. **No 3D map.** Dropped.\n2. No intake form.\n\nAccounts are postponed.\n\n## Files\n- docs/spec.md\n'
+    expect(decidedLines(mixed, 'nine')).toContain('No 3D map')
+    expect(decidedLines(mixed, 'nine')).toContain('There is more')
+    expect(decidedLines('One line each.\n\n1. No 3D map.\n', 'nine')).not.toContain('There is more')
   })
   test('a project without the file: nothing is said about old decisions', async ($, on) => {
     world(on)

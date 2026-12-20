@@ -16,5 +16,5 @@ Only what judgment must decide is written here. What a test or a refused command
 ## What the code does not tell you
 
 - The page Rachel uses runs from `~/dev/vibe-team`, so a change in a worktree is not on it until it is merged and pulled there. `panel/server.py` must then be restarted. Chats already open keep the old plugin.
-- Tests, both can run at once: `claude plugin test plugin` and `python3 -m unittest discover tests`. After a change to `plugin/hooks/rules.ts` or `plugin/helpers/`, also `python3 tests/behaviour.py --only <name>`: it asks Claude for real and uses Rachel's plan.
+- Tests: `claude plugin test plugin` first and alone (one of them measures speed), then `python3 -m unittest discover tests`. After a change to `plugin/hooks/rules.ts` or `plugin/helpers/`, also `python3 tests/behaviour.py --only <name>`: it asks Claude for real and uses Rachel's plan.
 - What was decided and why: `docs/DECISIONS.md`. How it works now: `docs/SPEC.md`.
