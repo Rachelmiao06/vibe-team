@@ -21,19 +21,8 @@ export const currentGoal = (goals: Goal[], project = '', on = '') => {
   return open.find(goal => keyOf(project, goal) === on) ?? open.find(goal => goal.parts.some(part => part.status === 'doing')) ?? open[0]
 }
 
-const LABEL = /^([^:：]{1,30})[:：]/
-const labelOf = (name: string) => LABEL.exec(name)?.[1]?.toLowerCase()
-
-// Which part of the old list a row is: the same name, else the same label ("Layer 2: …") when its old name is gone.
-// Never by place alone: other work put where a finished part stood would count as finished.
-function comesFrom(rows: Record<string, unknown>[], was?: Goal) {
-  const names = rows.map(row => text(row.name, 80))
-  return names.map(name => {
-    const same = was?.parts.findIndex(part => part.name === name) ?? -1
-    if (same >= 0 || labelOf(name) === undefined || names.filter(one => labelOf(one) === labelOf(name)).length > 1) return same
-    return was?.parts.findIndex(part => labelOf(part.name) === labelOf(name) && !names.includes(part.name)) ?? -1
-  })
-}
+// Which part of the old list each row is. Only the same name counts: every guess (by place, by "Layer 2:") marked work done that nobody did.
+const comesFrom = (rows: Record<string, unknown>[], was?: Goal) => rows.map(row => was?.parts.findIndex(part => part.name === text(row.name, 80)) ?? -1)
 
 const partsFrom = (rows: Record<string, unknown>[], from: number[], was?: Goal) =>
   rows.map((row, index): GoalPart => {

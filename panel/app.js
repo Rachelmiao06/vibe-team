@@ -454,14 +454,15 @@ function goalButton(scan, goal, number, isMain) {
     : `In ${scan.path}: I want to do this idea: "${goal.title}". Say it back in one or two sentences with the parts you would do it in. Start when I say yes.`
   return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(id))} data-act="part" data-post="${id}" data-copy="${esc(copy)}">${sent.has(id) ? 'Sent' : isLeft ? 'Go on' : 'Start'}</button>`
 }
+// Is a cloud agent on this, under the same name? Then it gets no button: one press would start the work twice.
+const isAway = (state, title) => (Array.isArray(overnight[state.scan.project]) ? overnight[state.scan.project] : []).some(one => one.title === title && one.status !== 'ready' && one.status !== 'stuck')
 // Nobody is on a goal: the part that was started and left, else the next one, waits for her and stands under "Needs you".
 // Not while a helper works, and not when the part only waits for a merge that stands there already.
 function goalTurns(state, decisions) {
   if (hasChat !== false && (state.isWorking || state.helpers.some(helper => !helper.isDone))) return []
-  const away = (Array.isArray(overnight[state.scan.project]) ? overnight[state.scan.project] : []).filter(one => one.status !== 'ready' && one.status !== 'stuck').map(one => one.title)
   return openGoals(state).filter(goal => goal.isAgreed).flatMap(goal => {
     const part = goal.parts.find(one => one.status === 'doing') ?? goal.parts.find(one => canStartPart(goal, one))
-    if (!part || away.includes(part.name) || away.includes(goal.title) || (part.prs ?? []).some(number => decisions.some(post => new RegExp(`^rule-pr-${number}(\\D|$)`).test(post.id)))) return []
+    if (!part || isAway(state, part.name) || isAway(state, goal.title) || (part.prs ?? []).some(number => decisions.some(post => new RegExp(`^rule-pr-${number}(\\D|$)`).test(post.id)))) return []
     return [{ goal, part, number: goal.parts.indexOf(part) + 1 }]
   })
 }
@@ -474,7 +475,7 @@ function goalRows(state, goal, turns, prRow) {
     const before = openBefore(goal, part)
     const isTurn = turns.some(one => one.part === part)
     const lead = sign(part.status === 'done' ? 'done' : isTurn ? 'you' : part.status === 'doing' ? 'now' : 'open', isPartLive(part) && isBusyNow(state))
-    const end = part.status === 'done' ? aside('done') : isTurn ? mark('waits for you', 'needs') : part.status === 'doing' ? (isPartLive(part) && isBusyNow(state) ? mark('Main agent · working', 'working') : mark('started', 'found')) : before.length ? aside('in line') : goalButton(scan, goal, index + 1, false)
+    const end = part.status === 'done' ? aside('done') : isTurn ? mark('waits for you', 'needs') : part.status === 'doing' ? (isPartLive(part) && isBusyNow(state) ? mark('Main agent · working', 'working') : mark('started', 'found')) : before.length ? aside('in line') : isAway(state, part.name) || isAway(state, goal.title) ? aside('in the cloud') : goalButton(scan, goal, index + 1, false)
     const note = part.status === 'done' ? '' : [part.note, before.length && part.status === 'next' ? `After ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
     const made = part.status === 'done' ? [] : scan.prs.filter(pr => (part.prs ?? []).includes(pr.number))
     const inside = (part.status === 'doing' && part.steps?.length ? stepList(part.steps, hasChat === false) : '') + (made.length ? `<ol class="rows">${made.map(prRow).join('')}</ol>` : '')

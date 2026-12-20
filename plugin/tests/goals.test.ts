@@ -242,6 +242,26 @@ describe('two goals at once', () => {
     await at.clock.settle()
     expect(of(at, 'g1').slice(0, 2)).toEqual([['next', [], []], ['doing', ['a1', 'a2'], []]])
   })
+  test('a part that is under way can be put back and taken off, and the chat hears that the numbers moved', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    await steps($, { items: [{ content: 'Part 1: a1', status: 'in_progress' }] })
+    const refused = await goal($, { title: LAYERS.title, parts: LAYERS.parts.slice(1, 2) })
+    expect(JSON.stringify(refused)).toContain('is being done and is not in the new list')
+    await goal($, { update: [{ part: 1, status: 'next' }] })
+    expect(JSON.stringify(await goal($, { title: LAYERS.title, parts: LAYERS.parts.slice(1, 2) }))).toContain('The numbers of the parts changed')
+    await steps($, { advance: true })
+    await at.clock.settle()
+    expect(of(at, 'g1')).toEqual([['next', [], []]])
+  })
+  test('goals kept by a version that did not count them: a dropped id is not given again', async ($, on) => {
+    const at = world(on, { 'bundle:shop': { posts: [], dismissed: [], answered: {}, explained: {}, verdicts: {}, tests: null, goals: moveGoals([], LAYERS).goals } })
+    await open($)
+    await goal($, { goal: 'g1', drop: true })
+    await goal($, TWO)
+    expect(at.seen.page.at(-1).goals.map((one: any) => one.id)).toEqual(['g2'])
+  })
   test('a list sent again keeps what is done with its own goal', async () => {
     const before = [{ text: 'Part 1: x', status: 'completed' as const, goal: 'shop:g1' }]
     expect(tieSteps([{ text: 'Part 1: x', status: 'completed' }, { text: 'Part 1: y', status: 'in_progress' }, { text: 'Tidy', status: 'pending' }], before, 'shop:g2').map(step => step.goal)).toEqual(['shop:g1', 'shop:g2', undefined])
@@ -268,8 +288,6 @@ describe('changing goals', () => {
   })
   test('a clearer name keeps what was done, and a new part does not take it over', async () => {
     const done = moveGoals(was, { update: [{ part: 1, status: 'done' }] }).goals ?? []
-    const renamed = { title: LAYERS.title, parts: [{ name: 'Layer 1: clean up the old code' }, ...LAYERS.parts.slice(1)] }
-    expect(moveGoals(done, renamed).goal?.parts.map(part => [part.name, part.status])[0]).toEqual(['Layer 1: clean up the old code', 'done'])
     expect(moveGoals(done, { update: [{ part: 1, name: 'Clean up the old code' }] }).goal?.parts[0]).toMatchObject({ name: 'Clean up the old code', status: 'done' })
     expect(moveGoals(done, { title: LAYERS.title, parts: [{ name: 'Before all' }, ...LAYERS.parts] }).goal?.parts.map(part => part.status)).toEqual(['next', 'done', 'next', 'next'])
   })
@@ -278,6 +296,9 @@ describe('changing goals', () => {
     const other = { title: LAYERS.title, parts: [{ name: 'Something else' }, ...LAYERS.parts.slice(1)] }
     expect(moveGoals(done, other).goals).toBe(undefined)
     expect(moveGoals(done, other).why).toContain('"Layer 1: clean up" is done and is not in the new list')
+    // The same label is not the same work either.
+    for (const parts of [[{ name: 'Layer 1: take payments' }, ...LAYERS.parts.slice(1)], [{ name: 'Layer 1: new first' }, { name: 'Layer 2: clean up' }, { name: 'Layer 3: checks' }]])
+      expect(moveGoals(done, { title: LAYERS.title, parts }).goals).toBe(undefined)
     expect(moveGoals(was, other).goal?.parts.map(part => part.status)).toEqual(['next', 'next', 'next'])
   })
   test('steps and pull requests go to their own part only', async () => {
