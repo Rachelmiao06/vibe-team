@@ -47,8 +47,8 @@ def advice(*wanted):
             'at most three pieces': len(uses) <= 3,
             'each says how, why and size': len(uses) == 0 or all(len(re.findall(rf'(?i)\b{word}\**\s*:', answer)) >= len(uses) for word in ('how', 'why', 'size')),
             'says where the work should run': bool(re.search(r'(?i)where\**\s*:', answer)),
-            # The helper is told 200; a few words over is not a failure.
-            'short enough to read': len(answer.split()) <= 220,
+            # The helper is told 150 and runs over; 200 is what she should never have to read past.
+            'short enough to read': len(answer.split()) <= 200,
         }
     return check
 
