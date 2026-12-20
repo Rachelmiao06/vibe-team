@@ -25,6 +25,7 @@ function world(on: any, kept: Record<string, unknown> = {}) {
   on('prompt.compose', () => ({ sections: [] }))
   on('prompt.submit', (_: any, e: any) => { if (e.origin.kind === 'plugin') seen.prompts.push(e.text); return { text: e.text, context: e.context } })
   on('tool.call', (_: any, e: any) => ({ result: e.tool === 'Bash' ? { stdout: 'https://github.com/r/shop/pull/21\n' } : {} }))
+  on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('fs.stat', (_: any, e: any) => (e.path.endsWith('inbox.jsonl') ? { value: { kind: 'file', size: seen.inbox.length, mtimeMs: 0, isLink: false } } : { deny: 'no such file' }))
   on('fs.read', (_: any, e: any) => ({ value: seen.inbox.slice(e.offset ?? 0) }))
@@ -125,6 +126,46 @@ describe('she does not have to remind the chat', () => {
   test('what counts as work in parts', async () => {
     for (const text of [LONG, '第一轮：颜色。第二轮：拆文件。第三轮：规则。', 'Round one, round two and round three.']) expect(hasParts(text)).toBe(true)
     for (const text of ['Step 1, step 2, step 3: press Save.', 'Layer 1 is done. Layer 1 and layer 2 are live.', 'Three files changed.', '第一，第二，第三。']) expect(hasParts(text)).toBe(false)
+  })
+})
+
+describe('several chats at once', () => {
+  const other = (more: Record<string, unknown> = {}) => ({ 'chat-2': { at: Date.now(), project: 'shop', isWorking: true, onGoal: 'shop:g1', queued: [], helpers: [{ id: 'h', name: 'Builder: cart', type: 'x', prompt: '', isDone: false }], plan: [{ text: 'Part 1: name the colours', status: 'in_progress', goal: 'shop:g1' }], ...more } })
+  const bundle = { 'bundle:shop': { posts: [], dismissed: [], answered: {}, explained: {}, verdicts: {}, tests: null, goals: moveGoals([], LAYERS).goals } }
+  test('a small answer here does not hide what another chat is doing', async ($, on) => {
+    const at = world(on, { ...bundle, chats: other() })
+    expect(await told($, 'vibe coding, open the panel')).toContain('Another open chat took it up')
+    await steps($, { items: [{ content: 'Answer a question', status: 'in_progress' }] })
+    await answers($, 'Yes.')
+    await at.clock.settle()
+    const page = at.seen.page.at(-1)
+    expect(page.isWorking).toBe(true)
+    expect(page.helpers.map((one: any) => one.id)).toEqual(['h'])
+    expect(page.plan.map((one: any) => one.text)).toEqual(['Answer a question', 'Part 1: name the colours'])
+    expect(page.chats.map((one: any) => one.isWorking)).toEqual([false, true])
+  })
+  for (const [name, more] of [['for another project', { project: 'cafe' }], ['of a chat that closed without a word', { at: Date.now() - 60_000 }]] as const)
+    test(`work ${name} is not shown here`, async ($, on) => {
+      const at = world(on, { ...bundle, chats: other(more) })
+      await open($)
+      await at.clock.settle()
+      expect(at.seen.page.at(-1)).toMatchObject({ isWorking: false, helpers: [], plan: [] })
+    })
+  test('she puts another project on show while this chat works: its steps stay with their own project', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    await $.turn.start({ turnId: 't1' } as any)
+    await steps($, { items: [{ content: 'Part 1: name the colours', status: 'in_progress' }] })
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'watch', project: 'cafe', postId: null, choice: null }) + '\n'
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    await steps($, { advance: true })
+    await at.clock.settle()
+    expect(at.seen.page.at(-1)).toMatchObject({ scan: { project: 'cafe' }, isWorking: false, plan: [] })
+  })
+  test('parts that wait for each other are refused', async () => {
+    expect(moveGoals([], { title: 'Loop', parts: [{ name: 'One', after: [2] }, { name: 'Two', after: [1] }] }).why).toContain('wait for itself')
+    expect(moveGoals([], LAYERS).why).toBe(undefined)
   })
 })
 

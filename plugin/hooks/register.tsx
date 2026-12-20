@@ -5,6 +5,7 @@ import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, ope
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
+import { keepChat, openChats } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
@@ -86,6 +87,32 @@ async function restoreMemory($: EngineInterface) {
   await swapMemory($, '', nameOf(await watchedProject($)), false).catch(() => null)
 }
 
+// The project this chat's work is for. She can put another one on show while it works: the work stays with its own.
+let workOn = ''
+// The project on show when this turn began: a new task list is about that one.
+let turnOn = ''
+const hasOpenWork = (state: PanelState) => (state.plan ?? []).some(step => step.status !== 'completed') || state.helpers.some(helper => !helper.isDone)
+
+// Tells the other chats, through the store, what this one is doing.
+async function sayHere($: EngineInterface) {
+  const state = await read($, panel)
+  if (state.isAwake !== true) return
+  const work = { project: workOn || (state.scan?.project ?? nameOf(await watchedProject($))), isWorking: state.isWorking === true, onGoal, plan: state.plan ?? [], helpers: state.helpers, queued: state.queued ?? [] }
+  await keepChat($, await $.session.id(), work).catch(() => null)
+}
+
+// A chat that closed is taken off the page by one of those still open: the first by name, so only one does it.
+let wereOpen: string[] = []
+async function watchChats($: EngineInterface) {
+  await sayHere($)
+  const open = Object.keys(await openChats($)).sort()
+  const isOneGone = wereOpen.some(id => !open.includes(id))
+  wereOpen = open
+  if (!isOneGone || open[0] !== (await $.session.id())) return
+  await catchUp($)
+  await publish($)
+}
+
 async function publish($: EngineInterface, isFromScan = false) {
   const state = await read($, panel)
   const scan = state.scan
@@ -95,6 +122,10 @@ async function publish($: EngineInterface, isFromScan = false) {
     if (!isFromScan && !isSwitching) void scanNow($)
     return
   }
+  const me = await $.session.id()
+  await sayHere($)
+  const { [me]: mine, ...others } = await openChats($)
+  const chats = [mine, ...Object.values(others)].filter(chat => chat !== undefined && chat.project === scan.project).map(chat => ({ isWorking: chat.isWorking, plan: chat.plan, helpers: chat.helpers, queued: chat.queued }))
   const card = (post: Post) => ({
     id: post.id,
     role: post.role,
@@ -118,13 +149,15 @@ async function publish($: EngineInterface, isFromScan = false) {
     updatedAt: Date.now(),
     scan,
     posts: allPosts(state, scan).filter(post => !state.dismissed.includes(post.id)).map(card),
-    helpers: state.helpers,
+    chats,
+    helpers: chats.flatMap(chat => chat.helpers),
+    verdicts: state.verdicts ?? {},
     tests: state.tests ?? null,
     projects: state.projects ?? [scan.project],
-    plan: state.plan ?? [],
+    plan: chats.flatMap(chat => chat.plan),
     goals: state.goals ?? [],
-    isWorking: state.isWorking === true,
-    queued: state.queued ?? [],
+    isWorking: chats.some(chat => chat.isWorking),
+    queued: chats.flatMap(chat => chat.queued),
     checks: chips(scan),
     stepNote: stepReason(scan),
     copy: { syncMain: say.syncMain(scan), tidy: say.tidy(scan) },
@@ -236,6 +269,8 @@ const goalNow = (state: PanelState) => currentGoal(state.goals ?? [], state.scan
 // The chat's task list, and the same steps kept with the part of the goal they belong to.
 const withPlan = (was: PanelState, plan: PlanStep[]): PanelState => {
   const project = was.scan?.project ?? ''
+  // Work for another project than the one on show is no part of a goal here.
+  if (workOn !== '' && workOn !== project) return { ...was, plan }
   const goal = project === '' ? undefined : goalNow(was)
   const tied = tieSteps(plan, was.plan ?? [], goal ? keyOf(project, goal) : '')
   if (goal && tied.some(step => step.status === 'in_progress' && step.goal === keyOf(project, goal))) onGoal = keyOf(project, goal)
@@ -346,6 +381,8 @@ async function handleClick($: EngineInterface, line: string) {
   const state = await read($, panel)
   const scan = state.scan
   if (!scan || (needsWords && !scan.say)) return
+  // The page is open and what it shows was read a while ago.
+  if (click.kind === 'read') return scanSoon($)
   if (click.kind === 'sync') return submitClick($, 'Update laptop main', say.syncMain(scan))
   if (click.kind === 'tidy') return submitClick($, 'Clean up old branches', say.tidy(scan))
   if (click.kind === 'task') {
@@ -453,7 +490,11 @@ async function pollInbox($: EngineInterface) {
 
 function watchInbox($: EngineInterface) {
   inboxTimer?.cancel()
-  inboxTimer = $.clock.every(1000, () => void pollInbox($))
+  let ticks = 0
+  inboxTimer = $.clock.every(1000, () => {
+    void pollInbox($)
+    if (++ticks % 10 === 0) void watchChats($).catch(() => null)
+  })
 }
 
 // An agent's instructions: helpers/<name>.md, below the front matter. Empty when the file cannot be read.
@@ -697,6 +738,8 @@ async function catchUp($: EngineInterface) {
   if (writer !== undefined && scan && !isSwitching) {
     await swapMemory($, '', nameOf(await watchedProject($)), false).catch(() => null)
     if (scan.project === nameOf(await watchedProject($))) await update($, panel, (was): PanelState => ({ ...was, scan, status }))
+    // What this chat read of the project is older than what the other one saw.
+    if (!isAutoScanning) scanSoon($)
   }
   await $.store.set(WRITER, me).catch(() => null)
 }
@@ -876,13 +919,14 @@ async function standing($: EngineInterface) {
   const me = await $.session.id()
   const busy = Object.entries(await readClaims($)).filter(([key, claim]) => claim.session !== me && key.startsWith(`${project}/`))
   const stage = stageOf(state.scan)
+  const taken = Object.entries(await openChats($)).filter(([id]) => id !== me).map(([, chat]) => chat.onGoal)
   return [
     `Vibe Team is open in this chat. The panel is on ${project}, at ${PAGE_URL}: show that page to Rachel in the browser pane, and say in one line where things stand.`,
     `If she means another project, switch with ${WATCH_TOOL}.`,
     ...state.posts.filter(post => post.kind === 'report').slice(-3).map(post => `- Done before: ${post.text}`),
     ...openDecisions(state).slice(0, 4).map(post => `- Waiting for her: ${post.text}`),
     stage ? `- Stage it is in: ${stage}` : '',
-    ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} If she wants to go on with it, start there.`),
+    ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} ${taken.includes(keyOf(project, goal)) ? 'Another open chat took it up: do not start a part of it here, unless she says that chat stopped.' : 'If she wants to go on with it, start there.'}`),
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
     await decidedAgain($),
     '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
@@ -981,6 +1025,7 @@ export const register: Register = on => {
     if (await isAwake($)) {
       const me = await $.session.id()
       await dropClaims($, claim => claim.session === me)
+      await keepChat($, me, null).catch(() => null)
       // The page knows at once that nobody is there, instead of waiting for the mark to go stale.
       const held = (await $.store.get(OWNER).catch(() => null)) as { id?: string } | null | undefined
       if (held?.id === me) await $.store.set(OWNER, null).catch(() => null)
@@ -1102,6 +1147,8 @@ export const register: Register = on => {
   on('tool.run', { tool: WATCH_TOOL }, async ($, e) => {
     const input = e as unknown as { project?: unknown }
     const answer = await switchProject($, input.project)
+    // The chat itself moved, so its work moves along.
+    if (answer.isDone) workOn = turnOn = nameOf(await watchedProject($))
 
     return { result: [answer.text, answer.isDone ? await decided($) : ''].filter(line => line !== '').join('\n') }
   })
@@ -1112,6 +1159,8 @@ export const register: Register = on => {
     if (e.agentId === undefined && result.deny === undefined && result.isError !== true && (await isAwake($))) {
       await catchUp($)
       const input = e as unknown as Record<string, unknown>
+      const before = (await read($, panel)).plan ?? []
+      if (Array.isArray(input.items) && turnOn !== '' && !movePlan([], input).some(step => before.some(one => one.text === step.text))) workOn = turnOn
       await update($, panel, (was): PanelState => withPlan({ ...was, ...(Array.isArray(input.items) ? { queued: [] } : {}) }, movePlan(was.plan ?? [], input)))
       void publish($)
     }
@@ -1139,6 +1188,9 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined && (await isAwake($))) {
+      await catchUp($)
+      turnOn = nameOf(await watchedProject($))
+      if (workOn === '' || !hasOpenWork(await read($, panel))) workOn = turnOn
       await update($, panel, (was): PanelState => ({ ...was, isWorking: true }))
       void publish($)
     }
@@ -1148,6 +1200,7 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined && (await isAwake($))) {
+      await catchUp($)
       const id = askedNow
       askedNow = ''
       laidOutParts = hasParts(e.answer) && !(await read($, panel)).goals?.some(isOpen)
@@ -1217,6 +1270,7 @@ export const register: Register = on => {
   on('agent.spawn', async ($, e, next) => {
     const spawned = await next(e)
     if (!(await isAwake($))) return spawned
+    await catchUp($)
     const id = spawned.agentId ?? e.tool_use_id
     const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), isDone: false }
     await update($, panel, (was): PanelState => ({ ...was, helpers: [...was.helpers, helper].slice(-12) }))
@@ -1228,6 +1282,7 @@ export const register: Register = on => {
 
   on('agent.report', async ($, e, next) => {
     if (!(await isAwake($))) return next(e)
+    await catchUp($)
     await dropClaims($, claim => claim.agent === e.agentId)
     await update($, panel, (was): PanelState => ({
       ...was,

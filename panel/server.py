@@ -67,6 +67,8 @@ SHOW_LOCK = threading.Lock()
 newest_ask = 0
 # With no chat awake nobody reads the project again, so the server does, while she looks at the page.
 REFRESH_S = 60
+# With a chat awake, what it read of the project may be this old before the open page asks it to read again.
+READ_AGAIN_S = 5 * 60
 REFRESH_LOCK = threading.Lock()
 last_refresh = 0.0
 
@@ -164,6 +166,7 @@ def show(name):
             'projects': names if name in names else [name, *names],
             'plan': [],
             'goals': kept.get('goals') or [],
+            'verdicts': kept.get('verdicts') or {},
             'checks': [],
             'stepNote': '',
             'copy': {'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']},
@@ -182,6 +185,21 @@ def still_true(post, was, scan):
     found = re.match(r'rule-pr-(\d+)(?!\d)', str(post.get('id')))
     same = lambda held: next(((pr.get('head'), pr.get('checks'), pr.get('hasConflict')) for pr in held.get('prs') or [] if found and pr.get('number') == int(found[1])), None)
     return same(scan) is not None and same(was) == same(scan)
+
+
+def read_again():
+    """A chat is awake but has read nothing for a while: ask it to look at the project again."""
+    global last_refresh
+    try:
+        with open(STATE, encoding='utf-8') as file:
+            read_at = datetime.datetime.fromisoformat(json.load(file)['scan']['scannedAt']).timestamp()
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    if time.time() - max(read_at, last_refresh) < READ_AGAIN_S:
+        return
+    last_refresh = time.time()
+    with INBOX_LOCK, open(INBOX, 'ab') as inbox:
+        inbox.write(json.dumps({'at': int(time.time() * 1000), 'kind': 'read', 'postId': None, 'choice': None}).encode() + b'\n')
 
 
 def refresh():
@@ -206,7 +224,7 @@ def refresh():
             if has_chat() or state['updatedAt'] != before['updatedAt']:
                 return
             posts = [post for post in state.get('posts') or [] if still_true(post, state['scan'], scan)]
-            state.update(updatedAt=int(time.time() * 1000), scan=scan, posts=posts, isWorking=False, helpers=[])
+            state.update(updatedAt=int(time.time() * 1000), scan=scan, posts=posts, isWorking=False, helpers=[], chats=[{**chat, 'isWorking': False, 'helpers': []} for chat in state.get('chats') or []])
             draft = STATE + '.page.tmp'
             with open(draft, 'w', encoding='utf-8') as out:
                 json.dump(state, out, ensure_ascii=False)
@@ -255,8 +273,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path in ('/alive', '/alive?looking'):
             isThere = has_chat()
-            if not isThere and self.path.endswith('looking'):
-                threading.Thread(target=refresh, daemon=True).start()
+            if self.path.endswith('looking'):
+                threading.Thread(target=read_again if isThere else refresh, daemon=True).start()
             return self.reply({'hasChat': isThere})
         super().do_GET()
 

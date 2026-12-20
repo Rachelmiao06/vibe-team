@@ -287,6 +287,43 @@ class Panel(unittest.TestCase):
         self.ask(server, 'GET', '/alive?looking')
         self.assertTrue(asked.wait(5))
 
+    def test_an_awake_chat_is_asked_to_read_again_when_the_page_is_old(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        server.last_refresh = 0
+        def asked(**more):
+            with open(server.STATE, 'w') as out:
+                json.dump(self.state_of({**scan, **more}), out)
+            before = os.path.getsize(server.INBOX) if os.path.exists(server.INBOX) else 0
+            server.read_again()
+            return os.path.exists(server.INBOX) and os.path.getsize(server.INBOX) > before
+        self.assertFalse(asked())
+        self.assertTrue(asked(scannedAt='2026-01-01T00:00:00+00:00'))
+        # Once, not at every look.
+        self.assertFalse(asked(scannedAt='2026-01-01T00:00:00+00:00'))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_work_of_two_chats_and_the_age_of_the_page(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        pr = next(one for one in scan['prs'] if one['title'] == 'Add the cart')
+        part = lambda name, status: {'name': name, 'note': '', 'status': status, 'after': [], 'steps': [], 'prs': []}
+        step = lambda text, **more: {'text': text, 'status': 'in_progress', **more}
+        chats = [{'isWorking': False, 'plan': [step('Answer a question')], 'helpers': [], 'queued': []},
+                 {'isWorking': True, 'plan': [step('Part 1: Try it once', goal='shop:g1'), step('Draw the logo')], 'helpers': [], 'queued': []}]
+        goals = [{'id': 'g1', 'title': 'A solid base', 'isAgreed': True, 'parts': [part('Clean up', 'doing'), part('Checks', 'doing')]}]
+        state = self.state_of(scan, goals=goals, chats=chats, isWorking=True, plan=[one for chat in chats for one in chat['plan']], verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head']}})
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
+        now = self.look(server, state, 'now')['now']
+        for said in ('Clean up Main agent · working', 'Checks started', 'Answer a question started', 'Draw the logo Main agent · working', 'Checked and safe. A chat can merge it.'):
+            self.assertIn(said, now)
+        self.assertNotIn('nobody is on it', now)
+        self.assertNotIn('Last read', self.words(self.html['now']))
+        self.remember(server, owner=None)
+        old = self.look(server, {**state, 'scan': {**scan, 'scannedAt': '2026-01-01T12:00:00+00:00'}}, 'now')['now']
+        self.assertIn('Last read Jan 1,', self.words(self.html['now']))
+        self.assertNotIn('being done', old)
+
     def test_only_the_page_itself_may_press(self):
         server = self.serve()
         self.assertEqual(self.ask(server, 'POST', '/act', {'kind': 'tidy'}, Origin='https://evil.example')[0], 403)
