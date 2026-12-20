@@ -217,6 +217,8 @@
   .link.go { color: var(--accent); font-weight: 600; }
   .link:hover:not(:disabled) { color: var(--ink); background: var(--quiet-fill); }
   .link.go:hover:not(:disabled) { color: var(--accent); background: var(--accent-soft); }
+  .lesson { margin-top: 16px; } .lesson + .lesson { margin-top: 28px; } .lesson b { color: var(--ink); } .lesson dl { display: grid; grid-template-columns: 120px 1fr; gap: 8px 16px; margin: 10px 0 0; } .lesson dt { color: var(--ink-soft); } .lesson dd { margin: 0; color: var(--ink-body); }
+  @media (max-width: 720px) { .lesson dl { grid-template-columns: 1fr; gap: 2px; } .lesson dd { margin-bottom: 8px; } }
   .log-link { margin: 12px 0 24px; }
   .told-why { max-width: 720px; color: var(--ink-body); line-height: 22px; } .told-why > * + * { margin-top: 10px; } .told-why li + li { margin-top: 6px; } .told-why b { color: var(--ink); }
   .about { margin-top: var(--gap-section); }
