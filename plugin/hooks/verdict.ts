@@ -3,6 +3,10 @@
 
 export type Found = { result: 'safe' | 'fix-first' | 'could-not-check'; project: string; pr: number; head: string }
 
+// Is this a finished report of this plugin's Checker? The app names the plugin by where it was loaded from: "vibe-team@inline".
+export const isCheckerReport = (report: { status: string; subagentType: string; provider: { plugin: string } }) =>
+  report.status === 'completed' && report.subagentType === 'vibe-team:checker' && /^vibe-team(?:@|$)/.test(report.provider.plugin)
+
 const LINE = /^verdict:\s*(safe|fix-first|could-not-check)\s*\|\s*project\s+([A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}?)\s*\|\s*pr\s+#?([1-9]\d{0,6})\s*\|\s*commit\s+([0-9a-f]{40})\s*$/i
 const bare = (line: string) => line.replace(/[`*>]/g, '').trim()
 

@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { verdictIn } from './verdict'
+import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import type { Click, Helper, LaptopBranch, PanelState, PlanStep, Post, ProjectMemory, PullRequest, Role, Scan, TestFailure, TestTester, TestTrace, Tests, Verdict } from '../types'
 
@@ -1692,8 +1692,7 @@ export const register: Register = on => {
       ...was,
       helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true } : helper)),
     }))
-    const isChecker = e.status === 'completed' && e.provider.plugin === 'vibe-team' && /(?:^|:)checker$/.test(e.subagentType)
-    const said = isChecker ? await keepVerdict($, e.text, e.agentId) : ''
+    const said = isCheckerReport(e) ? await keepVerdict($, e.text, e.agentId) : ''
 
     await publish($)
 
