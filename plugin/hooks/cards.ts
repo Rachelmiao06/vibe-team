@@ -228,7 +228,7 @@ export const say = {
   goal: (scan: Scan, goal: Goal, part: number) =>
     part === 0
       ? `In ${scan.path}: I want to do this idea: "${goal.title}". Say it back in one or two sentences with the parts you would do it in. When I say yes, keep the parts with mcp__vibe-team__goal and start.`
-      : `In ${scan.path}: start part ${part}, "${goal.parts[part - 1]?.name}", of "${goal.title}". Begin each of its steps in your own task list with "Part ${part}: ". When it is done, go on with the next part by yourself.`,
+      : `In ${scan.path}: ${goal.parts[part - 1]?.status === 'doing' ? 'go on with' : 'start'} part ${part}, "${goal.parts[part - 1]?.name}", of "${goal.title}". ${goal.parts[part - 1]?.status === 'doing' ? 'It was started and left: first look at what is there. ' : ''}Take it up with mcp__vibe-team__goal (goal "${goal.id}", part ${part} "doing"). Begin each of its steps in your own task list with "Part ${part}: ". When it is done, go on with the next part by yourself.`,
   part: (scan: Scan, name: string, missing: string | null) =>
     missing === null
       ? `In ${scan.path}: I want to put this project online with Vercel. Tell me in plain words what you would do and what I must do myself. Start when I say yes.`

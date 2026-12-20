@@ -352,7 +352,7 @@ class Panel(unittest.TestCase):
                  part('Layer 2: checks', 'doing', [1], step('Write the list', 'completed'), step('Try it once', 'in_progress'), step('Ask the Checker', 'pending'), prs=[mine['number']]),
                  part('Layer 3: verify', 'next', [2]), part('Layer 4: rules', 'next', [1])]
         goals = [{'id': 'g1', 'title': 'A solid base', 'isAgreed': True, 'parts': parts}, {'id': 'g2', 'title': 'Let friends join', 'isAgreed': False, 'parts': []}]
-        state = self.state_of(scan, goals=goals, isWorking=True, plan=[step('Part 2: Try it once', 'in_progress'), step('Answer a question', 'pending')])
+        state = self.state_of(scan, goals=goals, isWorking=True, plan=[{**step('Part 2: Try it once', 'in_progress'), 'goal': 'shop:g1'}, step('Answer a question', 'pending')])
         server = self.serve()
         # A chat is there.
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
@@ -365,6 +365,17 @@ class Panel(unittest.TestCase):
             self.assertRegex(self.html['now'], rf'class="sign {look}"[^>]*>(?:<svg.*?</svg>)?</i><(?:span|div) class="what"><b>{name}')
         # Each thing stands once, with who is on it in its own row.
         self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (1, 1, 0, 0))
+        # A part was started and left, by a chat that is idle or gone: she can send it on.
+        for gone in (False, True):
+            if gone:
+                self.remember(server, owner=None)
+            left_alone = self.look(server, {**state, 'isWorking': False, 'plan': []}, 'now')['now']
+            self.assertIn('Layer 2: checks Started, and nobody is on it now. It is part of “A solid base”. Go on', left_alone.split('The whole picture', 1)[0])
+        self.assertNotIn('nobody is working', left_alone)
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
+        # A step of something that is not agreed, or not on this page, is shown on its own: no work is hidden.
+        for other in ({'goals': goals[1:]}, {'goals': [{**goals[0], 'isAgreed': False}]}, {'plan': [{**step('Part 2: Try it once', 'in_progress'), 'goal': 'cafe:g1'}]}):
+            self.assertIn('Part 2: Try it once', self.look(server, {**state, **other}, 'now')['now'])
         # A part is done and nothing goes on: the next one waits for her, so she need not remember it.
         parts[1]['status'] = 'done'
         idle = self.look(server, {**state, 'plan': [], 'isWorking': False}, 'now')['now']

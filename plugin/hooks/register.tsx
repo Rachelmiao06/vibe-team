@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
-import { currentGoal, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, moveGoals, NOT_ON_PAGE } from './goals'
+import { currentGoal, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { isCheckerReport, verdictIn } from './verdict'
@@ -230,12 +230,16 @@ async function picturesMissing($: EngineInterface, project: string, number: numb
 
 // True when the last answer laid out work in parts and no goal is on the page: the next message brings a reminder.
 let laidOutParts = false
-// True once this chat works on a goal. Only that chat is told to go on with it, so two chats never do the same part.
-let isOnGoal = false
+// The goal this chat took up, with its project ("shop:g1"). Only this chat is told to go on with it, so two chats never do the same part.
+let onGoal = ''
+const goalNow = (state: PanelState) => currentGoal(state.goals ?? [], state.scan?.project, onGoal)
 // The chat's task list, and the same steps kept with the part of the goal they belong to.
 const withPlan = (was: PanelState, plan: PlanStep[]): PanelState => {
-  if (plan.some(step => step.status === 'in_progress' && /^Part #?\d+:/i.test(step.text))) isOnGoal = true
-  return { ...was, plan, goals: keepSteps(was.goals ?? [], plan) }
+  const project = was.scan?.project ?? ''
+  const goal = project === '' ? undefined : goalNow(was)
+  const tied = tieSteps(plan, was.plan ?? [], goal ? keyOf(project, goal) : '')
+  if (goal && tied.some(step => step.status === 'in_progress' && step.goal === keyOf(project, goal))) onGoal = keyOf(project, goal)
+  return { ...was, plan: tied, goals: keepSteps(was.goals ?? [], tied, project) }
 }
 
 // The question this turn leaves her with, by post id: the whole answer is added to it when the turn ends.
@@ -357,7 +361,8 @@ async function handleClick($: EngineInterface, line: string) {
       const part = goal.parts[Number(asked[2]) - 1]
       // Starting an idea that has its parts is her yes to it.
       if (part && !goal.isAgreed) await update($, panel, (was): PanelState => ({ ...was, goals: (was.goals ?? []).map(one => (one.id === goal.id ? { ...one, isAgreed: true } : one)) }))
-      isOnGoal = true
+      // While the chat is still on something else, it takes the goal up itself, with the tool.
+      if (part && !state.isWorking) onGoal = keyOf(scan.project, goal)
       await publish($)
       return submitClick($, `Start: ${part?.name ?? goal.title}`, say.goal(scan, goal, part ? Number(asked[2]) : 0))
     }
@@ -938,7 +943,8 @@ export const register: Register = on => {
       await catchUp($)
       await closeAsk($, e.text)
       await queueAsk($, e.text)
-      const goal = isOnGoal ? currentGoal((await read($, panel)).goals ?? []) : undefined
+      const state = await read($, panel)
+      const goal = onGoal === '' ? undefined : (state.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(state.scan?.project ?? '', one) === onGoal)
       const told = [goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
@@ -1049,11 +1055,18 @@ export const register: Register = on => {
   // Something big she wants, or a change to it.
   on('tool.run', { tool: GOAL_TOOL }, async ($, e) => {
     await catchUp($)
-    const { goals, goal, why } = moveGoals((await read($, panel)).goals ?? [], e as unknown as Record<string, unknown>)
+    const state = await read($, panel)
+    const input = e as unknown as Record<string, unknown>
+    const was = goalNow(state)
+    const { goals, goal, why } = moveGoals(state.goals ?? [], input, was)
     if (!goals) return { result: why ?? 'Nothing changed.' }
     laidOutParts = false
-    if (goal?.isAgreed) isOnGoal = true
-    await update($, panel, (was): PanelState => ({ ...was, goals }))
+    // Writing down a second goal does not take the chat off the first; starting a part of it does.
+    const starts = Array.isArray(input.update) && input.update.some(row => (row as { status?: unknown } | null)?.status === 'doing')
+    const isBusy = was !== undefined && was.id !== goal?.id && was.parts.some(part => part.status === 'doing')
+    if (goal?.isAgreed && state.scan && (starts || !isBusy)) onGoal = keyOf(state.scan.project, goal)
+    // Steps that came before her yes was written down find their part now.
+    await update($, panel, (now): PanelState => withPlan({ ...now, goals }, now.plan ?? []))
     await publish($)
     return { result: !goal ? 'Taken off the page.' : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })
@@ -1133,7 +1146,7 @@ export const register: Register = on => {
       scanSoon($)
       const made = /\bgh\s+pr\s+create\b/.test(typed) ? /github\.com\/[^\s"/]+\/[^\s"/]+\/pull\/(\d+)/.exec(JSON.stringify(result)) : null
       if (made) {
-        await update($, panel, (was): PanelState => ({ ...was, goals: keepPr(was.goals ?? [], was.plan ?? [], Number(made[1])) }))
+        await update($, panel, (was): PanelState => ({ ...was, goals: keepPr(was.goals ?? [], was.plan ?? [], was.scan?.project ?? '', Number(made[1])) }))
         void publish($)
       }
     }

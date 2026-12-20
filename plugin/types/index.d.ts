@@ -179,7 +179,8 @@ export type Helper = {
   isDone: boolean
 }
 
-export type PlanStep = { text: string; status: 'pending' | 'in_progress' | 'completed' }
+/** `goal` says which goal a step that begins with "Part 2: " belongs to, with its project: "shop:g1". */
+export type PlanStep = { text: string; status: 'pending' | 'in_progress' | 'completed'; goal?: string }
 
 /** One part of a goal. `after` holds the numbers, counted from 1, of the parts it waits for; `prs` the pull requests made for it. */
 export type GoalPart = { name: string; note: string; status: 'next' | 'doing' | 'done'; after: number[]; steps: PlanStep[]; prs: number[] }

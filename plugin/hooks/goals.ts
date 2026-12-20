@@ -12,25 +12,30 @@ export const isOpen = (goal: Goal) => goal.parts.length === 0 || goal.parts.some
 const isWaitedFor = (goal: Goal, part: GoalPart) => part.after.some(number => goal.parts[number - 1] !== undefined && goal.parts[number - 1]?.status !== 'done')
 export const canStart = (goal: Goal, part: GoalPart) => part.status === 'next' && !isWaitedFor(goal, part)
 
-/** The goal the chat is on: one with a part being done, else the first she agreed to. Steps that begin with "Part 2: " are its. */
-export const currentGoal = (goals: Goal[]) => {
+/** A goal's name across projects: ids start again at g1 in each. */
+export const keyOf = (project: string, goal: Goal) => `${project}:${goal.id}`
+
+/** The goal the chat is on: the one it took up (`on`, a key), else one with a part being done, else the first she agreed to. */
+export const currentGoal = (goals: Goal[], project = '', on = '') => {
   const open = goals.filter(goal => goal.isAgreed && isOpen(goal))
-  return open.find(goal => goal.parts.some(part => part.status === 'doing')) ?? open[0]
+  return open.find(goal => keyOf(project, goal) === on) ?? open.find(goal => goal.parts.some(part => part.status === 'doing')) ?? open[0]
 }
 
 const partsFrom = (rows: Record<string, unknown>[], was?: Goal) =>
   rows.map((row, index): GoalPart => {
     const name = text(row.name, 80)
-    const old = was?.parts.find(part => part.name === name)
+    // A clearer name for the same part: the list is as long as before and its old name is gone.
+    const there = was?.parts.length === rows.length ? was.parts[index] : undefined
+    const old = was?.parts.find(part => part.name === name) ?? (there && !rows.some(one => text(one.name, 80) === there.name) ? there : undefined)
     // Left out, a part waits for the one before it: that is how people say a plan.
     const after = Array.isArray(row.after) ? row.after.map(Number).filter(number => Number.isInteger(number) && number > 0 && number <= rows.length && number !== index + 1) : index > 0 ? [index] : []
     return { name, note: row.note === undefined ? (old?.note ?? '') : text(row.note, 200), status: statusOf(row.status) ?? old?.status ?? 'next', after, steps: old?.steps ?? [], prs: old?.prs ?? [] }
   })
 
 /** One call of the tool: a goal written down, changed or dropped. `why` is set when nothing was kept. */
-export function moveGoals(was: Goal[], input: Record<string, unknown>): { goals?: Goal[]; goal?: Goal; why?: string } {
+export function moveGoals(was: Goal[], input: Record<string, unknown>, current = currentGoal(was)): { goals?: Goal[]; goal?: Goal; why?: string } {
   const title = text(input.title, 100)
-  const found = was.find(goal => goal.id === input.goal) ?? (title !== '' ? was.find(goal => goal.title === title) : input.goal === undefined ? currentGoal(was) : undefined)
+  const found = was.find(goal => goal.id === input.goal) ?? (title !== '' ? was.find(goal => goal.title === title) : input.goal === undefined ? current : undefined)
   if (!found && title === '') return { why: was.length === 0 ? 'There is no goal on the page yet. Send its title first.' : `Which goal? ${was.map(goal => `${goal.id} "${goal.title}"`).join(', ')}.` }
   if (found && input.drop === true) return { goals: was.filter(goal => goal !== found) }
 
@@ -49,6 +54,7 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>): { goals?
     const part = goal.parts[Number(row.part) - 1]
     if (!part) continue
     part.status = statusOf(row.status) ?? part.status
+    part.name = text(row.name, 80) || part.name
     if (row.note !== undefined) part.note = text(row.note, 200)
   }
   // Finished ones make room first; an open one is never pushed out.
@@ -58,29 +64,43 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>): { goals?
   return { goal, goals: [goal, ...others] }
 }
 
-/** Steps that begin with "Part 2: " are kept with that part of the current goal, and a step under way means the part is. */
-export function keepSteps(goals: Goal[], steps: PlanStep[]): Goal[] {
-  const current = currentGoal(goals)
-  if (!current) return goals
-  const parts = current.parts.map((part, index) => {
-    const own = steps.flatMap(step => {
-      const found = /^Part #?(\d+):\s*(.+)$/i.exec(step.text)
-      return found && Number(found[1]) === index + 1 ? [{ ...step, text: found[2] ?? '' }] : []
-    })
-    if (own.length === 0) return part
-    // What an earlier request finished for this part stays; its open steps are replaced by the new list.
-    const before = part.steps.filter(step => step.status === 'completed' && !own.some(one => one.text === step.text))
-    return { ...part, status: own.some(step => step.status === 'in_progress') ? ('doing' as const) : part.status, steps: [...before, ...own].slice(-20) }
+const PART = /^Part #?(\d+):\s*(.+)$/i
+
+/** Each step that begins with "Part 2: " is tied to one goal when it first comes, and stays with it when another goal is taken up. */
+export const tieSteps = (steps: PlanStep[], before: PlanStep[], goal: string): PlanStep[] =>
+  steps.map(step => {
+    if (step.goal !== undefined || !PART.test(step.text)) return step
+    const tied = before.find(one => one.text === step.text && (step.status === 'completed' || one.status !== 'completed'))?.goal ?? goal
+    return tied === '' ? step : { ...step, goal: tied }
   })
-  return goals.map(goal => (goal === current ? { ...goal, parts } : goal))
-}
+
+/** Steps are kept with their part of their own goal, and a step under way means the part is. A part marked done stays done. */
+export const keepSteps = (goals: Goal[], steps: PlanStep[], project: string): Goal[] =>
+  goals.map(goal => {
+    const mine = steps.filter(step => step.goal === keyOf(project, goal))
+    if (mine.length === 0) return goal
+    const parts = goal.parts.map((part, index) => {
+      const own = mine.flatMap(step => {
+        const found = PART.exec(step.text)
+        return found && Number(found[1]) === index + 1 ? [{ text: found[2] ?? '', status: step.status }] : []
+      })
+      if (own.length === 0) return part
+      // What an earlier request finished for this part stays; its open steps are replaced by the new list.
+      const earlier = part.steps.filter(step => step.status === 'completed' && !own.some(one => one.text === step.text))
+      return { ...part, status: part.status === 'next' && own.some(step => step.status === 'in_progress') ? ('doing' as const) : part.status, steps: [...earlier, ...own].slice(-20) }
+    })
+    return { ...goal, parts }
+  })
 
 /** A pull request opened while a step of a part is under way belongs to that part. */
-export function keepPr(goals: Goal[], steps: PlanStep[], number: number): Goal[] {
-  const index = Number(/^Part #?(\d+):/i.exec(steps.find(step => step.status === 'in_progress')?.text ?? '')?.[1]) - 1
-  const current = currentGoal(goals)
-  if (!current?.parts[index]) return goals
-  return goals.map(goal => (goal === current ? { ...goal, parts: goal.parts.map((part, at) => (at === index ? { ...part, prs: [...new Set([...part.prs, number])].slice(-10) } : part)) } : goal))
+export function keepPr(goals: Goal[], steps: PlanStep[], project: string, number: number): Goal[] {
+  const step = steps.find(one => one.status === 'in_progress')
+  const index = Number(PART.exec(step?.text ?? '')?.[1]) - 1
+  return goals.map(goal =>
+    step?.goal === keyOf(project, goal) && goal.parts[index]
+      ? { ...goal, parts: goal.parts.map((part, at) => (at === index ? { ...part, prs: [...new Set([...part.prs, number])].slice(-10) } : part)) }
+      : goal,
+  )
 }
 
 /** Where a goal stands, in one line for the chat. */

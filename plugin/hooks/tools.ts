@@ -175,7 +175,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'goal',
     description:
-      'Keep a big goal on the Vibe Team page: something Rachel wants that takes several parts (layers, rounds, phases). It stays there until every part is done, so it is not lost among small tasks. Call it in the turn she agrees to it: title and parts. When she only mentions something big, or the consultant suggests it, write it down with agreed: false: it is listed as an idea she can start with one press. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Without goal, the one being worked on is meant. Not for the steps of one request: those are your task list.',
+      'Keep a big goal on the Vibe Team page: something Rachel wants that takes several parts (layers, rounds, phases). It stays there until every part is done, so it is not lost among small tasks. Call it in the turn she agrees to it: title and parts. When she only mentions something big, or the consultant suggests it, write it down with agreed: false: it is listed as an idea she can start with one press. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Without goal, the one being worked on is meant; to take up a part of another goal, send that goal with the part set to "doing" first. Not for the steps of one request: those are your task list.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -204,6 +204,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
               part: { type: 'number', description: 'Its number, counted from 1' },
               status: { type: 'string', enum: ['next', 'doing', 'done'] },
               note: { type: 'string', description: 'Where it stands, e.g. "Waiting for your merge"' },
+              name: { type: 'string', description: 'A clearer name; what was done stays' },
             },
             required: ['part'],
           },
