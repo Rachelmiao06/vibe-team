@@ -506,7 +506,7 @@ const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post[] => {
       }),
     )
   }
-  if (scan.issues.total === 0 && scan.where !== 'laptop') {
+  if (scan.issues.total === 0 && scan.where !== 'laptop' && scan.lastSeen === undefined) {
     posts.push(
       rule('issues', 'consultant', 'note', 'Make a task list', {
         context: 'Without one, progress cannot be counted. Turn the plan into a short list of tasks.',
@@ -712,6 +712,8 @@ async function publish($: EngineInterface, isFromScan = false) {
     tests: state.tests ?? null,
     projects: state.projects ?? [scan.project],
     plan: state.plan ?? [],
+    isWorking: state.isWorking === true,
+    queued: state.queued ?? [],
     checks: chips(scan).map(chip => ({
       text: chip.text.slice(2),
       tone: chip.color === token.statusDone ? 'ok' : chip.color === token.statusBlocked ? 'bad' : 'run',
@@ -742,8 +744,16 @@ const bytesOf = (text: string) => {
   return bytes
 }
 
+// Something she asked while the Coordinator is busy is on the page at once, so she sees it was not lost.
+async function queueAsk($: EngineInterface, text: string) {
+  if ((await read($, panel)).isWorking !== true) return
+  await update($, panel, (was): PanelState => ({ ...was, queued: [...(was.queued ?? []), clip(text.replace(/\s+/g, ' ').trim(), 140)].slice(-8) }))
+  void publish($)
+}
+
 // A click on the web page becomes a prompt for the Coordinator. Framed as the plugin's message, never as her typed words.
 async function submitClick($: EngineInterface, label: string, sentence: string) {
+  await queueAsk($, `You pressed "${label}"`)
   await $.prompt
     .submit({ text: `Panel click: Rachel pressed "${label}" on the Vibe Team page.\n${sentence}` })
     .catch(() => null)
@@ -1166,6 +1176,8 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     ...(memory.tests ? { tests: memory.tests } : {}),
     ...(was.projects ? { projects: was.projects } : {}),
     ...(was.plan ? { plan: was.plan } : {}),
+    ...(was.isWorking ? { isWorking: true } : {}),
+    ...(was.queued ? { queued: was.queued } : {}),
     ...(was.isAwake ? { isAwake: true } : {}),
   }))
 }
@@ -1502,7 +1514,7 @@ async function registerTools($: EngineInterface) {
         advice: { type: 'string', description: 'For a decision: the recommendation as a short headline, e.g. "Consultant recommends updating first"' },
         reason: { type: 'string', description: 'For a decision: why, in one sentence' },
         source: { type: 'string', description: 'For consultant advice: where it comes from, e.g. "Your library · Name the library"' },
-        detail: { type: 'string', description: 'Engineering details (PR numbers, file names, branch names). Hidden until she opens them' },
+        detail: { type: 'string', description: 'Engineering details (PR numbers, file names, branch names). Hidden until she opens them: anything she would lose or that stops working goes in context, never only here' },
         answers: {
           type: 'object',
           description:
@@ -1656,6 +1668,7 @@ export const register: Register = on => {
       await takePresses($)
       await catchUp($)
       await closeAsk($, e.text)
+      await queueAsk($, e.text)
       return next(e)
     }
     if (!opensPanel(e.text)) return next(e)
@@ -1670,6 +1683,9 @@ export const register: Register = on => {
     if (await isAwake($)) {
       const me = await $.session.id()
       await dropClaims($, claim => claim.session === me)
+      // The page knows at once that nobody is there, instead of waiting for the mark to go stale.
+      const held = (await $.store.get(OWNER).catch(() => null)) as { id?: string } | null | undefined
+      if (held?.id === me) await $.store.set(OWNER, null).catch(() => null)
     }
 
     return next(e)
@@ -1771,7 +1787,7 @@ export const register: Register = on => {
     if (e.agentId === undefined && result.deny === undefined && result.isError !== true && (await isAwake($))) {
       await catchUp($)
       const input = e as unknown as Record<string, unknown>
-      await update($, panel, (was): PanelState => ({ ...was, plan: movePlan(was.plan ?? [], input) }))
+      await update($, panel, (was): PanelState => ({ ...was, plan: movePlan(was.plan ?? [], input), ...(Array.isArray(input.items) ? { queued: [] } : {}) }))
       void publish($)
     }
 
@@ -1788,11 +1804,25 @@ export const register: Register = on => {
     return result
   }).catch(($, e, next) => next(e))
 
+  on('turn.start', async ($, e, next) => {
+    if (e.agentId === undefined && (await isAwake($))) {
+      await update($, panel, (was): PanelState => ({ ...was, isWorking: true }))
+      void publish($)
+    }
+
+    return next(e)
+  }).catch(($, e, next) => next(e))
+
   on('turn.complete', async ($, e, next) => {
-    const id = askedNow
-    if (e.agentId === undefined && id !== '') {
+    if (e.agentId === undefined && (await isAwake($))) {
+      const id = askedNow
       askedNow = ''
-      await update($, panel, (was): PanelState => ({ ...was, posts: was.posts.map(post => (post.id === id ? { ...post, full: e.answer.slice(0, 6000) } : post)) }))
+      await update($, panel, (was): PanelState => ({
+        ...was,
+        isWorking: false,
+        queued: [],
+        posts: id === '' ? was.posts : was.posts.map(post => (post.id === id ? { ...post, full: e.answer.slice(0, 6000) } : post)),
+      }))
       await publish($)
     }
 

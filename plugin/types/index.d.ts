@@ -53,6 +53,8 @@ export type Scan = {
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
   scannedAt: string
+  /** Set only when GitHub could not be reached: when its part was last read, 0 when never. */
+  lastSeen?: number
 }
 
 export type Role = 'coordinator' | 'consultant' | 'checker'
@@ -170,6 +172,10 @@ export type PanelState = {
   verdicts?: Record<string, Verdict>
   /** The Coordinator's own task list, copied as it works. It belongs to the session, not to a project. */
   plan?: PlanStep[]
+  /** True while the Coordinator is in a turn. */
+  isWorking?: boolean
+  /** What she asked while it was working, until its task list is written again. */
+  queued?: string[]
   /** True once she opened Vibe Team in this chat. Until then the plugin adds nothing to it. */
   isAwake?: boolean
   /** Folder names directly inside ~/dev that are git projects, most recently worked on first: what she can switch to. */

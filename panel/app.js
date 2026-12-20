@@ -30,6 +30,9 @@ const SWITCH_WAIT_MS = 45_000
 const usualSwitch = () => Number(localStorage.getItem('switch-ms')) || 3000
 const seconds = ms => { const count = Math.max(1, Math.round(ms / 1000)); return `${count} second${count === 1 ? '' : 's'}` }
 const SENT = 'Sent to the Coordinator.'
+const SENT_BUSY = 'Sent. It starts when the current step is done.'
+// Whether a chat with Vibe Team is there. Unknown until the server has said so.
+let hasChat = null
 const COPIED = 'Copied. Paste it into the chat and press send.'
 const NO_CHAT = 'No Vibe Team chat is open. Copied: paste it into a new chat and press send.'
 // Wakes Vibe Team in the chat it is pasted into.
@@ -113,11 +116,12 @@ function strip(scan, stepNote, projects) {
     })
     .join('')
   const saved = `${scan.versions ?? 0} version${scan.versions === 1 ? '' : 's'} saved${scan.current?.uncommitted ? ` · ${scan.current.uncommitted} file${scan.current.uncommitted === 1 ? '' : 's'} changed since` : ''}`
+  const offline = scan.lastSeen === undefined ? '' : scan.lastSeen ? ` · No connection to GitHub: its part is from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ' · No connection to GitHub: pull requests and tasks are unknown'
   const note = !scan.steps.length ? saved : now < 0 ? `All ${scan.steps.length} steps done` : `Step ${now + 1} of ${scan.steps.length} ${stepNote ? `· ${esc(stepNote)}` : `· ${esc(scan.steps[now].name)}`}`
   return `
     <div class="top">
       ${pill(scan, projects)}
-      <div class="progress">${steps ? `<div class="steps">${steps}</div>` : ''}<div class="meta">${note}</div></div>
+      <div class="progress">${steps ? `<div class="steps">${steps}</div>` : ''}<div class="meta">${note}${offline}</div></div>
     </div>`
 }
 
@@ -210,7 +214,7 @@ function coordinator(posts, updatedAt) {
   return `
     <section>
       <div class="speaker"><div class="avatar">C</div>
-        <div><div class="name">Coordinator<span class="meta">${esc(clock(updatedAt))}</span></div>${bubbles || '<div class="bubble">Nothing new since you last looked.</div>'}</div></div>
+        <div><div class="name">Coordinator<span class="meta">${hasChat === false ? 'No chat connected' : lastState?.isWorking ? 'Working' : hasChat ? 'Ready' : esc(clock(updatedAt))}</span></div>${bubbles || '<div class="bubble">Nothing new since you last looked.</div>'}</div></div>
       ${first ? decision(first, true) : '<p class="empty">No decisions are waiting for you.</p>'}
       ${next}
       ${settled}
@@ -267,22 +271,27 @@ function advice(notes, library) {
 }
 
 // What the Coordinator is doing: the current step, how far along, and the whole list when opened.
-function planBlock(plan, helpers) {
-  if (!plan.length) return ''
+function planBlock(plan, helpers, queued = []) {
+  const asked = queued.length ? `<ol class="asked">${queued.map(text => `<li class="pending"><span>${esc(text)}</span><span class="state waiting">asked</span></li>`).join('')}</ol>` : ''
+  if (!plan.length) return asked && `<div class="plan">${asked}</div>`
   const done = plan.filter(step => step.status === 'completed').length
   const now = plan.find(step => step.status === 'in_progress')
   const busy = helpers.filter(helper => !helper.isDone)
-  const label = { completed: 'done', in_progress: 'now', pending: 'next' }
-  const pill = { completed: 'done', in_progress: 'working', pending: 'waiting' }
-  const title = now ? now.text : done === plan.length ? 'Everything on the list is done' : plan.find(step => step.status === 'pending').text
+  const isStopped = hasChat === false
+  const label = { completed: 'done', in_progress: isStopped ? 'stopped' : 'now', pending: 'next' }
+  const pill = { completed: 'done', in_progress: isStopped ? 'waiting' : 'working', pending: 'waiting' }
+  const title = isStopped && done < plan.length ? `Stopped when the chat closed: ${(now ?? plan.find(step => step.status === 'pending')).text}` : now ? now.text : done === plan.length ? 'Everything on the list is done' : plan.find(step => step.status === 'pending').text
   return `
-    <details class="plan" data-keep="plan"${opened.has('plan') ? ' open' : ''}>
+    <details class="plan" data-keep="plan"${opened.has('plan') || (!closedPlan && done < plan.length) ? ' open' : ''}>
       <summary><span class="plan-bar" aria-hidden="true"><i style="transform:scaleX(${done / plan.length})"></i></span>
         <span class="plan-now">${esc(title)}</span>
         <span class="soft">${done} of ${plan.length} done${busy.length ? ` · ${busy.length} helper${busy.length === 1 ? '' : 's'} at the same time` : ''}</span>${chev}</summary>
-      <ol>${plan.map(step => `<li class="${step.status}"><span>${esc(step.text)}</span><span class="state ${pill[step.status]}">${label[step.status]}</span></li>`).join('')}</ol>
+      <ol>${plan.map(step => `<li class="${step.status}"><span>${esc(step.text)}</span><span class="state ${pill[step.status]}">${label[step.status]}</span></li>`).join('')}</ol>${asked}
     </details>`
 }
+
+// The list is open while there is work on it; once she folds it, it stays folded.
+let closedPlan = false
 
 // Each kind of helper has its own colour and mark, while it works and after.
 function roleOf(helper) {
@@ -689,7 +698,7 @@ function draw(state) {
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
-    now: () => `${planBlock(state.plan ?? [], state.helpers)}<div class="grid">${coordinator(posts, state.updatedAt)}<div>${shotBlock(scan.shot, scan.live)}${gateBlock(scan.gate)}${advice(notes, scan.library)}</div></div>${team(state.helpers, state.checks)}`,
+    now: () => `${planBlock(state.plan ?? [], state.helpers, state.queued)}<div class="grid">${coordinator(posts, state.updatedAt)}<div>${shotBlock(scan.shot, scan.live)}${gateBlock(scan.gate)}${advice(notes, scan.library)}</div></div>${team(state.helpers, state.checks)}`,
     git: () => project(scan, state.copy, focusPr),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
     review: () => reviewPage(reviews[scan.project]),
@@ -771,6 +780,7 @@ document.addEventListener('toggle', event => {
   if (!key) return
   if (event.target.open) opened.add(key)
   else opened.delete(key)
+  if (key === 'plan') closedPlan = !event.target.open
 }, true)
 
 window.addEventListener('resize', () => markTab(true))
@@ -785,7 +795,7 @@ async function send(button) {
   if (post) body.postId = post
   if (act === 'choice') body.choice = Number(choice)
   try {
-    const answer = await fetch('act', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(3000) })
+    const answer = await fetch('act', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(9000) })
     return answer.ok && (await answer.json()).ok === true
   } catch {
     return false
@@ -853,7 +863,7 @@ document.addEventListener('click', async event => {
   }
   const note = box?.querySelector('.copied')
   if (note) {
-    note.textContent = !isSent ? NO_CHAT : act === 'explain' ? EXPLAINING : SENT
+    note.textContent = !isSent ? NO_CHAT : act === 'explain' ? EXPLAINING : lastState?.isWorking ? SENT_BUSY : SENT
     note.classList.remove('still')
     note.classList.add('on')
   } else if (isSent) {
@@ -865,8 +875,22 @@ document.addEventListener('click', async event => {
   }
 })
 
+// Says whether anyone is there to take a press, before she makes one.
+async function checkChat() {
+  try {
+    const found = (await (await fetch('alive')).json()).hasChat
+    if (found === hasChat) return
+    hasChat = found
+    if (lastState && !isHeld()) draw(lastState)
+  } catch {
+    // The server is restarting.
+  }
+}
+
 refresh()
 setInterval(refresh, 1000)
+checkChat()
+setInterval(checkChat, 2000)
 loadReviews()
 setInterval(loadReviews, 5000)
 

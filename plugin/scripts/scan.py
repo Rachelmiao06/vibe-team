@@ -15,6 +15,10 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 
+# What GitHub said last time, per project.
+LAST = os.path.expanduser('~/dev/vibe-team/panel/last')
+
+
 def run(argv, cwd, timeout=40):
     try:
         done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
@@ -150,6 +154,28 @@ def main():
             issue_code, issue_raw = asking_issues.result()
         if fetched != 0:
             result['problems'].append('could not reach GitHub; showing the last known state')
+
+    # Without GitHub, what it said last time is shown, never an empty list that looks like "nothing is waiting".
+    kept = os.path.join(LAST, f'{name}.json')
+    if has_remote and pr_code == 0 and issue_code == 0:
+        try:
+            os.makedirs(LAST, exist_ok=True)
+            with open(kept + '.tmp', 'w', encoding='utf-8') as out:
+                json.dump({'prs': pr_raw, 'issues': issue_raw}, out)
+            os.replace(kept + '.tmp', kept)
+        except OSError:
+            pass
+    elif has_remote:
+        try:
+            with open(kept, encoding='utf-8') as held:
+                last = json.load(held)
+            result['lastSeen'] = int(os.path.getmtime(kept) * 1000)
+            if pr_code != 0:
+                pr_code, pr_raw = 0, last['prs']
+            if issue_code != 0:
+                issue_code, issue_raw = 0, last['issues']
+        except (OSError, ValueError, KeyError):
+            result['lastSeen'] = 0
 
     # The line everything is compared with: GitHub's main, or the laptop's own when there is no GitHub copy.
     def exists(ref):

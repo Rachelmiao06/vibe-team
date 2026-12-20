@@ -61,6 +61,8 @@ STATE = os.path.join(HERE, 'state.json')
 STORE = os.path.expanduser('~/.claude/plugins/store/vibe-team_inline-*.json')
 # An awake chat renews its mark every 10 seconds.
 CHAT_STALE_S = 25
+# It reads the inbox every second, also while it works.
+HAND_OVER_S = 5
 SHOW_LOCK = threading.Lock()
 newest_ask = 0
 
@@ -80,6 +82,24 @@ def has_chat():
     owner = memory().get('owner')
     at = owner.get('at') if isinstance(owner, dict) else None
     return isinstance(at, (int, float)) and time.time() - at / 1000 < CHAT_STALE_S
+
+
+def hand_over(line):
+    """Puts a press in the inbox and waits until a chat has read it. Takes it out again when none does: never a press that is lost, or done later by surprise."""
+    with INBOX_LOCK:
+        with open(INBOX, 'ab') as inbox:
+            before = inbox.tell()
+            inbox.write(json.dumps(line).encode() + b'\n')
+            after = inbox.tell()
+        until = time.time() + HAND_OVER_S
+        while time.time() < until:
+            if (memory().get('inboxOffset') or 0) >= after:
+                return True
+            time.sleep(0.1)
+        if os.path.getsize(INBOX) == after and (memory().get('inboxOffset') or 0) <= before:
+            os.truncate(INBOX, before)
+            return False
+        return True
 
 
 def ask(script, *args):
@@ -164,6 +184,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         super().end_headers()
 
+    def do_GET(self):
+        if self.path == '/alive':
+            return self.reply({'hasChat': has_chat()})
+        super().do_GET()
+
     def do_POST(self):
         # Only the page itself may write: one row to the advice record, or one button press to the inbox.
         origin = self.headers.get('Origin', '')
@@ -199,9 +224,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 return self.reply({'ok': False, 'why': 'no chat'})
             why = show(line['project'])
             return self.reply({'ok': why == '', 'why': why})
-        with INBOX_LOCK, open(INBOX, 'a', encoding='utf-8') as inbox:
-            inbox.write(json.dumps(line) + '\n')
-        self.reply({'ok': True})
+        if hand_over(line):
+            return self.reply({'ok': True})
+        # The chat closed a moment ago without saying so.
+        why = show(line['project']) if line['kind'] == 'watch' else 'no chat'
+        self.reply({'ok': why == '', 'why': why})
 
     def reply(self, body):
         answer = json.dumps(body).encode()
