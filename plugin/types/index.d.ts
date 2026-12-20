@@ -159,7 +159,6 @@ export type PanelState = {
   posts: Post[]
   helpers: Helper[]
   dismissed: string[]
-  openHelper: string
   /** Answers to rule posts, by post id: rule posts are rebuilt on every scan, so their answer is kept here. */
   answered?: Record<string, string>
   /** Explanations of rule posts, by post id, kept for the same reason. */

@@ -68,3 +68,5 @@ Only the part of the page that changed is drawn again, and never while something
 - The page says whether a chat is connected (`/alive`): Working, Ready or No chat connected. A press counts as sent only after a chat has read it; otherwise it is taken back and copied, so nothing is lost or done later by surprise.
 - The task list stays open while there is work on it. What she asks or presses while the Coordinator is busy is listed under it as "asked" until the list is written again.
 - Without GitHub, the last known pull requests and tasks are shown with their time (`panel/last/`), never an empty list.
+- A merge is offered only when the Checker said safe and the checks passed (or the project has none, and then it says so). Failed checks ask to fix them; running ones only say so, and the page looks again every 45 seconds until they finish.
+- The small panel beside the chat is gone. The page is the only view.

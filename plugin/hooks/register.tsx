@@ -4,7 +4,6 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { Click, Helper, LaptopBranch, PanelState, PlanStep, Post, ProjectMemory, PullRequest, Role, Scan, TestFailure, TestTester, TestTrace, Tests, Verdict } from '../types'
 
 const PANE = 'vibe-team'
-const TITLE = 'Vibe Team'
 // Where her projects live. The panel watches one of them at a time.
 const DEV = '~/dev'
 // The project watched until she picks another.
@@ -67,12 +66,9 @@ const token = {
   fontMono: "'JetBrains Mono', ui-monospace, Menlo, monospace",
 }
 
-const EMPTY: PanelState = { status: 'idle', scan: null, note: '', posts: [], helpers: [], dismissed: [], openHelper: '' }
+const EMPTY: PanelState = { status: 'idle', scan: null, note: '', posts: [], helpers: [], dismissed: [] }
 
 const panel = atom({ plugin: 'vibe-team', key: 'panel' } as const, EMPTY, { shape: 'panel-2' })
-
-const esc = (text: string) =>
-  text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
 
 const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
 
@@ -84,62 +80,6 @@ const day = (date: string) => {
 
 const shortBranch = (branch: string) => branch.replace(/^(claude|rachel)\//, '').replace(/-[0-9a-f]{6}$/, '')
 
-// How wide a character draws, in half-widths: Chinese and full-width signs take two.
-const unitsOf = (char: string) => (char.charCodeAt(0) > 0x2e7f ? 2 : 1.08)
-
-// Breaks text into lines that fit `units` half-widths. An SVG does not wrap by itself.
-const wrap = (text: string, units: number) => {
-  const lines: string[] = []
-  let line = ''
-  let used = 0
-  for (const char of text) {
-    const width = unitsOf(char)
-    // Closing punctuation stays with the line it ends.
-    if (char !== '\n' && '。，、？！：；」）'.includes(char)) {
-      line += char
-      used += width
-    } else if (char === '\n') {
-      lines.push(line)
-      line = ''
-      used = 0
-    } else if (used + width > units) {
-      // Break at the last space so an English word is never cut in two.
-      const space = line.lastIndexOf(' ')
-      const carried = space > 0 && char !== ' ' ? line.slice(space + 1) : ''
-      lines.push(space > 0 && char !== ' ' ? line.slice(0, space) : line)
-      line = char === ' ' ? '' : carried + char
-      used = measure(line)
-    } else {
-      line += char
-      used += width
-    }
-  }
-  if (line !== '' || lines.length === 0) lines.push(line)
-  return lines.slice(0, 8)
-}
-
-const measure = (text: string) => [...text].reduce((sum, char) => sum + unitsOf(char), 0)
-
-const WIDTH = 460
-
-// Quiet motion only: things fade in once and stay; a working dot breathes.
-const STYLE =
-  '<style>@keyframes in{from{opacity:0;transform:translateY(5px)}}@keyframes breathe{50%{opacity:.35}}' +
-  '.in{animation:in .6s ease both}.breathe{animation:breathe 2.2s ease-in-out infinite}' +
-  '@media (prefers-reduced-motion:reduce){.in,.breathe{animation:none}}</style>'
-
-const svgOpen = (height: number) =>
-  `<svg xmlns="http://www.w3.org/2000/svg" width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}" font-family="${token.fontSans}" font-weight="500">${STYLE}`
-
-// A soft white card: a muted bezel with a white face inside it.
-const card = (x: number, y: number, width: number, height: number, radius: number) =>
-  `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${radius}" fill="${token.surfaceMuted}"/>` +
-  `<rect x="${x + 4}" y="${y + 4}" width="${width - 8}" height="${height - 8}" rx="${radius - 4}" fill="${token.background}" stroke="${token.border}"/>`
-
-const textLines = (lines: string[], x: number, y: number, size: number, fill: string, weight = 500) =>
-  lines
-    .map((line, index) => `<text x="${x}" y="${y + index * (size + 6)}" font-size="${size}" fill="${fill}" font-weight="${weight}">${esc(line)}</text>`)
-    .join('')
 
 // 1 · The small strip at the top: what is live, and which step the project is on.
 const stepReason = (scan: Scan, name: string) =>
@@ -151,97 +91,6 @@ const stepReason = (scan: Scan, name: string) =>
         : `${scan.issues.closed} of ${scan.issues.total} agreed tasks done`
       : 'this step is not finished'
 
-// Where main is, in her words: not every project is a live website.
-const whereText = (scan: Scan) => (scan.where === 'laptop' ? 'Saved' : scan.where === 'github' ? 'On GitHub' : 'Live')
-const savedNote = (scan: Scan) => `${scan.versions ?? 0} version${scan.versions === 1 ? '' : 's'} saved`
-
-const headerSvg = (scan: Scan) => {
-  const steps = scan.steps
-  const nowIndex = steps.findIndex(step => !step.isDone)
-  const gap = 6
-  const stepWidth = (WIDTH - 28 - gap * (steps.length - 1)) / Math.max(steps.length, 1)
-  const strip = steps
-    .map((step, index) => {
-      const x = 14 + index * (stepWidth + gap)
-      const isNow = index === nowIndex
-      const bar = step.isDone ? token.foreground : token.border
-      const label = step.isDone ? token.textSecondary : isNow ? token.foreground : token.textFaint
-      return (
-        `<rect x="${x}" y="84" width="${stepWidth}" height="4" rx="2" fill="${bar}"/>` +
-        (isNow ? `<rect x="${x}" y="84" width="${stepWidth * 0.5}" height="4" rx="2" fill="${token.statusProgress}"/>` : '') +
-        `<text x="${x + stepWidth / 2}" y="106" font-size="11.5" text-anchor="middle" fill="${label}" font-weight="${isNow ? 600 : 500}">${esc(step.name)}</text>`
-      )
-    })
-    .join('')
-  const now = steps[nowIndex]
-  const note = steps.length === 0
-    ? savedNote(scan)
-    : now
-    ? `Step ${nowIndex + 1} of ${steps.length}, ${now.name} · ${stepReason(scan, now.name)}`
-    : `All ${steps.length} steps done`
-  return (
-    svgOpen(136) +
-    card(8, 8, WIDTH - 16, 56, 28) +
-    `<circle class="breathe" cx="38" cy="36" r="5" fill="${token.statusDone}"/>` +
-    `<text x="54" y="41" font-size="15"><tspan fill="${token.textFaint}">${esc(scan.project)} • main</tspan><tspan fill="${token.foreground}" dx="8">${whereText(scan)} · ${esc(day(scan.live.date))}</tspan></text>` +
-    strip +
-    `<text x="14" y="128" font-size="12" fill="${token.textTertiary}">${esc(note)}</text>` +
-    `</svg>`
-  )
-}
-
-// 2 · One message: who says it, and what. Choices are real buttons drawn under it.
-const roleLook = (role: Role) =>
-  role === 'consultant'
-    ? { name: 'Consultant', letter: 'A', color: token.consultant, soft: token.consultantSoft }
-    : role === 'checker'
-      ? { name: 'Checker', letter: '✓', color: token.checker, soft: token.checkerSoft }
-      : { name: 'Coordinator', letter: 'C', color: token.coordinator, soft: token.surfaceMuted }
-
-const postSvg = (post: Post) => {
-  const look = roleLook(post.role)
-  const tag = post.kind === 'decision' ? 'Needs your decision' : post.kind === 'note' ? (post.role === 'checker' ? 'Heads-up' : 'Advice') : 'Update'
-  const left = 50
-  const inner = WIDTH - left - 12
-  const body = wrap(whole(post), (inner - 26) / 7.3)
-  const advice = post.advice === '' ? [] : wrap([post.advice, post.reason ?? ''].join('. '), (inner - 70) / 6.9)
-  const bodyHeight = body.length * 20 + 16
-  const adviceHeight = advice.length === 0 ? 0 : advice.length * 19 + 16
-  const top = 28
-  const height = top + bodyHeight + adviceHeight + 8
-  const who =
-    `<circle cx="26" cy="${top + 12}" r="13" fill="${look.color}"/>` +
-    `<text x="26" y="${top + 16.5}" font-size="12" text-anchor="middle" fill="${token.background}" font-weight="600">${look.letter}</text>` +
-    `<text x="${left}" y="18" font-size="12"><tspan fill="${post.role === 'coordinator' ? token.foreground : look.color}" font-weight="600">${look.name}</tspan><tspan fill="${token.textTertiary}"> · ${tag}</tspan></text>`
-  const isCard = post.kind !== 'report'
-  const face = isCard
-    ? `<rect x="${left}" y="${top}" width="${inner}" height="${bodyHeight + adviceHeight}" rx="14" fill="${token.background}" stroke="${token.border}"/>`
-    : `<rect x="${left}" y="${top}" width="${inner}" height="${bodyHeight}" rx="14" fill="${token.surfaceMuted}"/>`
-  const band =
-    advice.length === 0
-      ? ''
-      : `<path d="M${left + 0.5} ${top + bodyHeight} H${left + inner - 0.5} V${top + bodyHeight + adviceHeight - 14} a13.5 13.5 0 0 1 -13.5 13.5 H${left + 14} a13.5 13.5 0 0 1 -13.5 -13.5 Z" fill="${token.consultantSoft}"/>` +
-        `<text x="${left + 13}" y="${top + bodyHeight + 21}" font-size="12.5" fill="${token.consultant}" font-weight="600">Advice</text>` +
-        textLines(advice, left + 50, top + bodyHeight + 21, 13, token.textSecondary)
-  return (
-    svgOpen(height) +
-    `<g class="in">${who}${face}` +
-    textLines(body, left + 13, top + 22, 14, token.foreground, post.kind === 'decision' ? 600 : 500) +
-    band +
-    `</g></svg>`
-  )
-}
-
-// 3 · Who is working right now, one colour each.
-const helperLook = (helper: Helper, index: number) => {
-  const kind = `${helper.type} ${helper.name}`.toLowerCase()
-  if (/review|check|审|查/.test(kind)) return { color: token.checker, soft: token.checkerSoft }
-  if (/consult|advis|research|explore|顾问/.test(kind)) return { color: token.consultant, soft: token.consultantSoft }
-  return index % 2 === 0
-    ? { color: token.builderA, soft: token.builderASoft }
-    : { color: token.builderB, soft: token.builderBSoft }
-}
-
 const chips = (scan: Scan) => {
   const list: { text: string; color: string; soft: string }[] = []
   for (const pr of scan.prs.filter(one => !one.isDraft)) {
@@ -250,7 +99,9 @@ const chips = (scan: Scan) => {
         ? { text: `✕ #${pr.number} checks failed`, color: token.statusBlocked, soft: token.statusBlockedSoft }
         : pr.checks === 'running'
           ? { text: `◌ #${pr.number} checks running`, color: token.checker, soft: token.checkerSoft }
-          : { text: `✓ #${pr.number} checks passed`, color: token.statusDone, soft: token.statusDoneSoft },
+          : pr.checks === 'none'
+            ? { text: `◌ #${pr.number} has no automatic checks`, color: token.checker, soft: token.checkerSoft }
+            : { text: `✓ #${pr.number} checks passed`, color: token.statusDone, soft: token.statusDoneSoft },
     )
     if (pr.hasConflict) list.push({ text: `✕ #${pr.number} has a conflict`, color: token.statusBlocked, soft: token.statusBlockedSoft })
   }
@@ -262,148 +113,8 @@ const chips = (scan: Scan) => {
   return list
 }
 
-const crewSvg = (helpers: Helper[], scan: Scan) => {
-  const rows = helpers.slice(-5)
-  const rowHeight = 38
-  const listHeight = Math.max(rows.length, 1) * rowHeight
-  let out = ''
-  if (rows.length === 0) {
-    out += `<text x="26" y="42" font-size="13" fill="${token.textFaint}">No helpers are working right now. They show up here when the Coordinator hands out work.</text>`
-  }
-  rows.forEach((helper, index) => {
-    const look = helperLook(helper, index)
-    const y = 18 + index * rowHeight
-    const label = clip(helper.type === 'general-purpose' || helper.type === '' ? `Helper ${index + 1}` : helper.type, 11)
-    if (index > 0) out += `<path d="M14 ${y} H${WIDTH - 14}" stroke="${token.surfaceMuted}"/>`
-    out +=
-      `<rect x="22" y="${y + 8}" width="104" height="23" rx="11.5" fill="${helper.isDone ? token.surfaceMuted : look.soft}"/>` +
-      `<circle ${helper.isDone ? '' : 'class="breathe" '}cx="35" cy="${y + 19.5}" r="3.5" fill="${helper.isDone ? token.textFaint : look.color}"/>` +
-      `<text x="45" y="${y + 24}" font-size="12" fill="${helper.isDone ? token.textFaint : look.color}" font-weight="600">${esc(label)}</text>` +
-      `<text x="138" y="${y + 24}" font-size="13" fill="${helper.isDone ? token.textFaint : token.textSecondary}">${esc(clip(helper.name, 22))}</text>` +
-      `<text x="${WIDTH - 24}" y="${y + 24}" font-size="11.5" text-anchor="end" fill="${token.textFaint}">${helper.isDone ? 'done' : 'working'}</text>`
-  })
-  // The checks, as small chips that wrap.
-  let x = 22
-  let y = 18 + listHeight + 12
-  for (const chip of chips(scan)) {
-    const width = measure(chip.text) * 6.1 + 20
-    if (x + width > WIDTH - 20) {
-      x = 22
-      y += 28
-    }
-    out +=
-      `<rect x="${x}" y="${y}" width="${width}" height="22" rx="11" fill="${chip.soft}"/>` +
-      `<text x="${x + 10}" y="${y + 15.5}" font-size="11.5" fill="${chip.color}">${esc(chip.text)}</text>`
-    x += width + 6
-  }
-  const height = y + 22 + 18
-  return svgOpen(height) + card(8, 8, WIDTH - 16, height - 16, 22) + out + `</svg>`
-}
-
-type OpenItem = { label: string; detail: string; color: string; isDashed: boolean; isHollow: boolean; mergesSince: number }
-
-const openItems = (scan: Scan): OpenItem[] => {
-  const fromPr = (pr: PullRequest): OpenItem => ({
-    label: `#${pr.number} ${clip(pr.title, 17)}`,
-    detail: pr.isDraft
-      ? 'Draft'
-      : pr.hasConflict
-        ? 'Conflict, update first'
-        : pr.checks === 'failed'
-          ? 'Checks failed'
-          : 'Ready for you',
-    color: pr.isDraft
-      ? token.textFaint
-      : pr.hasConflict || pr.checks === 'failed'
-        ? token.statusBlocked
-        : token.statusNeedsYou,
-    isDashed: false,
-    isHollow: pr.isDraft,
-    mergesSince: pr.mergesSince,
-  })
-  const fromLaptop = (item: LaptopBranch): OpenItem => ({
-    label: clip(shortBranch(item.branch), 24),
-    detail: item.isOnGitHub ? 'No PR yet' : 'Laptop only',
-    color: token.textTertiary,
-    isDashed: true,
-    isHollow: true,
-    mergesSince: item.mergesSince,
-  })
-  const ready = scan.prs.filter(pr => !pr.isDraft)
-  const drafts = scan.prs.filter(pr => pr.isDraft)
-  return [...ready.map(fromPr), ...drafts.map(fromPr), ...scan.laptopOnly.map(fromLaptop)].slice(0, 6)
-}
-
-// The branch drawing, after Rachel's reference pictures: main is the grey line
-// along the bottom and time runs left to right. A branch leaves main in a soft
-// curve and runs above it. One that was merged curves back down; one that is
-// not live yet stays up and ends in a dot. Nearer to main = nearer to live.
-const branchSvg = (scan: Scan) => {
-  const open = openItems(scan)
-  const merges = [...scan.recentMerges].slice(0, 4).reverse() // oldest first, left to right
-  const level = 40
-  const left = 30
-  const liveX = WIDTH - 62
-  const endX = WIDTH - 40
-  const mainY = 64 + open.length * level + 34
-  const height = mainY + 86
-  const risers = left + 8 + Math.max(open.length - 1, 0) * 14
-  const humpStart = risers + 44
-  const humpWidth = merges.length > 0 ? Math.min(78, (liveX - humpStart - 4) / merges.length) : 0
-  const humpX = (index: number) => humpStart + index * humpWidth
-  const labelX = risers + 46
-  const line = (d: string, color: string, extra = '') =>
-    `<path d="${d}" stroke="${color}" stroke-width="3" stroke-linecap="round" fill="none"${extra}/>`
-
-  let out =
-    svgOpen(height) +
-    `<rect x="8" y="8" width="${WIDTH - 16}" height="${height - 16}" rx="22" fill="${token.surfaceSubtle}" stroke="${token.border}"/>` +
-    `<text x="28" y="38" font-size="12" fill="${token.textTertiary}">Branches · the grey line is main</text>` +
-    line(`M${left} ${mainY} H${liveX}`, token.textFaint, ' opacity="0.55"')
-
-  // Merged branches: up, along, and back down into main.
-  merges.forEach((merge, index) => {
-    const x = humpX(index)
-    const y = mainY - 24
-    const w = humpWidth - 14
-    out +=
-      line(
-        `M${x} ${mainY} C${x + 11} ${mainY} ${x + 11} ${y} ${x + 22} ${y} H${x + w - 22} C${x + w - 11} ${y} ${x + w - 11} ${mainY} ${x + w} ${mainY}`,
-        token.statusDone,
-        ' opacity="0.7"',
-      ) + `<text x="${x + w / 2}" y="${y - 8}" font-size="11" text-anchor="middle" fill="${token.textTertiary}">${merge.pr ? `#${merge.pr}` : 'merged'}</text>`
-  })
-
-  // Work that is not live yet: forks off and stays up.
-  open.forEach((item, index) => {
-    const y = mainY - 24 - (index + 1) * level
-    const isBeforeAll = item.mergesSince >= merges.length
-    const forkX = (isBeforeAll ? left + 8 : humpX(merges.length - item.mergesSince) - 30) + (open.length - 1 - index) * 14
-    const dash = item.isDashed ? ' stroke-dasharray="1 8"' : ''
-    out +=
-      line(`M${forkX} ${mainY} C${forkX + 20} ${mainY} ${forkX + 20} ${y} ${forkX + 40} ${y} H${endX}`, item.color, dash) +
-      `<circle cx="${endX}" cy="${y}" r="7" fill="${item.isHollow ? token.surfaceSubtle : item.color}" stroke="${item.color}" stroke-width="3"/>` +
-      `<text x="${Math.max(labelX, forkX + 46)}" y="${y - 9}" font-size="12.5" fill="${token.foreground}">${esc(item.label)}</text>` +
-      `<text x="${endX - 14}" y="${y - 9}" font-size="11.5" text-anchor="end" fill="${item.color}">${esc(item.detail)}</text>`
-  })
-
-  // The live point, with its time and a white pill, as in the reference.
-  const live = scan.recentMerges[0]
-  const liveName = live ? `${live.pr ? `#${live.pr} ` : ''}${clip(shortBranch(live.branch), 22)}` : scan.live.sha
-  const pill = scan.where === 'laptop' || scan.where === 'github' ? `Latest: ${liveName}` : `${liveName} is live`
-  const pillWidth = Math.min(WIDTH - 60, 44 + pill.length * 8)
-  const pillX = Math.min(WIDTH - 24 - pillWidth, liveX - pillWidth / 2)
-  out +=
-    `<circle cx="${liveX}" cy="${mainY}" r="13" fill="${token.border}"/>` +
-    `<circle cx="${liveX}" cy="${mainY}" r="6.5" fill="${token.statusDone}"/>` +
-    `<text x="${liveX}" y="${mainY + 32}" font-size="12" text-anchor="middle" fill="${token.textFaint}">${esc(day(scan.live.date))}</text>` +
-    `<rect x="${pillX}" y="${mainY + 42}" width="${pillWidth}" height="30" rx="15" fill="${token.background}" stroke="${token.border}"/>` +
-    `<circle cx="${pillX + 17}" cy="${mainY + 57}" r="4" fill="${token.statusDone}"/>` +
-    `<text x="${pillX + 29}" y="${mainY + 61.5}" font-size="12.5" fill="${token.foreground}">${esc(pill)}</text>` +
-    `</svg>`
-  return out
-}
-
+// The end of the id of a post that only tells her something: it has no "Do it".
+const RUNNING = '-running'
 
 // What the rules can say from the project's real state, in the roles' voices.
 // A session adds its own messages with the post tool; these are the floor.
@@ -464,9 +175,26 @@ const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post[] => {
               context: 'It is not ready to merge until they are fixed.',
               detail,
             })
+          : verdict === 'safe' && pr.checks === 'failed'
+            ? rule(`pr-${pr.number}-checks`, 'coordinator', 'decision', `Fix the failed checks on "${name}"?`, {
+                context: 'The Checker found the change safe, but its automatic checks failed.',
+                options: ['Fix it', 'Later'],
+                advice: 'Do not merge it yet',
+                reason: 'A failed check can mean the live site breaks.',
+                detail,
+              })
+          : verdict === 'safe' && pr.checks === 'running'
+            ? // Nothing to press: the merge is offered when they are done.
+              rule(`pr-${pr.number}${RUNNING}`, 'checker', 'note', `Checks are still running on ${name}`, {
+                context: 'The merge button appears here if they pass.',
+                detail,
+              })
           : verdict === 'safe'
             ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Merge "${name}"?`, {
-                context: 'Its checks passed and a preview is ready.',
+                context:
+                  pr.checks === 'none'
+                    ? 'It has no automatic checks: only the Checker has looked at it.'
+                    : `Its checks passed${scan.lastSeen === undefined ? '' : ' when GitHub was last read'}${pr.preview ? ' and a preview is ready' : ''}.`,
                 options: ['Merge', 'Later'],
                 advice: 'Checker says it is safe to merge',
                 reason: 'Finished work should not pile up.',
@@ -476,7 +204,7 @@ const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post[] => {
                 context:
                   verdict === 'could-not-check'
                     ? 'The Checker tried but could not check this change.'
-                    : 'Nobody has checked this change with fresh eyes yet.',
+                    : `Nobody has checked this change with fresh eyes yet.${pr.checks === 'failed' ? ' Its automatic checks failed.' : ''}`,
                 options: ['Review it', 'Later'],
                 advice: verdict === 'could-not-check' ? 'Checker could not check this yet' : 'Checker has not reviewed this yet',
                 reason: 'A change should pass a review before it goes live.',
@@ -543,7 +271,7 @@ function verdictOn(verdicts: Record<string, Verdict>, pr: PullRequest): Verdict[
 }
 
 // The ids of the rule posts one pull request can have, whatever the verdict.
-const prPostIds = (pr: number) => [`rule-pr-${pr}`, `rule-pr-${pr}-fix`, `rule-pr-${pr}-review`]
+const prPostIds = (pr: number) => [`rule-pr-${pr}`, `rule-pr-${pr}-fix`, `rule-pr-${pr}-review`, `rule-pr-${pr}-checks`, `rule-pr-${pr}${RUNNING}`]
 
 // Every post the panel shows: the rule posts, each with the answer she already gave, then the session's own.
 const allPosts = (state: PanelState, scan: Scan): Post[] => {
@@ -569,7 +297,7 @@ const whole = (post: Post) => [post.text, post.context ?? ''].filter(part => par
 
 const say = {
   pick: (scan: Scan, post: Post, option: string) =>
-    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".`,
+    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === 'Merge' ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}`,
   doNote: (scan: Scan, post: Post) => `In ${scan.path}. Follow this advice: ${whole(post)} Tell me your plan first and wait for my OK.`,
   explain: (post: Post) =>
     `Explain: ${post.advice !== '' ? `${post.advice}. ${post.reason ?? ''}` : whole(post)} Explain the reason in plain words, with one example from my own project.`,
@@ -701,7 +429,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     explanation: post.explanation ?? '',
     explainPending: post.explainPending ?? false,
     choices: post.kind === 'decision' ? post.options.map(option => ({ label: option, copy: say.pick(scan, post, option) })) : [],
-    doIt: post.kind === 'note' ? say.doNote(scan, post) : '',
+    doIt: post.kind === 'note' && !post.id.endsWith(RUNNING) ? say.doNote(scan, post) : '',
     explain: say.explain(post),
   })
   const payload = {
@@ -1168,7 +896,6 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     posts: memory.posts,
     helpers: was.helpers,
     dismissed: memory.dismissed,
-    openHelper: was.openHelper,
     answered: memory.answered,
     explained: memory.explained,
     explaining: [],
@@ -1217,6 +944,7 @@ const scanFound = (scan: Scan) =>
   `The scan found ${scan.prs.length} open pull request${scan.prs.length === 1 ? '' : 's'}; ai.has is ${scan.ai?.has === true}.`
 
 let isSwitching = false
+let checksTimer: { cancel: () => void } | null = null
 
 // Switches the panel to another project: the watch tool and the page's project list both end here.
 // The current project's memory is put away, the other's taken out, and the other project is read and shown.
@@ -1316,6 +1044,9 @@ async function scanNow($: EngineInterface): Promise<void> {
   await publish($, true)
   const latest = (await read($, panel)).scan
   if (latest) void takeShot($, latest)
+  // Checks finish on GitHub without telling anyone: look again while some are running.
+  checksTimer?.cancel()
+  checksTimer = latest?.prs.some(pr => !pr.isDraft && pr.checks === 'running') ? $.clock.after(45_000, () => void autoScan($)) : null
 }
 
 // --- Asleep until she asks, and one panel shared by every chat that is awake ---
@@ -1468,7 +1199,8 @@ async function wake($: EngineInterface, isFirst: boolean) {
   await catchUp($)
   await takePresses($)
   watchInbox($)
-  void $.ui.open({ id: PANE, title: TITLE })
+  // The first version drew a small panel beside the chat. The page replaced it: close one that is still open.
+  void $.ui.close({ id: PANE }).catch(() => null)
   if (!isFirst) return void scanNow($)
   // A chat started inside a project is about that project.
   const here = /\/dev\/([^/]+)/.exec(await $.session.cwd())?.[1]
@@ -1881,164 +1613,4 @@ export const register: Register = on => {
 
     return next(e)
   }).catch(($, e, next) => next(e))
-
-  on('ui.render', { component: 'Pane', requestId: PANE }, async ($, e) => {
-    const ui = $.ui.resolve(e)
-    const { Box, Text, Button, Link } = ui
-    const state = await read($, panel)
-    const { status, scan, note } = state
-    const fill = (text: string) => () => $.prompt.fill({ text })
-    const fillAndLog = (text: string, advice: string, decision: string) => async () => {
-      await logAdvice($, advice, decision)
-      await $.prompt.fill({ text })
-    }
-    const skip = (post: Post) => async () => {
-      if (post.role === 'consultant') await logAdvice($, post.text, 'Not now')
-      await update($, panel, (was): PanelState => ({ ...was, dismissed: [...was.dismissed, post.id].slice(-60) }))
-    }
-    const refresh = (
-      <Button key="refresh" variant="secondary" onPress={() => scanNow($)}>
-        {status === 'loading' ? 'Reading…' : 'Refresh'}
-      </Button>
-    )
-
-    if (!scan) {
-      return (
-        <Box flexDirection="column" gap={1} padding={1}>
-          <Text>{status === 'failed' ? `Could not read it: ${note}` : 'Reading where the project stands…'}</Text>
-          <Box flexDirection="row">{refresh}</Box>
-        </Box>
-      )
-    }
-
-    const hasSvg = 'Svg' in ui
-    const drawing = (source: string, alt: string) => {
-      if (!hasSvg) return <Text dimColor>{alt}</Text>
-      const { Svg } = ui as typeof ui & { Svg: (props: { source: string; alt: string; width?: number }) => unknown }
-      return <Svg source={source} alt={alt} width={WIDTH} />
-    }
-    const toggle = (id: string) => () =>
-      update($, panel, (was): PanelState => ({ ...was, openHelper: was.openHelper === id ? '' : id }))
-
-    const all = allPosts(state, scan).filter(post => !state.dismissed.includes(post.id))
-    const stream = all.filter(post => post.kind !== 'note')
-    const notes = all.filter(post => post.kind === 'note')
-    const drafts = scan.prs.filter(pr => pr.isDraft)
-    const previews = scan.prs.filter(pr => pr.preview)
-    const open = state.helpers.find(helper => helper.id === state.openHelper)
-
-    return (
-      <Box flexDirection="column" gap={1} padding={1}>
-        {drawing(headerSvg(scan), `${scan.project}: ${whereText(scan)} ${day(scan.live.date)}`)}
-
-        <Text weight="semibold">Coordinator</Text>
-        {stream.map(post => (
-          <Box key={post.id} flexDirection="column">
-            {drawing(postSvg(post), `${roleLook(post.role).name}: ${post.text}${post.advice === '' ? '' : ` Advice: ${post.advice}`}`)}
-            {post.kind === 'decision' && post.answered && (
-              <Box paddingLeft={6}>
-                <Text dimColor size="footnote">You chose "{post.answered}".</Text>
-              </Box>
-            )}
-            {post.kind === 'decision' && !post.answered && (
-              <Box flexDirection="row" gap={1} paddingLeft={6} flexWrap="wrap">
-                {post.options.map((option, index) => (
-                  <Button
-                    key={`${post.id}-${index}`}
-                    variant={index === 0 ? 'primary' : 'secondary'}
-                    onPress={post.advice === '' ? fill(say.pick(scan, post, option)) : fillAndLog(say.pick(scan, post, option), post.advice, `Chose "${option}"`)}
-                  >
-                    {option}
-                  </Button>
-                ))}
-                {post.advice !== '' && (
-                  <Button key={`${post.id}-explain`} variant="secondary" onPress={fill(say.explain(post))}>
-                    Explain
-                  </Button>
-                )}
-              </Box>
-            )}
-          </Box>
-        ))}
-
-        {notes.length > 0 && <Text weight="semibold">Advice and reminders</Text>}
-        {notes.map(post => (
-          <Box key={post.id} flexDirection="column">
-            {drawing(postSvg(post), `${roleLook(post.role).name}: ${post.text}`)}
-            <Box flexDirection="row" gap={1} paddingLeft={6}>
-              <Button key={`${post.id}-do`} variant="primary" onPress={post.role === 'consultant' ? fillAndLog(say.doNote(scan, post), post.text, 'Do it') : fill(say.doNote(scan, post))}>
-                Do it
-              </Button>
-              <Button key={`${post.id}-skip`} variant="secondary" onPress={skip(post)}>
-                Not now
-              </Button>
-              <Button key={`${post.id}-explain`} variant="secondary" onPress={fill(say.explain(post))}>
-                Explain
-              </Button>
-            </Box>
-          </Box>
-        ))}
-        <Text dimColor size="footnote">
-          The consultant draws on your techniques library: {scan.library.total} entries{scan.library.drafts > 0 ? `, ${scan.library.drafts} still drafts` : ''}.
-        </Text>
-        <Text dimColor size="footnote">
-          A choice or "Do it" only puts a sentence in your message box. The Coordinator acts when you press send.
-        </Text>
-
-        <Text weight="semibold">Working now</Text>
-        {drawing(crewSvg(state.helpers, scan), state.helpers.map(helper => helper.name).join(', ') || 'No helpers are working right now')}
-        {state.helpers.length > 0 && (
-          <Box flexDirection="row" gap={1} flexWrap="wrap">
-            {state.helpers.slice(-5).map(helper => (
-              <Button key={`prompt-${helper.id}`} variant="secondary" onPress={toggle(helper.id)}>
-                Prompt: {clip(helper.name, 14)}
-              </Button>
-            ))}
-          </Box>
-        )}
-        {open && (
-          <Box borderStyle="round" paddingX={1} flexDirection="column">
-            <Text dimColor size="footnote">
-              What {open.name} was told:
-            </Text>
-            <Text size="footnote">{open.prompt}</Text>
-          </Box>
-        )}
-
-        <Text weight="semibold">GitHub · Vercel</Text>
-        {drawing(branchSvg(scan), `Branches: ${openItems(scan).map(item => item.label).join(', ')}`)}
-        <Box flexDirection="row" gap={1} flexWrap="wrap">
-          {previews.map(pr => (
-            <Link key={`preview-${pr.number}`} href={pr.preview ?? ''} label={`#${pr.number} preview`} />
-          ))}
-          {scan.laptopMain.behind > 0 && (
-            <Button key="sync-main" variant="secondary" onPress={fill(say.syncMain(scan))}>
-              Update laptop main
-            </Button>
-          )}
-          {scan.cleanup.laptopBranches + scan.cleanup.githubBranches > 0 && (
-            <Button key="tidy" variant="secondary" onPress={fill(say.tidy(scan))}>
-              Clean up old branches
-            </Button>
-          )}
-          {refresh}
-        </Box>
-        {(drafts.length > 0 || scan.laptopOnly.length > 0) && (
-          <Box flexDirection="row" gap={1} flexWrap="wrap">
-            {drafts.map(pr => (
-              <Button key={`draft-${pr.number}`} variant="secondary" onPress={fill(say.draft(scan, pr))}>
-                What is #{pr.number}?
-              </Button>
-            ))}
-            {scan.laptopOnly.slice(0, 4).map(item => (
-              <Button key={`laptop-${item.branch}`} variant="secondary" onPress={fill(say.branch(scan, item))}>
-                What is {clip(shortBranch(item.branch), 14)}?
-              </Button>
-            ))}
-          </Box>
-        )}
-        {note !== '' && <Text dimColor>{note}</Text>}
-      </Box>
-    )
-  })
 }

@@ -211,8 +211,11 @@ def main():
         for pr in json.loads(raw or '[]'):
             checks = pr.get('statusCheckRollup') or []
             states = [(c.get('conclusion') or c.get('state') or '').upper() for c in checks]
-            failed = any(s in ('FAILURE', 'ERROR', 'TIMED_OUT', 'CANCELLED') for s in states)
-            waiting = any(s in ('', 'PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED') for s in states)
+            passed = ('SUCCESS', 'NEUTRAL', 'SKIPPED')
+            unfinished = ('', 'PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED', 'WAITING', 'REQUESTED')
+            # Anything that is neither finished well nor still going counts as failed: never "passed" by default.
+            failed = any(s not in passed + unfinished for s in states)
+            waiting = any(s in unfinished for s in states)
             preview = None
             for comment in reversed(pr.get('comments') or []):
                 found = re.search(r'https://[A-Za-z0-9.-]+\.vercel\.app[^\s)\]"<]*', comment.get('body') or '')
