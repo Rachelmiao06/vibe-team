@@ -346,6 +346,35 @@ class Panel(unittest.TestCase):
         self.assertEqual(server.action({'kind': 'part', 'postId': 'goal-g1:1', 'shown': 'shop'})['shown'], 'shop')
         self.assertNotIn('shown', server.action({'kind': 'tidy'}))
 
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_press_nothing_was_done_with_can_be_made_again(self):
+        post = {'id': 'post-1', 'role': 'consultant', 'kind': 'decision', 'text': 'Which logo?', 'advice': '', 'reason': '', 'context': '', 'source': '', 'detail': '', 'full': '',
+                'answered': '', 'explanation': '', 'explainPending': False, 'isFromRules': False, 'choices': [{'label': 'Blue', 'copy': 'x'}], 'doIt': '', 'explain': 'x'}
+        goal = {'id': 'g1', 'title': 'Pay by phone', 'isAgreed': True, 'parts': [{'name': 'Try one payment', 'note': '', 'status': 'next', 'after': [], 'steps': [], 'prs': []}]}
+
+        def now(*refused):
+            server = self.serve()
+            # This browser pressed Start and "Not now" a moment ago.
+            with open(os.path.join(server.HERE, 'before.js'), 'w') as out:
+                out.write("sessionStorage.setItem('sent:shop', '[[\"goal-g1:1\",\"do\"]]'); localStorage.setItem('skipped:shop', '[\"post-1\"]')")
+            page = os.path.join(server.HERE, 'index.html')
+            with open(page) as file:
+                html = file.read()
+            with open(page, 'w') as out:
+                out.write(html.replace('<script', '<script src="before.js"></script><script', 1))
+            self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0,
+                          refused=[{'at': time.time() * 1000, 'project': project, 'id': id} for project, id in refused])
+            return self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), posts=[post], goals=[goal]), 'now')['now'], self.html['now']
+
+        button = r'<button[^>]*data-post="goal-g1:1"[^>]*>(\w+)'
+        words, html = now(('cafe', 'goal-g1:1'), ('cafe', 'post-1'))
+        self.assertEqual(re.search(button, html)[1], 'Sent')
+        self.assertNotIn('Which logo?', words)
+        words, html = now(('shop', 'goal-g1:1'), ('shop', 'post-1'))
+        self.assertEqual(re.search(button, html)[1], 'Start')
+        self.assertNotIn('disabled', re.search(button, html)[0])
+        self.assertIn('Which logo?', words)
+
     def look(self, server, state, *names):
         """The words on each page of the panel, as a browser draws them from this state."""
         with open(server.STATE, 'w') as out:

@@ -87,6 +87,12 @@ def memory():
         return {}
 
 
+def refused():
+    """The presses of the last minutes that a chat did nothing with, so the page can make those buttons pressable again."""
+    held = memory().get('refused')
+    return [one for one in held if isinstance(one, dict) and isinstance(one.get('at'), (int, float)) and time.time() - one['at'] / 1000 < 600] if isinstance(held, list) else []
+
+
 def has_chat():
     """Whether a chat with Vibe Team awake is there to take a press."""
     owner = memory().get('owner')
@@ -280,7 +286,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             isThere = has_chat()
             if self.path.endswith('looking'):
                 threading.Thread(target=read_again if isThere else refresh, daemon=True).start()
-            return self.reply({'hasChat': isThere})
+            return self.reply({'hasChat': isThere, 'refused': refused()})
         super().do_GET()
 
     def do_POST(self):

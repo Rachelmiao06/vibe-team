@@ -431,10 +431,17 @@ async function handleClick($: EngineInterface, line: string) {
   // The page is open and what it shows was read a while ago.
   if (click.kind === 'read') return scanSoon($)
   // "Goal 1, part 1" is in every project: a press counts only for the one her page showed. Another chat can have switched since.
+  const now = async () => nameOf(await watchedProject($))
+  const unlock = async () => {
+    const held = await $.store.get(REFUSED).catch(() => null)
+    const one = { at: click.at ?? Date.now(), project: click.shown ?? (await now()), id: click.postId ?? click.kind ?? '' }
+    await $.store.set(REFUSED, [...(Array.isArray(held) ? held : []), one].slice(-20)).catch(() => null)
+  }
   const isElsewhere = async () => {
-    const now = nameOf(await watchedProject($))
-    if (click.shown === undefined || click.shown === now) return false
-    await submitClick($, 'a button', `She pressed it on the page of ${click.shown}, while the page was changing to ${now}. Nothing was done with it. Tell her so in one line; if she still wants it, she goes back to ${click.shown} on the page and presses again.`)
+    const onShow = await now()
+    if (click.shown === undefined || click.shown === onShow) return false
+    await unlock()
+    await submitClick($, 'a button', `She pressed it on the page of ${click.shown}, while the page was changing to ${onShow}. Nothing was done with it. Tell her so in one line; if she still wants it, she goes back to ${click.shown} on the page and presses again.`)
     return true
   }
   if (await isElsewhere()) return
@@ -447,8 +454,10 @@ async function handleClick($: EngineInterface, line: string) {
   }
   const state = await read($, panel)
   const scan = state.scan
-  if (!scan) return submitClick($, 'a button', `The project on show (${nameOf(await watchedProject($))}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`)
-  if (needsWords && !scan.say) return
+  if (!scan || (needsWords && !scan.say)) {
+    await unlock()
+    return submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`)
+  }
   if (click.kind === 'sync') return submitClick($, 'Update laptop main', say.syncMain(scan))
   if (click.kind === 'tidy') return submitClick($, 'Clean up old branches', say.tidy(scan))
   if (click.kind === 'task') {
@@ -791,6 +800,8 @@ const PAGE_URL = 'http://localhost:8770'
 const WRITER = 'writer'
 const OWNER = 'owner'
 const CLAIMS = 'claims'
+// Presses nothing was done with: the page's server passes them on, and the page makes those buttons pressable again.
+const REFUSED = 'refused'
 const OWNER_STALE_MS = 30_000
 const CLAIM_MS = 45 * 60_000
 

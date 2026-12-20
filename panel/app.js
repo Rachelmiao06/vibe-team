@@ -1496,10 +1496,28 @@ document.addEventListener('click', async event => {
   }
 })
 
+// Nothing was done with these presses (another project came on show, or it could not be read): their buttons work again, and a card hidden by "Not now" is back.
+function unlock(refused) {
+  const key = one => `${one.at} ${one.id}`
+  const before = list(sessionStorage.getItem('unlocked'))
+  const news = refused.filter(one => !before.includes(key(one)))
+  if (!news.length) return
+  for (const { project, id } of news)
+    for (const [store, name, of] of [[sessionStorage, `sent:${project}`, one => one[0]], [localStorage, `skipped:${project}`, one => one]])
+      store.setItem(name, JSON.stringify(list(store.getItem(name)).filter(one => of(one) !== id)))
+  sessionStorage.setItem('unlocked', JSON.stringify([...before, ...news.map(key)].slice(-50)))
+  // Read again what is locked, and draw also when the words are the same: a press turns its button off by hand.
+  scope = null
+  delete filled.body
+  if (lastState) draw(lastState)
+}
+
 // Says whether anyone is there to take a press, before she makes one.
 async function checkChat() {
   try {
-    const found = (await (await fetch(document.visibilityState === 'visible' ? 'alive?looking' : 'alive')).json()).hasChat
+    const { hasChat: found, refused } = await (await fetch(document.visibilityState === 'visible' ? 'alive?looking' : 'alive')).json()
+    // A press that is still on its way is marked as sent only after this.
+    if (refused?.length && !isHeld()) unlock(refused)
     if (found === hasChat) return
     hasChat = found
     if (lastState && !isHeld()) draw(lastState)

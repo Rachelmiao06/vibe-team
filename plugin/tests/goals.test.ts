@@ -210,6 +210,8 @@ describe('several chats at once', () => {
       expect(said.length).toBe(1)
       expect(said[0]).toContain(`on the page of ${shown}`)
       expect(said[0]).not.toContain('Layer 1')
+      // The page hears it, so the button can be pressed again.
+      expect(at.store.get('refused')).toMatchObject([{ project: shown, id: 'goal-g1:1' }])
     })
   test('a press on a project that cannot be read is said, not dropped', async ($, on) => {
     const at = world(on, bundle)
@@ -219,6 +221,7 @@ describe('several chats at once', () => {
     await press(at, 'goal-g1:1')
     await at.clock.settle()
     expect(at.seen.prompts.at(-1)).toContain('could not be read')
+    expect(at.store.get('refused')).toMatchObject([{ project: 'cafe', id: 'goal-g1:1' }])
   })
   test('a chat hears when what it posts is not on the page, from the first message after a switch', async ($, on) => {
     const at = world(on, { ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })

@@ -197,7 +197,9 @@ describe('better structured: the chat knows how to work', () => {
     const at = world(on)
     await open($)
     await press(at, { kind: 'tidy' })
-    expect(at.prompts).toEqual([])
+    // Still without them: nothing is started, and she hears it.
+    expect(at.prompts.length).toBe(1)
+    expect(at.prompts[0]).toContain('could not be read')
     at.scan = scanOf({ say: { syncMain: 'sync it', tidy: 'list the merged branches', doNote: 'Follow: {advice}' } }) as any
     await press(at, { kind: 'tidy' })
     expect(at.prompts.join()).toContain('list the merged branches')
