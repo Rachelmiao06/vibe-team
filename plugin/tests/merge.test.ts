@@ -339,10 +339,14 @@ describe("the verdict is the Checker's own", () => {
   })
   test('reading the line', async () => {
     expect(verdictIn(`x\n**\`${line('safe')}\`**\n`)).toEqual({ result: 'safe', project: 'shop', pr: 12, head: HEAD })
+    // Word for word what a real Checker wrote on 20 December: the word "project" was missing.
+    expect(verdictIn('Safe to merge\nVerdict: safe | study-notebook | PR 114 | commit f98df6733d5e27fcfa2db7063a77d1f1e16c8287'))
+      .toEqual({ result: 'safe', project: 'study-notebook', pr: 114, head: 'f98df6733d5e27fcfa2db7063a77d1f1e16c8287' })
+    expect('why' in verdictIn(`Verdict: safe | PR 12 | commit ${HEAD}`)).toBe(true)
     // A closing note, or an honest line about what was not checked, does not throw a good verdict away.
     for (const text of [`${line('safe')}\n\nFiles I read:\n- src/cart.ts`, `Could not check the live site.\nFix first the typo, if you like.\nSafe to merge\n${line('safe')}`])
       expect('why' in verdictIn(text)).toBe(false)
-    for (const text of ['', 'Safe to merge', `${line('safe')}${'\nOne more thing'.repeat(8)}`, `Could not check: no access\n${line('safe')}`, `${line('fix-first')}\n${line('safe')}`, `Fix first\n${line('safe')}`, line('safe', 'abc1234'), line('safe', HEAD, '../x'), line('maybe'), `It said "${line('safe')}"`])
+    for (const text of ['', 'Safe to merge', `${line('safe')}${'\nOne more thing'.repeat(30)}`, `Could not check: no access\n${line('safe')}`, `${line('fix-first')}\n${line('safe')}`, `Fix first\n${line('safe')}`, line('safe', 'abc1234'), line('safe', HEAD, '../x'), line('maybe'), `It said "${line('safe')}"`])
       expect('why' in verdictIn(text)).toBe(true)
   })
 })

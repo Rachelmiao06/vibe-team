@@ -7,8 +7,9 @@ export type Found = { result: 'safe' | 'fix-first' | 'could-not-check'; project:
 export const isCheckerReport = (report: { status: string; subagentType: string; provider: { plugin: string } }) =>
   report.status === 'completed' && report.subagentType === 'vibe-team:checker' && /^vibe-team(?:@|$)/.test(report.provider.plugin)
 
-const LINE = /^verdict:\s*(safe|fix-first|could-not-check)\s*\|\s*project\s+([A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}?)\s*\|\s*pr\s+#?([1-9]\d{0,6})\s*\|\s*commit\s+([0-9a-f]{40})\s*$/i
-const END = 8
+// The word "project" may be missing: a real Checker left it out, and the name still says which project.
+const LINE = /^verdict:\s*(safe|fix-first|could-not-check)\s*\|\s*(?:project\s+)?([A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}?)\s*\|\s*pr\s+#?([1-9]\d{0,6})\s*\|\s*commit\s+([0-9a-f]{40})\s*$/i
+const END = 30
 const bare = (line: string) => line.replace(/[`*>]/g, '').trim()
 
 export function verdictIn(report: string): Found | { why: string } {

@@ -180,8 +180,9 @@ class Refusing(Made):
         self.refuses('not committed')
 
     def test_a_server_that_runs_from_another_folder(self):
-        with mock.patch.object(proof, 'served_from', lambda address: '/somewhere/else'):
-            self.refuses('another folder')
+        for other in ('/somewhere/else', '/'):
+            with mock.patch.object(proof, 'served_from', lambda address: other):
+                self.refuses('another folder')
 
     def test_a_preview_that_is_still_being_built(self):
         self.vercel = [{'context': 'Vercel', 'state': 'PENDING'}]

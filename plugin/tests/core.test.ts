@@ -108,6 +108,7 @@ describe('better structured: the chat knows how to work', () => {
     world(on)
     await compose($)
     const told = ((await open($)) as any).context.join('\n')
+    expect(told).toContain('cannot be called yet')
     expect(told).toContain('say it back')
     expect(told).toContain('Start when she says yes')
     expect(told).toContain('vibe-team:consultant')
