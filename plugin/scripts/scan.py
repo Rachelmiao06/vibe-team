@@ -72,6 +72,20 @@ def read_text(path, limit=300_000):
         return ''
 
 
+def in_words(body):
+    """The first plain sentences of a description, without its marks: what the change is, in words."""
+    for part in re.split(r'\n\s*\n|\n(?=#|[-*] )|(?<=\n)(?=[^\n]*\n[-*] )', body or ''):
+        text = ' '.join(line for line in part.splitlines() if not line.startswith('#')).strip()
+        text = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', re.sub(r'[`*]', '', re.sub(r'^[-*] ', '', text))).strip()
+        if len(text) < 20:
+            continue
+        if len(text) <= 180:
+            return text[:-1] + '.' if text.endswith(':') else text
+        whole = re.match(r'.{40,180}[.!?](?=\s)', text)
+        return whole.group(0) if whole else text[:170].rsplit(' ', 1)[0] + '…'
+    return ''
+
+
 def find_ai(project):
     """Does the project use an AI model? Reads names only: never .env or .env.local, never a value."""
     packages, env_names, callers = [], [], []
@@ -161,7 +175,7 @@ def main():
         with ThreadPoolExecutor(max_workers=3) as pool:
             fetching = pool.submit(run, ['git', 'fetch', '--quiet', '--prune'], project)
             asking_prs = pool.submit(run, ['gh', 'pr', 'list', '--state', 'open', '--limit', '30', '--json',
-                                           'number,title,headRefName,headRefOid,isDraft,updatedAt,mergeable,'
+                                           'number,title,headRefName,headRefOid,isDraft,updatedAt,mergeable,body,'
                                            'statusCheckRollup,files,url,comments'], project, 60)
             asking_issues = pool.submit(run, ['gh', 'issue', 'list', '--state', 'all', '--limit', '200',
                                               '--json', 'state,number,title,body'], project)
@@ -246,7 +260,7 @@ def main():
                 'isDraft': bool(pr.get('isDraft')), 'updated': (pr.get('updatedAt') or '')[:10],
                 'hasConflict': pr.get('mergeable') == 'CONFLICTING',
                 'checks': 'failed' if failed else 'running' if waiting else 'passed' if states else 'none',
-                'preview': preview, 'url': pr.get('url'),
+                'preview': preview, 'url': pr.get('url'), 'about': in_words(pr.get('body')),
                 'files': [f['path'] for f in pr.get('files') or []],
             })
     prs.sort(key=lambda p: p['number'], reverse=True)

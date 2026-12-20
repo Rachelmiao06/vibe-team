@@ -10,6 +10,8 @@ export type PullRequest = {
   checks: 'passed' | 'failed' | 'running' | 'none'
   preview: string | null
   url: string
+  /** The first plain sentences of its description. Absent in a scan kept from before this field. */
+  about?: string
   fileCount: number
   /** Up to 40 of its files. Absent in a scan kept from before this field. */
   paths?: string[]

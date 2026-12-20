@@ -323,13 +323,30 @@ function whoBlock(scan, state, sorted, night, hasDecision) {
   const cloud = night.map(one => agent('w-b', icon('branch'), 'Cloud', esc(one.title), nightWords.working, '', ''))
   const running = (isBusy ? 1 : 0) + helpers.length + night.length
   const total = scan.issues?.total ?? 0
-  const list = (title, rows) => (rows.length ? `<h3>${title}</h3><ol class="rows">${rows.join('')}</ol>` : '')
   return `
     <section class="who-does"><h2>Who is doing what</h2>
       <p class="soft sum">${running ? `${count(running, 'agent')} working` : 'No agent is working'}${total ? ` · ${scan.issues.closed} of ${count(total, 'task')} done` : ''}</p>
       <div class="agent main${isBusy ? ' on' : ''}"><div class="line"><span class="badge avatar">M</span><span class="who">Main agent</span><span class="doing">${doing.length && !isGone ? '' : quiet}</span><span class="state ${mood[1]}">${mood[0]}</span></div>${doing.length ? `<div class="does">${doing.join('')}</div>` : ''}</div>
       ${others.join('')}${cloud.join('')}
-      ${list(groups.ready.length > 1 ? 'Not started · these can run at the same time' : 'Not started', groups.ready.map((task, index) => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, startButton(scan, task, index === 0 && !hasDecision && !running))))}
+    </section>`
+}
+
+// Everything that is not finished, in one list: changes that are built but not merged, then tasks nobody has started.
+// What stands under "Needs you" or with an agent is counted, not repeated.
+function leftBlock(scan, groups, posts, canStart) {
+  const isAbove = pr => posts.some(post => !post.answered && new RegExp(`^rule-pr-${pr.number}(\\D|$)`).test(post.id))
+  const prs = scan.prs.filter(pr => !isAbove(pr))
+  const asked = scan.prs.length - prs.length + groups.you.length
+  const total = scan.prs.length + groups.working.length + groups.ready.length + groups.later.length + groups.you.length
+  const why = pr => (pr.hasConflict ? 'It cannot be merged yet: it changes the same lines as newer work.' : pr.checks === 'failed' ? 'It cannot be merged yet: its automatic checks failed.' : pr.isDraft ? 'Still a draft.' : pr.checks === 'running' ? 'Its automatic checks are running.' : 'Ready to be checked.')
+  const link = pr => (/^https:\/\/github\.com\//.test(pr.url ?? '') ? `<a class="link" href="${esc(pr.url)}" target="_blank" rel="noopener">Open ↗</a>` : '')
+  const list = (title, rows) => (rows.length ? `<h3>${title}</h3><ol class="rows">${rows.join('')}</ol>` : '')
+  const said = [asked && `${asked} under Needs you`, groups.working.length && `${groups.working.length} being done`].filter(Boolean).join(', ')
+  return `
+    <section class="who-does"><h2>What is left</h2>
+      <p class="soft sum">${total ? `${count(total, 'thing')}${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}</p>
+      ${list('Built, not merged yet', prs.map(pr => taskRow(headline(pr.title), [pr.about, why(pr)].filter(Boolean).join(' '), link(pr))))}
+      ${list(groups.ready.length > 1 ? 'Not started · these can run at the same time' : 'Not started', groups.ready.map((task, index) => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, startButton(scan, task, index === 0 && canStart))))}
       ${list('Later', groups.later.map(task => taskRow(task.title, task.why, '')))}
     </section>`
 }
@@ -361,7 +378,7 @@ function nowPage(state, posts, notes) {
   const decisions = posts.filter(post => post.kind === 'decision' && !post.answered)
   const night = Array.isArray(overnight[scan.project]) ? overnight[scan.project] : []
   const isAway = one => one.status !== 'ready' && one.status !== 'stuck'
-  return yourTurn(scan, decisions, notes, night.filter(one => !isAway(one)), sorted.groups.you) + whoBlock(scan, state, sorted, night.filter(isAway), decisions.length > 0) + gateBlock(scan.gate)
+  return yourTurn(scan, decisions, notes, night.filter(one => !isAway(one)), sorted.groups.you) + leftBlock(scan, sorted.groups, [...decisions, ...notes], decisions.length === 0 && !state.isWorking) + whoBlock(scan, state, sorted, night.filter(isAway), decisions.length > 0) + gateBlock(scan.gate)
 }
 
 // Each kind of helper has its own colour and mark, while it works and after.
@@ -562,88 +579,56 @@ function agentsOn(state, parts) {
   return at
 }
 
-// Where the project is, as a path: one piece per task (or per step when there is no task list), then the end.
-function trackBlock(scan, working, wantsVercel) {
-  const tasks = scan.tasks ?? []
-  const pieces = tasks.length
-    ? [...tasks].sort((a, b) => b.isDone - a.isDone || working.includes(b) - working.includes(a)).map(task => ({ name: task.title, isDone: task.isDone }))
-    : scan.steps.map(step => ({ name: step.name, isDone: step.isDone }))
-  if (!pieces.length) return ''
-  // The scan lists at most 30 tasks; the totals count them all.
-  const total = tasks.length ? scan.issues.total : pieces.length
-  const done = tasks.length ? scan.issues.closed : pieces.filter(one => one.isDone).length
-  // Many finished tasks are drawn as one long piece, so the open ones stay visible.
-  if (done > 12) pieces.splice(0, pieces.filter(one => one.isDone).length, { name: `${done} finished`, isDone: true, weight: 8 })
-  if (wantsVercel && tasks.length) pieces.push({ name: 'Go live', isDone: false })
-  const here = pieces.findIndex(one => !one.isDone)
-  const size = list => list.reduce((sum, one) => sum + (one.weight ?? 1), 0)
-  const spot = here < 0 ? 100 : ((size(pieces.slice(0, here)) + 0.5) / size(pieces)) * 100
-  return `<div class="track" role="img" aria-label="${done} of ${total} done. ${here < 0 ? 'Everything is done.' : `You are here: ${esc(pieces[here].name)}`}">
-    <div class="track-line">${pieces.map((one, index) => `<i class="${one.isDone ? 'done' : index === here ? 'here' : ''}"${one.weight ? ` style="flex-grow:${one.weight}"` : ''} title="${esc(one.name)}"></i>`).join('')}</div>
-    <div class="track-here ${spot > 50 ? 'right' : ''}" style="--at:${spot}%"><b>${here < 0 ? 'All done' : 'You are here'}</b>${here < 0 ? '' : `<span class="soft">${esc(pieces[here].name)}</span>`}</div>
-    <div class="soft track-sum">${done} of ${count(total, tasks.length ? 'task' : 'step')} done${wantsVercel && done < total ? ', then go live' : ''}</div>
-  </div>`
-}
-
-// The consultant's summary: what is left, what to do next and why, and whether to put it online. Worked out from the scan, so it costs nothing.
-function summaryBlock(state) {
+// Where the project stands, as a path read from top to bottom: what is done, where she is now, how much comes after, and going live.
+// The list of what is left is on the Now page. Worked out from the scan, so it costs nothing.
+function pathBlock(state) {
   const { scan } = state
   const tasks = scan.tasks ?? []
   const { groups } = sortTasks(tasks, state.plan ?? [])
   const open = tasks.filter(task => !task.isDone)
-  const isStuck = pr => pr.hasConflict || pr.checks === 'failed'
-  const prState = pr => (pr.hasConflict ? 'clashes with main' : pr.checks === 'failed' ? 'its checks failed' : pr.isDraft ? 'still a draft' : 'open, not merged yet')
-  const left = [
-    ...scan.prs.map(pr => [headline(pr.title), prState(pr)]),
-    ...open.map(task => [task.title, groups.working.includes(task) ? 'being done' : task.needsYou ? 'needs you' : 'not started']),
-    ...(scan.laptopOnly.length ? [[`${count(scan.laptopOnly.length, 'branch').replace('branchs', 'branches')} not proposed yet`, 'keep or drop']] : []),
-  ]
+  const done = tasks.length ? [...groups.done].reverse().map(task => task.title) : scan.steps.filter(step => step.isDone).map(step => step.name)
+  const doneCount = tasks.length ? scan.issues.closed : done.length
 
   // Online or not: a website belongs on Vercel, a tool that runs on her Mac does not.
-  const isOpen = isOnline(scan)
   const isSite = scan.where === 'live' && Boolean(scan.structure)
+  const wantsVercel = isSite && !isOnline(scan)
   const isNear = tasks.length > 0 && open.length <= 1
-  const wantsVercel = isSite && !isOpen
-  const online = isOpen ? 'It is online already. Each merge updates it.'
-    : !isSite ? 'Not needed. This one is not a website for other people.'
-    : isNear ? 'No public address was found. It is nearly done, so put it on Vercel and get a link to share.'
-    : 'No public address was found. Connect Vercel early, so you see every change on a real page.'
+  const online = isOnline(scan) ? ['It is online', 'Each merge updates it.']
+    : !isSite ? ['No need to go live', 'It is a tool for you, not a website for other people.']
+    : ['Not online yet', isNear ? 'It is nearly done. You get a link to share.' : 'Worth doing early, so you see every change on a real page.']
 
-  const ready = scan.prs.filter(pr => !isStuck(pr) && !pr.isDraft).sort((a, b) => a.mergesSince - b.mergesSince)[0]
+  const isStuck = pr => pr.hasConflict || pr.checks === 'failed'
+  const ready = scan.prs.filter(pr => !isStuck(pr) && !pr.isDraft).sort((one, other) => one.mergesSince - other.mergesSince)[0]
   const stuck = scan.prs.find(isStuck)
-  const next = groups.working[0] ? [`Finish “${groups.working[0].title}”`, 'It is already being done.']
-    : ready ? [`Look at “${headline(ready.title)}”`, 'It is built and only waits to be checked and merged.']
-    : stuck ? [`Fix “${headline(stuck.title)}”`, `It cannot be merged: it ${stuck.hasConflict ? 'clashes with main' : 'has failed checks'}.`]
-    : groups.ready[0] ? [`Start “${groups.ready[0].title}”`, 'Nothing has to come before it.']
-    : groups.you[0] ? [`Do “${groups.you[0].title}”`, 'Only you can do this one.']
-    : wantsVercel ? ['Put it on Vercel', 'Everything on the list is done.']
-    : scan.laptopOnly.length ? ['Decide which branches to keep', 'Nothing else is open.']
-    : tasks.length ? ['Nothing', 'Everything on the list is done.']
-    : ['Write a task list', 'Without one, nobody can see what is still to build.']
-  const title = !left.length ? (tasks.length ? 'Nothing left on the list' : 'No open work') : `${isNear && left.length <= 3 ? 'Almost done: ' : ''}${count(left.length, 'thing')} left`
-  const rows = left.slice(0, 5).map(([name, note]) => `<li>${esc(name)}<span class="soft">${esc(note)}</span></li>`).join('')
+  const toNow = '<a class="link go" href="#now">Do it on the Now page</a>'
+  const doneWhen = task => task.doneWhen && `Done when: ${task.doneWhen}`
+  const here = groups.working[0] ? [groups.working[0].title, 'Being done now.', '']
+    : ready ? [`Check and merge: ${headline(ready.title)}`, `${ready.about ?? ''} It is built already.`, toNow]
+    : stuck ? [`${stuck.hasConflict ? 'Bring up to date' : 'Fix the checks'}: ${headline(stuck.title)}`, `${stuck.about ?? ''} It cannot be merged yet: ${stuck.hasConflict ? 'it changes the same lines as newer work' : 'its automatic checks failed'}.`, toNow]
+    : groups.ready[0] ? [groups.ready[0].title, doneWhen(groups.ready[0]), startButton(scan, groups.ready[0], true)]
+    : groups.you[0] ? [groups.you[0].title, doneWhen(groups.you[0]), startButton(scan, groups.you[0], true)]
+    : null
   const isSent = sent.has('part-hosting')
-  return `
-    <div class="tip by-consultant summary">
-      <div class="badge">${icon(roleIcon.consultant)}</div>
-      <div class="tip-body">
-        <div class="role">${roleName.consultant}</div>
-        <div class="title">${title}</div>
-        ${trackBlock(scan, groups.working, wantsVercel)}
-        ${rows ? `<ul>${rows}</ul>` : ''}
-        ${left.length > 5 ? `<p class="soft">And ${left.length - 5} more, on the Now and Git pages.</p>` : ''}
-        ${!tasks.length && left.length ? '<p class="soft">There is no task list, so work that nobody has started is not counted.</p>' : ''}
-        <dl><dt>Next</dt><dd><b>${esc(next[0])}</b> ${esc(next[1])}</dd><dt>Go live</dt><dd>${online}</dd></dl>
-        ${wantsVercel ? `<div class="acts"><button class="link go"${off(isSent)} data-act="part" data-post="part-hosting">${isSent ? 'Sent' : 'Put it on Vercel'}</button></div>${hint('part-hosting')}` : ''}
-      </div>
-    </div>`
+  const vercel = `<button class="btn small${here ? '' : ' main'}"${off(isSent)} data-act="part" data-post="part-hosting">${isSent ? 'Sent' : 'Put it on Vercel'}</button>${hint('part-hosting')}`
+  const step = (look, label, name, note, end = '') => `<li class="${look}"><i>${look === 'done' ? icon('check') : ''}</i><div><span class="label">${label}</span>${name ? `<b>${esc(name)}</b>` : ''}${note ? `<span class="soft">${esc(note)}</span>` : ''}${end}</div></li>`
+  // What comes after this step, by name: the same order as the Now page.
+  const isHere = here && (groups.working[0] ?? ready ?? stuck ?? groups.ready[0] ?? groups.you[0])
+  const after = [...scan.prs, ...open].filter(one => one !== isHere && one.number !== isHere?.number).map(one => ('branch' in one ? headline(one.title) : one.title))
+  const shown = done.slice(0, 3)
+  const more = doneCount - shown.length
+  return `<ol class="path">
+    ${doneCount ? step('done', `Done · ${doneCount} of ${tasks.length ? count(scan.issues.total, 'task') : count(scan.steps.length, 'step')}`, '', `${shown.join(' · ')}${more > 0 ? ` · and ${more} more` : ''}`) : ''}
+    ${here ? step('here', 'You are here', here[0], here[1], here[2]) : wantsVercel ? step('here', 'You are here', online[0], online[1], vercel) : step('here', 'You are here', tasks.length ? 'Everything on the list is done' : 'No open work', tasks.length ? '' : 'There is no task list, so nobody can see what is still to build.')}
+    ${here && after.length ? step('', `Then · ${after.length} more`, '', `${after.slice(0, 3).join(' · ')}${after.length > 3 ? ` · and ${after.length - 3} more` : ''}`, '<a class="link go" href="#now">See what is left</a>') : ''}
+    ${here || !wantsVercel ? step(isOnline(scan) ? 'done' : '', 'Go live', online[0], online[1], wantsVercel ? vercel : '') : ''}
+  </ol>`
 }
 
 function structurePage(state) {
   const { scan } = state
   const found = scan.structure
   if (found === undefined) return '<section><h2>Structure</h2><p class="empty">Reading the project. It shows here after the next look at the code.</p></section>'
-  if (!found) return `<section><h2>Structure</h2>${summaryBlock(state)}<p class="empty">This project has no web pages, so there is no app to draw.</p></section>`
+  if (!found) return `<section><h2>Structure</h2>${pathBlock(state)}<p class="empty">This project has no web pages, so there is no app to draw.</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
   // Answers judged on the Tests page are the reading that AI quality asks for.
   if (real.has('quality') && state.tests?.traces?.length) {
@@ -728,7 +713,7 @@ function structurePage(state) {
   return `
     <section class="structure">
       <div class="git-head"><h2>Structure</h2><div class="views"><a href="#structure"${full ? '' : ' class="on" aria-current="true"'}>This app</a><a href="#structure/full"${full ? ' class="on" aria-current="true"' : ''}>Full structure</a></div></div>
-      ${summaryBlock(state)}
+      ${pathBlock(state)}
       ${partHead(part, real)}
       <div class="map"><svg viewBox="0 0 ${wide} ${height}" style="max-width:${wide * 1.09}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}</defs>${house}${ways}${drawn.map(node).join('')}</svg></div>
       <div class="scale">${LEVELS.map((name, index) => `<span><svg width="38" height="12" aria-hidden="true">${dots(6, 6, index)}</svg>${name}</span>`).join('')}${full ? '<span><i></i>Not used here</span>' : ''}</div>

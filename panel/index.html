@@ -180,13 +180,15 @@
   .tip .role { font-size: 13px; line-height: 18px; font-weight: 600; }
   .tip.by-consultant .role { color: var(--role-consultant); } .tip.by-checker .role { color: var(--role-checker); }
   .tip .title { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--ink); letter-spacing: -0.015em; }
-  .summary { max-width: 820px; margin: 18px 0 32px; } .summary .tip-body { flex: 1; min-width: 0; }
-  .summary ul { margin: 8px 0 0; padding: 0; list-style: none; } .summary li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 18px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-  .summary p { margin: 8px 0 0; } .summary dl { display: grid; grid-template-columns: 64px 1fr; gap: 6px 12px; margin: 14px 0 0; } .summary dt { color: var(--ink-faint); } .summary dd { margin: 0; } .summary dd b { color: var(--ink); font-weight: 600; }
-  .track { margin: 16px 0 14px; } .track-line { display: flex; gap: 4px; } .track-line i { flex: 1; height: 10px; border-radius: 5px; background: var(--quiet-fill); }
-  .track-line i.done { background: var(--done); } .track-line i.here { background: var(--accent-soft); box-shadow: inset 0 0 0 2px var(--accent); }
-  .track-here { position: relative; margin-top: 4px; padding: 10px 0 0 var(--at); font-size: 13px; line-height: 18px; } .track-here::before { content: ""; position: absolute; top: 0; left: var(--at); width: 2px; height: 8px; margin-left: -1px; background: var(--accent); }
-  .track-here b { display: block; font-weight: 600; color: var(--accent); } .track-here span { display: block; } .track-here.right { padding: 10px calc(100% - var(--at)) 0 0; text-align: right; } .track-sum { margin-top: 4px; }
+  .path { list-style: none; max-width: 820px; margin: 26px 0 36px; padding: 0; }
+  .path li { display: flex; gap: 16px; position: relative; padding-bottom: 24px; } .path li:last-child { padding-bottom: 0; }
+  .path li:not(:last-child)::after { content: ""; position: absolute; left: 10px; top: 24px; bottom: 0; width: 2px; background: var(--line); } .path li.done:not(:last-child)::after { background: var(--done); }
+  .path i { flex: none; width: 22px; height: 22px; box-sizing: border-box; border-radius: 50%; border: 2px solid var(--line); background: var(--canvas); display: grid; place-items: center; }
+  .path .done i { background: var(--done); border-color: var(--done); color: #fff; } .path .done i .icon { width: 13px; height: 13px; color: #fff; }
+  .path .here i { border: 6px solid var(--accent); box-shadow: 0 0 0 5px var(--accent-soft); }
+  .path div { min-width: 0; } .path .label { display: block; font-size: 13px; line-height: 22px; color: var(--ink-faint); } .path .done .label { color: var(--done); } .path .here .label { color: var(--accent); font-weight: 600; }
+  .path b { display: block; font-weight: 600; color: var(--ink); } .path .here b { font-size: 18px; line-height: 26px; letter-spacing: -0.015em; } .path .soft { display: block; } .path .btn { margin-top: 10px; } .path .link { display: inline-block; padding: 0; margin: 6px 0 0; }
+  .who-does + .who-does, .who-does + .gate { margin-top: var(--gap-section); }
   .tip .source { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 12px; color: var(--ink-faint); }
   .tip .source .icon { width: 14px; height: 14px; }
   .acts { display: flex; gap: 22px; margin-top: var(--gap-actions); }
