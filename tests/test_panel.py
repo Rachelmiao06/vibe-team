@@ -504,8 +504,8 @@ class Panel(unittest.TestCase):
         with open(server.STATE, 'w') as out:
             json.dump({'updatedAt': 1, 'scan': scan, 'posts': [], 'tests': None, 'projects': ['star-game'], 'isWorking': False, 'queued': [], 'checks': [], 'stepNote': '',
                        'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}}, out)
-        for name, phrases in {'structure': ('This is a game, made with Pygame.', 'Shared', 'Next Write down how to start it', 'Game rules', 'Art and sound', 'Sharing Not yet'),
-                              'now': ('Write down how to start it', 'Add a first test', 'Make a version others can get', 'To finish Build')}.items():
+        for name, phrases in {'structure': ('This is a game, made with Pygame.', 'Shared', 'Next Write down how to start this project', 'Game rules', 'Art and sound', 'Sharing Not yet'),
+                              'now': ('Write down how to start this project', 'Add a first automatic test', 'Make a version other people can download', 'To finish Build')}.items():
             with tempfile.TemporaryDirectory() as profile:
                 done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
                                        '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
