@@ -228,6 +228,8 @@ export const say = {
     missing === null
       ? `In ${scan.path}: I want to put this project online with Vercel. Tell me in plain words what you would do and what I must do myself. Start when I say yes.`
       : `In ${scan.path}: on the Structure page, "${name}" does not have this yet: "${missing}". I want to do this next, and only this. Tell me in plain words what you would do. Start when I say yes.`,
+  version: (scan: Scan, pr: number, version: number) =>
+    `In ${scan.path}: go back to version ${version} of pull request #${pr}. Follow "Going back" in ~/dev/vibe-team/plugin/guides/sleep.md: keep every other version, and do not merge.`,
   syncMain: (scan: Scan) => scan.say?.syncMain ?? '',
   tidy: (scan: Scan) => scan.say?.tidy ?? '',
 }

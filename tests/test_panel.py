@@ -315,6 +315,25 @@ class Panel(unittest.TestCase):
         self.assertRegex(later, r'Checkout\s+After task 2\.')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_result_from_the_cloud_lists_the_versions_she_can_go_back_to(self):
+        server = self.serve()
+        row = {'title': 'Cart page', 'note': 'Finished overnight.', 'status': 'ready', 'url': 'https://example.com', 'pr': 51, 'versions': [
+            {'name': 'One plain list', 'note': 'It could also be cards.', 'url': 'https://example.com/1'}, {'name': 'Total on top', 'note': '', 'url': 'javascript:alert(1)'}]}
+        with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
+            json.dump({'shop': [row]}, out)
+        state = self.state_of(self.script('scan.py', '~/dev/shop'))
+        now = self.look(server, state, 'now')['now']
+        self.assertRegex(now, r'Version 1: One plain list It could also be cards\. Look\s*Go back to this Version 2: Total on top\s*this one now')
+        self.assertNotIn('javascript:', self.html['now'].split('id="body"', 1)[1])
+        self.assertEqual(re.findall(r'data-post="(version-[^"]+)"', self.html['now']), ['version-51:1'])
+        self.assertEqual(server.action({'kind': 'version', 'postId': 'version-51:1'})['kind'], 'version')
+        # After going back, the later version stays and can be taken again.
+        with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
+            json.dump({'shop': [{**row, 'current': 1}]}, out)
+        self.look(server, state, 'now')
+        self.assertEqual(re.findall(r'data-post="(version-[^"]+)"', self.html['now']), ['version-51:2'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_review_is_about_the_project_and_why_is_about_the_tool(self):
         page = self.look(self.serve(), self.state_of(self.script('scan.py', '~/dev/shop')), 'review', 'why')
         self.assertIn('✓ Skeleton', page['review'])

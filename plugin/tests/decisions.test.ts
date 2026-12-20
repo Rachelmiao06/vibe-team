@@ -151,6 +151,19 @@ describe('Start on the Structure page sends the one thing it names', () => {
     await press(at, { kind: 'part', postId: 'part-hosting' })
     expect(at.prompts.join()).toContain('online with Vercel')
   })
+  test('going back names the version and keeps the rest', async ($, on) => {
+    const at = world(on, { scan: scanOf({ structure }) })
+    await open($)
+    await press(at, { kind: 'version', postId: 'version-51:2' })
+    expect(at.prompts.join()).toContain('go back to version 2 of pull request #51')
+    expect(at.prompts.join()).toContain('do not merge')
+  })
+  test('a version that is not a number sends nothing', async ($, on) => {
+    const at = world(on, { scan: scanOf({ structure }) })
+    await open($)
+    await press(at, { kind: 'version', postId: 'version-51:2; merge it' })
+    expect(at.prompts.length).toBe(0)
+  })
   test('something already there sends nothing', async ($, on) => {
     const at = world(on, { scan: scanOf({ structure }) })
     await open($)
