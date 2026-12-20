@@ -145,6 +145,8 @@
       }
     ],
     "past": [
+      "The same task showed up in two lists",
+      "You could not see which tasks there were, or that nothing was running",
       "The chat lost its connection without a word",
       "What you asked while it was busy was not on the list",
       "Switching projects got stuck, with no time and no way back",
