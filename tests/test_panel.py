@@ -113,6 +113,34 @@ class Panel(unittest.TestCase):
         self.assertTrue(by[13]['hasConflict'])
         self.assertEqual(scan['collisions'][0]['files'], ['src/app/layout.tsx'])
 
+    def test_a_clash_is_seen_before_github_has_worked_it_out(self):
+        folder = os.path.join(self.home, 'clash')
+        os.makedirs(folder)
+        git = lambda *argv: subprocess.run(['git', *argv], cwd=folder, env=self.env, check=True, capture_output=True)
+
+        def commit(name, text):
+            with open(os.path.join(folder, name), 'w') as out:
+                out.write(text)
+            git('add', '.')
+            git('commit', '-qm', text)
+
+        git('init', '-q', '-b', 'main')
+        commit('a', 'start')
+        git('branch', 'apart')
+        git('checkout', '-qb', 'same-line')
+        commit('a', 'one way')
+        git('checkout', '-q', 'apart')
+        commit('b', 'something else')
+        git('checkout', '-q', 'main')
+        commit('a', 'another way')
+        for name in ('main', 'apart', 'same-line'):
+            git('update-ref', f'refs/remotes/origin/{name}', name)
+        sys.path.insert(0, os.path.join(ROOT, 'plugin', 'scripts'))
+        self.addCleanup(sys.path.pop, 0)
+        from scan import clashes
+        self.assertTrue(clashes(folder, {'mergeable': 'UNKNOWN', 'headRefName': 'same-line'}))
+        self.assertFalse(clashes(folder, {'mergeable': 'UNKNOWN', 'headRefName': 'apart'}))
+
     def test_without_github_the_last_known_state_is_shown_with_its_time(self):
         self.script('scan.py', '~/dev/shop')
         mark = os.path.join(self.home, 'offline')
@@ -207,8 +235,12 @@ class Panel(unittest.TestCase):
                 done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
                                        '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
             body = done.stdout.split('id="body"', 1)[-1].split('<script', 1)[0]
+            # A button without its text to copy does nothing when pressed.
+            for button in re.findall(r'<button[^>]*data-act=[^>]*>', body):
+                self.assertTrue('data-copy=' in button or 'data-skip=' in button, f'{button} on the {name} page')
             page[name] = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', body))
-        for name, phrases in {'structure': ('Screens', 'Why Safety stands there', 'Browser protections sent with every page Not yet', 'Cannot tell · GitHub does not say'),
+        for name, phrases in {'structure': ('Build You are here', '1 of 6 tasks is done.', 'To reach “Online” Do this first Cart page', 'how to read the map',
+                                            'Browser protections sent with every page not yet', 'saved by mistake cannot tell from here'),
                               'git': ('Add the cart', 'Add the search · conflict', 'only-here · laptop only', 'Touches the same files as "Add the search"'),
                               'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
                               'review': ('✓ Skeleton', '✓ Which look? — Warm', 'Techniques library')}.items():
@@ -216,7 +248,7 @@ class Panel(unittest.TestCase):
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
         for words in ('How should the cart be built?', 'Try a small piece first', 'A wrong direction costs one page.', 'Pick a name',
-                      'Add up the total', 'Which technique fits?', 'To finish Skeleton', 'Vercel connected'):
+                      'Add up the total', 'Which technique fits?', 'To finish Skeleton', 'Vercel connected', 'Put it online with Vercel'):
             self.assertIn(words, now)
         # Search can start beside the cart; the other two wait, and say for what.
         started, later = now.split('Later', 1)

@@ -131,3 +131,30 @@ describe('an old decision is looked at before it is changed', () => {
     expect(told).toContain('never make up the why')
   })
 })
+
+describe('Start on the Structure page sends the one thing it names', () => {
+  const structure = { parts: [
+    { id: 'safety', name: 'Safety', about: '', from: 0, paths: [], facts: [{ text: 'Secret keys stay on the server', is: true, note: '' }, { text: 'A limit on how often one person can ask', is: false, note: '' }] },
+    { id: 'hosting', name: 'Hosting', about: '', from: 0, paths: [], facts: [{ text: 'It is open to the world', is: false, note: '' }] },
+  ] }
+  test('one missing thing, and only that one', async ($, on) => {
+    const at = world(on, { scan: scanOf({ structure }) })
+    await open($)
+    await press(at, { kind: 'part', postId: 'part-safety:1' })
+    expect(at.prompts.join()).toContain('A limit on how often one person can ask')
+    expect(at.prompts.join()).not.toContain('Secret keys')
+    expect(at.prompts.join()).toContain('Start when I say yes')
+  })
+  test('putting the site online asks for Vercel', async ($, on) => {
+    const at = world(on, { scan: scanOf({ structure }) })
+    await open($)
+    await press(at, { kind: 'part', postId: 'part-hosting' })
+    expect(at.prompts.join()).toContain('online with Vercel')
+  })
+  test('something already there sends nothing', async ($, on) => {
+    const at = world(on, { scan: scanOf({ structure }) })
+    await open($)
+    await press(at, { kind: 'part', postId: 'part-safety:0' })
+    expect(at.prompts.length).toBe(0)
+  })
+})

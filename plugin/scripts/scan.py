@@ -72,6 +72,20 @@ def read_text(path, limit=300_000):
         return ''
 
 
+def in_words(body):
+    """The first plain sentences of a description, without its marks: what the change is, in words."""
+    for part in re.split(r'\n\s*\n|\n(?=#|[-*] )|(?<=\n)(?=[^\n]*\n[-*] )', body or ''):
+        text = ' '.join(line for line in part.splitlines() if not line.startswith('#')).strip()
+        text = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', re.sub(r'[`*]', '', re.sub(r'^[-*] ', '', text))).strip()
+        if len(text) < 20:
+            continue
+        if len(text) <= 180:
+            return text[:-1] + '.' if text.endswith(':') else text
+        whole = re.match(r'.{40,180}[.!?](?=\s)', text)
+        return whole.group(0) if whole else text[:170].rsplit(' ', 1)[0] + '…'
+    return ''
+
+
 def find_ai(project):
     """Does the project use an AI model? Reads names only: never .env or .env.local, never a value."""
     packages, env_names, callers = [], [], []
@@ -144,6 +158,15 @@ def decisions(project, base, on_github):
     return None
 
 
+def clashes(project, pr):
+    """Whether a pull request changes the same lines as main. Just after a push GitHub has not worked it out yet
+    and answers UNKNOWN, so git tries the merge here, without touching any file."""
+    if pr.get('mergeable') in ('CONFLICTING', 'MERGEABLE'):
+        return pr['mergeable'] == 'CONFLICTING'
+    code, _ = run(['git', 'merge-tree', '--write-tree', 'origin/main', f"origin/{pr['headRefName']}"], project)
+    return code == 1
+
+
 def main():
     project = os.path.expanduser(sys.argv[1])
     name = project.rstrip('/').split('/')[-1]
@@ -161,7 +184,7 @@ def main():
         with ThreadPoolExecutor(max_workers=3) as pool:
             fetching = pool.submit(run, ['git', 'fetch', '--quiet', '--prune'], project)
             asking_prs = pool.submit(run, ['gh', 'pr', 'list', '--state', 'open', '--limit', '30', '--json',
-                                           'number,title,headRefName,headRefOid,isDraft,updatedAt,mergeable,'
+                                           'number,title,headRefName,headRefOid,isDraft,updatedAt,mergeable,body,'
                                            'statusCheckRollup,files,url,comments'], project, 60)
             asking_issues = pool.submit(run, ['gh', 'issue', 'list', '--state', 'all', '--limit', '200',
                                               '--json', 'state,number,title,body'], project)
@@ -244,9 +267,9 @@ def main():
                 'number': pr['number'], 'title': pr['title'], 'branch': pr['headRefName'],
                 'head': pr.get('headRefOid') or '',
                 'isDraft': bool(pr.get('isDraft')), 'updated': (pr.get('updatedAt') or '')[:10],
-                'hasConflict': pr.get('mergeable') == 'CONFLICTING',
+                'hasConflict': clashes(project, pr),
                 'checks': 'failed' if failed else 'running' if waiting else 'passed' if states else 'none',
-                'preview': preview, 'url': pr.get('url'),
+                'preview': preview, 'url': pr.get('url'), 'about': in_words(pr.get('body')),
                 'files': [f['path'] for f in pr.get('files') or []],
             })
     prs.sort(key=lambda p: p['number'], reverse=True)
@@ -260,7 +283,9 @@ def main():
                 collisions.append({'a': first['number'], 'b': second['number'], 'files': shared[:6],
                                    'count': len(shared)})
     with_files = [{'number': pr['number'], 'files': pr['files']} for pr in prs]
+    # A few of the files, so the Structure page can show which part of the app each change is about.
     for pr in prs:
+        pr['paths'] = pr['files'][:40]
         pr['fileCount'] = len(pr.pop('files'))
     result['prs'] = prs
     result['collisions'] = collisions

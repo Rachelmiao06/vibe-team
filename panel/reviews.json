@@ -1,169 +1,170 @@
 {
-  "vibe-team": {
-    "at": "2026-12-20",
-    "verdict": "It caught a real problem on your site. The simpler page is new, so it is not proven yet.",
-    "reason": "In the first real change, the Checker found a way out of the notes that did not work, and it was fixed before you saw it. But you lost track of what was going on several times. On a small change, plain Claude is enough.",
-    "basis": "One small task (a dark mode button), two runs each. The old rules cost $0.60 and up to 125 seconds",
-    "compare": [
-      {
-        "what": "Cost",
-        "without": "$0.15",
-        "with": "$0.19",
-        "better": "without"
-      },
-      {
-        "what": "Time",
-        "without": "19 seconds",
-        "with": "24 seconds",
-        "better": "without"
-      },
-      {
-        "what": "Result",
-        "without": "Works",
-        "with": "Works",
-        "better": "same"
-      },
-      {
-        "what": "Seeing what is going on",
-        "without": "Read the chat",
-        "with": "One page, updated live",
-        "better": "with"
-      }
-    ],
-    "good": [
-      "The Checker caught a broken way to close the notes on a phone, before it went live.",
-      "Two tasks ran at the same time, in two projects, without a conflict.",
-      "A test run on your personal site turned up 20 problems.",
-      "Buttons send the work to the main agent, so there is nothing to copy and paste."
-    ],
-    "friction": [
-      {
-        "text": "A merge in another project can stay hidden",
-        "note": "The panel shows one project at a time. The fix for personal-site was ready while the page showed vibe-team, so it had to be posted there by hand."
-      },
-      {
-        "text": "A press can wait",
-        "note": "If the main agent is busy, your button is picked up after it finishes."
-      },
-      {
-        "text": "It costs a little more",
-        "note": "About a quarter more on a small task."
-      }
-    ],
-    "problems": [
-      {
-        "title": "Sessions do not know about each other",
-        "parts": [
-          {
-            "text": "One shared status for every chat",
-            "isDone": true
-          },
-          {
-            "text": "Two chats cannot change the same file at once",
-            "isDone": true
-          },
-          {
-            "text": "Merges happen one at a time, on your click",
-            "isDone": true
-          },
-          {
-            "text": "A new chat knows what the last one did",
-            "isDone": true
-          }
-        ]
-      },
-      {
-        "title": "You cannot see where things stand",
-        "parts": [
-          {
-            "text": "What is live, in plain words",
-            "isDone": true
-          },
-          {
-            "text": "A picture of the live site",
-            "isDone": true
-          },
-          {
-            "text": "What is waiting for you",
-            "isDone": true
-          },
-          {
-            "text": "What is only on your laptop",
-            "isDone": true
-          }
-        ]
-      },
-      {
-        "title": "No checkpoint at each stage",
-        "parts": [
-          {
-            "text": "The steps, and which ones are done",
-            "isDone": true
-          },
-          {
-            "text": "Questions before each step",
-            "isDone": true
-          },
-          {
-            "text": "No code before a plan, no new page before Vercel",
-            "isDone": true
-          },
-          {
-            "text": "Automatic checks on every change",
-            "isDone": true
-          }
-        ]
-      },
-      {
-        "title": "What you learn gets lost",
-        "parts": [
-          {
-            "text": "A library of 15 techniques",
-            "isDone": true
-          },
-          {
-            "text": "The Consultant looks there first",
-            "isDone": true
-          },
-          {
-            "text": "New ones can be saved",
-            "isDone": true
-          },
-          {
-            "text": "A new chat can use it",
-            "isDone": true
-          }
-        ]
-      },
-      {
-        "title": "You and Claude misunderstand each other",
-        "parts": [
-          {
-            "text": "Says your idea back, with a sketch",
-            "isDone": true
-          },
-          {
-            "text": "Says what you can look at to know it is done",
-            "isDone": true
-          }
-        ]
-      }
-    ],
-    "past": [
-      "Tasks, Coordinator and Helpers said the same thing three times",
-      "The same task showed up in two lists",
-      "You could not see which tasks there were, or that nothing was running",
-      "The chat lost its connection without a word",
-      "What you asked while it was busy was not on the list",
-      "Switching projects got stuck, with no time and no way back",
-      "A question in the chat did not show on the panel",
-      "Only one chat had it",
-      "Clicks got lost",
-      "Too many pages for little content",
-      "A page called \"Project\" that was really Git",
-      "Too many rules and helpers",
-      "Helper colours turned grey",
-      "No motion around the status"
+ "vibe-team": {
+  "at": "2026-12-20",
+  "verdict": "It caught a real problem on your site. The simpler page is new, so it is not proven yet.",
+  "reason": "In the first real change, the Checker found a way out of the notes that did not work, and it was fixed before you saw it. But you lost track of what was going on several times. On a small change, plain Claude is enough.",
+  "basis": "One small task (a dark mode button), two runs each. The old rules cost $0.60 and up to 125 seconds",
+  "compare": [
+   {
+    "what": "Cost",
+    "without": "$0.15",
+    "with": "$0.19",
+    "better": "without"
+   },
+   {
+    "what": "Time",
+    "without": "19 seconds",
+    "with": "24 seconds",
+    "better": "without"
+   },
+   {
+    "what": "Result",
+    "without": "Works",
+    "with": "Works",
+    "better": "same"
+   },
+   {
+    "what": "Seeing what is going on",
+    "without": "Read the chat",
+    "with": "One page, updated live",
+    "better": "with"
+   }
+  ],
+  "good": [
+   "The Checker caught a broken way to close the notes on a phone, before it went live.",
+   "Two tasks ran at the same time, in two projects, without a conflict.",
+   "A test run on your personal site turned up 20 problems.",
+   "Buttons send the work to the main agent, so there is nothing to copy and paste."
+  ],
+  "friction": [
+   {
+    "text": "A merge in another project can stay hidden",
+    "note": "The panel shows one project at a time. The fix for personal-site was ready while the page showed vibe-team, so it had to be posted there by hand."
+   },
+   {
+    "text": "A press can wait",
+    "note": "If the main agent is busy, your button is picked up after it finishes."
+   },
+   {
+    "text": "It costs a little more",
+    "note": "About a quarter more on a small task."
+   }
+  ],
+  "problems": [
+   {
+    "title": "Sessions do not know about each other",
+    "parts": [
+     {
+      "text": "One shared status for every chat",
+      "isDone": true
+     },
+     {
+      "text": "Two chats cannot change the same file at once",
+      "isDone": true
+     },
+     {
+      "text": "Merges happen one at a time, on your click",
+      "isDone": true
+     },
+     {
+      "text": "A new chat knows what the last one did",
+      "isDone": true
+     }
     ]
-  }
+   },
+   {
+    "title": "You cannot see where things stand",
+    "parts": [
+     {
+      "text": "What is live, in plain words",
+      "isDone": true
+     },
+     {
+      "text": "A picture of the live site",
+      "isDone": true
+     },
+     {
+      "text": "What is waiting for you",
+      "isDone": true
+     },
+     {
+      "text": "What is only on your laptop",
+      "isDone": true
+     }
+    ]
+   },
+   {
+    "title": "No checkpoint at each stage",
+    "parts": [
+     {
+      "text": "The steps, and which ones are done",
+      "isDone": true
+     },
+     {
+      "text": "Questions before each step",
+      "isDone": true
+     },
+     {
+      "text": "No code before a plan, no new page before Vercel",
+      "isDone": true
+     },
+     {
+      "text": "Automatic checks on every change",
+      "isDone": true
+     }
+    ]
+   },
+   {
+    "title": "What you learn gets lost",
+    "parts": [
+     {
+      "text": "A library of 15 techniques",
+      "isDone": true
+     },
+     {
+      "text": "The Consultant looks there first",
+      "isDone": true
+     },
+     {
+      "text": "New ones can be saved",
+      "isDone": true
+     },
+     {
+      "text": "A new chat can use it",
+      "isDone": true
+     }
+    ]
+   },
+   {
+    "title": "You and Claude misunderstand each other",
+    "parts": [
+     {
+      "text": "Says your idea back, with a sketch",
+      "isDone": true
+     },
+     {
+      "text": "Says what you can look at to know it is done",
+      "isDone": true
+     }
+    ]
+   }
+  ],
+  "past": [
+   "Nobody summed up what was left when a project was nearly done",
+   "Tasks, Coordinator and Helpers said the same thing three times",
+   "The same task showed up in two lists",
+   "You could not see which tasks there were, or that nothing was running",
+   "The chat lost its connection without a word",
+   "What you asked while it was busy was not on the list",
+   "Switching projects got stuck, with no time and no way back",
+   "A question in the chat did not show on the panel",
+   "Only one chat had it",
+   "Clicks got lost",
+   "Too many pages for little content",
+   "A page called \"Project\" that was really Git",
+   "Too many rules and helpers",
+   "Helper colours turned grey",
+   "No motion around the status"
+  ]
+ }
 }

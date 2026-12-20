@@ -27,7 +27,7 @@ Claude 桌面 app 里聊天旁边的一个面板，是 Rachel 在 vibe coding �
 - **现状文件**：项目里一个文件，每个会话开始时自动读、结束时更新。
 - **省 token 优先（2026-12-19）**：规则越少越好；面板自己看得到的事（进度、提交、PR）不再要求汇报。实测同一个小任务：无规则约 $0.15，旧规则约 $0.60，新规则约 $0.19，做出来一样好用（每种只跑了两遍）。
 - **Coordinator**：她只跟它说话；小事自己做，只有下面几种情况才派助手。
-- **顾问**：只在大的新功能开始前，或她问的时候；说"用这个"加理由；她说 explain 才展开。
+- **顾问**：只在大的新功能开始前，或她问的时候，以及快做完时（12 月 20 日加）：说还剩什么、下一步、要不要上线。Structure 页上它像写批注一样帮她看懂图，不催事；还剩什么和要不要上线在 Now 页；都由页面自己算，不花 token；快做完时主 agent 在聊天里也说一次。说"用这个"加理由；她说 explain 才展开。
 - **Checker**：没看过 builder 思路的另一个助手，只在合并前读一遍。
 - **测试用户**：她说"测一下"才派；小改动一个，全面测试才五个。
 - **先复述再动手**：她说"对"才开工。
@@ -47,7 +47,7 @@ Claude 桌面 app 里聊天旁边的一个面板，是 Rachel 在 vibe coding �
 ## 还没定
 - 面板的名字。
 - 圈用什么画。
-- Squadra 插件留不留。
+- ~~Squadra 插件留不留。~~ 12 月 20 日删掉了：面板已经做了她要的部分。
 
 ## Pages (19 December)
 
@@ -71,10 +71,12 @@ Only the part of the page that changed is drawn again, and never while something
 - A merge is offered only when the Checker said safe and the checks passed (or the project has none, and then it says so). Failed checks ask to fix them; running ones only say so, and the page looks again every 45 seconds until they finish.
 - The small panel beside the chat is gone. The page is the only view.
 - The Now page has two blocks (Rachel, 20 December). Needs you: every decision, result or task that waits for her. Who is doing what: the main agent and its steps, each agent beside it, then what nobody has started; it is the task list, so tasks are not listed a second time and the Coordinator has no messages there. Tasks are the project's GitHub issues. Steps the chat is on sit under their task (a step that begins "Task 3: "). Issues say "Done when:", "Touches:" (files or folders), "After: #2" and "Needs: Rachel"; from those the page sorts them into working on now, can start together, needs you, later (with the reason) and done. A project without issues shows the chat's own list.
-- The Structure page is one map of the app (Rachel, 20 December): its parts, how they connect, and how mature each one is. It is a picture, not a to-do list: nothing on it becomes a task until she presses "Move it one level up", and then the chat only advises until she says yes. `plugin/scripts/structure.py` reads GitHub's main and lists a part (login, payments, email, file storage, AI and so on) only when the project really uses it; what code cannot show says "Cannot tell". "Full structure" adds the parts this app does not use, dashed, with when one would need them. Levels: Not started, Demo, Real users; Grown is never given, because code cannot show it. The part an agent works on is green. The parts come from Karpathy's list, the drawing from Simon Brown's C4, what mature means from the Vercel, Supabase and Google launch checklists, AI quality from Hamel Husain; the level names are ours.
+- The Structure page is one map of the app (Rachel, 20 December): its parts, how they connect, and how mature each one is.. `plugin/scripts/structure.py` reads GitHub's main and lists a part (login, payments, email, file storage, AI and so on) only when the project really uses it; what code cannot show says "Cannot tell". "Full structure" adds the parts this app does not use, dashed, with when one would need them. Levels: Not started, Demo, Real users; Grown is never given, because code cannot show it. The part an agent works on is purple and breathes. The parts come from Karpathy's list, the drawing from Simon Brown's C4, what mature means from the Vercel, Supabase and Google launch checklists, AI quality from Hamel Husain; the level names are ours.
 - "I'm going to sleep": the Coordinator asks once, then starts at most two agreed tasks as cloud sessions, one branch and one pull request each, never merged. They show as Cloud agents on the Now page, and under Needs you when ready or stuck (`panel/overnight.json`, not saved to GitHub). In the morning it reads the results, has the Checker look, and says what needs her. Steps: `plugin/guides/sleep.md`.
 - Reasons are kept, not only choices (Rachel, 20 December). When she answers a card that changes direction, the chat adds one line to that project's `docs/DECISIONS.md`: date, what, why, what was rejected. Cards made by rules (merge, checks, update) are left out. The chat asks her before reversing a line. This is an instruction, not a lock. To judge it around 3 January: did a chat reverse something already decided, or ask her the same thing twice? If that did not drop, take it out. Tested on made-up projects: the old rules wrote nothing down (0 of 4), the new ones did every time, with her reason or "reason not given". Chats and the Checker already noticed a reversed line before this change, so the gain is in the writing.
 - The Review page links to that file under "What you decided" (Rachel, 20 December): it opens the project's `docs/DECISIONS.md` on GitHub. It shows what main holds, so a line from unmerged work is not counted yet. Not on the Now page: it waits for nothing.
+- The Structure page has one purpose (Rachel, 20 December): help her understand the project and see where she is in it. From top to bottom: the big stages with "You are here" and one sentence (a website: Plan, Build, Online, Ready for many people; a tool for herself: Plan, Build, Finished); then "To reach <the next stage>", one thing to do first with one button and at most three that follow by name (she found the page without it "no clear to do"; the full list stays on Now); how to read the drawing, in three lines; the map, coloured by how far each part is (green ready, white works, dashed not there yet, purple being built now); and the Consultant's notes, one roomy row per number on the map: what the part is and why it matters on the left, what it has and does not have yet on the right, one per line. "Start" names one thing, and the chat explains and waits for her yes. A click on a part lights its lines and its note. The small step line at the top is hidden here, so "where am I" has one answer.
+- What is left is on the Now page, between "Needs you" and "Who is doing what" (Rachel, 20 December): changes that are built but not merged, then tasks nobody has started, then, for a website with no public address, the suggestion to put it on Vercel (the chat asks first). What already stands under "Needs you" is counted there, not repeated. All of it is worked out from the scan.
 
 ## Tests (20 December)
 

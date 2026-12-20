@@ -15,3 +15,4 @@ One row for each piece of the consultant's advice Rachel acted on. Fill in "Did 
 | 2026-12-20 | Turn it on | Chose "Turn it on" |  |
 | 2026-12-20 | Make a task list | Do it |  |
 | 2026-12-20 | Look at the preview on your phone, then merge | Chose "Merge" (in the chat) |  |
+| 2026-12-20 | Remove it | Chose "Remove it" (in the chat) |  |
