@@ -29,7 +29,7 @@ const SWITCH_WAIT_MS = 45_000
 // How long switching took last time, so the page can say what to expect.
 const usualSwitch = () => Number(localStorage.getItem('switch-ms')) || 3000
 const seconds = ms => { const count = Math.max(1, Math.round(ms / 1000)); return `${count} second${count === 1 ? '' : 's'}` }
-const SENT = 'Sent to the Coordinator.'
+const SENT = 'Sent to the main agent.'
 const SENT_BUSY = 'Sent. It starts when the current step is done.'
 // Whether a chat with Vibe Team is there. Unknown until the server has said so.
 let hasChat = null
@@ -73,7 +73,7 @@ const opened = new Set()
 const keep = key => `data-keep="${esc(key)}"${opened.has(key) ? ' open' : ''}`
 const keyOf = (kind, item, index) => `${kind}-${item.id ?? index}`
 
-const roleName = { coordinator: 'Coordinator', consultant: 'Consultant', checker: 'Checker' }
+const roleName = { coordinator: 'Main agent', consultant: 'Consultant', checker: 'Checker' }
 const roleIcon = { coordinator: 'note', consultant: 'star', checker: 'shield' }
 
 // The top pill names the project on show. Its name opens the list of projects she can switch to.
@@ -326,7 +326,7 @@ function whoBlock(scan, state, sorted, night, hasDecision) {
   return `
     <section class="who-does"><h2>Who is doing what</h2>
       <p class="soft sum">${running ? `${count(running, 'agent')} working` : 'No agent is working'}${total ? ` · ${scan.issues.closed} of ${count(total, 'task')} done` : ''}</p>
-      <div class="agent main${isBusy ? ' on' : ''}"><div class="line"><span class="badge avatar">C</span><span class="who">Main agent</span><span class="doing">${doing.length && !isGone ? '' : quiet}</span><span class="state ${mood[1]}">${mood[0]}</span></div>${doing.length ? `<div class="does">${doing.join('')}</div>` : ''}</div>
+      <div class="agent main${isBusy ? ' on' : ''}"><div class="line"><span class="badge avatar">M</span><span class="who">Main agent</span><span class="doing">${doing.length && !isGone ? '' : quiet}</span><span class="state ${mood[1]}">${mood[0]}</span></div>${doing.length ? `<div class="does">${doing.join('')}</div>` : ''}</div>
       ${others.join('')}${cloud.join('')}
       ${list(groups.ready.length > 1 ? 'Not started · these can run at the same time' : 'Not started', groups.ready.map((task, index) => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, startButton(scan, task, index === 0 && !hasDecision && !running))))}
       ${list('Later', groups.later.map(task => taskRow(task.title, task.why, '')))}
@@ -735,7 +735,7 @@ function testsPage(run, ai) {
     return `
       <section class="tests">
         <h2>Test users</h2>
-        <p class="empty">No test run yet. Ask the Coordinator to test the site and the test users will appear here.</p>
+        <p class="empty">No test run yet. Ask the main agent to test the site and the test users will appear here.</p>
         <p class="soft">${CAST.map(esc).join(' · ')}</p>
         ${tail}
       </section>`
