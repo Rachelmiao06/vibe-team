@@ -131,6 +131,19 @@ def find_ai(project):
     return {'has': len(evidence) > 0, 'evidence': evidence}
 
 
+def decisions(project, base, on_github):
+    """The project's decision log: how many lines main holds and where to read it. None when there is none."""
+    for path in ('docs/DECISIONS.md', 'DECISIONS.md'):
+        code, text = run(['git', 'show', f'{base}:{path}'], project)
+        if code != 0:
+            continue
+        origin = run(['git', 'remote', 'get-url', 'origin'], project)[1].strip()
+        repo = re.search(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$', origin)
+        return {'count': len(re.findall(r'^- ', text, re.M)), 'path': path,
+                'url': f'https://github.com/{repo.group(1)}/blob/main/{path}' if on_github and repo else ''}
+    return None
+
+
 def main():
     project = os.path.expanduser(sys.argv[1])
     name = project.rstrip('/').split('/')[-1]
@@ -188,6 +201,8 @@ def main():
     is_site = any(os.path.exists(os.path.join(project, n)) for n in ('package.json', '.vercel'))
     result['where'] = 'laptop' if not on_github else 'live' if is_site else 'github'
     result['versions'] = int(run(['git', 'rev-list', '--count', base], project)[1] or 0)
+
+    result['decisions'] = decisions(project, base, on_github)
 
     # What is live: the newest commit on GitHub's main.
     _, live = run(['git', 'log', base, '-1', '--format=%h|%cI|%s'], project)
