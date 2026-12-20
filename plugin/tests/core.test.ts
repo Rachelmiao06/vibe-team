@@ -332,6 +332,26 @@ describe('she can ask why', () => {
   })
 })
 
+describe('a test report says what nobody tried', () => {
+  const hand = ($: any, status: string, more: Record<string, unknown> = {}) =>
+    $.tool.call({ tool: 'mcp__vibe-team__test_report', target: 'the preview', testers: [{ id: 'm', name: 'Maya', status }], failures: [], traces: [], ...more } as any)
+
+  test('a tester that could not test is kept as that, and what was not checked is kept', async ($, on) => {
+    const at = world(on)
+    await open($)
+    const answer = await hand($, 'could-not-test', { notChecked: ['Sending the contact form', ' ', 7] })
+    expect(at.shown().tests).toMatchObject({ testers: [{ status: 'could-not-test' }], notChecked: ['Sending the contact form', '7'] })
+    expect(JSON.stringify(answer)).not.toContain('notChecked')
+  })
+
+  test('the chat is asked for it once every tester has answered, not before', async ($, on) => {
+    world(on)
+    await open($)
+    expect(JSON.stringify(await hand($, 'running'))).not.toContain('notChecked')
+    expect(JSON.stringify(await hand($, 'done'))).toContain('notChecked')
+  })
+})
+
 describe('when the page offers a merge', () => {
   const texts = (at: any) => at.shown().posts.map((post: any) => post.text)
   const verdict = ($: any, result: string) => $.agent.report({ agentId: 'checker-1', subagentType: 'vibe-team:checker', provider: { plugin: 'vibe-team@inline', tier: 'user' }, status: 'completed', text: `No findings.\n\nVerdict: ${result} | project shop | PR 12 | commit ${'a'.repeat(40)}` } as any)

@@ -321,6 +321,28 @@ class Panel(unittest.TestCase):
         self.assertRegex(later, r'Checkout\s+After task 2\.')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_tests_page_says_what_nobody_tried(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        who = lambda name, status, found=0: {'id': name, 'name': name, 'persona': '', 'method': '', 'status': status, 'found': found}
+        problem = {'id': 'f', 'title': 'The buy button is hidden', 'seen': 1, 'testers': ['Maya'], 'example': '', 'where': '', 'severity': 'high', 'status': 'found', 'fix': ''}
+
+        def shows(testers, failures=(), **more):
+            run = {'target': 'the preview', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'testers': testers, 'failures': list(failures), **more}
+            return self.look(server, self.state_of(scan, tests=run), 'tests')['tests']
+
+        page = shows([who('Maya', 'done', 1), who('Sam', 'could-not-test')], [problem], notChecked=['Sending the contact form'])
+        self.assertIn('could not test', page)
+        self.assertNotIn('found 0', page)
+        self.assertIn('1 of 1 testers', page)
+        self.assertRegex(page, r'Not checked\s+Sending the contact form')
+        page = shows([who('Sam', 'could-not-test')])
+        self.assertIn('Nobody could test', page)
+        self.assertNotIn('No problems found', page)
+        self.assertRegex(shows([who('Maya', 'done')]), r'Not checked\s+Nobody wrote this down')
+        self.assertNotIn('Not checked', shows([who('Maya', 'running')]))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_big_goal_is_one_job_with_its_parts_inside(self):
         step = lambda text, status: {'text': text, 'status': status}
         part = lambda name, status, after, *steps, prs=(): {'name': name, 'note': '', 'status': status, 'after': after, 'steps': list(steps), 'prs': list(prs)}

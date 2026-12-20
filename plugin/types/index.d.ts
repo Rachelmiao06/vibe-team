@@ -120,7 +120,7 @@ export type TestTester = {
   name: string
   persona: string
   method: string
-  status: 'waiting' | 'running' | 'done'
+  status: 'waiting' | 'running' | 'done' | 'could-not-test'
   found: number
 }
 
@@ -155,6 +155,8 @@ export type Tests = {
   testers: TestTester[]
   failures: TestFailure[]
   traces: TestTrace[]
+  /** What nobody tried. Reports from before 2026-12-20 do not have it. */
+  notChecked?: string[]
   /** ISO time the report was last written. */
   ranAt: string
 }

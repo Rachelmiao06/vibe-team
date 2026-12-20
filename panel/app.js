@@ -955,17 +955,18 @@ const CAST = ['Maya, rushed recruiter on a phone', 'Sam, taps everything', 'Lin,
 
 function testerCards(list) {
   if (!list.length) return '<p class="empty">No test users have started yet.</p>'
-  const pill = { waiting: 'waiting', running: 'working', done: 'done' }
+  const pill = { waiting: 'waiting', running: 'working', done: 'done', 'could-not-test': 'needs' }
+  // Its words are too long to stand beside the name, so they stand where the number found would.
   const cards = list.map((tester, index) => {
     const status = pill[tester.status] ? tester.status : 'waiting'
     const name = String(tester.name ?? `Tester ${index + 1}`)
     return `
       <div class="card tester${fresh(keyOf('tester', tester, index))}">
         <div class="thead"><span class="face f-${(index % 5) + 1}${status === 'running' ? ' is-on' : ''}">${esc(name.trim().charAt(0).toUpperCase())}</span><b>${esc(name)}</b>
-          <span class="state ${pill[status]}">${status}</span></div>
+          ${status === 'could-not-test' ? '' : `<span class="state ${pill[status]}">${status}</span>`}</div>
         ${tester.persona ? `<div class="persona" title="${esc(tester.persona)}">${esc(tester.persona)}</div>` : ''}
         ${tester.method ? `<div class="soft">${esc(tester.method)}</div>` : ''}
-        <div class="meta">found ${Number(tester.found) || 0}</div>
+        <div class="meta">${status === 'could-not-test' ? `<span class="state ${pill[status]}">could not test</span>` : `found ${Number(tester.found) || 0}`}</div>
       </div>`
   })
   return `<div class="testers">${cards.join('')}</div>`
@@ -1030,6 +1031,9 @@ function testsPage(run, ai) {
       </section>`
   }
   const testers = run.testers ?? []
+  const able = testers.filter(one => one.status !== 'could-not-test')
+  const isOver = testers.length > 0 && testers.every(one => ['done', 'could-not-test'].includes(one.status))
+  const missed = run.notChecked?.length ? run.notChecked : ['Nobody wrote this down.']
   const failures = run.failures ?? []
   const when = [run.target, run.ranAt ? day(String(run.ranAt).slice(0, 10)) : ''].filter(Boolean).join(' · ')
   return `
@@ -1037,8 +1041,9 @@ function testsPage(run, ai) {
       <h2${when ? ' class="titled"' : ''}>Test users</h2>
       ${when ? `<div class="meta lede">Tested ${esc(when)}</div>` : ''}
       ${testerCards(testers)}
+      ${isOver ? `<div class="proof"><dl><div><dt>Not checked</dt><dd>${missed.map(line => `<span>${esc(line)}</span>`).join('')}</dd></div></dl></div>` : ''}
       <h2 class="sub">Failure modes<span class="count">${failures.length || ''}</span></h2>
-      ${failureRows(failures, testers.length)}
+      ${testers.length && !able.length && !failures.length ? '<p class="empty">Nobody could test, so this says nothing about the site.</p>' : failureRows(failures, able.length)}
       ${tail}
     </section>`
 }
