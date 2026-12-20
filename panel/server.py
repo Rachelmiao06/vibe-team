@@ -28,7 +28,7 @@ PROJECT = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')
 
 def action(body):
     """The one inbox line for a button press, or None if the body is not exactly a known action."""
-    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project'}:
+    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown'}:
         return None
     kind, post_id, choice = body.get('kind'), body.get('postId'), body.get('choice')
     if kind == 'watch':
@@ -38,6 +38,10 @@ def action(body):
             return None
         return {'at': int(time.time() * 1000), 'kind': kind, 'postId': None, 'choice': None, 'project': project}
     if 'project' in body:
+        return None
+    # The project her page showed at the press. Absent from a page opened before it was sent along.
+    shown = body.get('shown')
+    if 'shown' in body and (not isinstance(shown, str) or not PROJECT.fullmatch(shown) or '..' in shown):
         return None
     if kind in NEEDS_POST:
         if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id):
@@ -52,7 +56,7 @@ def action(body):
             return None
     elif 'choice' in body:
         return None
-    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice}
+    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {})}
 
 
 SCRIPTS = os.path.join(HERE, '..', 'plugin', 'scripts')

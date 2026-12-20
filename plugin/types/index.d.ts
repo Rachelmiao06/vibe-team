@@ -263,6 +263,8 @@ export type Click = {
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */
   project?: string
+  /** The project her page showed at the press. Absent from a page opened by an older version. */
+  shown?: string
 }
 
 declare module 'claude-code' {

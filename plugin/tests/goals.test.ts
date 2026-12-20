@@ -195,6 +195,22 @@ describe('several chats at once', () => {
     await at.clock.settle()
     expect(at.seen.prompts.at(-1)).toContain('Layer 1: clean up')
   })
+  for (const isWhileReading of [false, true])
+    test(`a press on one project never starts work in another that came on show ${isWhileReading ? 'while it was read' : 'just before'}`, async ($, on) => {
+      const at = world(on, { ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })
+      await open($)
+      const before = at.seen.prompts.length
+      chat2Shows(at, 'cafe')
+      if (isWhileReading) at.seen.whileReading = () => { at.seen.whileReading = () => {}; chat2Shows(at, 'shop') }
+      const shown = isWhileReading ? 'cafe' : 'shop'
+      at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'part', postId: 'goal-g1:1', choice: null, shown }) + '\n'
+      await at.clock.advance(1000)
+      await at.clock.settle()
+      const said = at.seen.prompts.slice(before)
+      expect(said.length).toBe(1)
+      expect(said[0]).toContain(`on the page of ${shown}`)
+      expect(said[0]).not.toContain('Layer 1')
+    })
   test('a press on a project that cannot be read is said, not dropped', async ($, on) => {
     const at = world(on, bundle)
     await open($)

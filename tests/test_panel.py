@@ -340,8 +340,11 @@ class Panel(unittest.TestCase):
         server = self.serve()
         self.assertEqual(self.ask(server, 'POST', '/act', {'kind': 'tidy'}, Origin='https://evil.example')[0], 403)
         self.assertEqual(self.ask(server, 'GET', '/', Host='evil.example')[0], 403)
-        for body in ({'kind': 'delete'}, {'kind': 'watch', 'project': '../x'}, {'kind': 'choice', 'postId': 'a', 'choice': 9}):
+        for body in ({'kind': 'delete'}, {'kind': 'watch', 'project': '../x'}, {'kind': 'choice', 'postId': 'a', 'choice': 9}, {'kind': 'tidy', 'shown': '../x'}, {'kind': 'tidy', 'shown': None}):
             self.assertEqual(self.ask(server, 'POST', '/act', body)[0], 400, body)
+        # The chat hears which project her page showed.
+        self.assertEqual(server.action({'kind': 'part', 'postId': 'goal-g1:1', 'shown': 'shop'})['shown'], 'shop')
+        self.assertNotIn('shown', server.action({'kind': 'tidy'}))
 
     def look(self, server, state, *names):
         """The words on each page of the panel, as a browser draws them from this state."""

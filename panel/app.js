@@ -1406,6 +1406,8 @@ async function send(button) {
   const body = { kind: act }
   if (post) body.postId = post
   if (act === 'choice') body.choice = Number(choice)
+  // Another chat can be switching project just now: the press is about what she sees.
+  if (lastState) body.shown = lastState.scan.project
   try {
     const answer = await fetch('act', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(9000) })
     return answer.ok && (await answer.json()).ok === true

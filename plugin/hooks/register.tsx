@@ -430,9 +430,21 @@ async function handleClick($: EngineInterface, line: string) {
   const needsWords = click.kind === 'sync' || click.kind === 'tidy' || click.kind === 'do'
   // The page is open and what it shows was read a while ago.
   if (click.kind === 'read') return scanSoon($)
-  // Another chat can just have switched project: the press is about the new one, so that is read first.
+  // "Goal 1, part 1" is in every project: a press counts only for the one her page showed. Another chat can have switched since.
+  const isElsewhere = async () => {
+    const now = nameOf(await watchedProject($))
+    if (click.shown === undefined || click.shown === now) return false
+    await submitClick($, 'a button', `She pressed it on the page of ${click.shown}, while the page was changing to ${now}. Nothing was done with it. Tell her so in one line; if she still wants it, she goes back to ${click.shown} on the page and presses again.`)
+    return true
+  }
+  if (await isElsewhere()) return
+  // Another chat can just have switched project: then the new one is read first.
   const held = (await read($, panel)).scan
-  if (!held || (needsWords && !held.say)) await scanNow($)
+  if (!held || (needsWords && !held.say)) {
+    await scanNow($)
+    // Reading takes a while.
+    if (await isElsewhere()) return
+  }
   const state = await read($, panel)
   const scan = state.scan
   if (!scan) return submitClick($, 'a button', `The project on show (${nameOf(await watchedProject($))}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`)
