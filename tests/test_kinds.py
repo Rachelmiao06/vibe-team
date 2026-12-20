@@ -70,6 +70,22 @@ class Kinds(unittest.TestCase):
         # An app or a tool in one of its folders does not change what it is.
         self.assertEqual(self.kind({**SHOP, 'apple/A.xcodeproj/project.pbxproj': 'SDKROOT = iphoneos;', 'tools/go.py': 'import pygame\n'})[0], 'website')
 
+    def test_a_website_in_a_folder_or_made_with_python(self):
+        self.assertEqual(self.kind({'package.json': '{"private": true}', **{f'apps/web/{path}': text for path, text in SHOP.items()}})[0], 'website')
+        self.assertEqual(self.kind({'app.py': 'from flask import Flask\nif __name__ == "__main__":\n    pass\n', 'templates/index.html': '<p>Hi</p>'})[0], 'website')
+
+    def test_writing_gets_no_to_dos_and_no_code_gets_no_map(self):
+        saved = self.read({'notes.md': 'x'})
+        self.assertIsNone(kinds.parts_of(saved, kinds.kind_of(saved)))
+        for files, is_writing in (({**{f'notes/{n}.md': 'x' for n in range(9)}, 'a.py': 'x = 1\n'}, True), ({'a.py': 'x = 1\n'}, False)):
+            saved = self.read(files)
+            self.assertEqual(kinds.parts_of(saved, kinds.kind_of(saved))['isWriting'], is_writing)
+
+    def test_a_store_link_says_that_people_can_get_it(self):
+        phone = {'package.json': '{"dependencies": {"expo": "54"}}', 'App.tsx': ''}
+        self.assertIsNone(self.facts(phone)[0]['hosting']['facts'][0]['is'])
+        self.assertTrue(self.facts({**phone, 'README.md': 'Get it: https://apps.apple.com/app/id1'})[0]['hosting']['facts'][0]['is'])
+
     def test_what_cannot_be_told_is_said_to_be_unknown(self):
         for files in ({'notes.md': 'x'}, {'helpers.py': 'def a():\n    pass\n'},
                       {**{f'notes/{n}.md': 'x' for n in range(30)}, 'count.py': 'if __name__ == "__main__":\n    pass\n', 'old/copy/deep/.claude-plugin/plugin.json': '{}'}):

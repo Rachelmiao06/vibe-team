@@ -1130,7 +1130,8 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
     if (why !== '') return why
   }
 
-  const isCode = /\.(tsx?|jsx?|css|html)$/.test(rest)
+  const isWebsite = (state.scan?.kind?.kind ?? 'website') === 'website'
+  const isCode = /\.(tsx?|jsx?|css|html)$/.test(rest) || (!isWebsite && /\.(py|swift|kt|java|dart|gd|cs|lua|go|rs|c|cpp|m)$/.test(rest))
   if (isCode && state.scan?.project === project && state.scan.steps.length > 0) {
     const inProject = async (...names: string[]) => {
       for (const name of names) if ((await exists($, `${root}/${name}`)) || (tree !== '' && (await exists($, `${root}/${tree}${name}`)))) return true
@@ -1141,7 +1142,7 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
       const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`)
       if (why !== '') return why
     }
-    if (isNew && /(^|\/)app\/.+\/page\.(tsx|jsx)$/.test(rest) && !(await inProject('.vercel'))) {
+    if (isWebsite && isNew && /(^|\/)app\/.+\/page\.(tsx|jsx)$/.test(rest) && !(await inProject('.vercel'))) {
       const why = refuse(`vercel:${project}`, 'Vercel is not connected yet, so nobody could see this page. Connect it before adding pages. If Rachel says to skip it, the same edit goes through.')
       if (why !== '') return why
     }

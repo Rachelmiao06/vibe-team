@@ -495,16 +495,18 @@ def main():
     other_code = ('.py', '.js', '.mjs', '.swift', '.html', '.sh', '.ts', '.tsx', '.go', '.rs')
     is_other = not is_site and (kind['kind'] not in ('website', 'unknown') or any(f.endswith(other_code) for f in lines(['git', 'ls-files'], project)))
     found = result.get('structure')
-    stages = stages_of(found, is_site, (is_other and not (found or {}).get('isForOthers')) or has(*PLANS), len(issues), closed)
+    # A small script needs no plan. Everything else does: a website, what is made for others, and anything with a package list.
+    is_small = is_other and not (found or {}).get('isForOthers') and not (has('package.json', '.vercel') and not is_website)
+    stages = stages_of(found, is_site, is_small or has(*PLANS), len(issues), closed)
     # When nobody knows whether the site is online: no path, rather than a wrong one.
     is_unclear = 'structure' not in result or (is_site and found and is_online(found) is None)
     result['stages'] = [] if is_unclear else stages
     # The same path under its old name: chats opened before 20 December still read it.
-    result['steps'] = [] if is_other else stages
+    result['steps'] = [] if is_small else stages
     due = next((stage['name'] for stage in result['stages'] if not stage['isDone']), None)
     # A command-line tool has a package.json too, and needs no Vercel and no look.
     is_tool = is_other or (has('package.json') and not found and not has('.vercel') and not uses_web(project))
-    items = [] if is_tool and not (found or {}).get('isForOthers') else gate_items(due, has, result, colours)
+    items = [] if is_tool and due != 'Plan' and not (found or {}).get('isForOthers') else gate_items(due, has, result, colours)
     result['gate'] = {'stage': due, 'items': [{'text': text, 'isDone': done} for text, done in items]} if items else None
 
     # The newest picture of the live site, when shot.py has taken one.

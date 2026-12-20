@@ -24,6 +24,7 @@ GAME_NPM = {'phaser': 'Phaser', 'kaboom': 'Kaboom', 'kaplay': 'Kaplay', 'excalib
 PHONE_NPM = {'expo': 'Expo', 'react-native': 'React Native', '@capacitor/core': 'Capacitor'}
 # Git on a Mac does not know \s or \b, so the space and the end of the word are spelled out.
 GAME_PY = r'^[ 	]*(import|from)[ 	]+(pygame|arcade|pyxel|ursina|panda3d|pyglet)([ .,;]|$)'
+STORE = re.compile(r'https://(apps\.apple\.com|play\.google\.com/store|chromewebstore\.google\.com|addons\.mozilla\.org)/\S')
 ARTS = re.compile(r'\.(png|jpe?g|webp|gif|svg|wav|mp3|ogg|m4a|ttf|otf|glb|gltf|fbx|aseprite|tmx)$', re.I)
 
 KINDS = {'website': 'a website', 'game': 'a game', 'phone': 'a phone app', 'extension': 'a browser extension', 'plugin': 'a Claude Code plugin',
@@ -93,10 +94,14 @@ class Saved:
         return next((f for f in self.own if f.count('/') <= 2 and re.search(pattern, f)), None)
 
 
+def needs(manifest):
+    return {name for group in ('dependencies', 'devDependencies') for name in (manifest.get(group) if isinstance(manifest.get(group), dict) else {})}
+
+
 def kind_of(saved):
     """The kind, what it is made with, and the sign that says so."""
     package = saved.json('package.json')
-    deps = {name for group in ('dependencies', 'devDependencies') for name in (package.get(group) if isinstance(package.get(group), dict) else {})}
+    deps = needs(package)
     said = lambda kind, sign, made='': {'kind': kind, 'name': KINDS[kind], 'madeWith': made, 'sign': sign}
 
     for name, made in GAME_NPM.items():
@@ -129,12 +134,17 @@ def kind_of(saved):
     if sign := saved.front(r'^(plugin/)?(\.claude-plugin/plugin|hooks/hooks)\.json$'):
         return said('plugin', sign)
 
+    if saved.has(r'(^|/)index\.html$') and saved.grep(r'from (flask|fastapi|django)|import (flask|fastapi|django)', '*.py'):
+        return said('website', 'a web server with a page')
     project = saved.show('pyproject.toml')
     starts = [f for f in saved.code if re.search(r'(^|/)(__main__|main|cli)\.(py|js|mjs|ts|go|rs|swift)$', f)]
     if package.get('bin') or re.search(r'^\[project\.(gui-)?scripts\]', project, re.M):
         return said('tool', 'a command of its own')
     if (package.get('main') or package.get('exports')) and not package.get('private'):
         return said('library', 'package.json')
+    # A site in a folder of its own, such as apps/web.
+    if any(needs(saved.json(f)) & set(WEB) for f in saved.own if f.count('/') in (1, 2) and f.endswith('/package.json')):
+        return said('website', 'a web page in a folder')
     if re.search(r'^\[(project|tool\.poetry)\]', project, re.M) and not starts:
         return said('library', 'pyproject.toml')
     if saved.has(r'(^|/)src/lib\.rs$') and not saved.has(r'(^|/)src/main\.rs$'):
@@ -145,7 +155,7 @@ def kind_of(saved):
     # A folder of mostly writing that holds a few scripts is not a tool.
     writing = [f for f in saved.own if re.search(r'\.(md|txt|pdf|docx?|csv|jsonl?|html)$', f, re.I)]
     if not saved.code or len(writing) > 4 * len(saved.code):
-        return said('unknown', '')
+        return {**said('unknown', ''), 'isWriting': True}
     if starts:
         return said('tool', starts[0])
     if sign := (saved.grep(r'NSApplication|@main|if __name__ == .__main__.|^func main\(|^int main\(', *saved.code[:200]) or [None])[0]:
@@ -154,7 +164,9 @@ def kind_of(saved):
 
 
 def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
-    """The parts of a project that is not a website, in the same shape structure.py gives for one that is."""
+    """The parts of a project that is not a website, in the same shape structure.py gives for one that is. None when it holds no code."""
+    if found['kind'] == 'unknown' and not saved.code:
+        return None
     kind, words = found['kind'], WORDS[found['kind']]
     parts = []
     count = lambda number, word: f'{number} {word}{"" if number == 1 else "s"}'
@@ -178,7 +190,8 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
     if ai:
         add('ai', 'AI', 'The AI model it asks. Whether it answers well is seen in AI quality.')
 
-    released = run(['git', 'tag', '--list'], saved.project)[1] != ''
+    # A link to its page in a store, in the README, says that people can get it.
+    released = run(['git', 'tag', '--list'], saved.project)[1] != '' or bool(readme and STORE.search(saved.show(readme)))
     if kind == 'game' and not released:
         # A game in the browser is shared by its address.
         code, number = (0, '1') if is_live else run(RELEASED, saved.project)
@@ -188,7 +201,7 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
         released = code == 0 and number not in ('', '0')
     is_for_others = kind in FOR_OTHERS or released
     add('hosting', *(words['out'] if is_for_others else ('Your Mac', 'Where it runs.')),
-        [fact('A version others can get', True if released else None if kind == 'phone' else False, 'Only the store account can show this.' if kind == 'phone' and not released else '')], 0)
+        [fact('A version others can get', True if released else None if kind == 'phone' else False, 'A link to the store in the README would show it.' if kind == 'phone' and not released else '')], 0)
 
     tests = [f for f in saved.files if TEST.search(f)]
     on_change = [saved.show(f) for f in saved.files if re.match(r'\.github/workflows/.+\.ya?ml$', f)]
@@ -207,7 +220,7 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
     have = {one['id'] for one in parts}
     links = [[a, b, verb] for a, b, verb in [('checks', 'hosting', 'lets it in'), ('screens', 'server', 'asks'), ('server', 'arts', 'shows'), ('server', 'data', 'saves'),
                                              ('server', 'ai', 'asks'), ('ai', 'quality', 'answers')] if a in have and b in have]
-    return {'parts': parts, 'links': links, 'isForOthers': is_for_others}
+    return {'parts': parts, 'links': links, 'isForOthers': is_for_others, 'isWriting': found.get('isWriting', False)}
 
 
 if __name__ == '__main__':
@@ -217,7 +230,7 @@ if __name__ == '__main__':
     kind = kind_of(held)
     print(kind['kind'], '|', kind['madeWith'], '|', kind['sign'])
     if kind['kind'] != 'website':
-        for part in parts_of(held, kind)['parts']:
+        for part in (parts_of(held, kind) or {'parts': []})['parts']:
             print('  ', part['name'], '|', part['about'])
             for one in part['facts'] or []:
                 print('       ', {True: 'yes', False: 'no ', None: '?  '}[one['is']], one['text'])

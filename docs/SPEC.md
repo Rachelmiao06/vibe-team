@@ -89,8 +89,8 @@ Only the part of the page that changed is drawn again, and never while something
 - Any kind of project, not only websites (Rachel, 20 December). Her rule: what the pages and buttons do is the same for every project; only Structure and the Consultant differ, by what the project is for.
   - `plugin/scripts/kinds.py` names the kind from a sign that belongs to it, without a model: a game (Pygame, Phaser, Godot, Unity and others), a phone app (Expo, Flutter, Android, Xcode for iPhone), a browser extension, a Claude Code plugin, a tool, a library, a website. Without a sign the page says "Cannot tell what kind of project this is" and draws a general map. An `index.html` deep in a folder no longer makes a project a website.
   - The map keeps one shape with the words of the kind: a game has Controls, Game rules, Art and sound, Saved progress, Sharing. Safety, Watching and "Full structure" are a website's only.
-  - Stages: a game, a phone app and a library are made for others, so theirs are Plan, Build, Shared, Ready for many people. A tool, an extension or a plugin ends at Finished, until a version of it is released. Whether an app is in a store cannot be seen from here, and the page says so.
-  - The same list of to-dos on Now, for a project that is not a website: write down how to start it, tests, a version others can get. Vercel is suggested for websites only. Websites read and look exactly as before: compared on 12 of hers.
+  - Stages: a game, a phone app and a library are made for others, so theirs are Plan, Build, Shared, Ready for many people. A tool, an extension or a plugin ends at Finished, until a version of it is released. Whether an app is in a store is read from a store link in its README; without one the page says it cannot tell. The "no plan yet, so no code" stop holds for these too, not only for websites.
+  - The same list of to-dos on Now, for a project that is not a website: write down how to start it, tests, a version others can get. A folder of writing gets no such list. Vercel is suggested for websites only. Websites read and look exactly as before: compared on 12 of hers.
 
 ## Tests (20 December)
 

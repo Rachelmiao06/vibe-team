@@ -406,7 +406,9 @@ class Panel(unittest.TestCase):
         for argv in (('init', '-q', '-b', 'main'), ('add', '.'), ('commit', '-qm', 'First version')):
             subprocess.run(['git', *argv], cwd=folder, env=self.env, check=True, capture_output=True)
         scan = self.script('scan.py', '~/dev/star-game')
-        self.assertEqual((scan['kind']['kind'], scan['steps']), ('game', []))
+        self.assertEqual(scan['kind']['kind'], 'game')
+        # Not empty: the chat stops code before a plan for a game too.
+        self.assertEqual([step['name'] for step in scan['steps'] if step['isDone']], ['Plan'])
         with open(server.STATE, 'w') as out:
             json.dump({'updatedAt': 1, 'scan': scan, 'posts': [], 'tests': None, 'projects': ['star-game'], 'isWorking': False, 'queued': [], 'checks': [], 'stepNote': '',
                        'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}}, out)

@@ -71,6 +71,7 @@ export type Scan = {
     parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string }[] | null; why?: string }[]
     links: [string, string, string][]
     isForOthers?: boolean
+    isWriting?: boolean
   } | null
   scannedAt: string
   /** Set only when GitHub could not be reached: when its part was last read, 0 when never. */
