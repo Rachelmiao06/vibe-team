@@ -65,6 +65,10 @@ CHAT_STALE_S = 25
 HAND_OVER_S = 5
 SHOW_LOCK = threading.Lock()
 newest_ask = 0
+# With no chat awake nobody reads the project again, so the server does, while she looks at the page.
+REFRESH_S = 60
+REFRESH_LOCK = threading.Lock()
+last_refresh = 0.0
 
 
 def memory():
@@ -171,6 +175,48 @@ def show(name):
         return ''
 
 
+def still_true(post, was, scan):
+    """A card made by the rules holds only while its pull request is as it was. What a chat wrote stays."""
+    if not str(post.get('id')).startswith('rule-'):
+        return True
+    found = re.match(r'rule-pr-(\d+)(?!\d)', str(post.get('id')))
+    same = lambda held: next(((pr.get('head'), pr.get('checks'), pr.get('hasConflict')) for pr in held.get('prs') or [] if found and pr.get('number') == int(found[1])), None)
+    return same(scan) is not None and same(was) == same(scan)
+
+
+def refresh():
+    """Reads the project on show again when no chat does, so the page never asks for something that was settled hours ago."""
+    global last_refresh
+    if has_chat() or time.time() - last_refresh < REFRESH_S or not REFRESH_LOCK.acquire(blocking=False):
+        return
+    try:
+        last_refresh = time.time()
+        with open(STATE, encoding='utf-8') as file:
+            before = json.load(file)
+        if time.time() - before['updatedAt'] / 1000 < REFRESH_S:
+            return
+        found = ask('projects.py', before['scan']['project'])
+        scan = ask('scan.py', found['path']) if found.get('ok') else {}
+        if not scan.get('ok'):
+            return
+        with SHOW_LOCK:
+            with open(STATE, encoding='utf-8') as file:
+                state = json.load(file)
+            # A chat woke up, or she picked another project meanwhile: theirs is newer.
+            if has_chat() or state['updatedAt'] != before['updatedAt']:
+                return
+            posts = [post for post in state.get('posts') or [] if still_true(post, state['scan'], scan)]
+            state.update(updatedAt=int(time.time() * 1000), scan=scan, posts=posts, isWorking=False, helpers=[])
+            draft = STATE + '.page.tmp'
+            with open(draft, 'w', encoding='utf-8') as out:
+                json.dump(state, out, ensure_ascii=False)
+            os.replace(draft, STATE)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        pass
+    finally:
+        REFRESH_LOCK.release()
+
+
 def clean(text):
     return ' '.join(str(text).replace('|', '/').split())[:200]
 
@@ -207,8 +253,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if not self.is_own():
             return
-        if self.path == '/alive':
-            return self.reply({'hasChat': has_chat()})
+        if self.path in ('/alive', '/alive?looking'):
+            isThere = has_chat()
+            if not isThere and self.path.endswith('looking'):
+                threading.Thread(target=refresh, daemon=True).start()
+            return self.reply({'hasChat': isThere})
         super().do_GET()
 
     def do_POST(self):

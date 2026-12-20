@@ -245,6 +245,48 @@ class Panel(unittest.TestCase):
         self.assertEqual(state['posts'][0]['doIt'], f"In {scan['path']}. Follow this advice: Name the {{colours}} once. Tell me your plan first and wait for my OK.")
         self.assertIn(f"In {scan['path']}: main on my laptop is {scan['laptopMain']['behind']} steps behind", scan['say']['syncMain'])
 
+    def test_with_no_chat_the_page_does_not_keep_asking_for_what_is_settled(self):
+        old = self.script('scan.py', '~/dev/shop')
+        kept, gone = old['prs'][0], {**old['prs'][0], 'number': 99, 'title': 'Merged long ago'}
+        server = self.serve()
+        calls = []
+        server.ask = lambda script, *args: calls.append(script) or (old if script == 'scan.py' else {'ok': True, 'path': old['path']})
+        posts = [{'id': name, 'kind': 'decision', 'text': name} for name in (f"rule-pr-{kept['number']}-review", f"rule-pr-{kept['number']}", 'rule-pr-99-review', 'rule-pr-99', 'rule-live', 'ask-1')]
+        held = {**self.state_of({**old, 'prs': [kept, gone]}), 'posts': posts, 'isWorking': True, 'helpers': [{'id': 'h', 'isDone': False}], 'goals': [{'id': 'g1'}]}
+
+        def after(**chat):
+            with open(server.STATE, 'w') as out:
+                json.dump(held, out)
+            self.remember(server, **chat)
+            server.last_refresh = 0
+            server.refresh()
+            with open(server.STATE) as file:
+                return json.load(file)
+
+        # A chat is there: it keeps the page itself.
+        self.assertEqual(after(owner={'id': 'c', 'at': time.time() * 1000}), held)
+        self.assertEqual(calls, [])
+        state = after()
+        self.assertNotIn(99, [pr['number'] for pr in state['scan']['prs']])
+        # A card about a change that is as it was stays, and so does everything a chat wrote.
+        self.assertEqual([post['id'] for post in state['posts']], [f"rule-pr-{kept['number']}-review", f"rule-pr-{kept['number']}", 'ask-1'])
+        self.assertEqual((state['isWorking'], state['helpers'], state['goals']), (False, [], [{'id': 'g1'}]))
+        # Just read, or a project that cannot be read: nothing is done or lost.
+        calls.clear()
+        server.refresh()
+        self.assertEqual(calls, [])
+        server.ask = lambda script, *args: {'ok': False}
+        self.assertEqual(after(), held)
+
+    def test_the_open_page_has_the_server_read_again(self):
+        server = self.serve()
+        asked = threading.Event()
+        server.refresh = asked.set
+        self.ask(server, 'GET', '/alive')
+        self.assertFalse(asked.wait(0.3))
+        self.ask(server, 'GET', '/alive?looking')
+        self.assertTrue(asked.wait(5))
+
     def test_only_the_page_itself_may_press(self):
         server = self.serve()
         self.assertEqual(self.ask(server, 'POST', '/act', {'kind': 'tidy'}, Origin='https://evil.example')[0], 403)

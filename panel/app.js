@@ -1473,7 +1473,7 @@ document.addEventListener('click', async event => {
 // Says whether anyone is there to take a press, before she makes one.
 async function checkChat() {
   try {
-    const found = (await (await fetch('alive')).json()).hasChat
+    const found = (await (await fetch(document.visibilityState === 'visible' ? 'alive?looking' : 'alive')).json()).hasChat
     if (found === hasChat) return
     hasChat = found
     if (lastState && !isHeld()) draw(lastState)
