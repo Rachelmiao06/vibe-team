@@ -89,41 +89,42 @@ async function restoreMemory($: EngineInterface) {
 
 // The project this chat's work is for. She can put another one on show while it works: the work stays with its own.
 let workOn = ''
-// The project she pressed a button for: the turn it starts is about that one.
-let pressedFor = ''
-// The project on show that this chat was told about, while its own unfinished steps are for another.
+// The project its task list was written for.
+let planFor = ''
+// The project on show that this chat was told about, while it works on another.
 let toldShown = ''
-const hasOpenWork = (state: PanelState) => (state.plan ?? []).some(step => step.status !== 'completed') || state.helpers.some(helper => !helper.isDone)
+const hasOpenSteps = (state: PanelState) => (state.plan ?? []).some(step => step.status !== 'completed')
 
-// Said once after she put another project on show: only the chat knows which one her message is about.
-function otherWork(state: PanelState) {
+// Only the chat knows which project a message is about, so it is told when the page shows another one than it works on: once, and with every press there.
+function otherWork(state: PanelState, isPress = false) {
   const shown = state.scan?.project ?? ''
-  if (workOn === '' || shown === '' || workOn === shown || !hasOpenWork(state)) {
+  if (workOn === '' || shown === '' || workOn === shown || !hasOpenSteps(state)) {
     toldShown = ''
     return ''
   }
-  if (toldShown === shown) return ''
+  if (toldShown === shown && !isPress) return ''
   toldShown = shown
-  return `Vibe Team: the page shows ${shown}, and your unfinished steps are for ${workOn}. If this message is about ${shown}, call ${WATCH_TOOL} with "${shown}" before your next task list, or its steps are not shown there.`
+  return `Vibe Team: the page shows ${shown}, and you are working on ${workOn}. If this is work for ${shown}, call ${WATCH_TOOL} with "${shown}" before your next task list, or its steps are not shown there.`
 }
 
 // Tells the other chats, through the store, what this one is doing.
 async function sayHere($: EngineInterface) {
   const state = await read($, panel)
   if (state.isAwake !== true) return
-  const work = { project: workOn || (state.scan?.project ?? nameOf(await watchedProject($))), isWorking: state.isWorking === true, onGoal, plan: state.plan ?? [], helpers: state.helpers, queued: state.queued ?? [] }
+  const project = workOn || (state.scan?.project ?? nameOf(await watchedProject($)))
+  const work = { project, planFor: planFor || project, isWorking: state.isWorking === true, onGoal, plan: state.plan ?? [], helpers: state.helpers, queued: state.queued ?? [] }
   await keepChat($, await $.session.id(), work).catch(() => null)
 }
 
-// A chat that closed is taken off the page, and one that came back put on it, by one of those still open: the first by name, so only one does it.
+// A chat that closed is taken off the page, and one that came back put on it, by one that was open all along: the first by name, so only one does it.
 let wereOpen: string[] | null = null
 async function watchChats($: EngineInterface) {
   await sayHere($)
   const open = Object.keys(await openChats($)).sort()
   // Also one that came back: after the laptop slept, a working chat can be missing for a moment.
-  const isSame = wereOpen === null || String(wereOpen) === String(open)
+  const before = wereOpen ?? open
   wereOpen = open
-  if (isSame || open[0] !== (await $.session.id())) return
+  if (String(before) === String(open) || before.find(id => open.includes(id)) !== (await $.session.id())) return
   await catchUp($)
   await publish($)
 }
@@ -142,7 +143,11 @@ async function publish($: EngineInterface, isFromScan = false) {
   const me = await $.session.id()
   await sayHere($)
   const { [me]: mine, ...others } = await openChats($)
-  const chats = [mine, ...Object.values(others)].filter(chat => chat !== undefined && chat.project === scan.project).map(chat => ({ isWorking: chat.isWorking, plan: chat.plan, helpers: chat.helpers, queued: chat.queued }))
+  const chats = [mine, ...Object.values(others)].filter(chat => chat !== undefined).map(chat => {
+    // Each thing stands with the project it is for: a chat can have moved on while its helper or its list is still about another.
+    const isHere = chat.project === scan.project
+    return { isWorking: isHere && chat.isWorking, plan: chat.planFor === scan.project ? chat.plan : [], helpers: chat.helpers.filter(helper => (helper.project ?? chat.project) === scan.project), queued: isHere ? chat.queued : [] }
+  })
   const card = (post: Post) => ({
     id: post.id,
     role: post.role,
@@ -203,14 +208,15 @@ async function queueAsk($: EngineInterface, text: string) {
 
 // A click on the web page becomes a prompt for the Coordinator. Framed as the plugin's message, never as her typed words.
 async function submitClick($: EngineInterface, label: string, sentence: string) {
-  pressedFor = (await read($, panel)).scan?.project ?? ''
+  const note = otherWork(await read($, panel), true)
   await queueAsk($, `You pressed "${label}"`)
   await $.prompt
-    .submit({ text: `Panel click: Rachel pressed "${label}" on the Vibe Team page.\n${sentence}` })
+    .submit({ text: `Panel click: Rachel pressed "${label}" on the Vibe Team page.\n${sentence}${note && `\n${note}`}` })
     .catch(() => null)
 }
 
 async function markAnswered($: EngineInterface, post: Post, label: string) {
+  await catchUp($)
   await update($, panel, (was): PanelState => ({
     ...was,
     posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: label } : one)),
@@ -286,7 +292,7 @@ const goalNow = (state: PanelState) => currentGoal(state.goals ?? [], state.scan
 const withPlan = (was: PanelState, plan: PlanStep[]): PanelState => {
   const project = was.scan?.project ?? ''
   // Work for another project than the one on show is no part of a goal here.
-  if (workOn !== '' && workOn !== project) return { ...was, plan }
+  if (planFor !== '' && planFor !== project) return { ...was, plan }
   const goal = project === '' ? undefined : goalNow(was)
   const tied = tieSteps(plan, was.plan ?? [], goal ? keyOf(project, goal) : '')
   if (goal && tied.some(step => step.status === 'in_progress' && step.goal === keyOf(project, goal))) onGoal = keyOf(project, goal)
@@ -359,6 +365,8 @@ async function explainOnPage($: EngineInterface, scan: Scan, post: Post) {
   }
   // She switched project while it was being written: the answer belongs to a post that is no longer shown.
   if ((await read($, panel)).scan?.path !== scan.path) return
+  // The model took a while: what another chat saved meanwhile stays.
+  await catchUp($)
   await setExplain($, post, false, answer === '' ? undefined : answer)
   await publish($)
   if (answer === '') await submitClick($, 'Explain', say.explain(post))
@@ -444,6 +452,7 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'skip') {
     if (state.dismissed.includes(post.id)) return
     if (post.role === 'consultant') await logAdvice($, post.text, 'Not now')
+    await catchUp($)
     await update($, panel, (was): PanelState => ({ ...was, dismissed: [...was.dismissed, post.id].slice(-60) }))
     await publish($)
     return
@@ -635,6 +644,7 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
   if (isSwitching) return no('another switch is still under way; try again in a moment.')
   // What is put away is the newest, not what this chat remembers.
   await catchUp($, true)
+  if (isSwitching) return no('another switch is still under way; try again in a moment.')
   isSwitching = true
   try {
     try {
@@ -1170,8 +1180,11 @@ export const register: Register = on => {
   on('tool.run', { tool: WATCH_TOOL }, async ($, e) => {
     const input = e as unknown as { project?: unknown }
     const answer = await switchProject($, input.project)
-    // The chat itself moved, so its work moves along.
-    if (answer.isDone) workOn = nameOf(await watchedProject($))
+    // The chat says which project it is on. Its old list stays with the old one until it writes a new one.
+    if (answer.isDone) {
+      workOn = nameOf(await watchedProject($))
+      await publish($)
+    }
 
     return { result: [answer.text, answer.isDone ? await decided($) : ''].filter(line => line !== '').join('\n') }
   })
@@ -1182,6 +1195,7 @@ export const register: Register = on => {
     if (e.agentId === undefined && result.deny === undefined && result.isError !== true && (await isAwake($))) {
       await catchUp($)
       const input = e as unknown as Record<string, unknown>
+      if (Array.isArray(input.items)) planFor = workOn || nameOf(await watchedProject($))
       await update($, panel, (was): PanelState => withPlan({ ...was, ...(Array.isArray(input.items) ? { queued: [] } : {}) }, movePlan(was.plan ?? [], input)))
       void publish($)
     }
@@ -1210,12 +1224,9 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined && (await isAwake($))) {
       await catchUp($)
-      // Unfinished steps stay with their project, whatever is on show. Only a press or the watch tool moves the chat: a guess marked work nobody did.
-      const isMoved = pressedFor !== '' && workOn !== '' && pressedFor !== workOn
-      if (pressedFor !== '') workOn = pressedFor
-      else if (workOn === '' || !hasOpenWork(await read($, panel))) workOn = nameOf(await watchedProject($))
-      pressedFor = ''
-      await update($, panel, (was): PanelState => ({ ...was, isWorking: true, ...(isMoved ? { plan: [] } : {}) }))
+      // With unfinished steps the chat stays with its project, whatever is on show, until it says so itself with the watch tool: every guess marked work nobody did.
+      if (workOn === '' || !hasOpenSteps(await read($, panel))) workOn = nameOf(await watchedProject($))
+      await update($, panel, (was): PanelState => ({ ...was, isWorking: true }))
       void publish($)
     }
 
@@ -1250,6 +1261,7 @@ export const register: Register = on => {
       scanSoon($)
       const made = /\bgh\s+pr\s+create\b/.test(typed) ? /github\.com\/[^\s"/]+\/[^\s"/]+\/pull\/(\d+)/.exec(JSON.stringify(result)) : null
       if (made) {
+        await catchUp($)
         await update($, panel, (was): PanelState => ({ ...was, goals: keepPr(was.goals ?? [], was.plan ?? [], was.scan?.project ?? '', Number(made[1])) }))
         void publish($)
       }
@@ -1296,7 +1308,7 @@ export const register: Register = on => {
     if (!(await isAwake($))) return spawned
     await catchUp($)
     const id = spawned.agentId ?? e.tool_use_id
-    const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), isDone: false }
+    const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), isDone: false, project: workOn || nameOf(await watchedProject($)) }
     await update($, panel, (was): PanelState => ({ ...was, helpers: [...was.helpers, helper].slice(-12) }))
 
     await publish($)

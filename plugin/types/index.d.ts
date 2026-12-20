@@ -177,6 +177,8 @@ export type Helper = {
   type: string
   prompt: string
   isDone: boolean
+  /** The project it was started for. */
+  project?: string
 }
 
 /** `goal` says which goal a step that begins with "Part 2: " belongs to, with its project: "shop:g1". */
@@ -225,8 +227,10 @@ export type PanelState = {
 export type ChatWork = {
   /** When the chat last said it is still open. */
   at: number
-  /** The project this work is for: not always the one on show. */
+  /** The project it works on: not always the one on show. */
   project: string
+  /** The project its task list was written for. */
+  planFor: string
   isWorking: boolean
   /** The goal it took up, as "shop:g1", or ''. */
   onGoal: string
