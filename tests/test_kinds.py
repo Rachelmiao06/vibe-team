@@ -1,0 +1,101 @@
+"""Is each kind of project recognised, and are its parts right? Made-up projects in throwaway folders."""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'plugin', 'scripts'))
+sys.dont_write_bytecode = True
+import kinds  # noqa: E402
+
+GAME = {'README.md': '# Star catcher\n## How to play\nRun it.\n', 'game.py': 'import pygame\nimport json\njson.dump({}, open("save.json", "w"))\n', 'art/star.png': 'x', 'sound/pop.wav': 'x'}
+TOOL = {'README.md': '# Rename\nRenames photos.\n', 'rename.py': 'def go():\n    pass\n\nif __name__ == "__main__":\n    go()\n'}
+LIBRARY = {'pyproject.toml': '[project]\nname = "dates"\n', 'dates/__init__.py': 'def day():\n    return 1\n', 'tests/test_day.py': 'import dates\n',
+           '.github/workflows/test.yml': 'on:\n  push:\njobs:\n  a:\n    steps:\n      - run: pytest\n'}
+SHOP = {'package.json': '{"dependencies": {"next": "16", "react-dom": "19"}}', 'src/app/page.tsx': 'export default function Page() { return null }\n'}
+
+
+class Kinds(unittest.TestCase):
+    def read(self, files, tag=False):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        for path, text in files.items():
+            full = os.path.join(held.name, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, 'w', encoding='utf-8') as out:
+                out.write(text)
+        git = lambda *argv: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *argv], cwd=held.name, check=True, capture_output=True)
+        git('init', '-q', '-b', 'main')
+        git('add', '-A', '-f')
+        git('commit', '-qm', 'start')
+        if tag:
+            git('tag', 'v1')
+        return kinds.Saved(held.name, 'main')
+
+    def kind(self, files):
+        found = kinds.kind_of(self.read(files))
+        return found['kind'], found['madeWith']
+
+    def facts(self, files, tag=False, **also):
+        saved = self.read(files, tag)
+        found = kinds.parts_of(saved, kinds.kind_of(saved), **also)
+        return {part['id']: part for part in found['parts']}, found['links']
+
+    def test_games(self):
+        self.assertEqual(self.kind(GAME), ('game', 'Pygame'))
+        self.assertEqual(self.kind({'package.json': '{"dependencies": {"phaser": "3"}, "devDependencies": {"vite": "7"}}', 'index.html': '', 'src/main.js': ''}), ('game', 'Phaser'))
+        self.assertEqual(self.kind({'project.godot': '', 'player.gd': 'extends Node'}), ('game', 'Godot'))
+
+    def test_phone_apps(self):
+        self.assertEqual(self.kind({'package.json': '{"dependencies": {"expo": "54", "react-dom": "19"}}', 'App.tsx': ''}), ('phone', 'Expo'))
+        self.assertEqual(self.kind({'pubspec.yaml': 'name: a\nflutter:\n  uses-material-design: true\n', 'lib/main.dart': ''}), ('phone', 'Flutter'))
+        self.assertEqual(self.kind({'A.xcodeproj/project.pbxproj': 'SDKROOT = iphoneos;', 'A/App.swift': '@main struct A {}'}), ('phone', 'Xcode'))
+
+    def test_a_mac_app_is_a_tool_and_not_a_phone_app(self):
+        self.assertEqual(self.kind({'A.xcodeproj/project.pbxproj': 'SDKROOT = macosx;', 'A/App.swift': '@main struct A {}'})[0], 'tool')
+
+    def test_tools_libraries_extensions_and_plugins(self):
+        self.assertEqual(self.kind(TOOL)[0], 'tool')
+        self.assertEqual(self.kind({'package.json': '{"bin": {"go": "go.js"}}', 'go.js': ''})[0], 'tool')
+        self.assertEqual(self.kind(LIBRARY)[0], 'library')
+        self.assertEqual(self.kind({'package.json': '{"main": "index.js"}', 'index.js': ''})[0], 'library')
+        self.assertEqual(self.kind({'public/manifest.json': '{"manifest_version": 3}', 'src/a.ts': ''})[0], 'extension')
+        self.assertEqual(self.kind({'.claude-plugin/plugin.json': '{}', 'hooks/a.ts': ''})[0], 'plugin')
+
+    def test_websites(self):
+        self.assertEqual(self.kind(SHOP)[0], 'website')
+        self.assertEqual(self.kind({'index.html': '<p>Hi</p>', 'js/a.js': ''})[0], 'website')
+        # An app or a tool in one of its folders does not change what it is.
+        self.assertEqual(self.kind({**SHOP, 'apple/A.xcodeproj/project.pbxproj': 'SDKROOT = iphoneos;', 'tools/go.py': 'import pygame\n'})[0], 'website')
+
+    def test_what_cannot_be_told_is_said_to_be_unknown(self):
+        for files in ({'notes.md': 'x'}, {'helpers.py': 'def a():\n    pass\n'},
+                      {**{f'notes/{n}.md': 'x' for n in range(30)}, 'count.py': 'if __name__ == "__main__":\n    pass\n', 'old/copy/deep/.claude-plugin/plugin.json': '{}'}):
+            self.assertEqual(self.kind(files), ('unknown', ''))
+
+    def test_the_parts_of_a_game(self):
+        parts, links = self.facts(GAME)
+        self.assertEqual([one['name'] for one in parts.values()], ['Controls', 'Game rules', 'Art and sound', 'Saved progress', 'Sharing', 'Checks'])
+        self.assertTrue(parts['screens']['facts'][0]['is'])
+        self.assertFalse(parts['hosting']['facts'][0]['is'])
+        self.assertIn(['server', 'arts', 'shows'], links)
+        self.assertTrue(self.facts(GAME, tag=True)[0]['hosting']['facts'][0]['is'])
+
+    def test_checks_are_read_and_a_test_that_waits_is_named(self):
+        self.assertEqual([fact['is'] for fact in self.facts(LIBRARY)[0]['checks']['facts']], [True, True])
+        fact = self.facts(TOOL, prs=[{'number': 7, 'files': ['tests/test_go.py']}])[0]['checks']['facts'][0]
+        self.assertEqual((fact['is'], fact['note']), (False, 'Written already, waiting in pull request #7.'))
+
+    def test_no_part_speaks_of_a_website(self):
+        for files in (GAME, TOOL, LIBRARY, {'helpers.py': 'def a():\n    pass\n'}):
+            for part in self.facts(files, ai=True)[0].values():
+                self.assertNotRegex(str(part), r'(?i)visitor|vercel|public address|web ?site|server\b(?!\')')
+
+    def test_a_secret_file_is_never_read(self):
+        saved = self.read({'a.py': 'x', '.env': 'HIDDEN_WORD=1', 'app/.env.local': 'HIDDEN_WORD=1'})
+        self.assertEqual(saved.grep('HIDDEN_WORD'), [])
+
+
+if __name__ == '__main__':
+    unittest.main()
