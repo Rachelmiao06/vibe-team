@@ -232,6 +232,25 @@ class Reading(Made):
             self.assertEqual(proof.read('shop', 12)['after'], {'address': 'https://x.example', 'file': '', 'why': 'the picture is gone'})
 
 
+@unittest.skipUnless(shutil.which('lsof'), 'needs lsof')
+class Serving(unittest.TestCase):
+    def test_which_folder_an_address_is_served_from(self):
+        with tempfile.TemporaryDirectory() as held:
+            at = os.path.realpath(held)
+            inside = os.path.join(at, 'shop', 'site')
+            outside = os.path.join(at, 'elsewhere')
+            os.makedirs(inside)
+            os.makedirs(outside)
+            subprocess.run(['git', 'init', '-q', os.path.join(at, 'shop')], check=True)
+            for folder, says in ((inside, os.path.join(at, 'shop')), (outside, outside)):
+                code = 'import http.server as h; s = h.HTTPServer(("127.0.0.1", 0), h.SimpleHTTPRequestHandler); print(s.server_port, flush=True); s.serve_forever()'
+                with subprocess.Popen([sys.executable, '-c', code], cwd=folder, stdout=subprocess.PIPE, text=True) as server:
+                    try:
+                        self.assertEqual(proof.served_from(f'http://localhost:{server.stdout.readline().strip()}'), says)
+                    finally:
+                        server.terminate()
+
+
 class Card(Made):
     """The card itself, drawn by the page's own code."""
 
@@ -300,7 +319,8 @@ class Camera(unittest.TestCase):
         cls.server.server_close()
 
     def take(self, page, size='desktop'):
-        with tempfile.TemporaryDirectory() as at, mock.patch.object(shot, 'CHROME', CHROME), mock.patch.object(shot, 'SETTLE_S', 1.5):
+        with tempfile.TemporaryDirectory() as at, mock.patch.object(shot, 'CHROME', CHROME), mock.patch.object(shot, 'SETTLE_S', 1.5), \
+                mock.patch.object(shot, 'EXTRA_FLAGS', ['--no-sandbox'] if sys.platform == 'linux' else []):
             draft = os.path.join(at, 'x.png')
             why = shot.take(self.site + page, draft, size)
             if not os.path.exists(draft):

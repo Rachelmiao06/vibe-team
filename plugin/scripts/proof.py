@@ -84,12 +84,12 @@ def check_lines(lines, label):
 
 
 def served_from(address):
-    """The git folder of the program that answers at a localhost address, or '' when that cannot be told."""
+    """The folder of the program that answers at a localhost address (its whole project, when it is in one), or '' when that cannot be told."""
     parts = urlsplit(address)
     port = parts.port or (443 if parts.scheme == 'https' else 80)
     program = shot.run(['lsof', '-nP', f'-iTCP:{port}', '-sTCP:LISTEN', '-t']).split('\n')[0]
     where = re.search(r'^n(/.*)$', shot.run(['lsof', '-a', '-p', program, '-d', 'cwd', '-Fn']), re.M) if program else None
-    return os.path.realpath(git(where.group(1), 'rev-parse', '--show-toplevel') or '/') if where else ''
+    return os.path.realpath(git(where.group(1), 'rev-parse', '--show-toplevel') or where.group(1)) if where else ''
 
 
 def shown_commit(project, number, after):
