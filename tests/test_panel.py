@@ -555,6 +555,35 @@ class Panel(unittest.TestCase):
         # It has no tab of its own: Review stays marked.
         self.assertRegex(self.html['why'], r'href="#review" class="on"')
 
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_review_shows_what_was_learned_in_this_project_only(self):
+        server = self.serve()
+        state = self.state_of(self.script('scan.py', '~/dev/shop'))
+        self.assertNotIn('What you learned', self.look(server, state, 'review')['review'])
+        with open(os.path.join(server.HERE, 'lessons.json'), 'w') as out:
+            json.dump({'shop': [{'at': '2026-12-20', 'goal': 'Make the cart work', 'record': 'I bought <b>two</b> hats.', 'wrong': 'The total was late.', 'change': 'Check the total on a phone.'}],
+                       'blog': [{'goal': 'Another project', 'worked': 'Not here'}]}, out)
+        page = self.look(server, state, 'review')['review']
+        for words in ('What you learned', 'Make the cart work', 'You tried I bought', 'What went wrong The total was late.', 'Next time Check the total on a phone.'):
+            self.assertIn(words, page)
+        for words in ('Another project', 'What worked'):
+            self.assertNotIn(words, page)
+        self.assertNotIn('<b>two</b>', self.html['review'])
+        # A file that holds nothing usable leaves the page able to draw again, after it was read.
+        with open(os.path.join(server.HERE, 'lessons.json'), 'w') as out:
+            out.write('null')
+        with open(os.path.join(server.HERE, 'redraw.js'), 'w') as out:
+            out.write("setTimeout(() => { try { draw(lastState); document.body.dataset.redrawn = 'yes' } catch { document.body.dataset.redrawn = 'no' } }, 2500)")
+        index = os.path.join(server.HERE, 'index.html')
+        with open(index) as page_file:
+            text = page_file.read()
+        with open(index, 'w') as page_file:
+            page_file.write(text.replace('</body>', '<script src="redraw.js"></script></body>'))
+        page = self.look(server, state, 'review')['review']
+        self.assertIn('data-redrawn="yes"', self.html['review'])
+        self.assertIn('What you decided', page)
+        self.assertNotIn('What you learned', page)
+
     def online(self):
         """The made-up shop after it went online: no components.json, and some parts are not ready."""
         scan = self.script('scan.py', '~/dev/shop')

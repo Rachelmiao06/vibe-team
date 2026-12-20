@@ -119,3 +119,17 @@ Format: name / status / when to use / how / why / source.
 - How: a new chat when it is another project or topic, when this chat is already very long, when it is a whole feature Rachel will steer herself, or one each for big tasks that touch different files. A helper (subagent) when only its conclusion is needed: a check, a test as a user, reading a lot. Here, with neither, when it is a small fix or a question.
 - Why: a new chat is not muddled by old content, and she can open it and talk to it. A helper keeps its reading out of this chat, but starts from nothing and still uses tokens.
 - Source: agreed with Rachel on 2026-12-20.
+
+## Prove it
+- Status: draft (2026-12-20)
+- When to use: when a big goal is built, before it goes live. Not for small fixes.
+- How: Rachel tries it herself, from a short list made out of the "Done when" lines, and gives the record of what happened: words, pictures or a recording. Each problem in it is then fix now, later (it goes on the task list) or drop.
+- Why: the Checker only reads the code. Only using it shows whether it is what she wanted, and the three labels let the work end.
+- Source: the Sprint Review in the Scrum Guide; "Move On" in Basecamp's Shape Up; Rachel on 2026-12-20: she does this one herself.
+
+## Learn from it
+- Status: draft (2026-12-20)
+- When to use: after "Prove it", once the goal is live (or merged and in use, when it does not go online) and her record is there.
+- How: write what worked, what went wrong and the one thing to change, from her record only, on the Review page. Keep at most one change: a check when a computer can decide it, otherwise a written rule or a technique here. No real lesson: say so and write nothing.
+- Why: a review that changes nothing is only a summary. The question is whether the same mistake would be caught by itself next time.
+- Source: the "Compound" step in Every's Compound Engineering; the Sprint Retrospective in the Scrum Guide. Nobody has measured that it pays off, so look after three goals whether it helped.

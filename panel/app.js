@@ -567,12 +567,33 @@ function decisionLog(log) {
   return [`<p class="log-link"><a class="link go" href="${esc(log.url)}" target="_blank" rel="noopener">All decisions, with reasons${many} ↗</a></p>`]
 }
 
+// What was learned when a big goal ended, from her own record of trying it. The chat writes it on her yes; the page only shows it.
+let lessons = {}
+function lessonRows(project) {
+  const rows = (Array.isArray(lessons[project]) ? lessons[project] : []).filter(one => one && typeof one.goal === 'string')
+  const said = [['record', 'You tried'], ['worked', 'What worked'], ['wrong', 'What went wrong'], ['change', 'Next time']]
+  return rows.map(one => `<div class="lesson"><b>${esc(one.goal)}</b>${one.at ? ` <span class="soft">${esc(day(one.at))}</span>` : ''}
+    <dl>${said.filter(([key]) => one[key]).map(([key, label]) => `<dt>${label}</dt><dd>${esc(one[key])}</dd>`).join('')}</dl></div>`)
+}
+async function loadLessons() {
+  try {
+    const reply = await fetch('lessons.json')
+    const found = (reply.ok && await reply.json()) || {}
+    if (JSON.stringify(found) === JSON.stringify(lessons) || isHeld()) return
+    lessons = found
+    if (lastState) draw(lastState)
+  } catch {
+    // Being written right now: the next look finds it.
+  }
+}
+
 // The Review page: what is over in this project, so the Now page holds only what is open.
 function historyBlock(state, posts) {
   const { scan } = state
   const line = text => `<div class="answered">${text}</div>`
   const part = (title, rows) => (rows.length ? `<h2 class="sub">${title}</h2>${rows.join('')}` : '')
   return `<section class="over narrow">
+    ${part('What you learned', lessonRows(scan.project))}
     ${part('Finished goals', (state.goals ?? []).filter(goal => !isOpenGoal(goal)).map(goal => line(`✓ ${esc(goal.title)}: ${goal.parts.map(one => esc(one.name)).join(', ')}`)))}
     ${part('Finished tasks', (scan.tasks ?? []).filter(task => task.isDone).map(task => line(`✓ ${esc(task.title)}`)))}
     ${part('What you decided', [...posts.filter(post => post.kind === 'decision' && post.answered).map(post => line(`✓ ${esc(post.text)} — ${esc(post.answered)}`)), ...decisionLog(scan.decisions)])}
@@ -1534,6 +1555,8 @@ loadReviews()
 setInterval(loadReviews, 5000)
 loadOvernight()
 setInterval(loadOvernight, 5000)
+loadLessons()
+setInterval(loadLessons, 5000)
 
 // The page itself was changed: an open tab loads the new version by itself, never while she has the project list open.
 let version = null
