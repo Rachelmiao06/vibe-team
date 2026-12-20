@@ -31,7 +31,7 @@ KINDS = {'website': 'a website', 'game': 'a game', 'phone': 'a phone app', 'exte
 # Made for other people from the start, so their path goes on after building. The others may be only for her.
 FOR_OTHERS = ('game', 'phone', 'library')
 # Why a part matters, where the page's own line speaks of a website.
-WHY = {'screens': 'It is the only way anyone reaches the rest.', 'server': '', 'arts': 'It is most of what the player remembers.'}
+WHY = {'screens': 'If nobody knows how to start it, the rest is never seen.', 'server': '', 'arts': 'It is most of what the player remembers.'}
 # The words that differ: how people reach it, what does the work, and what counts as someone else having it.
 WORDS = {
     'game': {'in': ('Controls', 'How the player acts: keys, taps or the mouse.'), 'work': ('Game rules', 'Decides what happens: points, winning and losing.'),
