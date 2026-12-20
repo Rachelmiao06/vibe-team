@@ -177,6 +177,8 @@ export type Helper = {
   type: string
   prompt: string
   isDone: boolean
+  /** The project it was started for. */
+  project?: string
 }
 
 /** `goal` says which goal a step that begins with "Part 2: " belongs to, with its project: "shop:g1". */
@@ -221,6 +223,22 @@ export type PanelState = {
   projects?: string[]
 }
 
+/** What one open chat is doing, kept where every chat can read it. */
+export type ChatWork = {
+  /** When the chat last said it is still open. */
+  at: number
+  /** The project it works on: not always the one on show. */
+  project: string
+  /** The project its task list was written for. */
+  planFor: string
+  isWorking: boolean
+  /** The goal it took up, as "shop:g1", or ''. */
+  onGoal: string
+  plan: PlanStep[]
+  helpers: Helper[]
+  queued: string[]
+}
+
 /**
  * What the panel remembers about one project, kept in $.store under "bundle:<folder name>" while another
  * project is watched. Rule posts are not in it: they come from that project's next scan.
@@ -240,11 +258,13 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'watch'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'watch' | 'read'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */
   project?: string
+  /** The project her page showed at the press. Absent from a page opened by an older version. */
+  shown?: string
 }
 
 declare module 'claude-code' {

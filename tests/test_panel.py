@@ -245,12 +245,106 @@ class Panel(unittest.TestCase):
         self.assertEqual(state['posts'][0]['doIt'], f"In {scan['path']}. Follow this advice: Name the {{colours}} once. Tell me your plan first and wait for my OK.")
         self.assertIn(f"In {scan['path']}: main on my laptop is {scan['laptopMain']['behind']} steps behind", scan['say']['syncMain'])
 
+    def test_with_no_chat_the_page_does_not_keep_asking_for_what_is_settled(self):
+        old = self.script('scan.py', '~/dev/shop')
+        kept, gone = old['prs'][0], {**old['prs'][0], 'number': 99, 'title': 'Merged long ago'}
+        server = self.serve()
+        calls = []
+        server.ask = lambda script, *args: calls.append(script) or (old if script == 'scan.py' else {'ok': True, 'path': old['path']})
+        posts = [{'id': name, 'kind': 'decision', 'text': name} for name in (f"rule-pr-{kept['number']}-review", f"rule-pr-{kept['number']}", 'rule-pr-99-review', 'rule-pr-99', 'rule-live', 'ask-1')]
+        held = {**self.state_of({**old, 'prs': [kept, gone]}), 'posts': posts, 'isWorking': True, 'helpers': [{'id': 'h', 'isDone': False}], 'goals': [{'id': 'g1'}],
+                'stepNote': '3 of 8 agreed tasks done', 'checks': [{'text': '4 hand-typed colours', 'tone': 'bad'}]}
+
+        def after(**chat):
+            with open(server.STATE, 'w') as out:
+                json.dump(held, out)
+            self.remember(server, **chat)
+            server.last_refresh = 0
+            server.refresh()
+            with open(server.STATE) as file:
+                return json.load(file)
+
+        # A chat is there: it keeps the page itself.
+        self.assertEqual(after(owner={'id': 'c', 'at': time.time() * 1000}), held)
+        self.assertEqual(calls, [])
+        state = after()
+        self.assertNotIn(99, [pr['number'] for pr in state['scan']['prs']])
+        # A card about a change that is as it was stays, and so does everything a chat wrote.
+        self.assertEqual([post['id'] for post in state['posts']], [f"rule-pr-{kept['number']}-review", f"rule-pr-{kept['number']}", 'ask-1'])
+        self.assertEqual((state['isWorking'], state['helpers'], state['goals']), (False, [], [{'id': 'g1'}]))
+        # What a chat had worked out from the old reading is not left beside the new one.
+        self.assertEqual((state['stepNote'], state['checks'], state['copy']['tidy']), ('', [], old['say']['tidy']))
+        # Just read, or a project that cannot be read: nothing is done or lost.
+        calls.clear()
+        server.refresh()
+        self.assertEqual(calls, [])
+        server.ask = lambda script, *args: {'ok': False}
+        self.assertEqual(after(), held)
+
+    def test_the_open_page_has_the_server_read_again(self):
+        server = self.serve()
+        asked = threading.Event()
+        server.refresh = asked.set
+        self.ask(server, 'GET', '/alive')
+        self.assertFalse(asked.wait(0.3))
+        self.ask(server, 'GET', '/alive?looking')
+        self.assertTrue(asked.wait(5))
+
+    def test_an_awake_chat_is_asked_to_read_again_when_the_page_is_old(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        server.last_refresh = 0
+        def asked(**more):
+            with open(server.STATE, 'w') as out:
+                json.dump(self.state_of({**scan, **more}), out)
+            before = os.path.getsize(server.INBOX) if os.path.exists(server.INBOX) else 0
+            server.read_again()
+            return os.path.exists(server.INBOX) and os.path.getsize(server.INBOX) > before
+        self.assertFalse(asked())
+        self.assertTrue(asked(scannedAt='2026-01-01T00:00:00+00:00'))
+        # Once, not at every look.
+        self.assertFalse(asked(scannedAt='2026-01-01T00:00:00+00:00'))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_work_of_two_chats_and_the_age_of_the_page(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        pr = next(one for one in scan['prs'] if one['title'] == 'Add the cart')
+        part = lambda name, status: {'name': name, 'note': '', 'status': status, 'after': [], 'steps': [], 'prs': []}
+        step = lambda text, **more: {'text': text, 'status': 'in_progress', **more}
+        chats = [{'isWorking': False, 'plan': [step('Answer a question')], 'helpers': [], 'queued': []},
+                 {'isWorking': True, 'plan': [step('Part 1: Try it once', goal='shop:g1'), step('Draw the logo')], 'helpers': [], 'queued': []}]
+        goals = [{'id': 'g1', 'title': 'A solid base', 'isAgreed': True, 'parts': [part('Clean up', 'doing'), part('Checks', 'doing')]}]
+        state = self.state_of(scan, goals=goals, chats=chats, isWorking=True, plan=[one for chat in chats for one in chat['plan']], verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head'], 'agent': 'a1'}})
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
+        now = self.look(server, state, 'now')['now']
+        for said in ('Clean up Main agent · working', 'Checks started', 'Answer a question started', 'Draw the logo Main agent · working', 'Checked and safe. You can have it merged.'):
+            self.assertIn(said, now)
+        self.assertNotIn('nobody is on it', now)
+        self.assertNotIn('Last read', self.words(self.html['now']))
+        self.remember(server, owner=None)
+        old = self.look(server, {**state, 'scan': {**scan, 'scannedAt': '2026-01-01T12:00:00+00:00'}}, 'now')['now']
+        self.assertIn('Last read Jan 1,', self.words(self.html['now']))
+        self.assertNotIn('being done', old)
+        # A cloud agent goes on without any chat: it has not stopped.
+        with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
+            json.dump({'shop': [{'title': 'Write the help page', 'note': '', 'status': 'working'}]}, out)
+        cloud = self.look(server, self.state_of(scan, verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head']}}), 'now')['now']
+        os.remove(os.path.join(server.HERE, 'overnight.json'))
+        self.assertIn('1 being done', cloud)
+        # A verdict without the run that gave it does not count for a merge, so the page does not call it safe.
+        self.assertNotIn('Checked and safe', cloud)
+        self.assertNotIn('stopped', cloud.split('The whole picture', 1)[1].split('No chat', 1)[0])
+
     def test_only_the_page_itself_may_press(self):
         server = self.serve()
         self.assertEqual(self.ask(server, 'POST', '/act', {'kind': 'tidy'}, Origin='https://evil.example')[0], 403)
         self.assertEqual(self.ask(server, 'GET', '/', Host='evil.example')[0], 403)
-        for body in ({'kind': 'delete'}, {'kind': 'watch', 'project': '../x'}, {'kind': 'choice', 'postId': 'a', 'choice': 9}):
+        for body in ({'kind': 'delete'}, {'kind': 'watch', 'project': '../x'}, {'kind': 'choice', 'postId': 'a', 'choice': 9}, {'kind': 'tidy', 'shown': '../x'}, {'kind': 'tidy', 'shown': None}):
             self.assertEqual(self.ask(server, 'POST', '/act', body)[0], 400, body)
+        # The chat hears which project her page showed.
+        self.assertEqual(server.action({'kind': 'part', 'postId': 'goal-g1:1', 'shown': 'shop'})['shown'], 'shop')
+        self.assertNotIn('shown', server.action({'kind': 'tidy'}))
 
     def look(self, server, state, *names):
         """The words on each page of the panel, as a browser draws them from this state."""
