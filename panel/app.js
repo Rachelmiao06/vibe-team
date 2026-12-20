@@ -79,7 +79,8 @@ const roleIcon = { coordinator: 'note', consultant: 'star', checker: 'shield' }
 // The top pill names the project on show. Its name opens the list of projects she can switch to.
 // Where main is, in her words: a live website, GitHub only, or only this laptop.
 const whereWords = { live: 'is live', github: 'is on GitHub', laptop: 'is saved on this laptop' }
-const whereOf = scan => scan.where ?? 'live'
+const isOnline = scan => scan.structure?.parts.find(one => one.id === 'hosting')?.facts?.[0]?.is === true
+const whereOf = scan => (scan.where === 'live' && scan.structure && !isOnline(scan) ? 'github' : scan.where ?? 'live')
 
 function pill(scan, projects) {
   const names = projects.includes(scan.project) ? projects : [scan.project, ...projects]
@@ -515,10 +516,8 @@ function levelOf(one) {
 }
 const levelWords = level => (level === 1.5 ? 'Between Demo and Real users' : LEVELS[level])
 
-// Which part each agent is on: a checker is at Checks, a tester at the screens, a builder where the files it was told about are.
-function agentsOn(state, parts) {
-  const at = new Map()
-  const put = (id, who) => { if (parts.has(id)) at.set(id, [...new Set([...(at.get(id) ?? []), who])]) }
+// Which part of the app most of these files belong to.
+function partFinder(parts) {
   const partOf = path => {
     if (/(\.(test|spec)\.|^\.github|^tests?\/|^e2e\/)/.test(path)) return 'checks'
     if (/(^|\/)(api|route\.[jt]s)(\/|$)/.test(path)) return 'server'
@@ -526,11 +525,30 @@ function agentsOn(state, parts) {
     for (const one of parts.values()) for (const root of one.paths) if (isSame(path, root) && root.length > (best?.length ?? 0)) best = { id: one.id, length: root.length }
     return best?.id ?? null
   }
-  const most = paths => {
+  return paths => {
     const tally = new Map()
     for (const id of paths.map(partOf).filter(Boolean)) tally.set(id, (tally.get(id) ?? 0) + 1)
     return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0]
   }
+}
+
+// How many open changes and tasks each part still has, by the files they touch.
+function openOn(scan, parts) {
+  const most = partFinder(parts)
+  const at = new Map()
+  const inside = path => path.replace(new RegExp(`^${scan.project}/`), '')
+  for (const paths of [...scan.prs.map(pr => pr.paths ?? []), ...(scan.tasks ?? []).filter(task => !task.isDone).map(task => (task.touches ?? []).map(inside))]) {
+    const id = most(paths)
+    if (parts.has(id)) at.set(id, (at.get(id) ?? 0) + 1)
+  }
+  return at
+}
+
+// Which part each agent is on: a checker is at Checks, a tester at the screens, a builder where the files it was told about are.
+function agentsOn(state, parts) {
+  const at = new Map()
+  const most = partFinder(parts)
+  const put = (id, who) => { if (parts.has(id)) at.set(id, [...new Set([...(at.get(id) ?? []), who])]) }
   for (const helper of state.helpers.filter(one => !one.isDone)) {
     const role = roleOf(helper)[0]
     if (role === 'Checker') put('checks', role)
@@ -544,11 +562,88 @@ function agentsOn(state, parts) {
   return at
 }
 
+// Where the project is, as a path: one piece per task (or per step when there is no task list), then the end.
+function trackBlock(scan, working, wantsVercel) {
+  const tasks = scan.tasks ?? []
+  const pieces = tasks.length
+    ? [...tasks].sort((a, b) => b.isDone - a.isDone || working.includes(b) - working.includes(a)).map(task => ({ name: task.title, isDone: task.isDone }))
+    : scan.steps.map(step => ({ name: step.name, isDone: step.isDone }))
+  if (!pieces.length) return ''
+  // The scan lists at most 30 tasks; the totals count them all.
+  const total = tasks.length ? scan.issues.total : pieces.length
+  const done = tasks.length ? scan.issues.closed : pieces.filter(one => one.isDone).length
+  // Many finished tasks are drawn as one long piece, so the open ones stay visible.
+  if (done > 12) pieces.splice(0, pieces.filter(one => one.isDone).length, { name: `${done} finished`, isDone: true, weight: 8 })
+  if (wantsVercel && tasks.length) pieces.push({ name: 'Go live', isDone: false })
+  const here = pieces.findIndex(one => !one.isDone)
+  const size = list => list.reduce((sum, one) => sum + (one.weight ?? 1), 0)
+  const spot = here < 0 ? 100 : ((size(pieces.slice(0, here)) + 0.5) / size(pieces)) * 100
+  return `<div class="track" role="img" aria-label="${done} of ${total} done. ${here < 0 ? 'Everything is done.' : `You are here: ${esc(pieces[here].name)}`}">
+    <div class="track-line">${pieces.map((one, index) => `<i class="${one.isDone ? 'done' : index === here ? 'here' : ''}"${one.weight ? ` style="flex-grow:${one.weight}"` : ''} title="${esc(one.name)}"></i>`).join('')}</div>
+    <div class="track-here ${spot > 50 ? 'right' : ''}" style="--at:${spot}%"><b>${here < 0 ? 'All done' : 'You are here'}</b>${here < 0 ? '' : `<span class="soft">${esc(pieces[here].name)}</span>`}</div>
+    <div class="soft track-sum">${done} of ${count(total, tasks.length ? 'task' : 'step')} done${wantsVercel && done < total ? ', then go live' : ''}</div>
+  </div>`
+}
+
+// The consultant's summary: what is left, what to do next and why, and whether to put it online. Worked out from the scan, so it costs nothing.
+function summaryBlock(state) {
+  const { scan } = state
+  const tasks = scan.tasks ?? []
+  const { groups } = sortTasks(tasks, state.plan ?? [])
+  const open = tasks.filter(task => !task.isDone)
+  const isStuck = pr => pr.hasConflict || pr.checks === 'failed'
+  const prState = pr => (pr.hasConflict ? 'clashes with main' : pr.checks === 'failed' ? 'its checks failed' : pr.isDraft ? 'still a draft' : 'open, not merged yet')
+  const left = [
+    ...scan.prs.map(pr => [headline(pr.title), prState(pr)]),
+    ...open.map(task => [task.title, groups.working.includes(task) ? 'being done' : task.needsYou ? 'needs you' : 'not started']),
+    ...(scan.laptopOnly.length ? [[`${count(scan.laptopOnly.length, 'branch').replace('branchs', 'branches')} not proposed yet`, 'keep or drop']] : []),
+  ]
+
+  // Online or not: a website belongs on Vercel, a tool that runs on her Mac does not.
+  const isOpen = isOnline(scan)
+  const isSite = scan.where === 'live' && Boolean(scan.structure)
+  const isNear = tasks.length > 0 && open.length <= 1
+  const wantsVercel = isSite && !isOpen
+  const online = isOpen ? 'It is online already. Each merge updates it.'
+    : !isSite ? 'Not needed. This one is not a website for other people.'
+    : isNear ? 'No public address was found. It is nearly done, so put it on Vercel and get a link to share.'
+    : 'No public address was found. Connect Vercel early, so you see every change on a real page.'
+
+  const ready = scan.prs.filter(pr => !isStuck(pr) && !pr.isDraft).sort((a, b) => a.mergesSince - b.mergesSince)[0]
+  const stuck = scan.prs.find(isStuck)
+  const next = groups.working[0] ? [`Finish “${groups.working[0].title}”`, 'It is already being done.']
+    : ready ? [`Look at “${headline(ready.title)}”`, 'It is built and only waits to be checked and merged.']
+    : stuck ? [`Fix “${headline(stuck.title)}”`, `It cannot be merged: it ${stuck.hasConflict ? 'clashes with main' : 'has failed checks'}.`]
+    : groups.ready[0] ? [`Start “${groups.ready[0].title}”`, 'Nothing has to come before it.']
+    : groups.you[0] ? [`Do “${groups.you[0].title}”`, 'Only you can do this one.']
+    : wantsVercel ? ['Put it on Vercel', 'Everything on the list is done.']
+    : scan.laptopOnly.length ? ['Decide which branches to keep', 'Nothing else is open.']
+    : tasks.length ? ['Nothing', 'Everything on the list is done.']
+    : ['Write a task list', 'Without one, nobody can see what is still to build.']
+  const title = !left.length ? (tasks.length ? 'Nothing left on the list' : 'No open work') : `${isNear && left.length <= 3 ? 'Almost done: ' : ''}${count(left.length, 'thing')} left`
+  const rows = left.slice(0, 5).map(([name, note]) => `<li>${esc(name)}<span class="soft">${esc(note)}</span></li>`).join('')
+  const isSent = sent.has('part-hosting')
+  return `
+    <div class="tip by-consultant summary">
+      <div class="badge">${icon(roleIcon.consultant)}</div>
+      <div class="tip-body">
+        <div class="role">${roleName.consultant}</div>
+        <div class="title">${title}</div>
+        ${trackBlock(scan, groups.working, wantsVercel)}
+        ${rows ? `<ul>${rows}</ul>` : ''}
+        ${left.length > 5 ? `<p class="soft">And ${left.length - 5} more, on the Now and Git pages.</p>` : ''}
+        ${!tasks.length && left.length ? '<p class="soft">There is no task list, so work that nobody has started is not counted.</p>' : ''}
+        <dl><dt>Next</dt><dd><b>${esc(next[0])}</b> ${esc(next[1])}</dd><dt>Go live</dt><dd>${online}</dd></dl>
+        ${wantsVercel ? `<div class="acts"><button class="link go"${off(isSent)} data-act="part" data-post="part-hosting">${isSent ? 'Sent' : 'Put it on Vercel'}</button></div>${hint('part-hosting')}` : ''}
+      </div>
+    </div>`
+}
+
 function structurePage(state) {
   const { scan } = state
   const found = scan.structure
   if (found === undefined) return '<section><h2>Structure</h2><p class="empty">Reading the project. It shows here after the next look at the code.</p></section>'
-  if (!found) return '<section><h2>Structure</h2><p class="empty">This project has no web pages, so there is no app to draw.</p></section>'
+  if (!found) return `<section><h2>Structure</h2>${summaryBlock(state)}<p class="empty">This project has no web pages, so there is no app to draw.</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
   // Answers judged on the Tests page are the reading that AI quality asks for.
   if (real.has('quality') && state.tests?.traces?.length) {
@@ -560,6 +655,7 @@ function structurePage(state) {
   const on = id => shown.includes(id)
   if (!on(part) && part !== 'you') part = ['safety', 'screens'].find(on)
   const agents = agentsOn(state, real)
+  const waiting = openOn(scan, real)
 
   // Where each part is drawn. What the server uses stands in one column; saved data is last, beside the jobs that refresh it.
   const W = 150, H = 50, STEP = 64, TOP = 128
@@ -619,9 +715,10 @@ function structurePage(state) {
     const name = id === 'you' ? 'You and agents' : PARTS[id][0]
     const level = isReal(id) ? levelOf(real.get(id)) : null
     const who = agents.get(id)
-    return `<g class="part${near.has(id) ? ' near' : ''}${part === id ? ' picked' : ''}${isReal(id) || id === 'you' ? '' : ' off'}${who ? ' busy' : ''}" data-part="${id}" tabindex="0" role="button" aria-label="${name}${level === null ? (isReal(id) || id === 'you' ? '' : ', not used here') : `, ${levelWords(level)}`}${who ? `, ${who.join(' and ')} here` : ''}">
+    const open = waiting.get(id)
+    return `<g class="part${near.has(id) ? ' near' : ''}${part === id ? ' picked' : ''}${isReal(id) || id === 'you' ? '' : ' off'}${who ? ' busy' : open ? ' open' : ''}" data-part="${id}" tabindex="0" role="button" aria-label="${name}${level === null ? (isReal(id) || id === 'you' ? '' : ', not used here') : `, ${levelWords(level)}`}${who ? `, ${who.join(' and ')} here` : open ? `, ${open} still open` : ''}">
       <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2}" y="${top + (level === null ? 30 : 22)}" text-anchor="middle">${name}</text>${level === null ? '' : dots(x + W / 2 - 13, top + 36, level)}
-      ${who ? `<text class="here" x="${x + W / 2}" y="${top - 7}" text-anchor="middle">${who.join(', ')} here</text>` : ''}</g>`
+      ${who ? `<text class="here" x="${x + W / 2}" y="${id === 'screens' ? top + H + 16 : top - 7}" text-anchor="middle">${who.join(', ')} here</text>` : open ? `<text class="here" x="${x + W / 2}" y="${id === 'screens' ? top + H + 16 : top - 7}" text-anchor="middle">${open} still open</text>` : ''}</g>`
   }
   const house = `<g class="part house${near.has('hosting') ? ' near' : ''}${part === 'hosting' ? ' picked' : ''}" data-part="hosting" tabindex="0" role="button" aria-label="Hosting, ${levelWords(levelOf(real.get('hosting')))}">
     <rect x="56" y="${TOP}" width="${right - 56}" height="${bottom - TOP}" rx="22"/><text x="76" y="${TOP + 27}">Hosting</text>${dots(142, TOP + 22, levelOf(real.get('hosting')))}</g>`
@@ -631,6 +728,7 @@ function structurePage(state) {
   return `
     <section class="structure">
       <div class="git-head"><h2>Structure</h2><div class="views"><a href="#structure"${full ? '' : ' class="on" aria-current="true"'}>This app</a><a href="#structure/full"${full ? ' class="on" aria-current="true"' : ''}>Full structure</a></div></div>
+      ${summaryBlock(state)}
       ${partHead(part, real)}
       <div class="map"><svg viewBox="0 0 ${wide} ${height}" style="max-width:${wide * 1.09}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}</defs>${house}${ways}${drawn.map(node).join('')}</svg></div>
       <div class="scale">${LEVELS.map((name, index) => `<span><svg width="38" height="12" aria-hidden="true">${dots(6, 6, index)}</svg>${name}</span>`).join('')}${full ? '<span><i></i>Not used here</span>' : ''}</div>

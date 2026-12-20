@@ -260,7 +260,9 @@ def main():
                 collisions.append({'a': first['number'], 'b': second['number'], 'files': shared[:6],
                                    'count': len(shared)})
     with_files = [{'number': pr['number'], 'files': pr['files']} for pr in prs]
+    # A few of the files, so the Structure page can show which part of the app each change is about.
     for pr in prs:
+        pr['paths'] = pr['files'][:40]
         pr['fileCount'] = len(pr.pop('files'))
     result['prs'] = prs
     result['collisions'] = collisions

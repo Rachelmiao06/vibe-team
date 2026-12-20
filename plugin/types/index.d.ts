@@ -11,6 +11,8 @@ export type PullRequest = {
   preview: string | null
   url: string
   fileCount: number
+  /** Up to 40 of its files. Absent in a scan kept from before this field. */
+  paths?: string[]
   mergesSince: number
 }
 

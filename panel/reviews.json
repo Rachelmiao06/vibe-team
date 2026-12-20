@@ -38,10 +38,6 @@
   ],
   "friction": [
    {
-    "text": "Nobody sums up what is left when a project is nearly done",
-    "note": "You expected the Consultant to say what is left and to suggest going live on Vercel. It only speaks when called, and nothing calls it at the end."
-   },
-   {
     "text": "A merge in another project can stay hidden",
     "note": "The panel shows one project at a time. The fix for personal-site was ready while the page showed vibe-team, so it had to be posted there by hand."
    },
@@ -154,6 +150,7 @@
    }
   ],
   "past": [
+   "Nobody summed up what was left when a project was nearly done",
    "Tasks, Coordinator and Helpers said the same thing three times",
    "The same task showed up in two lists",
    "You could not see which tasks there were, or that nothing was running",

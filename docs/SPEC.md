@@ -27,7 +27,7 @@ Claude 桌面 app 里聊天旁边的一个面板，是 Rachel 在 vibe coding �
 - **现状文件**：项目里一个文件，每个会话开始时自动读、结束时更新。
 - **省 token 优先（2026-12-19）**：规则越少越好；面板自己看得到的事（进度、提交、PR）不再要求汇报。实测同一个小任务：无规则约 $0.15，旧规则约 $0.60，新规则约 $0.19，做出来一样好用（每种只跑了两遍）。
 - **Coordinator**：她只跟它说话；小事自己做，只有下面几种情况才派助手。
-- **顾问**：只在大的新功能开始前，或她问的时候；说"用这个"加理由；她说 explain 才展开。
+- **顾问**：只在大的新功能开始前，或她问的时候，以及快做完时（12 月 20 日加）：说还剩什么、下一步、要不要上线。总结一直在 Structure 页最上面，由页面自己算，不花 token；快做完时主 agent 在聊天里也说一次。说"用这个"加理由；她说 explain 才展开。
 - **Checker**：没看过 builder 思路的另一个助手，只在合并前读一遍。
 - **测试用户**：她说"测一下"才派；小改动一个，全面测试才五个。
 - **先复述再动手**：她说"对"才开工。
@@ -75,3 +75,4 @@ Only the part of the page that changed is drawn again, and never while something
 - "I'm going to sleep": the Coordinator asks once, then starts at most two agreed tasks as cloud sessions, one branch and one pull request each, never merged. They show as Cloud agents on the Now page, and under Needs you when ready or stuck (`panel/overnight.json`, not saved to GitHub). In the morning it reads the results, has the Checker look, and says what needs her. Steps: `plugin/guides/sleep.md`.
 - Reasons are kept, not only choices (Rachel, 20 December). When she answers a card that changes direction, the chat adds one line to that project's `docs/DECISIONS.md`: date, what, why, what was rejected. Cards made by rules (merge, checks, update) are left out. The chat asks her before reversing a line. This is an instruction, not a lock. To judge it around 3 January: did a chat reverse something already decided, or ask her the same thing twice? If that did not drop, take it out. Tested on made-up projects: the old rules wrote nothing down (0 of 4), the new ones did every time, with her reason or "reason not given". Chats and the Checker already noticed a reversed line before this change, so the gain is in the writing.
 - The Review page links to that file under "What you decided" (Rachel, 20 December): it opens the project's `docs/DECISIONS.md` on GitHub. It shows what main holds, so a line from unmerged work is not counted yet. Not on the Now page: it waits for nothing.
+- The Structure page also says where the project stands (Rachel, 20 December): the Consultant's summary at the top shows a path with "You are here", what is left, the next step with its reason, and whether to go live. The map marks the parts that still have open work. All of it is worked out from the scan. A site with no public address gets "Put it on Vercel", which asks in the chat and starts on her yes.
