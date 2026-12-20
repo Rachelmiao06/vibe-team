@@ -8,6 +8,7 @@ Work she agreed to goes on in the cloud with her laptop closed. It is never merg
 2. Ask once, all picks in one question: what each one changes, and that the cloud uses her Claude plan. She may have agreed already in the same message.
 3. On her yes: the cloud starts from what is on GitHub. Say what on this laptop is not there yet; commit and push only your own work, on its own branch.
 4. Start one cloud session per task: mcp__ccd_session__start_session with initiation "user_asked", target "cloud", context "fresh", and repository "owner/name" when it is not this chat's project. The brief: what is wrong, done when, the files it may touch and the ones it may not, the project's own rules, test it, one branch, one ready pull request in plain English, never merge, never ask her anything overnight: if it needs her, stop and write the question in the pull request or the last message.
+   The app refused the start: nothing is running. Tell her before she goes, with the reason. It can refuse another project's repository when the window needs a reload: she reopens the Claude app, comes back to this chat and says try again. Do not look for a way around it.
 5. Write ~/dev/vibe-team/panel/overnight.json, under the project's folder name: a list of {"title", "note", "status", "url", "session"}. status is "working", "ready" or "stuck"; url is the session's link, later the preview. Only after the start really succeeded. Keep the other projects.
 6. Tell her in one or two lines what is running, and that she can close the laptop.
 
