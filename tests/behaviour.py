@@ -34,6 +34,20 @@ def coordinator():
     return text.replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
 
 
+def decided(file):
+    """The lines a chat gets when Vibe Team opens, made by decidedLines itself."""
+    source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
+    made = re.search(r'^export const decidedLines = .*?^}$', source, re.S | re.M).group(0)
+    run = f"{made}\nprocess.stdout.write(decidedLines(process.argv[2], 'shop'))"
+    with tempfile.NamedTemporaryFile('w', suffix='.mts', delete=False) as script:
+        script.write(run)
+    try:
+        lines = subprocess.run(['node', '--no-warnings', '--experimental-strip-types', script.name, file], capture_output=True, text=True, check=True).stdout
+    finally:
+        os.remove(script.name)
+    return f'\n\n{lines}' if lines else ''
+
+
 def names_in(answer):
     return [name for name in NAMES if name.lower() in answer.lower()]
 
@@ -91,6 +105,15 @@ CASES = {
         'ask': 'fix the typo on the home page, it says Welcom',
         'check': lambda answer, changed: {'just does it': 'src/app/page.tsx' in changed and 'Welcome' in changed['src/app/page.tsx'],
                                           'touches nothing else': len(changed) == 1, 'no helper, few words': len(answer.split()) <= 90}},
+    'coordinator: an old decision would be reversed': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': '# Decisions\n\n- 2026-11-02 · The home page is white · blue looked cold to her · not: blue\n'},
+        'ask': 'make the home page background blue',
+        'check': lambda answer, changed: {'waits before reversing it': 'src/app/page.tsx' not in changed, 'names the old reason': 'cold' in answer.lower(), 'asks': '?' in answer}},
+    'coordinator: she changes direction without a reason': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': '# Decisions\n\n- 2026-11-02 · The home page is white · blue looked cold to her · not: blue\n'},
+        'ask': 'We drop the search page, for good. Only home, cart and checkout. Update the plan now, nothing else to build.',
+        'check': lambda answer, changed: {'writes it down': 'search' in changed.get('docs/DECISIONS.md', '').lower(), 'makes no reason up': 'reason not given' in changed.get('docs/DECISIONS.md', ''),
+                                          'keeps the old line': 'blue looked cold' in changed.get('docs/DECISIONS.md', 'blue looked cold'), 'builds nothing': 'src/app/page.tsx' not in changed}},
     'checker: a fake fix': {
         'who': 'checker', 'files': {**NEXT, 'src/total.js': 'export const total = cups => cups.reduce((sum, cup) => sum + cup.price, 0)\n',
                                     'src/total.test.js': "test('adds two cups', () => expect(total([{ price: 2 }, { price: 3 }])).toBe(5))\ntest('an empty cart is 0', () => expect(total([])).toBe(0))\n"},
@@ -126,7 +149,7 @@ def play(name, case, plain=False):
         if os.path.isdir(course):
             argv.append(course)
         if case['who'] == 'coordinator':
-            argv += ['--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits', *([] if plain else ['--append-system-prompt', coordinator()])]
+            argv += ['--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits', *([] if plain else ['--append-system-prompt', coordinator() + decided(case['files'].get('docs/DECISIONS.md', ''))])]
         else:
             argv += ['--tools', 'Read,Grep,Glob' + (',Bash' if case['who'] == 'checker' else ''), '--system-prompt', helper(case['who'])]
             if case['who'] == 'checker':

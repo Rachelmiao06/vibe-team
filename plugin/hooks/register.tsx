@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
-import { COORDINATOR, HELPERS_NEXT } from './rules'
+import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
@@ -853,6 +853,24 @@ async function startPage($: EngineInterface) {
   await $.process.run(['sh', '-c', start], { timeoutMs: 8000 }).catch(() => null)
 }
 
+// The decisions of the project on show, from its folder on the laptop. Once for each project: she can also switch on the page.
+let decidedFor = ''
+async function decided($: EngineInterface) {
+  const { path, project } = (await read($, panel)).scan ?? {}
+  if (!path || !project || project === decidedFor) return ''
+  const ran = await $.process.run(['sh', '-c', 'for file in docs/DECISIONS.md DECISIONS.md; do [ -e "$1/$file" ] && exec cat "$1/$file"; done; exit 0', 'sh', path], { timeoutMs: 5000 }).catch(() => null)
+  // Not read (too slow, or stopped): said, and tried again with the next message. No file is an answer too.
+  if (ran?.exitCode !== 0) return `- The decisions made before in ${project} could not be read just now: look in docs/DECISIONS.md before reversing anything.`
+  decidedFor = project
+  return decidedLines(ran.stdout, project)
+}
+
+// A chat that opens Vibe Team gets them whatever was told before.
+const decidedAgain = ($: EngineInterface) => {
+  decidedFor = ''
+  return decided($)
+}
+
 // Where things stand, for a chat that was not there: what was done, what waits for her, who is in which file.
 async function standing($: EngineInterface) {
   const state = await read($, panel)
@@ -868,6 +886,7 @@ async function standing($: EngineInterface) {
     stage ? `- Stage it is in: ${stage}` : '',
     ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} If she wants to go on with it, start there.`),
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
+    await decidedAgain($),
     '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
   ].filter(line => line !== '').join('\n')
 }
@@ -948,7 +967,7 @@ export const register: Register = on => {
       await queueAsk($, e.text)
       const state = await read($, panel)
       const goal = onGoal === '' ? undefined : (state.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(state.scan?.project ?? '', one) === onGoal)
-      const told = [goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
+      const told = [await decided($), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
@@ -1086,7 +1105,7 @@ export const register: Register = on => {
     const input = e as unknown as { project?: unknown }
     const answer = await switchProject($, input.project)
 
-    return { result: answer.text }
+    return { result: [answer.text, answer.isDone ? await decided($) : ''].filter(line => line !== '').join('\n') }
   })
 
   // The Coordinator's task list, shown on the page as it moves. Helpers keep lists of their own: not this one.

@@ -1,0 +1,14 @@
+# What was decided, and why
+
+One line for each decision that changed direction: date · what · why · not: what was rejected. The why is what Rachel said; where none was written down it says so. Lines before 20 December's last one were collected later from the notes of those days.
+
+- 2026-12-19 · The wide web page is the view · the panel beside the chat was too uncomfortable to read · not: a narrow panel
+- 2026-12-19 · All words on the page are English · reason not given
+- 2026-12-19 · White, flat and quiet, after attio.com · reason not given · not: the Squadra look
+- 2026-12-20 · A chat merges only a version the Checker called safe, with its checks finished · a chat had merged before the checks were done · not: a written rule
+- 2026-12-20 · Work done overnight is finished, with a version for each choice · a task that stopped is worth nothing in the morning · not: stopping to ask
+- 2026-12-20 · The pages and buttons are the same for every kind of project; only Structure and the Consultant differ · reason not given
+- 2026-12-20 · Now has two blocks, "Needs you" and "The whole picture" · with three it was not clear how they relate · not: "What is left" as a third
+- 2026-12-20 · A big goal is one row that opens to its parts, without grey group titles · nobody could tell what the grey words meant · not: groups by who is working
+- 2026-12-20 · The chat works out by itself what must never break before a full test · "these things should be right by yourself or in another agent" · not: asking Rachel for the list
+- 2026-12-20 · Claude decides which rules a chat needs · "you know more about what kind of autonomy you have and what kind of context would give you enough useful information"
