@@ -37,6 +37,12 @@
     ],
     "friction": [
       {
+        "text": "Too many things ask for attention at once",
+        "note": "Tasks and Coordinator look like two task lists, things pop up at the start, and nothing says what to look at first.",
+        "by": "you",
+        "at": "2026-12-20"
+      },
+      {
         "text": "A press can wait",
         "note": "If the Coordinator is busy, your button is picked up after it finishes."
       },
