@@ -93,18 +93,34 @@ let workOn = ''
 let planFor = ''
 // The project on show that this chat was told about, while it works on another.
 let toldShown = ''
-const hasOpenSteps = (state: PanelState) => (state.plan ?? []).some(step => step.status !== 'completed')
 
 // Only the chat knows which project a message is about, so it is told when the page shows another one than it works on: once, and with every press there.
 function otherWork(state: PanelState, isPress = false) {
   const shown = state.scan?.project ?? ''
-  if (workOn === '' || shown === '' || workOn === shown || !hasOpenSteps(state)) {
+  if (workOn === '' || shown === '' || workOn === shown) {
     toldShown = ''
     return ''
   }
   if (toldShown === shown && !isPress) return ''
   toldShown = shown
-  return `Vibe Team: the page shows ${shown}, and you are working on ${workOn}. If this is work for ${shown}, call ${WATCH_TOOL} with "${shown}" before your next task list, or its steps are not shown there.`
+  return `Vibe Team: the page shows ${shown}, and you are working on ${workOn}. If this is work for ${shown}, call ${WATCH_TOOL} with "${shown}" first: until then all you report is kept with ${workOn}.`
+}
+
+// The panel as it is for the project this chat works on. While the page shows another one, that is what was put away for it.
+async function mine($: EngineInterface): Promise<PanelState> {
+  const state = await read($, panel)
+  if (workOn === '' || workOn === (state.scan?.project ?? nameOf(await watchedProject($)))) return state
+  const memory = await loadMemory($, workOn)
+  return { ...state, ...memory, tests: memory.tests ?? undefined, scan: { ...state.scan, project: workOn } as Scan }
+}
+
+// All a chat reports is saved with its own project, never with the one that happens to be on show.
+async function changeMine($: EngineInterface, change: (was: PanelState) => PanelState) {
+  if (workOn === '' || workOn === ((await read($, panel)).scan?.project ?? nameOf(await watchedProject($)))) return update($, panel, change)
+  const next = change(await mine($))
+  await $.store.set(bundleKey(workOn), memoryOf(next))
+  // The list and whether it works are the chat's own, whatever is on show.
+  await update($, panel, (was): PanelState => ({ ...was, plan: next.plan ?? [], queued: next.queued ?? [], isWorking: next.isWorking === true }))
 }
 
 // Tells the other chats, through the store, what this one is doing.
@@ -235,7 +251,10 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   const choice = String(answers.choice ?? '').trim().slice(0, 60)
   const postId = typeof answers.postId === 'string' ? answers.postId.trim() : ''
   const match = typeof answers.match === 'string' ? answers.match.trim().toLowerCase() : ''
-  const open = openDecisions(await read($, panel))
+  const own = await mine($)
+  const isAway = workOn !== '' && own.scan?.project !== (await read($, panel)).scan?.project
+  // Cards made by rules are known only for the project on show; of another one, only what was posted.
+  const open = isAway ? own.posts.filter(post => post.kind === 'decision' && !post.answered && !own.dismissed.includes(post.id)) : openDecisions(own)
   const list = open.length === 0 ? 'No decision is open.' : `Open decisions: ${open.map(post => `${post.id} "${post.text}"`).join('; ')}`
   const no = (why: string) => ({ isDone: false, text: `Nothing was changed: ${why} ${list}` })
   if (choice === '') return no('answers.choice is empty.')
@@ -245,7 +264,8 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   const post = found[0]
   if (found.length > 1 || !post) return no(`${found.length} open decisions contain "${match}"; use postId.`)
   if (post.advice !== '') await logAdvice($, post.advice, `Chose "${choice}" (in the chat)`)
-  await markAnswered($, post, choice)
+  if (isAway) await changeMine($, was => ({ ...was, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: choice } : one)) }))
+  else await markAnswered($, post, choice)
   return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${keepReason(post, choice)}` }
 }
 
@@ -319,17 +339,17 @@ async function mirrorAsk($: EngineInterface, input: Record<string, unknown>, id:
   if (text === '' || options.length === 0 || askedNow !== '') return
   askedNow = `${ASK}${id}`
   const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: String(input.recap ?? '').slice(0, 300), isFromRules: false }
-  await update($, panel, (was): PanelState => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
+  await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
   await publish($)
 }
 
 // She answered in the chat: the question does not stay open on the page.
 async function closeAsk($: EngineInterface, text: string) {
   const isOpen = (post: Post) => post.id.startsWith(ASK) && !post.answered
-  const open = (await read($, panel)).posts.find(isOpen)
+  const open = (await mine($)).posts.find(isOpen)
   if (!open) return
   const label = open.options.find(option => option.toLowerCase() === text.trim().toLowerCase()) ?? 'Answered in the chat'
-  await update($, panel, (was): PanelState => ({ ...was, posts: was.posts.map(post => (isOpen(post) ? { ...post, answered: label } : post)) }))
+  await changeMine($, was => ({ ...was, posts: was.posts.map(post => (isOpen(post) ? { ...post, answered: label } : post)) }))
   void publish($)
 }
 
@@ -1047,7 +1067,8 @@ export const register: Register = on => {
       await closeAsk($, e.text)
       await queueAsk($, e.text)
       const state = await read($, panel)
-      const goal = onGoal === '' ? undefined : (state.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(state.scan?.project ?? '', one) === onGoal)
+      const own = await mine($)
+      const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(own.scan?.project ?? '', one) === onGoal)
       const told = [await decided($), otherWork(state), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
@@ -1132,7 +1153,7 @@ export const register: Register = on => {
     }
     // A call that only answers a decision may come without words of its own.
     if (post.text.trim() !== '') {
-      await update($, panel, (was): PanelState => ({ ...was, posts: keepPosts([...was.posts, post]) }))
+      await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, post]) }))
       if (post.kind === 'decision') askedNow = post.id
       said.push(post.kind === 'decision' ? `Shown in the Vibe Team panel. This decision's id is ${post.id}.` : 'Shown in the Vibe Team panel.')
     }
@@ -1146,7 +1167,7 @@ export const register: Register = on => {
   on('tool.run', { tool: TEST_TOOL }, async ($, e) => {
     await catchUp($)
     const tests = testsFrom(e as unknown as Record<string, unknown>)
-    await update($, panel, (was): PanelState => ({ ...was, tests }))
+    await changeMine($, was => ({ ...was, tests }))
     const isOver = tests.testers.length > 0 && tests.testers.every(one => one.status === 'done' || one.status === 'could-not-test')
 
     await publish($)
@@ -1159,7 +1180,7 @@ export const register: Register = on => {
   // Something big she wants, or a change to it.
   on('tool.run', { tool: GOAL_TOOL }, async ($, e) => {
     await catchUp($)
-    const state = await read($, panel)
+    const state = await mine($)
     const input = e as unknown as Record<string, unknown>
     const was = goalNow(state)
     const { goals, goal, why, from } = moveGoals(state.goals ?? [], input, was, state.goalCount)
@@ -1174,12 +1195,13 @@ export const register: Register = on => {
     const isMoved = from?.some((old, index) => old >= 0 && old !== index) === true
     const key = goal && state.scan ? keyOf(state.scan.project, goal) : ''
     const goalCount = Math.max(state.goalCount ?? 0, ...[...(state.goals ?? []), ...goals].map(one => Number(one.id.slice(1)) || 0))
-    await update($, panel, (now): PanelState => {
+    await changeMine($, now => {
       const plan = from && key !== '' ? followParts(now.plan ?? [], key, from) : (now.plan ?? [])
       return from || isNew ? withPlan({ ...now, goals, goalCount, plan }, plan) : { ...now, goals, goalCount }
     })
     await publish($)
-    return { result: !goal ? 'Taken off the page.' : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
+    const away = otherWork(await read($, panel), true)
+    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // Rachel asked in the chat for another project: the panel moves to it.
@@ -1203,7 +1225,7 @@ export const register: Register = on => {
       await catchUp($)
       const input = e as unknown as Record<string, unknown>
       if (Array.isArray(input.items)) planFor = workOn || nameOf(await watchedProject($))
-      await update($, panel, (was): PanelState => withPlan({ ...was, ...(Array.isArray(input.items) ? { queued: [] } : {}) }, movePlan(was.plan ?? [], input)))
+      await changeMine($, was => withPlan({ ...was, ...(Array.isArray(input.items) ? { queued: [] } : {}) }, movePlan(was.plan ?? [], input)))
       void publish($)
     }
 
@@ -1218,7 +1240,7 @@ export const register: Register = on => {
       // and neither is work a helper is still doing: those steps stay as they are.
       const isWaiting = (e as unknown as { blocked?: unknown }).blocked === true
       if (!isWaiting)
-        await update($, panel, (was): PanelState =>
+        await changeMine($, was =>
           was.helpers.some(helper => !helper.isDone) ? was : withPlan(was, (was.plan ?? []).map(step => ({ ...step, status: 'completed' as const }))),
         )
       await mirrorAsk($, e as unknown as Record<string, unknown>, e.tool_use_id)
@@ -1231,8 +1253,8 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined && (await isAwake($))) {
       await catchUp($)
-      // With unfinished steps the chat stays with its project, whatever is on show, until it says so itself with the watch tool: every guess marked work nobody did.
-      if (workOn === '' || !hasOpenSteps(await read($, panel))) workOn = nameOf(await watchedProject($))
+      // A chat stays with its project, whatever is on show, until it says so itself with the watch tool: every guess marked work nobody did.
+      if (workOn === '') workOn = nameOf(await watchedProject($))
       await update($, panel, (was): PanelState => ({ ...was, isWorking: true }))
       void publish($)
     }
@@ -1245,8 +1267,8 @@ export const register: Register = on => {
       await catchUp($)
       const id = askedNow
       askedNow = ''
-      laidOutParts = hasParts(e.answer) && !(await read($, panel)).goals?.some(isOpen)
-      await update($, panel, (was): PanelState => ({
+      laidOutParts = hasParts(e.answer) && !(await mine($)).goals?.some(isOpen)
+      await changeMine($, was => ({
         ...was,
         isWorking: false,
         queued: [],
@@ -1269,7 +1291,7 @@ export const register: Register = on => {
       const made = /\bgh\s+pr\s+create\b/.test(typed) ? /github\.com\/[^\s"/]+\/[^\s"/]+\/pull\/(\d+)/.exec(JSON.stringify(result)) : null
       if (made) {
         await catchUp($)
-        await update($, panel, (was): PanelState => ({ ...was, goals: keepPr(was.goals ?? [], was.plan ?? [], was.scan?.project ?? '', Number(made[1])) }))
+        await changeMine($, was => ({ ...was, goals: keepPr(was.goals ?? [], was.plan ?? [], was.scan?.project ?? '', Number(made[1])) }))
         void publish($)
       }
     }

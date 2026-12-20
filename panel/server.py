@@ -224,7 +224,8 @@ def refresh():
             if has_chat() or state['updatedAt'] != before['updatedAt']:
                 return
             posts = [post for post in state.get('posts') or [] if still_true(post, state['scan'], scan)]
-            state.update(updatedAt=int(time.time() * 1000), scan=scan, posts=posts, isWorking=False, helpers=[], chats=[{**chat, 'isWorking': False, 'helpers': []} for chat in state.get('chats') or []])
+            # What a chat had worked out from the old reading goes: next to the new one it would be wrong.
+            state.update(updatedAt=int(time.time() * 1000), scan=scan, posts=posts, checks=[], stepNote='', copy={'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']}, isWorking=False, helpers=[], chats=[{**chat, 'isWorking': False, 'helpers': []} for chat in state.get('chats') or []])
             draft = STATE + '.page.tmp'
             with open(draft, 'w', encoding='utf-8') as out:
                 json.dump(state, out, ensure_ascii=False)

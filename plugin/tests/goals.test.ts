@@ -175,6 +175,55 @@ describe('several chats at once', () => {
     await at.clock.settle()
     expect(at.seen.page.at(-1)).toMatchObject({ scan: { project: 'cafe' }, isWorking: false, plan: [] })
   })
+  // This chat works on shop, its list is finished, and cafe (with a goal of its own) is put on show.
+  const awayFromShop = async ($: any, on: any) => {
+    const at = world(on, { ...bundle, 'bundle:cafe': bundle['bundle:shop'] })
+    await open($)
+    await $.turn.start({ turnId: 't1' } as any)
+    await steps($, { items: [{ content: 'Part 1: name the colours', status: 'completed' }] })
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'watch', project: 'cafe', postId: null, choice: null }) + '\n'
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    const kept = (project: string) => at.store.get(`bundle:${project}`) as any
+    const before = JSON.stringify(kept('cafe').goals)
+    return { at, kept, isCafeUntouched: () => JSON.stringify(kept('cafe').goals) === before && !JSON.stringify(kept('cafe')).includes('shop colours') }
+  }
+  test('all a chat reports is saved with its own project, not with the one on show', async ($, on) => {
+    const { at, kept, isCafeUntouched } = await awayFromShop($, on)
+    const answer = await goal($, { update: [{ part: 1, status: 'done' }] })
+    expect(String((answer as any).result)).toContain('Kept with shop')
+    await call($, 'vibe-team__post', { kind: 'report', text: 'The shop colours have names' })
+    await call($, 'vibe-team__post', { kind: 'decision', text: 'Are the shop colours right?', options: ['Yes', 'No'] })
+    await call($, 'vibe-team__post', { answers: { match: 'are the shop colours', choice: 'Yes' } })
+    await call($, 'vibe-team__test_report', { target: 'shop colours', testers: [], failures: [], traces: [] })
+    await at.clock.settle()
+    expect(kept('shop').goals[0].parts[0].status).toBe('done')
+    expect(kept('shop').posts.map((one: any) => [one.text, one.answered])).toEqual([['The shop colours have names', undefined], ['Are the shop colours right?', 'Yes']])
+    expect(kept('shop').tests.target).toBe('shop colours')
+    expect(isCafeUntouched()).toBe(true)
+    expect(JSON.stringify(at.seen.page.at(-1))).not.toContain('shop colours')
+  })
+  test('a question at the end of a turn is kept and closed with the project it is about', async ($, on) => {
+    const { at, kept, isCafeUntouched } = await awayFromShop($, on)
+    await call($, 'ccd_turn__wrap_up', { ask: 'Merge the shop colours?', actions: [{ label: 'Merge' }], recap: 'Done.', tool_use_id: 'w1' })
+    await answers($, 'The whole answer about the shop colours.')
+    await at.clock.settle()
+    expect(kept('shop').posts.at(-1)).toMatchObject({ text: 'Merge the shop colours?', full: 'The whole answer about the shop colours.' })
+    await says($, 'merge')
+    await at.clock.settle()
+    expect(kept('shop').posts.at(-1).answered).toBe('Merge')
+    expect(isCafeUntouched()).toBe(true)
+  })
+  test('a chat with a finished list is not moved to the project on show, and is told', async ($, on) => {
+    const { at, kept, isCafeUntouched } = await awayFromShop($, on)
+    expect(await told($, 'now do part 2')).toContain('the page shows cafe, and you are working on shop')
+    await $.turn.start({ turnId: 't2' } as any)
+    await steps($, { items: [{ content: 'Part 2: check the shop colours', status: 'in_progress' }] })
+    await at.clock.settle()
+    expect(at.seen.page.at(-1)).toMatchObject({ scan: { project: 'cafe' }, isWorking: false, plan: [] })
+    expect(kept('shop').goals[0].parts[1].status).toBe('doing')
+    expect(isCafeUntouched()).toBe(true)
+  })
   // Chat 2 finishes part 1 and asks something, as it would write that to the store.
   const chat2Saves = (at: any) => {
     const held = at.store.get('bundle:shop') as any
@@ -271,7 +320,7 @@ describe('several chats at once', () => {
     await at.clock.advance(1000)
     await at.clock.settle()
     expect(await told($, 'go on')).toContain('the page shows cafe, and you are working on shop')
-    expect(await told($, 'go on')).toBe('')
+    expect(await told($, 'go on')).not.toContain('the page shows')
     await $.turn.start({ turnId: 't2' } as any)
     await steps($, { items: [{ content: 'Part 1: name the spacing', status: 'in_progress' }] })
     await at.clock.settle()

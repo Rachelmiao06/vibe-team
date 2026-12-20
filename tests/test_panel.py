@@ -252,7 +252,8 @@ class Panel(unittest.TestCase):
         calls = []
         server.ask = lambda script, *args: calls.append(script) or (old if script == 'scan.py' else {'ok': True, 'path': old['path']})
         posts = [{'id': name, 'kind': 'decision', 'text': name} for name in (f"rule-pr-{kept['number']}-review", f"rule-pr-{kept['number']}", 'rule-pr-99-review', 'rule-pr-99', 'rule-live', 'ask-1')]
-        held = {**self.state_of({**old, 'prs': [kept, gone]}), 'posts': posts, 'isWorking': True, 'helpers': [{'id': 'h', 'isDone': False}], 'goals': [{'id': 'g1'}]}
+        held = {**self.state_of({**old, 'prs': [kept, gone]}), 'posts': posts, 'isWorking': True, 'helpers': [{'id': 'h', 'isDone': False}], 'goals': [{'id': 'g1'}],
+                'stepNote': '3 of 8 agreed tasks done', 'checks': [{'text': '4 hand-typed colours', 'tone': 'bad'}]}
 
         def after(**chat):
             with open(server.STATE, 'w') as out:
@@ -271,6 +272,8 @@ class Panel(unittest.TestCase):
         # A card about a change that is as it was stays, and so does everything a chat wrote.
         self.assertEqual([post['id'] for post in state['posts']], [f"rule-pr-{kept['number']}-review", f"rule-pr-{kept['number']}", 'ask-1'])
         self.assertEqual((state['isWorking'], state['helpers'], state['goals']), (False, [], [{'id': 'g1'}]))
+        # What a chat had worked out from the old reading is not left beside the new one.
+        self.assertEqual((state['stepNote'], state['checks'], state['copy']['tidy']), ('', [], old['say']['tidy']))
         # Just read, or a project that cannot be read: nothing is done or lost.
         calls.clear()
         server.refresh()
