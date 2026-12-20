@@ -1,0 +1,236 @@
+#!/usr/bin/env python3
+"""What kind of project this is, and for one that is not a website, its parts. Read only, no model is asked.
+
+A kind is named only on a sign that belongs to that kind, such as a game engine or a phone app's own file.
+Without one the answer is "unknown" and the parts are general; nothing is guessed.
+Every kind has the same parts as a website where they mean the same thing, so the page draws them all alike.
+
+Usage: kinds.py /path/to/project
+"""
+import json
+import re
+import subprocess
+import sys
+
+sys.dont_write_bytecode = True
+from structure import RELEASED  # noqa: E402
+
+TEST = re.compile(r'(\.(test|spec)\.[jt]sx?$)|((^|/)test_[^/]+\.py$)|(_test\.(go|py|dart)$)|(Tests?\.(swift|kt|java|cs)$)|((^|/)tests?/.+\.(rs|py|lua|gd)$)')
+CODE = re.compile(r'\.(py|js|mjs|cjs|ts|tsx|jsx|swift|m|mm|kt|java|dart|go|rs|c|cc|cpp|cs|rb|lua|gd|sh)$')
+# Kept out of the search: made by others, or only an example of something else.
+ASIDE = re.compile(r'(^|/)(node_modules|vendor|dist|build|examples?|mockups?|docs?|archive|third_party)/')
+WEB = ('next', 'react-dom', 'astro', 'svelte', 'vue', 'nuxt', 'gatsby', '@angular/core', '@remix-run/react', 'solid-js', 'express', 'hono', 'fastify')
+GAME_NPM = {'phaser': 'Phaser', 'kaboom': 'Kaboom', 'kaplay': 'Kaplay', 'excalibur': 'Excalibur', 'melonjs': 'melonJS', 'littlejsengine': 'LittleJS'}
+PHONE_NPM = {'expo': 'Expo', 'react-native': 'React Native', '@capacitor/core': 'Capacitor'}
+# Git on a Mac does not know \s or \b, so the space and the end of the word are spelled out.
+GAME_PY = r'^[ 	]*(import|from)[ 	]+(pygame|arcade|pyxel|ursina|panda3d|pyglet)([ .,;]|$)'
+STORE = re.compile(r'https://(apps\.apple\.com|play\.google\.com/store|chromewebstore\.google\.com|addons\.mozilla\.org)/\S')
+ARTS = re.compile(r'\.(png|jpe?g|webp|gif|svg|wav|mp3|ogg|m4a|ttf|otf|glb|gltf|fbx|aseprite|tmx)$', re.I)
+
+KINDS = {'website': 'a website', 'game': 'a game', 'phone': 'a phone app', 'extension': 'a browser extension', 'plugin': 'a Claude Code plugin',
+         'tool': 'a tool', 'library': 'a library, code for other programs to use', 'unknown': ''}
+# Made for other people from the start, so their path goes on after building. The others may be only for her.
+FOR_OTHERS = ('game', 'phone', 'library')
+# Why a part matters, where the page's own line speaks of a website.
+WHY = {'screens': 'If nobody knows how to start it, the rest is never seen.', 'server': '', 'arts': 'It is most of what the player remembers.'}
+# The words that differ: how people reach it, what does the work, and what counts as someone else having it.
+WORDS = {
+    'game': {'in': ('Controls', 'How the player acts: keys, taps or the mouse.'), 'work': ('Game rules', 'Decides what happens: points, winning and losing.'),
+             'out': ('Sharing', 'How someone else gets the game.'), 'arts': ('Art and sound', 'The pictures, sounds and letters the player meets.')},
+    'phone': {'in': ('Screens', 'What people see and touch on the phone.'), 'work': ('App logic', 'Decides what happens after a tap.'),
+              'out': ('App store', 'How the app gets onto someone else’s phone.'), 'arts': ('Pictures and sound', 'The icon, pictures and sounds inside the app.')},
+    'extension': {'in': ('Buttons and pages', 'What people see and press in the browser.'), 'work': ('The work', 'What it does on the page for you.'),
+                  'out': ('Sharing', 'How someone else gets the extension.')},
+    'plugin': {'in': ('Commands', 'What you say or press to wake it.'), 'work': ('The work', 'What it does in the chat for you.'),
+               'out': ('Sharing', 'How someone else gets the plugin.')},
+    'tool': {'in': ('Ways in', 'How you start it and tell it what you want.'), 'work': ('The work', 'What it does for you once it is started.'),
+             'out': ('Sharing', 'How someone else gets the tool.')},
+    'library': {'in': ('What others call', 'The few names another program uses. Changing one can break that program.'), 'work': ('The work', 'What happens behind those names.'),
+                'out': ('Publishing', 'How another project gets this code.')},
+    'unknown': {'in': ('Where it starts', 'The first file that is opened or run.'), 'work': ('The work', 'The code that does the job.'),
+                'out': ('Sharing', 'How someone else gets it.')},
+}
+
+
+def run(argv, cwd, timeout=25):
+    try:
+        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
+        return done.returncode, done.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return 1, ''
+
+
+class Saved:
+    """One saved version of a project: its file names, and a search through its code. Never an .env file."""
+
+    def __init__(self, project, base):
+        self.project, self.base = project, base
+        self.files = run(['git', '-c', 'core.quotePath=false', 'ls-tree', '-r', '--name-only', base], project)[1].splitlines()
+        self.own = [f for f in self.files if not ASIDE.search(f)]
+        self.code = [f for f in self.own if CODE.search(f) and not TEST.search(f)]
+
+    def show(self, path):
+        return run(['git', 'show', f'{self.base}:{path}'], self.project)[1] if path in self.files else ''
+
+    def json(self, path):
+        try:
+            held = json.loads(self.show(path) or '{}')
+        except ValueError:
+            return {}
+        return held if isinstance(held, dict) else {}
+
+    def grep(self, pattern, *where):
+        """The project's own files with this in them. The two readers hold the very words they look for, so they are left out."""
+        _, out = run(['git', '-c', 'core.quotePath=false', 'grep', '-lIE', pattern, self.base, '--', *(where or ['.']), ':(exclude,glob)**/.env*',
+                      ':(exclude)plugin/scripts/structure.py', ':(exclude)plugin/scripts/kinds.py'], self.project)
+        found = [line.split(':', 1)[1] for line in out.splitlines() if ':' in line]
+        return [f for f in found if not ASIDE.search(f) and not TEST.search(f)]
+
+    def has(self, pattern):
+        return next((f for f in self.own if re.search(pattern, f)), None)
+
+    def front(self, pattern):
+        """The same, but only near the top: a copy of another project deep in a folder says nothing about this one."""
+        return next((f for f in self.own if f.count('/') <= 2 and re.search(pattern, f)), None)
+
+
+def needs(manifest):
+    return {name for group in ('dependencies', 'devDependencies') for name in (manifest.get(group) if isinstance(manifest.get(group), dict) else {})}
+
+
+def kind_of(saved):
+    """The kind, what it is made with, and the sign that says so."""
+    package = saved.json('package.json')
+    deps = needs(package)
+    said = lambda kind, sign, made='': {'kind': kind, 'name': KINDS[kind], 'madeWith': made, 'sign': sign}
+
+    for name, made in GAME_NPM.items():
+        if name in deps:
+            return said('game', f'uses {made}', made)
+    for pattern, made in ((r'(^|/)project\.godot$', 'Godot'), (r'(^|/)ProjectSettings/ProjectVersion\.txt$', 'Unity'), (r'\.uproject$', 'Unreal')):
+        if sign := saved.front(pattern):
+            return said('game', sign, made)
+    if 'main.lua' in saved.files and saved.grep(r'love\.(draw|update|load)', '*.lua'):
+        return said('game', 'main.lua', 'LÖVE')
+
+    # A website's own package list comes before an app that merely lives in one of its folders.
+    for name, made in PHONE_NPM.items():
+        if name in deps:
+            return said('phone', f'uses {made}', made)
+    if deps & set(WEB) or 'index.html' in saved.files or 'public/index.html' in saved.files or 'CNAME' in saved.files:
+        return said('website', 'a web page at the front')
+
+    if sign := (saved.grep(GAME_PY, '*.py') or [None])[0]:
+        made = re.search(GAME_PY, saved.show(sign), re.M)
+        return said('game', sign, made.group(2).capitalize() if made else '')
+    if 'pubspec.yaml' in saved.files and re.search(r'^\s*flutter:', saved.show('pubspec.yaml'), re.M):
+        return said('phone', 'pubspec.yaml', 'Flutter')
+    if sign := saved.has(r'(^|/)AndroidManifest\.xml$'):
+        return said('phone', sign, 'Android')
+    if saved.has(r'\.xcodeproj/project\.pbxproj$') and saved.grep(r'SDKROOT = iphoneos|IPHONEOS_DEPLOYMENT_TARGET', '*.pbxproj'):
+        return said('phone', 'an iPhone project in Xcode', 'Xcode')
+    if sign := next((f for f in saved.grep(r'"manifest_version"', '*manifest.json')), None):
+        return said('extension', sign)
+    if sign := saved.front(r'^(plugin/)?(\.claude-plugin/plugin|hooks/hooks)\.json$'):
+        return said('plugin', sign)
+
+    if saved.has(r'(^|/)index\.html$') and saved.grep(r'from (flask|fastapi|django)|import (flask|fastapi|django)', '*.py'):
+        return said('website', 'a web server with a page')
+    project = saved.show('pyproject.toml')
+    starts = [f for f in saved.code if re.search(r'(^|/)(__main__|main|cli)\.(py|js|mjs|ts|go|rs|swift)$', f)]
+    if package.get('bin') or re.search(r'^\[project\.(gui-)?scripts\]', project, re.M):
+        return said('tool', 'a command of its own')
+    if (package.get('main') or package.get('exports')) and not package.get('private'):
+        return said('library', 'package.json')
+    # A site in a folder of its own, such as apps/web.
+    if any(needs(saved.json(f)) & set(WEB) for f in saved.own if f.count('/') in (1, 2) and f.endswith('/package.json')):
+        return said('website', 'a web page in a folder')
+    if re.search(r'^\[(project|tool\.poetry)\]', project, re.M) and not starts:
+        return said('library', 'pyproject.toml')
+    if saved.has(r'(^|/)src/lib\.rs$') and not saved.has(r'(^|/)src/main\.rs$'):
+        return said('library', 'src/lib.rs')
+    if '.library(' in (package_swift := saved.show('Package.swift')) and '.executable' not in package_swift:
+        return said('library', 'Package.swift')
+
+    # A folder of mostly writing that holds a few scripts is not a tool.
+    writing = [f for f in saved.own if re.search(r'\.(md|txt|pdf|docx?|csv|jsonl?|html)$', f, re.I)]
+    if not saved.code or len(writing) > 4 * len(saved.code):
+        return {**said('unknown', ''), 'isWriting': True}
+    if starts:
+        return said('tool', starts[0])
+    if sign := (saved.grep(r'NSApplication|@main|if __name__ == .__main__.|^func main\(|^int main\(', *saved.code[:200]) or [None])[0]:
+        return said('tool', sign)
+    return said('unknown', '')
+
+
+def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
+    """The parts of a project that is not a website, in the same shape structure.py gives for one that is. None when it holds no code."""
+    if found['kind'] == 'unknown' and not saved.code:
+        return None
+    kind, words = found['kind'], WORDS[found['kind']]
+    parts = []
+    count = lambda number, word: f'{number} {word}{"" if number == 1 else "s"}'
+    fact = lambda text, is_true, note='': {'text': text, 'is': is_true, 'note': note}
+
+    def add(key, name, about, facts=None, level=1, paths=()):
+        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': level, 'paths': list(paths), **({'why': WHY[key]} if key in WHY else {})})
+
+    readme = next((f for f in saved.files if re.fullmatch(r'readme(\.\w+)?', f, re.I)), None)
+    tells = bool(readme) and bool(re.search(r'^#+ .*(start|install|setup|set up|use|usage|run|play|how to)\b|```', saved.show(readme), re.M | re.I))
+    add('screens', *words['in'], [fact('How to start it is written down', tells)])
+    folders = sorted({f.split('/')[0] for f in saved.code if '/' in f})
+    add('server', words['work'][0], f'{words["work"][1]} {count(len(saved.code), "code file")}.', None, 1, folders or saved.code[:20])
+
+    arts = [f for f in saved.own if ARTS.search(f)]
+    if arts and 'arts' in words:
+        add('arts', words['arts'][0], f'{words["arts"][1]} {count(len(arts), "file")}.', None, 1, sorted({f.split('/')[0] for f in arts if '/' in f}))
+    if saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|localStorage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|love\.filesystem\.write|FileAccess\.open|writeFile(Sync)?\(',
+                  *(saved.code[:400] or ['.'])):
+        add('data', 'Saved progress' if kind == 'game' else 'Saved data', 'What it remembers for next time.', [fact('It survives an update', None, 'Needs a try with an old save.')])
+    if ai:
+        add('ai', 'AI', 'The AI model it asks. Whether it answers well is seen in AI quality.')
+
+    # A link to its page in a store, in the README, says that people can get it.
+    released = run(['git', 'tag', '--list'], saved.project)[1] != '' or bool(readme and STORE.search(saved.show(readme)))
+    if kind == 'game' and not released:
+        # A game in the browser is shared by its address.
+        code, number = (0, '1') if is_live else run(RELEASED, saved.project)
+        released = code == 0 and number not in ('', '0')
+    if not released:
+        code, number = run(['gh', 'api', 'repos/{owner}/{repo}/releases?per_page=1', '--jq', 'length'], saved.project)
+        released = code == 0 and number not in ('', '0')
+    is_for_others = kind in FOR_OTHERS or released
+    add('hosting', *(words['out'] if is_for_others else ('Your Mac', 'Where it runs.')),
+        [fact('A version others can get', True if released else None if kind == 'phone' else False, 'A link to the store in the README would show it.' if kind == 'phone' and not released else '')], 0)
+
+    tests = [f for f in saved.files if TEST.search(f)]
+    on_change = [saved.show(f) for f in saved.files if re.match(r'\.github/workflows/.+\.ya?ml$', f)]
+    runs = any(re.search(r'\b(push|pull_request)\b', text) and re.search(r'\b(test|unittest|pytest|vitest|jest|xcodebuild)\b', text) for text in on_change)
+    waiting = next((pr['number'] for pr in prs if any(TEST.search(f) for f in pr.get('files') or [])), None)
+    add('checks', 'Checks', 'Try the project after a change, so a mistake is seen early.', [
+        fact('There are tests', bool(tests), f'Written already, waiting in pull request #{waiting}.' if waiting and not tests else ''),
+        fact('Tests run on every change', bool(tests) and runs),
+    ], 0, ['tests', 'test', '.github'])
+    if ai:
+        add('quality', 'AI quality', 'Real answers are read, the mistakes are grouped and counted. This is error analysis.', [
+            fact('Answers read and sorted into good and bad', is_read),
+            fact('The common mistakes are checked by themselves', any(re.search(r'(^|/)evals?(/|\.)', f) for f in saved.files)),
+        ], 1, ['evals'])
+
+    have = {one['id'] for one in parts}
+    links = [[a, b, verb] for a, b, verb in [('checks', 'hosting', 'lets it in'), ('screens', 'server', 'asks'), ('server', 'arts', 'shows'), ('server', 'data', 'saves'),
+                                             ('server', 'ai', 'asks'), ('ai', 'quality', 'answers')] if a in have and b in have]
+    return {'parts': parts, 'links': links, 'isForOthers': is_for_others, 'isWriting': found.get('isWriting', False)}
+
+
+if __name__ == '__main__':
+    here = sys.argv[1]
+    ref = next((one for one in ('origin/main', 'main') if run(['git', 'rev-parse', '-q', '--verify', one], here)[0] == 0), 'HEAD')
+    held = Saved(here, ref)
+    kind = kind_of(held)
+    print(kind['kind'], '|', kind['madeWith'], '|', kind['sign'])
+    if kind['kind'] != 'website':
+        for part in (parts_of(held, kind) or {'parts': []})['parts']:
+            print('  ', part['name'], '|', part['about'])
+            for one in part['facts'] or []:
+                print('       ', {True: 'yes', False: 'no ', None: '?  '}[one['is']], one['text'])

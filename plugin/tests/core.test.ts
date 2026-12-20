@@ -151,6 +151,17 @@ describe('better structured: the chat knows how to work', () => {
     expect((await edit()).deny).toBeUndefined()
   })
 
+  test('a game waits for a plan too, and is never asked for Vercel', async ($, on) => {
+    const game = { kind: 'game', name: 'a game', madeWith: 'Pygame' }
+    world(on, { scan: scanOf({ kind: game } as any) })
+    await open($)
+    const edit = (path: string) => $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/${path}`, content: 'x' }) as any
+    expect((await edit('game.py')).deny).toContain('no plan yet')
+    await says($, 'skip it')
+    expect((await edit('game.py')).deny).toBeUndefined()
+    expect((await edit('src/app/shop/page.tsx')).deny).toBeUndefined()
+  })
+
   test('it is a reminder, not a lock: whatever she answers lets the edit through', async ($, on) => {
     world(on)
     await open($)

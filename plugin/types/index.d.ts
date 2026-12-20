@@ -41,6 +41,8 @@ export type Scan = {
   recentMerges: { date: string; pr: number | null; branch: string; isCommit?: boolean }[]
   /** Where main is: a live website, GitHub only, or only this laptop. Absent in a scan kept from before this field. */
   where?: 'live' | 'github' | 'laptop'
+  /** What kind of project this is; name is empty when it cannot be told. Absent in a scan kept from before this field. */
+  kind?: { kind: string; name: string; madeWith: string }
   /** How many versions main holds. */
   versions?: number
   /** What to settle in the stage she is in: true and false are read from the project, null is a question for her. */
@@ -64,10 +66,12 @@ export type Scan = {
   decisions?: { count: number; path: string; url: string } | null
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
-  /** The parts of a web app and how they connect; null when the project is not one. Absent in a scan kept from before this field. */
+  /** The parts of the project and how they connect; null for a website with no pages. isForOthers is set only when it is not a website: whether others are meant to have it. Absent in a scan kept from before this field. */
   structure?: {
-    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string }[] | null }[]
+    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string }[] | null; why?: string }[]
     links: [string, string, string][]
+    isForOthers?: boolean
+    isWriting?: boolean
   } | null
   scannedAt: string
   /** Set only when GitHub could not be reached: when its part was last read, 0 when never. */
