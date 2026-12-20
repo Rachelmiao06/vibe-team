@@ -176,20 +176,45 @@ def clean(text):
     return ' '.join(str(text).replace('|', '/').split())[:200]
 
 
+# What the browser may do with the page: run only its own code, and never show it inside another site.
+PROTECT = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+           "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
+           "form-action 'none'; frame-ancestors 'none'")
+
+
 class Handler(http.server.SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=HERE, **kwargs)
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
+        self.send_header('Content-Security-Policy', PROTECT)
+        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('X-Content-Type-Options', 'nosniff')
+        self.send_header('Referrer-Policy', 'no-referrer')
         super().end_headers()
 
+    def is_own(self):
+        # A page elsewhere can point its own name at this computer; the name it asks by gives it away.
+        if self.headers.get('Host', '') in (f'127.0.0.1:{PORT}', f'localhost:{PORT}'):
+            return True
+        self.send_error(403)
+        return False
+
+    def do_HEAD(self):
+        if self.is_own():
+            super().do_HEAD()
+
     def do_GET(self):
+        if not self.is_own():
+            return
         if self.path == '/alive':
             return self.reply({'hasChat': has_chat()})
         super().do_GET()
 
     def do_POST(self):
+        if not self.is_own():
+            return
         # Only the page itself may write: one row to the advice record, or one button press to the inbox.
         origin = self.headers.get('Origin', '')
         if self.path not in ('/log', '/act') or origin not in (f'http://127.0.0.1:{PORT}', f'http://localhost:{PORT}'):

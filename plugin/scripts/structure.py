@@ -14,6 +14,8 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 CODE = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.py']
+# This file holds the very words it looks for, so it is left out.
+ITSELF = ':(exclude)plugin/scripts/structure.py'
 TEST = re.compile(r'(\.(test|spec)\.[jt]sx?$)|((^|/)test_[^/]+\.py$)')
 ERROR_PAGE = re.compile(r'(^|/)app/(.*/)?(global-)?error\.[jt]sx?$')
 LOST_PAGE = re.compile(r'(^|/)app/(.*/)?(global-)?not-found\.[jt]sx?$')
@@ -33,7 +35,7 @@ PACKAGES = {
     'limits': ('@upstash/ratelimit', '@arcjet/next', 'express-rate-limit', 'rate-limiter-flexible'),
 }
 # Addresses the server talks to that are a service, with the name she knows it by. Others are shown by their address.
-KNOWN = {'places.googleapis.com': 'Google Places', 'generativelanguage.googleapis.com': None, 'api.openai.com': None, 'api.anthropic.com': None,
+KNOWN = {'fonts.googleapis.com': None, 'places.googleapis.com': 'Google Places', 'generativelanguage.googleapis.com': None, 'api.openai.com': None, 'api.anthropic.com': None,
          'api-v3.mbta.com': 'MBTA', 'api.open-meteo.com': 'Open-Meteo', 'geocoding-api.open-meteo.com': 'Open-Meteo', 'api.weather.gov': 'National Weather Service', 'api.github.com': 'GitHub'}
 
 
@@ -56,7 +58,7 @@ def structure(project, base, prs=(), ai=False, is_live=False):
         return run(['git', 'show', f'{base}:{path}'], project)[1]
 
     def grep(pattern, *where):
-        found = run(['git', 'grep', '-lIE', pattern, base, '--', *(where or CODE)], project)[1]
+        found = run(['git', 'grep', '-lIE', pattern, base, '--', *(where or CODE), ITSELF], project)[1]
         return [line.split(':', 1)[1] for line in found.splitlines() if ':' in line and not TEST.search(line)]
 
     try:
@@ -72,7 +74,7 @@ def structure(project, base, prs=(), ai=False, is_live=False):
             'pyserver': pool.submit(grep, r'http\.server|from flask|from fastapi|import flask', '*.py'),
             'limits': pool.submit(grep, r'status: ?429|, 429\)'),
             'loose': pool.submit(grep, r'NEXT_PUBLIC_[A-Z_]*(SECRET|SERVICE_ROLE|PRIVATE|OPENAI|ANTHROPIC|GEMINI)'),
-            'headers': pool.submit(grep, r'Content-Security-Policy|X-Frame-Options', 'next.config.*', 'vercel.json', 'middleware.*', 'proxy.*', 'src/middleware.*', 'src/proxy.*'),
+            'headers': pool.submit(grep, r'Content-Security-Policy|X-Frame-Options', 'next.config.*', 'vercel.json', 'middleware.*', 'proxy.*', 'src/middleware.*', 'src/proxy.*', '*server.py'),
             'visitors': pool.submit(grep, r'googletagmanager|plausible\.io|cdn\.databuddy|goatcounter|umami'),
             'uploads': pool.submit(grep, r'\.storage\s*\.?from\(|\.storage\.from\('),
             'signin': pool.submit(grep, r'signInWith|auth\.getUser\('),
