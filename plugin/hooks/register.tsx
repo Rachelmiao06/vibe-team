@@ -5,6 +5,7 @@ import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, ope
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
+import { keepChat, openChats } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
@@ -86,6 +87,65 @@ async function restoreMemory($: EngineInterface) {
   await swapMemory($, '', nameOf(await watchedProject($)), false).catch(() => null)
 }
 
+// The project this chat's work is for. She can put another one on show while it works: the work stays with its own.
+let workOn = ''
+// The project its task list was written for.
+let planFor = ''
+// The project on show that this chat was told about, while it works on another.
+let toldShown = ''
+
+// Only the chat knows which project a message is about, so it is told when the page shows another one than it works on: once, and with every press there.
+async function otherWork($: EngineInterface, isPress = false) {
+  // Just after another chat switched, nothing is read of the new project yet, but its name is known.
+  const shown = (await read($, panel)).scan?.project ?? nameOf(await watchedProject($))
+  if (workOn === '' || workOn === shown) {
+    toldShown = ''
+    return ''
+  }
+  if (toldShown === shown && !isPress) return ''
+  toldShown = shown
+  return `Vibe Team: the page shows ${shown}, and you are working on ${workOn}. If this is work for ${shown}, call ${WATCH_TOOL} with "${shown}" first: until then all you report is kept with ${workOn}.`
+}
+
+// The panel as it is for the project this chat works on. While the page shows another one, that is what was put away for it.
+async function mine($: EngineInterface): Promise<PanelState> {
+  const state = await read($, panel)
+  if (workOn === '' || workOn === (state.scan?.project ?? nameOf(await watchedProject($)))) return state
+  const memory = await loadMemory($, workOn)
+  return { ...state, ...memory, tests: memory.tests ?? undefined, scan: { ...state.scan, project: workOn } as Scan }
+}
+
+// All a chat reports is saved with its own project, never with the one that happens to be on show.
+async function changeMine($: EngineInterface, change: (was: PanelState) => PanelState) {
+  if (workOn === '' || workOn === ((await read($, panel)).scan?.project ?? nameOf(await watchedProject($)))) return update($, panel, change)
+  const next = change(await mine($))
+  await $.store.set(bundleKey(workOn), memoryOf(next))
+  // The list and whether it works are the chat's own, whatever is on show.
+  await update($, panel, (was): PanelState => ({ ...was, plan: next.plan ?? [], queued: next.queued ?? [], isWorking: next.isWorking === true }))
+}
+
+// Tells the other chats, through the store, what this one is doing.
+async function sayHere($: EngineInterface) {
+  const state = await read($, panel)
+  if (state.isAwake !== true) return
+  const project = workOn || (state.scan?.project ?? nameOf(await watchedProject($)))
+  const work = { project, planFor: planFor || project, isWorking: state.isWorking === true, onGoal, plan: state.plan ?? [], helpers: state.helpers, queued: state.queued ?? [] }
+  await keepChat($, await $.session.id(), work).catch(() => null)
+}
+
+// A chat that closed is taken off the page, and one that came back put on it, by one that was open all along: the first by name, so only one does it.
+let wereOpen: string[] | null = null
+async function watchChats($: EngineInterface) {
+  await sayHere($)
+  const open = Object.keys(await openChats($)).sort()
+  // Also one that came back: after the laptop slept, a working chat can be missing for a moment.
+  const before = wereOpen ?? open
+  wereOpen = open
+  if (String(before) === String(open) || before.find(id => open.includes(id)) !== (await $.session.id())) return
+  await catchUp($)
+  await publish($)
+}
+
 async function publish($: EngineInterface, isFromScan = false) {
   const state = await read($, panel)
   const scan = state.scan
@@ -95,6 +155,16 @@ async function publish($: EngineInterface, isFromScan = false) {
     if (!isFromScan && !isSwitching) void scanNow($)
     return
   }
+  // Kept on every change, so closing the app or starting a new session loses nothing. Before the page is written: that takes longer.
+  if (!isSwitching) await $.store.set(bundleKey(scan.project), memoryOf(state)).catch(() => null)
+  const me = await $.session.id()
+  await sayHere($)
+  const { [me]: mine, ...others } = await openChats($)
+  const chats = [mine, ...Object.values(others)].filter(chat => chat !== undefined).map(chat => {
+    // Each thing stands with the project it is for: a chat can have moved on while its helper or its list is still about another.
+    const isHere = chat.project === scan.project
+    return { isWorking: isHere && chat.isWorking, plan: chat.planFor === scan.project ? chat.plan : [], helpers: chat.helpers.filter(helper => (helper.project ?? chat.project) === scan.project), queued: isHere ? chat.queued : [] }
+  })
   const card = (post: Post) => ({
     id: post.id,
     role: post.role,
@@ -118,13 +188,15 @@ async function publish($: EngineInterface, isFromScan = false) {
     updatedAt: Date.now(),
     scan,
     posts: allPosts(state, scan).filter(post => !state.dismissed.includes(post.id)).map(card),
-    helpers: state.helpers,
+    chats,
+    helpers: chats.flatMap(chat => chat.helpers),
+    verdicts: state.verdicts ?? {},
     tests: state.tests ?? null,
     projects: state.projects ?? [scan.project],
-    plan: state.plan ?? [],
+    plan: chats.flatMap(chat => chat.plan),
     goals: state.goals ?? [],
-    isWorking: state.isWorking === true,
-    queued: state.queued ?? [],
+    isWorking: chats.some(chat => chat.isWorking),
+    queued: chats.flatMap(chat => chat.queued),
     checks: chips(scan),
     stepNote: stepReason(scan),
     copy: { syncMain: say.syncMain(scan), tidy: say.tidy(scan) },
@@ -132,8 +204,6 @@ async function publish($: EngineInterface, isFromScan = false) {
   await $.process
     .run(['python3', '-B', `${$.plugin.root}/scripts/publish.py`, JSON.stringify(payload)], { timeoutMs: 10_000 })
     .catch(() => null)
-  // Kept on every change, so closing the app or starting a new session loses nothing.
-  if (!isSwitching) await $.store.set(bundleKey(scan.project), memoryOf(state)).catch(() => null)
 }
 
 // How many bytes a text takes in the file (UTF-8), to move the inbox offset by.
@@ -155,13 +225,20 @@ async function queueAsk($: EngineInterface, text: string) {
 
 // A click on the web page becomes a prompt for the Coordinator. Framed as the plugin's message, never as her typed words.
 async function submitClick($: EngineInterface, label: string, sentence: string) {
+  const note = await otherWork($, true)
   await queueAsk($, `You pressed "${label}"`)
   await $.prompt
-    .submit({ text: `Panel click: Rachel pressed "${label}" on the Vibe Team page.\n${sentence}` })
+    .submit({ text: `Panel click: Rachel pressed "${label}" on the Vibe Team page.\n${sentence}${note && `\n${note}`}` })
     .catch(() => null)
 }
 
+// Taking over what another chat saved can bring another project: then what was pressed is no longer on show.
+const isStillOn = async ($: EngineInterface, scan: Scan | null) => nameOf(await watchedProject($)) === scan?.project
+
 async function markAnswered($: EngineInterface, post: Post, label: string) {
+  const { scan } = await read($, panel)
+  await catchUp($)
+  if (!(await isStillOn($, scan))) return
   await update($, panel, (was): PanelState => ({
     ...was,
     posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: label } : one)),
@@ -175,9 +252,13 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   const choice = String(answers.choice ?? '').trim().slice(0, 60)
   const postId = typeof answers.postId === 'string' ? answers.postId.trim() : ''
   const match = typeof answers.match === 'string' ? answers.match.trim().toLowerCase() : ''
-  const open = openDecisions(await read($, panel))
+  const own = await mine($)
+  const isAway = workOn !== '' && own.scan?.project !== (await read($, panel)).scan?.project
+  // Cards made by rules are known only for the project on show; of another one, only what was posted.
+  const open = isAway ? own.posts.filter(post => post.kind === 'decision' && !post.answered && !own.dismissed.includes(post.id)) : openDecisions(own)
   const list = open.length === 0 ? 'No decision is open.' : `Open decisions: ${open.map(post => `${post.id} "${post.text}"`).join('; ')}`
-  const no = (why: string) => ({ isDone: false, text: `Nothing was changed: ${why} ${list}` })
+  const away = isAway ? ` ${await otherWork($, true)}` : ''
+  const no = (why: string) => ({ isDone: false, text: `Nothing was changed: ${why} ${list}${away}` })
   if (choice === '') return no('answers.choice is empty.')
   if (postId === '' && match === '') return no('answers needs a postId or a match.')
   const found = postId !== '' ? open.filter(post => post.id === postId) : open.filter(post => post.text.toLowerCase().includes(match))
@@ -185,7 +266,8 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   const post = found[0]
   if (found.length > 1 || !post) return no(`${found.length} open decisions contain "${match}"; use postId.`)
   if (post.advice !== '') await logAdvice($, post.advice, `Chose "${choice}" (in the chat)`)
-  await markAnswered($, post, choice)
+  if (isAway) await changeMine($, was => ({ ...was, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: choice } : one)) }))
+  else await markAnswered($, post, choice)
   return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${keepReason(post, choice)}` }
 }
 
@@ -236,6 +318,8 @@ const goalNow = (state: PanelState) => currentGoal(state.goals ?? [], state.scan
 // The chat's task list, and the same steps kept with the part of the goal they belong to.
 const withPlan = (was: PanelState, plan: PlanStep[]): PanelState => {
   const project = was.scan?.project ?? ''
+  // Work for another project than the one on show is no part of a goal here.
+  if (planFor !== '' && planFor !== project) return { ...was, plan }
   const goal = project === '' ? undefined : goalNow(was)
   const tied = tieSteps(plan, was.plan ?? [], goal ? keyOf(project, goal) : '')
   if (goal && tied.some(step => step.status === 'in_progress' && step.goal === keyOf(project, goal))) onGoal = keyOf(project, goal)
@@ -257,17 +341,17 @@ async function mirrorAsk($: EngineInterface, input: Record<string, unknown>, id:
   if (text === '' || options.length === 0 || askedNow !== '') return
   askedNow = `${ASK}${id}`
   const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: String(input.recap ?? '').slice(0, 300), isFromRules: false }
-  await update($, panel, (was): PanelState => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
+  await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
   await publish($)
 }
 
 // She answered in the chat: the question does not stay open on the page.
 async function closeAsk($: EngineInterface, text: string) {
   const isOpen = (post: Post) => post.id.startsWith(ASK) && !post.answered
-  const open = (await read($, panel)).posts.find(isOpen)
+  const open = (await mine($)).posts.find(isOpen)
   if (!open) return
   const label = open.options.find(option => option.toLowerCase() === text.trim().toLowerCase()) ?? 'Answered in the chat'
-  await update($, panel, (was): PanelState => ({ ...was, posts: was.posts.map(post => (isOpen(post) ? { ...post, answered: label } : post)) }))
+  await changeMine($, was => ({ ...was, posts: was.posts.map(post => (isOpen(post) ? { ...post, answered: label } : post)) }))
   void publish($)
 }
 
@@ -306,8 +390,10 @@ async function explainOnPage($: EngineInterface, scan: Scan, post: Post) {
   } catch {
     answer = ''
   }
+  // The model took a while: what another chat saved meanwhile stays.
+  await catchUp($)
   // She switched project while it was being written: the answer belongs to a post that is no longer shown.
-  if ((await read($, panel)).scan?.path !== scan.path) return
+  if (!(await isStillOn($, scan))) return
   await setExplain($, post, false, answer === '' ? undefined : answer)
   await publish($)
   if (answer === '') await submitClick($, 'Explain', say.explain(post))
@@ -342,10 +428,36 @@ async function handleClick($: EngineInterface, line: string) {
   await catchUp($)
   // These buttons send words the scan holds. One kept from before it held them is read again; without them the press is not used up.
   const needsWords = click.kind === 'sync' || click.kind === 'tidy' || click.kind === 'do'
-  if (needsWords && !(await read($, panel)).scan?.say) await scanNow($)
+  // The page is open and what it shows was read a while ago.
+  if (click.kind === 'read') return scanSoon($)
+  // "Goal 1, part 1" is in every project: a press counts only for the one her page showed. Another chat can have switched since.
+  const now = async () => nameOf(await watchedProject($))
+  const unlock = async () => {
+    const held = await $.store.get(REFUSED).catch(() => null)
+    const one = { at: click.at ?? Date.now(), project: click.shown ?? (await now()), id: click.postId ?? click.kind ?? '' }
+    await $.store.set(REFUSED, [...(Array.isArray(held) ? held : []), one].slice(-20)).catch(() => null)
+  }
+  const isElsewhere = async () => {
+    const onShow = await now()
+    if (click.shown === undefined || click.shown === onShow) return false
+    await unlock()
+    await submitClick($, 'a button', `She pressed it on the page of ${click.shown}, while the page was changing to ${onShow}. Nothing was done with it. Tell her so in one line; if she still wants it, she goes back to ${click.shown} on the page and presses again.`)
+    return true
+  }
+  if (await isElsewhere()) return
+  // Another chat can just have switched project: then the new one is read first.
+  const held = (await read($, panel)).scan
+  if (!held || (needsWords && !held.say)) {
+    await scanNow($)
+    // Reading takes a while.
+    if (await isElsewhere()) return
+  }
   const state = await read($, panel)
   const scan = state.scan
-  if (!scan || (needsWords && !scan.say)) return
+  if (!scan || (needsWords && !scan.say)) {
+    await unlock()
+    return submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`)
+  }
   if (click.kind === 'sync') return submitClick($, 'Update laptop main', say.syncMain(scan))
   if (click.kind === 'tidy') return submitClick($, 'Clean up old branches', say.tidy(scan))
   if (click.kind === 'task') {
@@ -391,6 +503,8 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'skip') {
     if (state.dismissed.includes(post.id)) return
     if (post.role === 'consultant') await logAdvice($, post.text, 'Not now')
+    await catchUp($)
+    if (!(await isStillOn($, scan))) return
     await update($, panel, (was): PanelState => ({ ...was, dismissed: [...was.dismissed, post.id].slice(-60) }))
     await publish($)
     return
@@ -453,7 +567,11 @@ async function pollInbox($: EngineInterface) {
 
 function watchInbox($: EngineInterface) {
   inboxTimer?.cancel()
-  inboxTimer = $.clock.every(1000, () => void pollInbox($))
+  let ticks = 0
+  inboxTimer = $.clock.every(1000, () => {
+    void pollInbox($)
+    if (++ticks % 10 === 0) void watchChats($).catch(() => null)
+  })
 }
 
 // An agent's instructions: helpers/<name>.md, below the front matter. Empty when the file cannot be read.
@@ -576,6 +694,9 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
     return { isDone: true, text: `The panel is already on ${to}.${scan && scan.project === to ? ` ${scanFound(scan)}` : ''}` }
   }
   if (isSwitching) return no('another switch is still under way; try again in a moment.')
+  // What is put away is the newest, not what this chat remembers.
+  await catchUp($, true)
+  if (isSwitching) return no('another switch is still under way; try again in a moment.')
   isSwitching = true
   try {
     try {
@@ -621,7 +742,7 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
 }
 
 async function scanNow($: EngineInterface): Promise<void> {
-  await catchUp($)
+  await catchUp($, true)
   await update($, panel, (was): PanelState => ({ ...was, status: 'loading', note: '' }))
   const project = await watchedProject($)
   const name = nameOf(project)
@@ -636,6 +757,8 @@ async function scanNow($: EngineInterface): Promise<void> {
     // She switched while this was being read: it is about the wrong project now.
     if ((await watchedProject($)) !== project) return isSwitching ? undefined : scanNow($)
     const scan = JSON.parse(ran.stdout) as Scan
+    // Reading takes a while: another chat can have saved something meanwhile, and that must not be written over.
+    await catchUp($, true)
     const projects = listed.includes(name) ? listed : [name, ...listed]
     await update($, panel, (was): PanelState =>
       scan.ok
@@ -677,6 +800,8 @@ const PAGE_URL = 'http://localhost:8770'
 const WRITER = 'writer'
 const OWNER = 'owner'
 const CLAIMS = 'claims'
+// Presses nothing was done with: the page's server passes them on, and the page makes those buttons pressable again.
+const REFUSED = 'refused'
 const OWNER_STALE_MS = 30_000
 const CLAIM_MS = 45 * 60_000
 
@@ -689,14 +814,17 @@ let asks = 0
 const refused = new Map<string, number>()
 
 // Another chat wrote to the panel since this one did: take its version of the project before changing anything.
-async function catchUp($: EngineInterface) {
+async function catchUp($: EngineInterface, isReading = false) {
   const me = await $.session.id()
   const writer = await $.store.get(WRITER).catch(() => undefined)
-  if (writer === me) return
+  // While this chat switches project, what it holds is half one and half the other: it takes the rest over afterwards.
+  if (writer === me || isSwitching) return
   const { scan, status } = await read($, panel)
-  if (writer !== undefined && scan && !isSwitching) {
+  if (writer !== undefined) {
     await swapMemory($, '', nameOf(await watchedProject($)), false).catch(() => null)
-    if (scan.project === nameOf(await watchedProject($))) await update($, panel, (was): PanelState => ({ ...was, scan, status }))
+    if (scan && scan.project === nameOf(await watchedProject($))) await update($, panel, (was): PanelState => ({ ...was, scan, status }))
+    // What this chat read of the project is older than what the other one saw.
+    if (!isReading) scanSoon($)
   }
   await $.store.set(WRITER, me).catch(() => null)
 }
@@ -853,12 +981,22 @@ async function startPage($: EngineInterface) {
   await $.process.run(['sh', '-c', start], { timeoutMs: 8000 }).catch(() => null)
 }
 
-// The decisions of the project on show, from its folder on the laptop.
+// The decisions of the project on show, from its folder on the laptop. Once for each project: she can also switch on the page.
+let decidedFor = ''
 async function decided($: EngineInterface) {
-  const path = (await read($, panel)).scan?.path
-  if (!path) return ''
-  const ran = await $.process.run(['sh', '-c', 'cat "$1/docs/DECISIONS.md" 2>/dev/null || cat "$1/DECISIONS.md" 2>/dev/null', 'sh', path], { timeoutMs: 5000 }).catch(() => null)
-  return decidedLines(ran?.stdout ?? '')
+  const { path, project } = (await read($, panel)).scan ?? {}
+  if (!path || !project || project === decidedFor) return ''
+  const ran = await $.process.run(['sh', '-c', 'for file in docs/DECISIONS.md DECISIONS.md; do [ -e "$1/$file" ] && exec cat "$1/$file"; done; exit 0', 'sh', path], { timeoutMs: 5000 }).catch(() => null)
+  // Not read (too slow, or stopped): said, and tried again with the next message. No file is an answer too.
+  if (ran?.exitCode !== 0) return `- The decisions made before in ${project} could not be read just now: look in docs/DECISIONS.md before reversing anything.`
+  decidedFor = project
+  return decidedLines(ran.stdout, project)
+}
+
+// A chat that opens Vibe Team gets them whatever was told before.
+const decidedAgain = ($: EngineInterface) => {
+  decidedFor = ''
+  return decided($)
 }
 
 // Where things stand, for a chat that was not there: what was done, what waits for her, who is in which file.
@@ -868,15 +1006,16 @@ async function standing($: EngineInterface) {
   const me = await $.session.id()
   const busy = Object.entries(await readClaims($)).filter(([key, claim]) => claim.session !== me && key.startsWith(`${project}/`))
   const stage = stageOf(state.scan)
+  const taken = Object.entries(await openChats($)).filter(([id]) => id !== me).map(([, chat]) => chat.onGoal)
   return [
     `Vibe Team is open in this chat. The panel is on ${project}, at ${PAGE_URL}: show that page to Rachel in the browser pane, and say in one line where things stand.`,
     `If she means another project, switch with ${WATCH_TOOL}.`,
     ...state.posts.filter(post => post.kind === 'report').slice(-3).map(post => `- Done before: ${post.text}`),
     ...openDecisions(state).slice(0, 4).map(post => `- Waiting for her: ${post.text}`),
     stage ? `- Stage it is in: ${stage}` : '',
-    ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} If she wants to go on with it, start there.`),
+    ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} ${taken.includes(keyOf(project, goal)) ? 'Another open chat took it up: do not start a part of it here, unless she says that chat stopped.' : 'If she wants to go on with it, start there.'}`),
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
-    await decided($),
+    await decidedAgain($),
     '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
   ].filter(line => line !== '').join('\n')
 }
@@ -956,8 +1095,9 @@ export const register: Register = on => {
       await closeAsk($, e.text)
       await queueAsk($, e.text)
       const state = await read($, panel)
-      const goal = onGoal === '' ? undefined : (state.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(state.scan?.project ?? '', one) === onGoal)
-      const told = [goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
+      const own = await mine($)
+      const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(own.scan?.project ?? '', one) === onGoal)
+      const told = [await decided($), await otherWork($), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
@@ -973,6 +1113,7 @@ export const register: Register = on => {
     if (await isAwake($)) {
       const me = await $.session.id()
       await dropClaims($, claim => claim.session === me)
+      await keepChat($, me, null).catch(() => null)
       // The page knows at once that nobody is there, instead of waiting for the mark to go stale.
       const held = (await $.store.get(OWNER).catch(() => null)) as { id?: string } | null | undefined
       if (held?.id === me) await $.store.set(OWNER, null).catch(() => null)
@@ -1040,9 +1181,11 @@ export const register: Register = on => {
     }
     // A call that only answers a decision may come without words of its own.
     if (post.text.trim() !== '') {
-      await update($, panel, (was): PanelState => ({ ...was, posts: keepPosts([...was.posts, post]) }))
+      await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, post]) }))
       if (post.kind === 'decision') askedNow = post.id
-      said.push(post.kind === 'decision' ? `Shown in the Vibe Team panel. This decision's id is ${post.id}.` : 'Shown in the Vibe Team panel.')
+      const away = await otherWork($, true)
+      if (away !== '') said.push(`Kept with ${workOn}, so she does not see it on the page now${post.kind === 'decision' ? `: ask her in the chat too. This decision's id is ${post.id}` : ''}. ${away}`)
+      else said.push(post.kind === 'decision' ? `Shown in the Vibe Team panel. This decision's id is ${post.id}.` : 'Shown in the Vibe Team panel.')
     }
 
     await publish($)
@@ -1054,20 +1197,22 @@ export const register: Register = on => {
   on('tool.run', { tool: TEST_TOOL }, async ($, e) => {
     await catchUp($)
     const tests = testsFrom(e as unknown as Record<string, unknown>)
-    await update($, panel, (was): PanelState => ({ ...was, tests }))
+    await changeMine($, was => ({ ...was, tests }))
     const isOver = tests.testers.length > 0 && tests.testers.every(one => one.status === 'done' || one.status === 'could-not-test')
 
     await publish($)
 
+    const away = await otherWork($, true)
+
     return {
-      result: `Test report shown on the Vibe Team page: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.${isOver && !tests.notChecked?.length ? ' The page says that nobody wrote down what was not checked: send the report again with notChecked.' : ''}`,
+      result: `${away === '' ? 'Test report shown on the Vibe Team page' : `${away} Test report kept with ${workOn}, not on the page now`}: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.${isOver && !tests.notChecked?.length ? ' The page says that nobody wrote down what was not checked: send the report again with notChecked.' : ''}`,
     }
   })
 
   // Something big she wants, or a change to it.
   on('tool.run', { tool: GOAL_TOOL }, async ($, e) => {
     await catchUp($)
-    const state = await read($, panel)
+    const state = await mine($)
     const input = e as unknown as Record<string, unknown>
     const was = goalNow(state)
     const { goals, goal, why, from } = moveGoals(state.goals ?? [], input, was, state.goalCount)
@@ -1082,18 +1227,25 @@ export const register: Register = on => {
     const isMoved = from?.some((old, index) => old >= 0 && old !== index) === true
     const key = goal && state.scan ? keyOf(state.scan.project, goal) : ''
     const goalCount = Math.max(state.goalCount ?? 0, ...[...(state.goals ?? []), ...goals].map(one => Number(one.id.slice(1)) || 0))
-    await update($, panel, (now): PanelState => {
+    await changeMine($, now => {
       const plan = from && key !== '' ? followParts(now.plan ?? [], key, from) : (now.plan ?? [])
       return from || isNew ? withPlan({ ...now, goals, goalCount, plan }, plan) : { ...now, goals, goalCount }
     })
     await publish($)
-    return { result: !goal ? 'Taken off the page.' : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
+    const away = await otherWork($, true)
+    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // Rachel asked in the chat for another project: the panel moves to it.
   on('tool.run', { tool: WATCH_TOOL }, async ($, e) => {
     const input = e as unknown as { project?: unknown }
     const answer = await switchProject($, input.project)
+    // The chat says which project it is on. Its old list stays with the old one until it writes a new one.
+    if (answer.isDone) {
+      workOn = nameOf(await watchedProject($))
+      await catchUp($)
+      await publish($)
+    }
 
     return { result: [answer.text, answer.isDone ? await decided($) : ''].filter(line => line !== '').join('\n') }
   })
@@ -1104,7 +1256,8 @@ export const register: Register = on => {
     if (e.agentId === undefined && result.deny === undefined && result.isError !== true && (await isAwake($))) {
       await catchUp($)
       const input = e as unknown as Record<string, unknown>
-      await update($, panel, (was): PanelState => withPlan({ ...was, ...(Array.isArray(input.items) ? { queued: [] } : {}) }, movePlan(was.plan ?? [], input)))
+      if (Array.isArray(input.items)) planFor = workOn || nameOf(await watchedProject($))
+      await changeMine($, was => withPlan({ ...was, ...(Array.isArray(input.items) ? { queued: [] } : {}) }, movePlan(was.plan ?? [], input)))
       void publish($)
     }
 
@@ -1119,7 +1272,7 @@ export const register: Register = on => {
       // and neither is work a helper is still doing: those steps stay as they are.
       const isWaiting = (e as unknown as { blocked?: unknown }).blocked === true
       if (!isWaiting)
-        await update($, panel, (was): PanelState =>
+        await changeMine($, was =>
           was.helpers.some(helper => !helper.isDone) ? was : withPlan(was, (was.plan ?? []).map(step => ({ ...step, status: 'completed' as const }))),
         )
       await mirrorAsk($, e as unknown as Record<string, unknown>, e.tool_use_id)
@@ -1131,6 +1284,9 @@ export const register: Register = on => {
 
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined && (await isAwake($))) {
+      await catchUp($)
+      // A chat stays with its project, whatever is on show, until it says so itself with the watch tool: every guess marked work nobody did.
+      if (workOn === '') workOn = nameOf(await watchedProject($))
       await update($, panel, (was): PanelState => ({ ...was, isWorking: true }))
       void publish($)
     }
@@ -1140,10 +1296,11 @@ export const register: Register = on => {
 
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined && (await isAwake($))) {
+      await catchUp($)
       const id = askedNow
       askedNow = ''
-      laidOutParts = hasParts(e.answer) && !(await read($, panel)).goals?.some(isOpen)
-      await update($, panel, (was): PanelState => ({
+      laidOutParts = hasParts(e.answer) && !(await mine($)).goals?.some(isOpen)
+      await changeMine($, was => ({
         ...was,
         isWorking: false,
         queued: [],
@@ -1165,7 +1322,8 @@ export const register: Register = on => {
       scanSoon($)
       const made = /\bgh\s+pr\s+create\b/.test(typed) ? /github\.com\/[^\s"/]+\/[^\s"/]+\/pull\/(\d+)/.exec(JSON.stringify(result)) : null
       if (made) {
-        await update($, panel, (was): PanelState => ({ ...was, goals: keepPr(was.goals ?? [], was.plan ?? [], was.scan?.project ?? '', Number(made[1])) }))
+        await catchUp($)
+        await changeMine($, was => ({ ...was, goals: keepPr(was.goals ?? [], was.plan ?? [], was.scan?.project ?? '', Number(made[1])) }))
         void publish($)
       }
     }
@@ -1209,8 +1367,9 @@ export const register: Register = on => {
   on('agent.spawn', async ($, e, next) => {
     const spawned = await next(e)
     if (!(await isAwake($))) return spawned
+    await catchUp($)
     const id = spawned.agentId ?? e.tool_use_id
-    const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), isDone: false }
+    const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), isDone: false, project: workOn || nameOf(await watchedProject($)) }
     await update($, panel, (was): PanelState => ({ ...was, helpers: [...was.helpers, helper].slice(-12) }))
 
     await publish($)
@@ -1220,6 +1379,7 @@ export const register: Register = on => {
 
   on('agent.report', async ($, e, next) => {
     if (!(await isAwake($))) return next(e)
+    await catchUp($)
     await dropClaims($, claim => claim.agent === e.agentId)
     await update($, panel, (was): PanelState => ({
       ...was,

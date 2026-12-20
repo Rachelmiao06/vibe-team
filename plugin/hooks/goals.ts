@@ -32,6 +32,19 @@ const partsFrom = (rows: Record<string, unknown>[], from: number[], was?: Goal) 
     return { name: text(row.name, 80), note: row.note === undefined ? (old?.note ?? '') : text(row.note, 200), status: statusOf(row.status) ?? old?.status ?? 'next', after, steps: old?.steps ?? [], prs: old?.prs ?? [] }
   })
 
+// A part that waits, through the parts before it, for itself.
+const waitInCircle = (parts: GoalPart[]) =>
+  parts.find((_, start) => {
+    const seen = new Set<number>()
+    const todo = [...(parts[start]?.after ?? [])]
+    for (let number = todo.pop(); number !== undefined; number = todo.pop()) {
+      if (number === start + 1) return true
+      if (!seen.has(number)) todo.push(...(parts[number - 1]?.after ?? []))
+      seen.add(number)
+    }
+    return false
+  })
+
 /**
  * One call of the tool: a goal written down, changed or dropped. `why` is set when nothing was kept.
  * `count` is how many goals the project ever had: the id of a dropped one is never given again, its steps still carry it.
@@ -64,6 +77,8 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
     part.name = text(row.name, 80) || part.name
     if (row.note !== undefined) part.note = text(row.note, 200)
   }
+  const stuck = waitInCircle(goal.parts)
+  if (stuck) return { why: `Nothing changed: "${stuck.name}" would wait for itself, so it could never start. Change "after".` }
   // Finished ones make room first; an open one is never pushed out.
   const others = was.filter(one => one !== found)
   while (others.length >= MOST && others.some(one => !isOpen(one))) others.splice(others.findLastIndex(one => !isOpen(one)), 1)

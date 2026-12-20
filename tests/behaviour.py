@@ -35,9 +35,17 @@ def coordinator():
 
 
 def decided(file):
-    """The lines a chat gets when Vibe Team opens, as decidedLines in rules.ts writes them."""
-    lines = [f'  {line[:260]}' for line in file.split('\n') if line.startswith('- ')][-20:]
-    return '\n\n- Decided before (docs/DECISIONS.md), not to be reversed without asking her:\n' + '\n'.join(lines) if lines else ''
+    """The lines a chat gets when Vibe Team opens, made by decidedLines itself."""
+    source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
+    made = re.search(r'^export const decidedLines = .*?^}$', source, re.S | re.M).group(0)
+    run = f"{made}\nprocess.stdout.write(decidedLines(process.argv[2], 'shop'))"
+    with tempfile.NamedTemporaryFile('w', suffix='.mts', delete=False) as script:
+        script.write(run)
+    try:
+        lines = subprocess.run(['node', '--no-warnings', '--experimental-strip-types', script.name, file], capture_output=True, text=True, check=True).stdout
+    finally:
+        os.remove(script.name)
+    return f'\n\n{lines}' if lines else ''
 
 
 def names_in(answer):

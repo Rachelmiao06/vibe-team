@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vibe Team · beside the references</title>
+<style>
+  /* Helper page: Rachel's three reference pictures beside the mock-up. Colours only from these tokens. */
+  :root { --canvas: #F7F7F7; --line: #E4E5E7; --ink-faint: #9A9B9F;
+          --font: Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", sans-serif; }
+  body { margin: 0; background: var(--canvas); font-family: var(--font); font-size: 13px; color: var(--ink-faint);
+         display: grid; grid-template-columns: 360px minmax(0, 1fr); height: 100vh; }
+  .refs { overflow: auto; padding: 16px; display: grid; gap: 14px; align-content: start; border-right: 1px solid var(--line); }
+  .refs img { width: 100%; display: block; border-radius: 14px; border: 1px solid var(--line); }
+  p { margin: 0 0 6px 4px; }
+  iframe { border: 0; width: 100%; height: 100%; }
+</style>
+</head>
+<body>
+  <div class="refs">
+    <div><p>Your reference · status-card</p><img src="../docs/reference/status-card.png" alt=""></div>
+    <div><p>Your reference · branch-merging</p><img src="../docs/reference/branch-merging.png" alt=""></div>
+    <div><p>Your reference · branch-pushing</p><img src="../docs/reference/branch-pushing.png" alt=""></div>
+  </div>
+  <iframe src="index.html" title="Vibe Team panel mock-up"></iframe>
+</body>
+</html>
