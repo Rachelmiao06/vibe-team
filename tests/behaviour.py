@@ -29,7 +29,7 @@ def helper(name):
 
 
 def coordinator():
-    source = open(os.path.join(ROOT, 'plugin', 'hooks', 'register.tsx'), encoding='utf-8').read()
+    source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
     text = re.search(r'const COORDINATOR = `(.*?)`\n', source, re.S).group(1)
     return text.replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
 

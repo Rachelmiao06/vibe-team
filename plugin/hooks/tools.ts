@@ -1,0 +1,200 @@
+// The tools and helpers a chat gets, and how a test report is read. Words only: nothing here runs or asks anything.
+import type { TestFailure, TestTester, TestTrace, Tests } from '../types'
+
+export const POST_TOOL = 'mcp__vibe-team__post'
+
+export const TEST_TOOL = 'mcp__vibe-team__test_report'
+
+export const WATCH_TOOL = 'mcp__vibe-team__watch'
+
+// What the tester may use: reading tools, and the browser pane's tools by name. No tool that edits a file.
+export const TESTER_TOOLS = [
+  'Read',
+  'Grep',
+  'Glob',
+  'Bash',
+  'mcp__Claude_Browser__navigate',
+  'mcp__Claude_Browser__computer',
+  'mcp__Claude_Browser__read_page',
+  'mcp__Claude_Browser__get_page_text',
+  'mcp__Claude_Browser__find',
+  'mcp__Claude_Browser__javascript_tool',
+  'mcp__Claude_Browser__read_console_messages',
+  'mcp__Claude_Browser__resize_window',
+  'mcp__Claude_Browser__tabs_create',
+  'mcp__Claude_Browser__tabs_close',
+  'mcp__Claude_Browser__browser_batch',
+]
+
+// The test report as the page reads it: every field present and of the right kind, whatever the tool was sent.
+export const testsFrom = (input: Record<string, unknown>): Tests => {
+  const rows = (value: unknown, max: number) =>
+    (Array.isArray(value) ? value : []).filter(row => row !== null && typeof row === 'object').slice(0, max) as Record<string, unknown>[]
+  const str = (value: unknown, max: number) => (typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value)).slice(0, max)
+  const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0)
+  const oneOf = <T extends string>(value: unknown, allowed: readonly T[], otherwise: T): T =>
+    allowed.includes(value as T) ? (value as T) : otherwise
+  const testers = rows(input.testers, 12).map((row, index): TestTester => ({
+    id: str(row.id, 60) || `tester-${index + 1}`,
+    name: str(row.name, 40),
+    persona: str(row.persona, 300),
+    method: str(row.method, 300),
+    status: oneOf(row.status, ['waiting', 'running', 'done'] as const, 'waiting'),
+    found: count(row.found),
+  }))
+  const failures = rows(input.failures, 40).map((row, index): TestFailure => {
+    const names = (Array.isArray(row.testers) ? row.testers : []).slice(0, 12).map(name => str(name, 40)).filter(name => name !== '')
+    return {
+      id: str(row.id, 60) || `failure-${index + 1}`,
+      title: str(row.title, 200),
+      seen: Math.max(count(row.seen), names.length, 1),
+      testers: names,
+      example: str(row.example, 600),
+      where: str(row.where, 200),
+      severity: oneOf(row.severity, ['high', 'medium', 'low'] as const, 'medium'),
+      status: oneOf(row.status, ['found', 'fixing', 'fixed', 'needs-you'] as const, 'found'),
+      fix: str(row.fix, 400),
+    }
+  })
+  const traces = rows(input.traces, 60).map((row, index): TestTrace => ({
+    id: str(row.id, 60) || `trace-${index + 1}`,
+    tester: str(row.tester, 40),
+    input: str(row.input, 1000),
+    output: str(row.output, 2000),
+    verdict: oneOf(row.verdict, ['ok', 'bad'] as const, 'ok'),
+    note: str(row.note, 300),
+  }))
+  return { target: str(input.target, 300), testers, failures, traces, ranAt: new Date().toISOString() }
+}
+
+// The tools a chat gets when Vibe Team opens.
+export const TOOLS = [
+  {
+    name: 'post',
+    description:
+      'Post one message to the Vibe Team page, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (advice on a better way), checker (what a review or check found); left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. Plain words, no logs, in the language she is writing in.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        role: { type: 'string', enum: ['coordinator', 'consultant', 'checker'] },
+        kind: { type: 'string', enum: ['report', 'decision', 'note'] },
+        text: { type: 'string', description: 'A short plain headline: what happened, the question to decide, or the advice in a few words. Say what it means for her site, not its ticket number; put numbers and file names in detail' },
+        options: { type: 'array', items: { type: 'string' }, description: 'For a decision: 2 or 3 short choices' },
+        context: { type: 'string', description: 'One plain sentence under the headline: what is going on. No ticket numbers or file names' },
+        advice: { type: 'string', description: 'For a decision: the recommendation as a short headline, e.g. "Consultant recommends updating first"' },
+        reason: { type: 'string', description: 'For a decision: why, in one sentence' },
+        source: { type: 'string', description: 'For consultant advice: where it comes from, e.g. "Your library · Name the library"' },
+        detail: { type: 'string', description: 'Engineering details (PR numbers, file names, branch names). Hidden until she opens them: anything she would lose or that stops working goes in context, never only here' },
+        answers: {
+          type: 'object',
+          description:
+            'Marks an earlier decision as answered, for when Rachel answered it in the chat instead of pressing its button. Give postId (the id the decision post returned), or match (words its headline contains, any case; it must fit exactly one open decision). The call may carry only this and a short report text',
+          properties: {
+            postId: { type: 'string', description: 'The exact id of the decision, e.g. post-… or rule-pr-12' },
+            match: { type: 'string', description: 'Used when there is no postId: words the headline of exactly one open decision contains' },
+            choice: { type: 'string', description: 'What she chose, in a few words' },
+          },
+          required: ['choice'],
+        },
+      },
+      required: ['text'],
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'test_report',
+    description:
+      'Write the test report Rachel reads on the Vibe Team page. Call it after the testers answer, and again each time a failure changes status. It replaces the whole report, so send every tester, failure and trace each time. failures are merged failure modes (the same problem from several testers is one row with seen = how many times), ranked by seen, then severity. status: "found", "fixing" (you are fixing it on a branch), "fixed" (the tester re-ran the step and it passed), "needs-you" (her decision, or the fix did not hold). traces only for a project that uses AI. Plain words, no file names in title.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target: { type: 'string', description: 'What was tested: the URL, and the branch or preview it is' },
+        testers: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              name: { type: 'string', description: 'The persona\'s name, e.g. Maya' },
+              persona: { type: 'string', description: 'Who they are, one short line' },
+              method: { type: 'string', description: 'How they use the site, one short line' },
+              status: { type: 'string', enum: ['waiting', 'running', 'done'] },
+              found: { type: 'number', description: 'How many findings this tester reported' },
+            },
+            required: ['id', 'name', 'status'],
+          },
+        },
+        failures: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', description: 'Stable across calls, so a row keeps its place when its status changes' },
+              title: { type: 'string', description: 'The problem in a few plain words' },
+              seen: { type: 'number', description: 'How many times it was seen across testers' },
+              testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it' },
+              example: { type: 'string', description: 'One concrete case: what a tester did and what happened' },
+              where: { type: 'string', description: 'The page' },
+              severity: { type: 'string', enum: ['high', 'medium', 'low'] },
+              status: { type: 'string', enum: ['found', 'fixing', 'fixed', 'needs-you'] },
+              fix: { type: 'string', description: 'What was or will be done about it, one plain sentence; empty while unknown' },
+            },
+            required: ['id', 'title', 'severity', 'status'],
+          },
+        },
+        traces: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              tester: { type: 'string' },
+              input: { type: 'string', description: 'The exact input the tester gave the site\'s AI' },
+              output: { type: 'string', description: 'What came back' },
+              verdict: { type: 'string', enum: ['ok', 'bad'] },
+              note: { type: 'string', description: 'One line: why' },
+            },
+            required: ['id', 'tester', 'input', 'output', 'verdict'],
+          },
+        },
+      },
+      required: ['target', 'testers', 'failures', 'traces'],
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'watch',
+    description:
+      'Switch the Vibe Team panel to another of Rachel\'s projects. Call it when she says "switch to <project>" or "watch <project>". project is the name of a folder directly inside ~/dev that is a git project, e.g. "bostonhacks-2026": a name, never a path. Each project keeps its own posts, answers, verdicts and test report; the panel puts the current project\'s away and shows the other\'s. The result says which project the panel is on now and what its scan found: tell her which project the panel is on.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'The folder name inside ~/dev, e.g. "personal-site". Letters, digits, dot, dash and underscore; no "/" and no ".."' },
+      },
+      required: ['project'],
+    },
+    isDeferred: false,
+  },
+]
+
+// The helpers, by name: what each does and may use. Their instructions are in helpers/<name>.md.
+export const HELPERS = [
+  {
+    name: 'consultant',
+    description:
+      "Rachel's consultant. Call it before starting a new feature, when a project looks messy, or when she asks for a better way. It reads her techniques library and the project, and says which technique to use and why. It never edits anything.",
+    tools: ['Read', 'Grep', 'Glob'],
+  },
+  {
+    name: 'checker',
+    description:
+      "Rachel's checker. Call it before telling her a change is ready to merge, and whenever she asks for a check. Give it the project path and one change: a PR number, a branch, or the working tree. It reviews with fresh eyes, assumes the change may be wrong, and answers with at most 5 findings and a one-line verdict. It never edits, commits, pushes or merges.",
+    tools: ['Read', 'Grep', 'Glob', 'Bash'],
+  },
+  {
+    name: 'tester',
+    description:
+      "Rachel's tester. Call it once per persona, in parallel, when she asks for a test. Give it the project path, the URL to test (a local run or a preview) and ONE persona: name, personality, method. It uses the site in a browser as that person and reports at most 8 findings (what happened, where, steps, severity, kind), plus traces of AI answers when the project uses AI. It never edits, commits, signs in, submits real forms or sends anything.",
+    tools: TESTER_TOOLS,
+  },
+]
