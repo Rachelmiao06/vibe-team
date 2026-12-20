@@ -307,8 +307,10 @@ const say = {
     `In ${scan.path}: tell me in plain words what pull request #${pr.number} (${pr.title}) did, whether it is still useful, and whether to keep it, continue it or close it. Change nothing yet.`,
   task: (scan: Scan, task: { number: number; title: string; doneWhen: string }) =>
     `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen === '' ? '' : ` It is done when: ${task.doneWhen}`} In your own task list, begin each of its steps with "Task ${task.number}: ". When it is done, close it on GitHub.`,
-  part: (scan: Scan, part: { name: string; facts: { text: string; is: boolean | null }[] | null }) =>
-    `In ${scan.path}: I want to move "${part.name}" one level up on the Structure page. Not there yet: ${(part.facts ?? []).filter(one => one.is !== true).map(one => one.text).join('; ')}. Tell me in plain words which one matters most for this project now and what you would do. Start when I say yes.`,
+  part: (scan: Scan, name: string, missing: string | null) =>
+    missing === null
+      ? `In ${scan.path}: I want to put this project online with Vercel. Tell me in plain words what you would do and what I must do myself. Start when I say yes.`
+      : `In ${scan.path}: on the Structure page, "${name}" does not have this yet: "${missing}". I want to do this next, and only this. Tell me in plain words what you would do. Start when I say yes.`,
   syncMain: (scan: Scan) =>
     `In ${scan.path}: main on my laptop is ${scan.laptopMain.behind} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.`,
   tidy: (scan: Scan) =>
@@ -737,8 +739,13 @@ async function handleClick($: EngineInterface, line: string) {
     return
   }
   if (click.kind === 'part') {
-    const part = scan.structure?.parts.find(one => `part-${one.id}` === click.postId)
-    if (part) await submitClick($, `Move up: ${part.name}`, say.part(scan, part))
+    // "part-hosting" puts the site online; "part-safety:2" is the third thing Safety is judged on.
+    const [id, index] = (click.postId ?? '').replace(/^part-/, '').split(':')
+    const part = scan.structure?.parts.find(one => one.id === id)
+    if (!part) return
+    if (index === undefined) return id === 'hosting' ? submitClick($, 'Put it online with Vercel', say.part(scan, part.name, null)) : undefined
+    const fact = part.facts?.[Number(index)]
+    if (fact?.is === false) await submitClick($, `${part.name}: ${fact.text}`, say.part(scan, part.name, fact.text))
     return
   }
   const post = allPosts(state, scan).find(one => one.id === click.postId)

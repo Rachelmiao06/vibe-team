@@ -276,6 +276,11 @@ function startButton(scan, task, isMain) {
   const copy = `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen ? ` It is done when: ${task.doneWhen}` : ''} When it is done, close it on GitHub.`
   return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(id))} data-act="task" data-post="${id}" data-copy="${esc(copy)}">${sent.has(id) ? 'Sent' : 'Start'}</button>`
 }
+// Starts one named improvement of a part, or puts the site online. The chat explains first and waits for her yes.
+function partButton(scan, key, name, isMain) {
+  const copy = `In ${scan.path}: I want to do this next: "${name}". Tell me in plain words what you would do. Start when I say yes.`
+  return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(key))} data-act="part" data-post="${key}" data-copy="${esc(copy)}">${sent.has(key) ? 'Sent' : 'Start'}</button>`
+}
 const taskRow = (name, note, end, mark = '') => `<li class="task">${mark}<div class="what"><b>${esc(name)}</b>${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>${end}</li>`
 const count = (number, word) => `${number} ${word}${number === 1 ? '' : 's'}`
 
@@ -345,9 +350,8 @@ function leftBlock(scan, groups, posts, canStart) {
   const list = (title, rows) => (rows.length ? `<h3>${title}</h3><ol class="rows">${rows.join('')}</ol>` : '')
   // A website nobody else can open yet: the consultant suggests Vercel, and the chat starts on her yes.
   const wantsVercel = scan.where === 'live' && Boolean(scan.structure) && !isOnline(scan)
-  const isSent = sent.has('part-hosting')
   const isNear = (scan.tasks ?? []).length > 0 && groups.working.length + groups.ready.length + groups.later.length + groups.you.length <= 1
-  const vercel = wantsVercel ? [taskRow('Put it online with Vercel', isNear ? 'It is nearly done. You get a link to share.' : 'Worth doing early, so you see every change on a real page.', `<button class="btn small"${off(isSent)} data-act="part" data-post="part-hosting">${isSent ? 'Sent' : 'Start'}</button>`)] : []
+  const vercel = wantsVercel ? [taskRow('Put it online with Vercel', isNear ? 'It is nearly done. You get a link to share.' : 'Worth doing early, so you see every change on a real page.', partButton(scan, 'part-hosting', 'Put it online with Vercel', false))] : []
   const said = [asked && `${asked} under Needs you`, groups.working.length && `${groups.working.length} being done`].filter(Boolean).join(', ')
   return `
     <section class="who-does"><h2>What is left</h2>
@@ -355,7 +359,7 @@ function leftBlock(scan, groups, posts, canStart) {
       ${list('Built, not merged yet', prs.map(pr => taskRow(headline(pr.title), [pr.about, why(pr)].filter(Boolean).join(' '), link(pr))))}
       ${list(groups.ready.length > 1 ? 'Not started · these can run at the same time' : 'Not started', groups.ready.map((task, index) => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, startButton(scan, task, index === 0 && canStart))))}
       ${list('Later', groups.later.map(task => taskRow(task.title, task.why, '')))}
-      ${list('The Consultant suggests', vercel)}${vercel.length ? hint('part-hosting') : ''}
+      ${list('The Consultant suggests', vercel)}
     </section>`
 }
 
@@ -546,6 +550,16 @@ function levelOf(one) {
   if (one.from === 0) return met === 0 ? 0 : met / one.facts.length < 0.5 ? 1 : 1.5
   return met === 0 ? 1 : 1.5
 }
+// What to do about each thing a part does not have yet.
+const TODO = {
+  'A page of its own when something crashes': 'Add a page for when something crashes', 'A page of its own for a wrong address': 'Add a page for a wrong address',
+  'Secret keys stay on the server': 'Move the secret keys to the server', 'Browser protections sent with every page': 'Add browser protections to every page',
+  'A limit on how often one person can ask': 'Limit how often one person can ask', 'GitHub warns if a key is saved by mistake': 'Let GitHub warn you when a key is saved by mistake',
+  'The app checks that a payment message is real': 'Check that payment messages are real', 'A run that failed says so': 'Let a failed background job say so',
+  'Every change is built and checked by itself': 'Build and check every change automatically', 'Tests run on every change': 'Run tests on every change', 'A change that fails cannot go live': 'Stop a failed change from going live',
+  'Answers read and sorted into good and bad': 'Read the AI’s answers and sort good from bad', 'The common mistakes are checked by themselves': 'Check the AI’s common mistakes automatically',
+  'You are told when it breaks': 'Get told when the app breaks', 'You can see how many people use it': 'See how many people use it',
+}
 const STANDS = { off: 'Not used here', none: 'Not yet', demo: 'Demo', nearly: 'Nearly ready', ready: 'Ready', plain: 'In use', own: 'On your Mac' }
 // One word for where a part stands. A tool for herself runs on her Mac, so being open to the world is not missing there.
 function standOf(scan, one) {
@@ -601,8 +615,9 @@ function agentsOn(state, parts) {
   return at
 }
 
-// Where the whole project is: its big stages, the one she is in, and one sentence about it. Nothing here asks her to do anything.
-function stageBlock(scan) {
+// Where the whole project is: its big stages, the one she is in, and one sentence about it.
+function stageBlock(state) {
+  const { scan } = state
   const tasks = scan.tasks ?? []
   const isOpen = isOnline(scan)
   const isSite = isOpen || (scan.where === 'live' && Boolean(scan.structure))
@@ -618,26 +633,58 @@ function stageBlock(scan) {
     : isSite ? `Anyone can open it. ${here === 3 ? 'Every part is ready for many people.' : `${ready} of its ${judged.length} parts ${ready === 1 ? 'is' : 'are'} ready for many people.`} ${built}`
     : here === 2 ? `It is a tool for you, and everything on its list is done. ${built}`
     : `It is a tool for you, on your Mac. ${built || 'It has no task list, so how far along it is cannot be seen.'}`
-  return `<div class="stages"><ol>${names.map((name, index) => `<li class="${index < here ? 'done' : index === here ? 'here' : ''}"${index === here ? ' aria-current="step"' : ''}><i>${index < here ? icon('check') : ''}</i><b>${name}</b>${index === here ? '<span>You are here</span>' : ''}</li>`).join('')}</ol><p>${says}</p></div>`
+  return `<div class="stages"><ol>${names.map((name, index) => `<li class="${index < here ? 'done' : index === here ? 'here' : ''}"${index === here ? ' aria-current="step"' : ''}><i>${index < here ? icon('check') : ''}</i><b>${name}</b>${index === here ? '<span>You are here</span>' : ''}</li>`).join('')}</ol><p>${says}</p></div>${names[here + 1] ? towardBlock(state, names[here + 1], here, isSite) : ''}`
+}
+
+// What stands between here and the next stage: one thing to do first, then what follows. The full list of open work stays on the Now page.
+function towardBlock(state, goal, here, isSite) {
+  const { scan } = state
+  const { groups } = sortTasks(scan.tasks ?? [], state.plan ?? [])
+  const isStuck = pr => pr.hasConflict || pr.checks === 'failed'
+  const toNow = '<a class="btn small main" href="#now">Open it on Now</a>'
+  const prs = scan.prs.filter(pr => !pr.isDraft).sort((one, other) => isStuck(one) - isStuck(other) || one.mergesSince - other.mergesSince)
+  const order = ['safety', 'checks', 'watching', 'screens']
+  const rank = id => (order.includes(id) ? order.indexOf(id) : order.length)
+  const steps = here === 0 ? [{ name: 'Write the plan', why: 'Say in the chat who it is for and the one thing they come to do.', end: '' }]
+    : here === 1 ? [
+      ...groups.working.map(task => ({ name: task.title, why: 'Being done now.', end: '' })),
+      ...prs.map(pr => ({ name: `${pr.hasConflict ? 'Update' : pr.checks === 'failed' ? 'Fix' : 'Check and merge'}: ${headline(pr.title)}`, why: pr.about ?? '', end: toNow })),
+      ...[...groups.ready, ...groups.you, ...groups.later].map(task => ({ name: task.title, why: task.doneWhen && `Done when: ${task.doneWhen}`, end: startButton(scan, task, true) })),
+      ...(isSite ? [{ name: 'Put it online with Vercel', why: 'Then other people can open it.', end: partButton(scan, 'part-hosting', 'Put it online with Vercel', true) }] : []),
+    ]
+    : (scan.structure?.parts ?? []).filter(one => one.facts).sort((one, other) => rank(one.id) - rank(other.id))
+      .flatMap(one => one.facts.map((fact, index) => ({ fact, key: `part-${one.id}:${index}` })).filter(({ fact }) => fact.is === false && TODO[fact.text])
+        .map(({ fact, key }) => ({ name: TODO[fact.text], why: WHY[one.id] ?? '', end: partButton(scan, key, TODO[fact.text], true) })))
+  if (!steps.length) return ''
+  const [first, ...rest] = steps
+  return `<div class="toward"><h3>To reach “${esc(goal)}”</h3>
+    <div class="first"><div><span>Do this first</span><b>${esc(first.name)}</b>${first.why ? `<p>${esc(first.why)}</p>` : ''}</div>${first.end}</div>
+    ${rest.length ? `<ol start="2">${rest.slice(0, 3).map(step => `<li>${esc(step.name)}</li>`).join('')}</ol>` : ''}${rest.length > 3 ? `<p class="soft">and ${rest.length - 3} more${here === 1 ? ', on the Now page' : ', in the notes below'}</p>` : ''}
+  </div>`
 }
 
 // How to read the drawing, in the order a visitor's request travels.
 function readingBlock(real) {
   const asks = ['ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(id => real.has(id)).map(id => PARTS[id][0])
   const road = real.has('server') ? `A visitor opens Screens. What they ask passes Safety and reaches the Server${asks.length ? `, which turns to ${asks.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : ''}.` : 'A visitor opens Screens, and Safety protects them. There is no server behind it.'
-  return `<div class="tip by-consultant reading"><div class="badge">${icon(roleIcon.consultant)}</div><div class="tip-body"><div class="role">${roleName.consultant}</div><p>${road} Above the big box is what a change goes through before it gets in. Below it is what tells you how the app is doing.</p></div></div>`
+  return `<div class="tip by-consultant reading"><div class="badge">${icon(roleIcon.consultant)}</div><div class="tip-body"><div class="role">${roleName.consultant} · how to read the map</div>
+    <dl><dt>Inside the box</dt><dd>${road}</dd><dt>Above it</dt><dd>What a change goes through before it gets in.</dd><dt>Below it</dt><dd>What tells you how the app is doing.</dd></dl></div></div>`
 }
 
 // The consultant's notes: one for each numbered part on the drawing. What it is, why it matters, and what stands or is missing.
 function notesBlock(scan, real, ids) {
-  const line = (word, facts) => (facts.length ? `<span class="soft"><em>${word}</em> ${facts.map(fact => `${esc(fact.text)}${fact.note ? ` (${esc(fact.note.replace(/\.$/, ''))})` : ''}`).join(' · ')}</span>` : '')
+  const marks = { true: ['ok', 'check'], false: ['', 'ring'], null: ['', 'help'] }
+  const row = fact => `<li class="${marks[fact.is][0]}">${icon(marks[fact.is][1])}<span>${esc(fact.text)}${fact.is === null ? ' <em>cannot tell from here</em>' : fact.is === false ? ' <em>not yet</em>' : ''}</span></li>`
   return `<ol class="part-notes">${ids.map((id, index) => {
     const one = real.get(id)
     const stand = standOf(scan, one)
     const facts = stand === 'own' ? [] : one?.facts ?? []
-    const about = stand === 'own' ? 'It runs on your Mac. There is no public address, and it does not need one.' : one ? `${one.about} ${WHY[id] ?? ''}` : `${PARTS[id][1]} An app needs it ${PARTS[id][2]}.`
-    return `<li id="note-${id}" class="${stand}${part === id ? ' picked' : ''}"><i>${index + 1}</i><div><b>${esc(PARTS[id][0])}</b><span class="stand ${stand}">${STANDS[stand]}</span><p>${esc(about)}</p>
-      ${line('Has:', facts.filter(fact => fact.is === true))}${line('Not yet:', facts.filter(fact => fact.is === false))}${line('Cannot tell:', facts.filter(fact => fact.is === null))}</div></li>`
+    const about = stand === 'own' ? 'It runs on your Mac. There is no public address, and it does not need one.' : one?.about ?? PARTS[id][1]
+    const why = stand === 'own' ? '' : one ? WHY[id] ?? '' : `An app needs it ${PARTS[id][2]}.`
+    const order = [true, false, null]
+    return `<li id="note-${id}" class="${stand}${part === id ? ' picked' : ''}"><i>${index + 1}</i>
+      <div class="says-it"><h3>${esc(PARTS[id][0])}<span class="stand ${stand}">${STANDS[stand]}</span></h3><p>${esc(about)}</p>${why ? `<p class="soft">${esc(why)}</p>` : ''}</div>
+      ${facts.length ? `<ul class="marks">${[...facts].sort((a, b) => order.indexOf(a.is) - order.indexOf(b.is)).map(row).join('')}</ul>` : ''}</li>`
   }).join('')}</ol>`
 }
 
@@ -645,7 +692,7 @@ function structurePage(state) {
   const { scan } = state
   const found = scan.structure
   if (found === undefined) return '<section><h2>Structure</h2><p class="empty">Reading the project. It shows here after the next look at the code.</p></section>'
-  if (!found) return `<section><h2>Structure</h2>${stageBlock(scan)}<p class="empty">This project has no web pages, so there is no app to draw.</p></section>`
+  if (!found) return `<section><h2>Structure</h2>${stageBlock(state)}<p class="empty">This project has no web pages, so there is no app to draw.</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
   // Answers judged on the Tests page are the reading that AI quality asks for.
   if (real.has('quality') && state.tests?.traces?.length) {
@@ -729,7 +776,7 @@ function structurePage(state) {
   return `
     <section class="structure">
       <div class="git-head"><h2>Structure</h2><div class="views"><a href="#structure"${full ? '' : ' class="on" aria-current="true"'}>This app</a><a href="#structure/full"${full ? ' class="on" aria-current="true"' : ''}>Full structure</a></div></div>
-      ${stageBlock(scan)}
+      ${stageBlock(state)}
       ${readingBlock(real)}
       <div class="map"><svg viewBox="0 0 ${wide} ${height}" style="max-width:${wide * 1.09}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}</defs>${house}${ways}${drawn.map(node).join('')}</svg></div>
       <div class="scale"><span><i class="ready"></i>Ready for many people</span><span><i class="demo"></i>Works, not ready for many people yet</span><span><i class="none"></i>Not there yet</span><span><i class="building"></i>Being built now</span>${full ? '<span class="soft">Grey text: not used here</span>' : ''}</div>
