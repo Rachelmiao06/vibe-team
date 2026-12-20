@@ -190,11 +190,20 @@ function plain(text) {
 // The pull request a card made by the rules is about.
 const prOf = post => { const found = /^rule-pr-(\d+)(-|$)/.exec(post.id); return found && lastState?.scan.prs.find(pr => pr.number === Number(found[1])) }
 
+// The change itself, running, at the page the pictures show. Not while checks run or have failed: the preview may still be the version before.
+function tryLink(pr) {
+  if (!['passed', 'none'].includes(pr.checks) || !/^https:\/\//.test(pr.preview ?? '')) return ''
+  const page = pr.proof?.page ?? '/'
+  const address = page === '/' ? pr.preview : new URL(pr.preview).origin + page
+  return `<a class="link go" href="${esc(address)}" target="_blank" rel="noopener">Open the preview ↗</a>`
+}
+
 // Before and after, as the chat that built the change photographed them, so she can judge by looking.
 function proofBlock(pr) {
   if (!pr) return ''
   const proof = pr.proof
-  if (!proof) return '<p class="meta no-proof">No before and after pictures of this change.</p>'
+  const tryIt = tryLink(pr)
+  if (!proof) return `<p class="soft no-proof">No before and after pictures of this change, and the Checker only reads the code.${tryIt && ` See for yourself: ${tryIt}`}</p>`
   const side = (name, one) => {
     const where = one.address.replace(/^https?:\/\//, '')
     const src = one.file && `shots/${one.file.split('/').map(encodeURIComponent).join('/')}`
@@ -207,7 +216,7 @@ function proofBlock(pr) {
     <div class="proof">
       ${proof.commit === pr.head ? '' : '<p class="old">These pictures show an older version. The change was updated after they were taken.</p>'}
       <div class="pair ${proof.size === 'phone' ? 'phone' : ''}">${side('Before', proof.before)}${side('After', proof.after)}</div>
-      <dl>${says('Tried', proof.tried)}${says('Not checked', proof.notChecked)}</dl>
+      <dl>${says('Tried', proof.tried)}${says('Not checked', proof.notChecked)}${tryIt && `<div><dt>Try it</dt><dd>${tryIt}</dd></div>`}</dl>
       <p class="meta">${proof.size === 'phone' ? 'Phone' : 'Desktop'} size${proof.page === '/' ? '' : ` · ${esc(proof.page)}`} · taken ${esc(at)} · written by the chat that took them</p>
     </div>`
 }

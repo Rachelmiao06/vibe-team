@@ -283,6 +283,20 @@ class Card(Made):
     def test_no_proof(self):
         self.assertIn('No before and after pictures', self.draw({'number': 12, 'head': self.head, 'proof': None}))
 
+    def test_she_can_try_it_from_the_card(self):
+        pr = {'number': 12, 'head': self.head, 'proof': None, 'checks': 'passed', 'preview': 'https://shop-git-new.vercel.app'}
+        bare = self.draw(pr)
+        self.assertIn('href="https://shop-git-new.vercel.app"', bare)
+        self.assertIn('the Checker only reads the code', bare)
+        self.make(page='/pricing')
+        self.assertIn('href="https://shop-git-new.vercel.app/pricing"', self.draw({**pr, 'proof': proof.read('shop', 12)}))
+
+    def test_no_link_when_it_may_open_something_else(self):
+        pr = {'number': 12, 'head': self.head, 'proof': None, 'checks': 'passed', 'preview': 'https://shop-git-new.vercel.app'}
+        for other in ({'preview': None}, {'preview': 'javascript:alert(1)'}, {'checks': 'running'}, {'checks': 'failed'}):
+            with self.subTest(other):
+                self.assertNotIn('<a', self.draw({**pr, **other}))
+
     def test_failed_picture(self):
         self.whys = {'localhost': 'it asks for a login'}
         self.make()
