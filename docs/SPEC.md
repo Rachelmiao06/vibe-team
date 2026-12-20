@@ -70,4 +70,4 @@ Only the part of the page that changed is drawn again, and never while something
 - Without GitHub, the last known pull requests and tasks are shown with their time (`panel/last/`), never an empty list.
 - A merge is offered only when the Checker said safe and the checks passed (or the project has none, and then it says so). Failed checks ask to fix them; running ones only say so, and the page looks again every 45 seconds until they finish.
 - The small panel beside the chat is gone. The page is the only view.
-- The Now page lists the project's own tasks (its GitHub issues) with "Done when" and a Start button; the list above it is only what the current chat is busy with.
+- The Now page has one task list: the project's GitHub issues. Steps the chat is on sit under their task (a step that begins "Task 3: "). Issues say "Done when:", "Touches:" (files or folders), "After: #2" and "Needs: Rachel"; from those the page sorts them into working on now, can start together, needs you, later (with the reason) and done. A project without issues shows the chat's own list.

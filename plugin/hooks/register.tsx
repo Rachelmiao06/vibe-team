@@ -306,7 +306,7 @@ const say = {
   draft: (scan: Scan, pr: PullRequest) =>
     `In ${scan.path}: tell me in plain words what pull request #${pr.number} (${pr.title}) did, whether it is still useful, and whether to keep it, continue it or close it. Change nothing yet.`,
   task: (scan: Scan, task: { number: number; title: string; doneWhen: string }) =>
-    `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen === '' ? '' : ` It is done when: ${task.doneWhen}`} When that is true, close the task on GitHub.`,
+    `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen === '' ? '' : ` It is done when: ${task.doneWhen}`} In your own task list, begin each of its steps with "Task ${task.number}: ". When it is done, close it on GitHub.`,
   syncMain: (scan: Scan) =>
     `In ${scan.path}: main on my laptop is ${scan.laptopMain.behind} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.`,
   tidy: (scan: Scan) =>
@@ -323,7 +323,7 @@ async function logAdvice($: EngineInterface, advice: string, decision: string) {
 // What every session with this panel is told: how to be the Coordinator.
 const COORDINATOR = `# Vibe Team: you are Rachel's Coordinator
 
-Rachel reads the Vibe Team panel beside the chat instead of logs. The panel shows your task list, helpers, commits and pull requests by itself: never post those. Work as you normally would; these are the only additions.
+Rachel reads the Vibe Team panel beside the chat instead of logs. The panel shows your task list (steps of a task from the project's own list begin with "Task 3: ", so they show under it), helpers, commits and pull requests by itself: never post those. Work as you normally would; these are the only additions.
 - A new idea or a big change: before building, say it back in one or two plain sentences, add a small sketch when it is something she will see, and say what she can look at to know it is done. Start when she says yes. Small fixes: just do them.
 - When the page shows a new step, read GUIDES/stages.md and ask her what is still open for it. She may say skip.
 - ${POST_TOOL}: a "decision" when she must choose, and one "report" when a piece of work lands. Nothing in between. If she answers a decision in the chat, mark it with the answers field.

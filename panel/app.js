@@ -293,20 +293,66 @@ function planBlock(plan, helpers, queued = []) {
 // The list is open while there is work on it; once she folds it, it stays folded.
 let closedPlan = false
 
-// The project's own task list: what is agreed for it, not just what this chat is busy with.
-function tasksBlock(scan) {
+// Two tasks clash when one changes a file or folder the other changes too.
+const isSame = (a, b) => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`)
+const clashes = (one, other) => (one.touches ?? []).some(a => (other.touches ?? []).some(b => isSame(a, b)))
+
+// Sorts the open tasks: what is being done, what can start beside it, what needs her, what must wait and for which task.
+// A step of the chat's list that begins with "Task 3:" belongs to task 3.
+function sortTasks(tasks, plan) {
+  const steps = new Map()
+  const loose = []
+  for (const step of plan) {
+    const found = /^Task #?(\d+):\s*(.+)$/.exec(step.text)
+    const task = found && tasks.find(one => one.number === Number(found[1]))
+    if (task) steps.set(task.number, [...(steps.get(task.number) ?? []), { ...step, text: found[2][0].toUpperCase() + found[2].slice(1) }])
+    else loose.push(step)
+  }
+  const isOn = task => (steps.get(task.number) ?? []).some(step => step.status !== 'completed')
+  const open = tasks.filter(task => !task.isDone)
+  const groups = { working: open.filter(isOn), ready: [], you: [], later: [], done: tasks.filter(task => task.isDone) }
+  for (const task of open.filter(one => !isOn(one))) {
+    const before = open.find(one => (task.after ?? []).includes(one.number))
+    const busy = [...groups.working, ...groups.ready].find(one => clashes(one, task))
+    if (task.needsYou) groups.you.push({ ...task, why: '' })
+    else if (before) groups.later.push({ ...task, why: `After task ${before.number}.` })
+    else if (busy) groups.later.push({ ...task, why: `After task ${busy.number}: both change the same files.` })
+    else if (!(task.touches ?? []).length && groups.working.length + groups.ready.length > 0) groups.later.push({ ...task, why: 'On its own: nobody has said yet which files it changes.' })
+    else groups.ready.push({ ...task, why: '' })
+  }
+  return { groups, steps, loose }
+}
+
+// One list for everything: the project's tasks, and under each the steps the chat is on.
+function tasksBlock(scan, plan, queued = []) {
   const tasks = scan.tasks ?? []
   if (!tasks.length) return ''
-  const next = tasks.find(task => !task.isDone)
-  const row = task => {
+  const { groups, steps, loose } = sortTasks(tasks, plan)
+  const isStopped = hasChat === false
+  const words = { completed: ['done', 'done'], in_progress: isStopped ? ['stopped', 'waiting'] : ['now', 'working'], pending: ['next', 'waiting'] }
+  const stepRow = step => `<li class="${step.status}"><span>${esc(step.text)}</span><span class="state ${words[step.status][1]}">${words[step.status][0]}</span></li>`
+  const row = (task, end, note) => `<li class="task"><span class="num">${task.number}</span><div class="what"><b>${esc(task.title)}</b>${note ? `<span class="soft">${esc(note)}</span>` : ''}${steps.has(task.number) && !task.isDone ? `<ol class="steps-of">${steps.get(task.number).map(stepRow).join('')}</ol>` : ''}</div>${end}</li>`
+  const start = (task, isMain) => {
     const id = `task-${task.number}`
-    const copy = `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen ? ` It is done when: ${task.doneWhen}` : ''} When that is true, close the task on GitHub.`
-    const end = task.isDone
-      ? '<span class="state done">done</span>'
-      : `<button class="btn small${task === next ? ' main' : ''}"${off(sent.has(id))} data-act="task" data-post="${id}" data-copy="${esc(copy)}">${sent.has(id) ? 'Sent' : 'Start'}</button>`
-    return `<li class="${task.isDone ? 'completed' : ''}"><span class="num">${task.number}</span><span class="what"><b>${esc(task.title)}</b>${task.doneWhen && !task.isDone ? `<span class="soft">Done when: ${esc(task.doneWhen)}</span>` : ''}</span>${end}</li>`
+    const copy = `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen ? ` It is done when: ${task.doneWhen}` : ''} When it is done, close it on GitHub.`
+    return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(id))} data-act="task" data-post="${id}" data-copy="${esc(copy)}">${sent.has(id) ? 'Sent' : 'Start'}</button>`
   }
-  return `<section class="tasks"><h2>Tasks<span class="count">${scan.issues.closed} of ${scan.issues.total} done</span></h2><ol>${tasks.map(row).join('')}</ol></section>`
+  const group = (title, rows) => (rows.length ? `<h3>${title}</h3><ol>${rows.join('')}</ol>` : '')
+  const isBusy = loose.some(step => step.status !== 'completed')
+  const also = [
+    ...(isBusy ? loose.map(stepRow) : []),
+    ...queued.map(text => `<li class="pending"><span>${esc(text)}</span><span class="state waiting">asked</span></li>`),
+  ]
+  const together = groups.ready.length > 1 ? 'You can start these together' : groups.working.length ? 'You can start this beside it' : 'You can start'
+  return `
+    <section class="tasks"><h2>Tasks<span class="count">${scan.issues.closed} of ${scan.issues.total} done</span></h2>
+      ${group(isStopped ? 'Stopped when the chat closed' : groups.working.length > 1 ? 'Working on now, at the same time' : 'Working on now', groups.working.map(task => row(task, '', '')))}
+      ${also.length ? `<h3>${groups.working.length ? 'Also' : 'Working on now'}</h3><ol class="steps-of">${also.join('')}</ol>` : ''}
+      ${group(together, groups.ready.map((task, index) => row(task, start(task, index === 0 && !groups.working.length), task.doneWhen)))}
+      ${group('Needs you', groups.you.map(task => row(task, '', task.doneWhen)))}
+      ${group('Later', groups.later.map(task => row(task, '', task.why)))}
+      ${group('Done', groups.done.map(task => row(task, '<span class="state done">done</span>', '')))}
+    </section>`
 }
 
 // Each kind of helper has its own colour and mark, while it works and after.
@@ -714,7 +760,7 @@ function draw(state) {
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
-    now: () => `${planBlock(state.plan ?? [], state.helpers, state.queued)}${tasksBlock(scan)}<div class="grid">${coordinator(posts, state.updatedAt)}<div>${shotBlock(scan.shot, scan.live)}${gateBlock(scan.gate)}${advice(notes, scan.library)}</div></div>${team(state.helpers, state.checks)}`,
+    now: () => `${scan.tasks?.length ? tasksBlock(scan, state.plan ?? [], state.queued) : planBlock(state.plan ?? [], state.helpers, state.queued)}<div class="grid">${coordinator(posts, state.updatedAt)}<div>${shotBlock(scan.shot, scan.live)}${gateBlock(scan.gate)}${advice(notes, scan.library)}</div></div>${team(state.helpers, state.checks)}`,
     git: () => project(scan, state.copy, focusPr),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
     review: () => reviewPage(reviews[scan.project]),

@@ -49,7 +49,7 @@ export type Scan = {
   hardCodedColours: number
   issues: { total: number; closed: number }
   /** The project's task list (its GitHub issues), in order. Absent in a scan kept from before this field. */
-  tasks?: { number: number; title: string; isDone: boolean; doneWhen: string }[]
+  tasks?: { number: number; title: string; isDone: boolean; doneWhen: string; touches?: string[]; after?: number[]; needsYou?: boolean }[]
   steps: { name: string; isDone: boolean }[]
   library: { total: number; drafts: number }
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */

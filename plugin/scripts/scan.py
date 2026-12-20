@@ -327,9 +327,15 @@ def main():
     # The tasks themselves, in the order they were written; the open ones first when there are many.
     tasks = []
     for issue in sorted((one for one in issues if one.get('number')), key=lambda one: (one.get('state') == 'CLOSED', one['number']))[:30]:
-        goal = re.search(r'Done when:\s*(.+)', issue.get('body') or '')
+        def says(label):
+            found = re.search(rf'^{label}:[ \t]*(.+)$', issue.get('body') or '', re.M | re.I)
+            return found.group(1).strip() if found else ''
         tasks.append({'number': issue['number'], 'title': (issue.get('title') or '')[:120], 'isDone': issue.get('state') == 'CLOSED',
-                      'doneWhen': goal.group(1).strip()[:200] if goal else ''})
+                      'doneWhen': says('Done when')[:200],
+                      # Folders or files it changes, as "project/path"; a path without a project is in this one.
+                      'touches': [part.strip().strip('/') for part in says('Touches').split(',') if part.strip()][:12],
+                      'after': [int(number) for number in re.findall(r'#(\d+)', says('After'))],
+                      'needsYou': says('Needs').lower().startswith('rachel')})
     result['tasks'] = sorted(tasks, key=lambda one: one['number'])
 
     steps = [
