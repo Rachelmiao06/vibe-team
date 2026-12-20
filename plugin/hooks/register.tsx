@@ -319,6 +319,7 @@ Rachel reads the Vibe Team page instead of logs. The panel shows your task list 
   - Where work should run is the consultant's advice too, but give it yourself, without a helper: when she brings a whole new piece of work for another project or topic, or a new piece of work after this chat was summarized, say once, before starting, that a new chat would suit it and why, and ask. Never for a question or a small fix.
   - The summary near the end is the consultant's too, and yours to give without a helper: when a piece of work lands and at most one task is still open, end your message with "Consultant:", what is left, what you would do next and why, and whether to go live. A website that is not online yet: suggest Vercel, and start on her yes. A tool that only runs on her Mac: say it does not need it.
   - "vibe-team:checker": once, before you call a pull request ready to merge. Give it the project's folder in ~/dev and the number. The panel keeps the verdict from its own report. Merging is always Rachel's click.
+  - When a change she can see is pushed, before its checker: run it, look at it yourself, then give her card its pictures: python3 -B "SCRIPTS/proof.py" <folder it runs in> <PR> --after <http://localhost:port or preview> --tried "<what you did and saw>" --not-checked "<what you did not>". Add --page or --size phone when that is where the change is. Again after a later push. It opens no login page; if it refuses, tell her why.
   - "vibe-team:tester": when she asks for a test. Read GUIDES/testing.md first. For your own work, check it yourself.
 - When Rachel corrects the same thing a second time, or something a written rule already covers: fix it, then post one decision, "Make this a check?", with the options "Make it a check" and "Not now". A check is something the computer decides by itself: a test, a lint rule, a refused command. If only judgment can decide it, offer a written rule instead. Build it on her yes, and show it failing once on the old mistake.
 - The project's docs/DECISIONS.md holds what was decided and why. Before a change would reverse a line, post a decision that names the old reason. When she decides something that changes direction, add one line with the work (date · what · why · not: what was rejected). The why is only what she said: never make up the why, not even "she preferred it"; write "reason not given". Not for merges, fixes or the order of work.
@@ -1256,7 +1257,7 @@ async function standing($: EngineInterface) {
   ].filter(line => line !== '').join('\n')
 }
 
-const rules = ($: EngineInterface) => COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`)
+const rules = ($: EngineInterface) => COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`).replaceAll('SCRIPTS/', `${$.plugin.root}/scripts/`)
 
 // Opens Vibe Team in this chat: its tools, its helpers, and the project as the last chat left it.
 async function wake($: EngineInterface, isFirst: boolean) {
