@@ -319,7 +319,8 @@ class Camera(unittest.TestCase):
         cls.server.server_close()
 
     def take(self, page, size='desktop'):
-        with tempfile.TemporaryDirectory() as at, mock.patch.object(shot, 'CHROME', CHROME), mock.patch.object(shot, 'SETTLE_S', 1.5):
+        with tempfile.TemporaryDirectory() as at, mock.patch.object(shot, 'CHROME', CHROME), mock.patch.object(shot, 'SETTLE_S', 1.5), \
+                mock.patch.object(shot, 'EXTRA_FLAGS', ['--no-sandbox'] if sys.platform == 'linux' else []):
             draft = os.path.join(at, 'x.png')
             why = shot.take(self.site + page, draft, size)
             if not os.path.exists(draft):

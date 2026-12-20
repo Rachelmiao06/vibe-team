@@ -62,6 +62,8 @@ LOOK = r"""(() => {
   }
 })()"""
 SETTLE_S = 8
+# Only for the tests on GitHub's own computers, where Chrome cannot start with its sandbox. Empty everywhere else.
+EXTRA_FLAGS = []
 SIZES = {'desktop': (1280, 800, 1), 'phone': (390, 844, 2)}
 
 
@@ -72,14 +74,15 @@ class Browser:
         self.until, self.left, self.count, self.session, self.heard = time.monotonic() + seconds, b'', 0, None, []
         pipes = [*os.pipe(), *os.pipe()]
         # Numbers above the two that Chrome uses, so that the shell can point 3 and 4 at them.
+        # It has to be bash: the plain sh on Linux reads only one digit there.
         ask_out, self.ask, self.answer, answer_in = [fcntl.fcntl(one, fcntl.F_DUPFD_CLOEXEC, 10) for one in pipes]
         for one in pipes:
             os.close(one)
         try:
             self.chrome = subprocess.Popen(
-                ['/bin/sh', '-c', f'exec "$0" "$@" 3<&{ask_out} 4>&{answer_in}', CHROME, '--headless=new', '--remote-debugging-pipe',
+                ['/bin/bash', '-c', f'exec "$0" "$@" 3<&{ask_out} 4>&{answer_in}', CHROME, '--headless=new', '--remote-debugging-pipe',
                  '--disable-gpu', '--hide-scrollbars', '--no-first-run', '--mute-audio', '--disable-extensions', '--use-mock-keychain',
-                 f'--user-data-dir={profile}', 'about:blank'],
+                 f'--user-data-dir={profile}', *EXTRA_FLAGS, 'about:blank'],
                 pass_fds=(ask_out, answer_in), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError:
             os.close(self.ask)
