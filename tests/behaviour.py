@@ -37,7 +37,7 @@ def coordinator():
 def decided(file):
     """The lines a chat gets when Vibe Team opens, as decidedLines in rules.ts writes them."""
     lines = [f'  {line[:260]}' for line in file.split('\n') if line.startswith('- ')][-20:]
-    return '\n\n- Decided before (docs/DECISIONS.md), not to be reversed without asking her:\n' + '\n'.join(lines) if lines else ''
+    return '\n\n- Decided before (docs/DECISIONS.md of this project), not to be reversed without asking her:\n' + '\n'.join(lines) if lines else ''
 
 
 def names_in(answer):

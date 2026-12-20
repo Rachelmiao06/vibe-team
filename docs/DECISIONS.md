@@ -11,4 +11,4 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · Now has two blocks, "Needs you" and "The whole picture" · with three it was not clear how they relate · not: "What is left" as a third
 - 2026-12-20 · A big goal is one row that opens to its parts, without grey group titles · nobody could tell what the grey words meant · not: groups by who is working
 - 2026-12-20 · The chat works out by itself what must never break before a full test · "these things should be right by yourself or in another agent" · not: asking Rachel for the list
-- 2026-12-20 · Claude decides which rules a chat needs · "you know more about what kind of autonomy you have and what kind of context would give you enough useful information" · not: Rachel approving each rule
+- 2026-12-20 · Claude decides which rules a chat needs · "you know more about what kind of autonomy you have and what kind of context would give you enough useful information"

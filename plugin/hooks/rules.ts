@@ -17,9 +17,20 @@ Rachel reads the Vibe Team page instead of logs. The page shows your task list, 
 A message that starts with "Panel click:" is Rachel pressing a button: do exactly that item, then post a report. If it would delete things or do more than it names, post a decision first and wait.`
 
 // What was decided in the project, handed over with the rules: told only where the file is, chats did not open it.
-export const decidedLines = (file: string) => {
-  const lines = file.split('\n').filter(line => line.startsWith('- ')).slice(-20).map(line => `  ${line.slice(0, 260)}`)
-  return lines.length === 0 ? '' : ['- Decided before (docs/DECISIONS.md), not to be reversed without asking her:', ...lines].join('\n')
+export const decidedLines = (file: string, project: string) => {
+  // A line can go on below itself, indented: it is one decision, with its reason.
+  const all = file.split('\n').reduce<string[]>((found, line) => {
+    if (/^[-*] /.test(line)) return [...found, line.trim()]
+    const last = found.at(-1)
+    return last !== undefined && /^\s+\S/.test(line) ? [...found.slice(0, -1), `${last} ${line.trim()}`] : found
+  }, [])
+  const path = `docs/DECISIONS.md of ${project}`
+  if (all.length === 0) return file.trim() === '' ? '' : `- Decisions made before are in ${path}: read it before reversing anything.`
+  // Dates say which end is new: some write the newest first.
+  const isNewestFirst = (/\d{4}-\d\d-\d\d/.exec(all[0] ?? '')?.[0] ?? '') > (/\d{4}-\d\d-\d\d/.exec(all.at(-1) ?? '')?.[0] ?? '')
+  const kept = isNewestFirst ? all.slice(0, 20) : all.slice(-20)
+  const isCut = kept.length < all.length || kept.some(line => line.length > 300)
+  return [`- Decided before (${path}), not to be reversed without asking her:`, ...kept.map(line => `  ${line.length > 300 ? `${line.slice(0, 299)}…` : line}`), isCut ? '  There is more in the file.' : ''].filter(line => line !== '').join('\n')
 }
 
 // The app shows a chat its new helpers only from the next message on.

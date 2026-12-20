@@ -853,12 +853,20 @@ async function startPage($: EngineInterface) {
   await $.process.run(['sh', '-c', start], { timeoutMs: 8000 }).catch(() => null)
 }
 
-// The decisions of the project on show, from its folder on the laptop.
+// The decisions of the project on show, from its folder on the laptop. Once for each project: she can also switch on the page.
+let decidedFor = ''
 async function decided($: EngineInterface) {
-  const path = (await read($, panel)).scan?.path
-  if (!path) return ''
+  const { path, project } = (await read($, panel)).scan ?? {}
+  if (!path || !project || project === decidedFor) return ''
+  decidedFor = project
   const ran = await $.process.run(['sh', '-c', 'cat "$1/docs/DECISIONS.md" 2>/dev/null || cat "$1/DECISIONS.md" 2>/dev/null', 'sh', path], { timeoutMs: 5000 }).catch(() => null)
-  return decidedLines(ran?.stdout ?? '')
+  return decidedLines(ran?.stdout ?? '', project)
+}
+
+// A chat that opens Vibe Team gets them whatever was told before.
+const decidedAgain = ($: EngineInterface) => {
+  decidedFor = ''
+  return decided($)
 }
 
 // Where things stand, for a chat that was not there: what was done, what waits for her, who is in which file.
@@ -876,7 +884,7 @@ async function standing($: EngineInterface) {
     stage ? `- Stage it is in: ${stage}` : '',
     ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} If she wants to go on with it, start there.`),
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
-    await decided($),
+    await decidedAgain($),
     '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
   ].filter(line => line !== '').join('\n')
 }
@@ -957,7 +965,7 @@ export const register: Register = on => {
       await queueAsk($, e.text)
       const state = await read($, panel)
       const goal = onGoal === '' ? undefined : (state.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(state.scan?.project ?? '', one) === onGoal)
-      const told = [goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
+      const told = [await decided($), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
