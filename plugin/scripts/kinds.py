@@ -8,6 +8,7 @@ Every kind has the same parts as a website where they mean the same thing, so th
 Usage: kinds.py /path/to/project
 """
 import json
+import os
 import re
 import sys
 
@@ -22,6 +23,13 @@ ASIDE = re.compile(r'(^|/)(node_modules|vendor|dist|build|examples?|mockups?|doc
 WEB = ('next', 'react-dom', 'astro', 'svelte', 'vue', 'nuxt', 'gatsby', '@angular/core', '@remix-run/react', 'solid-js', 'express', 'hono', 'fastify')
 GAME_NPM = {'phaser': 'Phaser', 'kaboom': 'Kaboom', 'kaplay': 'Kaplay', 'excalibur': 'Excalibur', 'melonjs': 'melonJS', 'littlejsengine': 'LittleJS'}
 PHONE_NPM = {'expo': 'Expo', 'react-native': 'React Native', '@capacitor/core': 'Capacitor'}
+# An extension is often built with web packages, so its own signs are read before a website's: a tool that only builds extensions, or its own file near the top.
+EXTENSION_NPM = ('wxt', 'plasmo', '@crxjs/vite-plugin')
+EXTENSION_FILES = ('manifest.json', 'public/manifest.json', 'src/manifest.json', 'static/manifest.json')
+# npm writes "main" into every new project by itself, so it says nothing. These are written by someone who means to share code.
+LIBRARY_SIGNS = ('exports', 'module', 'types', 'typings', 'files', 'publishConfig', 'peerDependencies')
+# A tag can be any private marker. Only one that is a version number counts.
+VERSION = re.compile(r'refs/tags/v?\d+(\.\d+)*([-+.]?(alpha|beta|rc)[\w.]*)?$', re.M)
 # Git on a Mac does not know \s or \b, so the space and the end of the word are spelled out.
 GAME_PY = r'^[ 	]*(import|from)[ 	]+(pygame|arcade|pyxel|ursina|panda3d|pyglet)([ .,;]|$)'
 STORE = re.compile(r'https://(apps\.apple\.com|play\.google\.com/store|chromewebstore\.google\.com|addons\.mozilla\.org)/\S')
@@ -109,6 +117,8 @@ def kind_of(saved):
     for name, made in PHONE_NPM.items():
         if name in deps:
             return said('phone', f'uses {made}', made)
+    if sign := next((name for name in EXTENSION_NPM if name in deps), None) or next((f for f in EXTENSION_FILES if 'manifest_version' in saved.json(f)), None):
+        return said('extension', sign)
     if deps & set(WEB) or 'index.html' in saved.files or 'public/index.html' in saved.files or 'CNAME' in saved.files:
         return said('website', 'a web page at the front')
 
@@ -132,7 +142,7 @@ def kind_of(saved):
     starts = [f for f in saved.code if re.search(r'(^|/)(__main__|main|cli)\.(py|js|mjs|ts|go|rs|swift)$', f)]
     if package.get('bin') or re.search(r'^\[project\.(gui-)?scripts\]', project, re.M):
         return said('tool', 'a command of its own')
-    if (package.get('main') or package.get('exports')) and not package.get('private'):
+    if any(package.get(one) for one in LIBRARY_SIGNS) and not package.get('private'):
         return said('library', 'package.json')
     # A site in a folder of its own, such as apps/web.
     if any(needs(saved.json(f)) & set(WEB) for f in saved.own if f.count('/') in (1, 2) and f.endswith('/package.json')):
@@ -153,6 +163,33 @@ def kind_of(saved):
     if sign := (saved.grep(r'NSApplication|@main|if __name__ == .__main__.|^func main\(|^int main\(', *saved.code[:200]) or [None])[0]:
         return said('tool', sign)
     return said('unknown', '')
+
+
+def starts_as_website(project):
+    """A new website whose pages are not on main yet: the folder's own package list already says so."""
+    try:
+        with open(os.path.join(project, 'package.json'), encoding='utf-8') as held:
+            package = json.load(held)
+    except (OSError, ValueError):
+        return False
+    deps = needs(package) if isinstance(package, dict) else set()
+    return bool(deps & set(WEB)) and not deps & {*GAME_NPM, *PHONE_NPM, *EXTENSION_NPM}
+
+
+def is_released(saved, readme, kind, is_live):
+    """Can someone else get it? A link to its page in a store says so; for an app that is the only sign."""
+    if readme and STORE.search(saved.show(readme)):
+        return True
+    if kind == 'phone':
+        return False
+    # A game in the browser is shared by its address.
+    if kind == 'game' and is_live:
+        return True
+    # Her laptop is asked first, so GitHub is only asked when there is a version to find.
+    if VERSION.search(run(['git', 'show-ref', '--tags'], saved.project)[1]) and VERSION.search(run(['git', 'ls-remote', '--tags', '--refs', 'origin'], saved.project)[1]):
+        return True
+    counted = lambda argv: (lambda code, number: code == 0 and number not in ('', '0'))(*run(argv, saved.project))
+    return (kind == 'game' and counted(RELEASED)) or counted(['gh', 'api', 'repos/{owner}/{repo}/releases?per_page=1', '--jq', 'length'])
 
 
 def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
@@ -182,15 +219,7 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
     if ai:
         add('ai', 'AI', 'The AI model it asks. Whether it answers well is seen in AI quality.')
 
-    # A link to its page in a store, in the README, says that people can get it.
-    released = run(['git', 'tag', '--list'], saved.project)[1] != '' or bool(readme and STORE.search(saved.show(readme)))
-    if kind == 'game' and not released:
-        # A game in the browser is shared by its address.
-        code, number = (0, '1') if is_live else run(RELEASED, saved.project)
-        released = code == 0 and number not in ('', '0')
-    if not released:
-        code, number = run(['gh', 'api', 'repos/{owner}/{repo}/releases?per_page=1', '--jq', 'length'], saved.project)
-        released = code == 0 and number not in ('', '0')
+    released = is_released(saved, readme, kind, is_live)
     is_for_others = kind in FOR_OTHERS or released
     add('hosting', *(words['out'] if is_for_others else ('Your Mac', 'Where it runs.')),
         [fact('A version others can get', True if released else None if kind == 'phone' else False, 'A link to the store in the README would show it.' if kind == 'phone' and not released else '')], 0)

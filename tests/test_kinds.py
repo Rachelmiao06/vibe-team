@@ -31,7 +31,12 @@ class Kinds(unittest.TestCase):
         git('add', '-A', '-f')
         git('commit', '-qm', 'start')
         if tag:
-            git('tag', 'v1')
+            # True: a version on GitHub. A name: that tag, on GitHub too. 'laptop': a version that never left the laptop.
+            git('tag', tag if tag not in (True, 'laptop') else 'v1')
+            if tag != 'laptop':
+                git('init', '-q', '--bare', 'github.git')
+                git('remote', 'add', 'origin', os.path.join(held.name, 'github.git'))
+                git('push', '-q', 'origin', '--tags')
         return kinds.Saved(held.name, 'main')
 
     def kind(self, files):
@@ -60,9 +65,30 @@ class Kinds(unittest.TestCase):
         self.assertEqual(self.kind(TOOL)[0], 'tool')
         self.assertEqual(self.kind({'package.json': '{"bin": {"go": "go.js"}}', 'go.js': ''})[0], 'tool')
         self.assertEqual(self.kind(LIBRARY)[0], 'library')
-        self.assertEqual(self.kind({'package.json': '{"main": "index.js"}', 'index.js': ''})[0], 'library')
+        self.assertEqual(self.kind({'package.json': '{"main": "index.js", "types": "index.d.ts"}', 'index.js': ''})[0], 'library')
         self.assertEqual(self.kind({'public/manifest.json': '{"manifest_version": 3}', 'src/a.ts': ''})[0], 'extension')
         self.assertEqual(self.kind({'.claude-plugin/plugin.json': '{}', 'hooks/a.ts': ''})[0], 'plugin')
+
+    def test_only_a_version_on_github_counts_as_given_to_others(self):
+        for files in (GAME, LIBRARY):
+            for tag, is_out in (('v1.2.0', True), ('2.0', True), ('pre-deploy-2026-07-28', False), ('baseline-v1', False), ('laptop', False)):
+                self.assertEqual(self.facts(files, tag=tag)[0]['hosting']['facts'][0]['is'], is_out, tag)
+        # An app reaches people through a store, so a version alone does not tell.
+        self.assertIsNone(self.facts({'package.json': '{"dependencies": {"expo": "54"}}', 'App.tsx': ''}, tag=True)[0]['hosting']['facts'][0]['is'])
+
+    def test_an_extension_made_with_web_packages_is_an_extension(self):
+        react = '{"dependencies": {"react-dom": "19"}, "devDependencies": {"vite": "7"}}'
+        for where in ('manifest.json', 'public/manifest.json', 'src/manifest.json'):
+            self.assertEqual(self.kind({'package.json': react, 'index.html': '', where: '{"manifest_version": 3}', 'src/a.tsx': ''})[0], 'extension', where)
+        self.assertEqual(self.kind({'package.json': '{"dependencies": {"react-dom": "19"}, "devDependencies": {"wxt": "0.20"}}', 'entrypoints/popup/index.html': ''})[0], 'extension')
+        # A website's own manifest, or an extension in one of its folders, leaves it a website.
+        self.assertEqual(self.kind({**SHOP, 'public/manifest.json': '{"name": "Shop"}', 'extension/manifest.json': '{"manifest_version": 3}'})[0], 'website')
+
+    def test_what_npm_writes_by_itself_does_not_make_a_library(self):
+        npm = '{"name": "a", "version": "1.0.0", "main": "index.js", "scripts": {"test": "exit 1"}, "license": "ISC"}'
+        self.assertEqual(self.kind({'package.json': npm, 'index.js': 'console.log(1)'})[0], 'unknown')
+        self.assertEqual(self.kind({'package.json': npm, 'main.js': 'console.log(1)'})[0], 'tool')
+        self.assertEqual(self.kind({'package.json': npm, **{f'apps/web/{path}': text for path, text in SHOP.items()}})[0], 'website')
 
     def test_websites(self):
         self.assertEqual(self.kind(SHOP)[0], 'website')

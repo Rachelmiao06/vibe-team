@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 sys.dont_write_bytecode = True
 import command  # noqa: E402
 import proof  # noqa: E402
-from kinds import Saved, kind_of, parts_of  # noqa: E402
+from kinds import Saved, kind_of, parts_of, starts_as_website  # noqa: E402
 from structure import structure  # noqa: E402
 
 
@@ -322,7 +322,7 @@ def main():
     is_linked = os.path.exists(os.path.join(project, '.vercel'))
     saved = Saved(project, base)
     kind = kind_of(saved)
-    if kind['kind'] in ('tool', 'library', 'unknown') and is_linked:
+    if (kind['kind'] in ('tool', 'library', 'unknown') and is_linked) or (kind['kind'] == 'unknown' and starts_as_website(project)):
         kind = {**kind, 'kind': 'website', 'name': 'a website'}
     result['kind'] = {name: kind[name] for name in ('kind', 'name', 'madeWith')}
     is_website = kind['kind'] == 'website'

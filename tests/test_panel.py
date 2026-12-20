@@ -169,6 +169,19 @@ class Panel(unittest.TestCase):
         self.script('scan.py', '~/dev/shop')
         self.assertEqual(look(), before)
 
+    def test_a_new_website_is_one_before_its_first_merge(self):
+        for name, package, kind in (('new-site', '{"dependencies": {"next": "16", "react-dom": "19"}}', 'website'), ('new-game', '{"dependencies": {"phaser": "3", "react-dom": "19"}}', 'unknown')):
+            folder = os.path.join(self.home, 'dev', name)
+            os.makedirs(folder)
+            git = lambda *argv: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *argv], cwd=folder, env=self.env, check=True, capture_output=True)
+            git('init', '-q', '-b', 'main')
+            self.write(os.path.join(folder, 'README.md'), '# New\n')
+            git('add', '-A')
+            git('commit', '-qm', 'start')
+            git('checkout', '-qb', 'first-page')
+            self.write(os.path.join(folder, 'package.json'), package)
+            self.assertEqual(self.script('scan.py', f'~/dev/{name}')['kind']['kind'], kind)
+
     def test_only_folders_in_dev_can_be_watched(self):
         self.assertTrue(self.script('projects.py', 'shop')['ok'])
         for name in ('../shop', 'nothing-here', 'a/b', ''):
