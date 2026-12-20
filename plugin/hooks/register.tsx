@@ -858,9 +858,11 @@ let decidedFor = ''
 async function decided($: EngineInterface) {
   const { path, project } = (await read($, panel)).scan ?? {}
   if (!path || !project || project === decidedFor) return ''
+  const ran = await $.process.run(['sh', '-c', 'for file in docs/DECISIONS.md DECISIONS.md; do [ -e "$1/$file" ] && exec cat "$1/$file"; done; exit 0', 'sh', path], { timeoutMs: 5000 }).catch(() => null)
+  // Not read (too slow, or stopped): said, and tried again with the next message. No file is an answer too.
+  if (ran?.exitCode !== 0) return `- The decisions made before in ${project} could not be read just now: look in docs/DECISIONS.md before reversing anything.`
   decidedFor = project
-  const ran = await $.process.run(['sh', '-c', 'cat "$1/docs/DECISIONS.md" 2>/dev/null || cat "$1/DECISIONS.md" 2>/dev/null', 'sh', path], { timeoutMs: 5000 }).catch(() => null)
-  return decidedLines(ran?.stdout ?? '', project)
+  return decidedLines(ran.stdout, project)
 }
 
 // A chat that opens Vibe Team gets them whatever was told before.

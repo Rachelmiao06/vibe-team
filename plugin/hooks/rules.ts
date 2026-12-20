@@ -19,18 +19,22 @@ A message that starts with "Panel click:" is Rachel pressing a button: do exactl
 // What was decided in the project, handed over with the rules: told only where the file is, chats did not open it.
 export const decidedLines = (file: string, project: string) => {
   // A line can go on below itself, indented: it is one decision, with its reason.
+  // Other text is counted, so nothing is left out without a word. One line of it at the top only says how the file is written.
+  let others = 0
   const all = file.split('\n').reduce<string[]>((found, line) => {
-    if (/^[-*] /.test(line)) return [...found, line.trim()]
+    if (/^([-*]|\d+[.)]) /.test(line)) return [...found, line.trim()]
     const last = found.at(-1)
-    return last !== undefined && /^\s+\S/.test(line) ? [...found.slice(0, -1), `${last} ${line.trim()}`] : found
+    if (last !== undefined && /^\s+\S/.test(line)) return [...found.slice(0, -1), `${last} ${line.trim()}`]
+    if (line.trim() !== '' && !line.startsWith('#')) others += last === undefined ? 1 : 2
+    return found
   }, [])
   const path = `docs/DECISIONS.md of ${project}`
   if (all.length === 0) return file.trim() === '' ? '' : `- Decisions made before are in ${path}: read it before reversing anything.`
   // Dates say which end is new: some write the newest first.
   const isNewestFirst = (/\d{4}-\d\d-\d\d/.exec(all[0] ?? '')?.[0] ?? '') > (/\d{4}-\d\d-\d\d/.exec(all.at(-1) ?? '')?.[0] ?? '')
   const kept = isNewestFirst ? all.slice(0, 20) : all.slice(-20)
-  const isCut = kept.length < all.length || kept.some(line => line.length > 300)
-  return [`- Decided before (${path}), not to be reversed without asking her:`, ...kept.map(line => `  ${line.length > 300 ? `${line.slice(0, 299)}…` : line}`), isCut ? '  There is more in the file.' : ''].filter(line => line !== '').join('\n')
+  const isCut = others > 1 || kept.length < all.length || kept.some(line => line.length > 300)
+  return [`- Decided before (${path}), not to be reversed without asking her:`, ...kept.map(line => `  ${line.length > 300 ? `${line.slice(0, 299)}…` : line}`), isCut ? '  There is more in the file: read it before reversing anything.' : ''].filter(line => line !== '').join('\n')
 }
 
 // The app shows a chat its new helpers only from the next message on.
