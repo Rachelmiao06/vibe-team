@@ -1,0 +1,295 @@
+// Does Vibe Team do what Rachel built it for? Each test plays one moment of her working with it.
+// Nothing here touches a real project: git, GitHub, files and the page are stand-ins.
+import { describe, expect, mock, test } from 'claude-code/testing'
+
+const HOME = '/Users/mac/dev'
+const WATCHED = 'shop'
+
+const scanOf = (more: Record<string, unknown> = {}) => ({
+  project: WATCHED, path: `${HOME}/${WATCHED}`, ok: true, problems: [], where: 'live', versions: 4,
+  live: { sha: 'abc1234', date: '2026-12-19', subject: 'Merge pull request #3', pr: 3 },
+  laptopMain: { ahead: 0, behind: 0 }, current: { branch: 'main', uncommitted: 0 },
+  prs: [], collisions: [], laptopOnly: [], recentMerges: [], cleanup: { laptopBranches: 0, githubBranches: 0, worktrees: 0 },
+  hardCodedColours: 0, hasStyles: true, issues: { total: 2, closed: 1 },
+  tasks: [{ number: 7, title: 'Cart page', isDone: false, doneWhen: 'the total is right', touches: [], after: [], needsYou: false }],
+  steps: [{ name: 'Plan', isDone: true }, { name: 'Skeleton', isDone: false }],
+  library: { total: 14, drafts: 0 }, shot: { sha: 'abc1234' }, scannedAt: 'now', ...more,
+})
+const pull = (more: Record<string, unknown> = {}) => ({
+  number: 12, title: 'Add the cart', branch: 'cart', head: 'aaaaaaa1', isDraft: false, updated: '2026-12-19', hasConflict: false,
+  checks: 'passed', preview: null, url: '', fileCount: 2, mergesSince: 0, ...more,
+})
+
+// Everything around the plugin. `files` are the paths that exist; `page` is every state the web page was given.
+function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as Record<string, unknown> } = {}) {
+  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[] }
+  const clock = mock.clock(on)
+  mock.store(on, { project: `~/dev/${WATCHED}`, inboxOffset: 0, ...store })
+  on('session.id', () => ({ value: 'chat-1' }))
+  on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
+  on('command.register', (_: any, e: any) => { seen.commands.push(e.name); return { value: { command: e.name } } })
+  on('tool.register', (_: any, e: any) => { seen.tools.push(e.name); return { value: { tool: `mcp__vibe-team__${e.name}` } } })
+  on('agent.register', (_: any, e: any) => { seen.agents.push(e); return { value: { agent: e.name } } })
+  on('ui.close', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  on('prompt.compose', () => ({ sections: [{ id: 'base', text: 'base', scope: 'session' }] }))
+  on('prompt.submit', (_: any, e: any) => {
+    if (e.origin.kind === 'plugin') seen.prompts.push(e.text)
+    return { text: e.text, context: e.context }
+  })
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', () => ({}))
+  on('turn.complete', () => ({}))
+  on('agent.spawn', () => ({ model: 'm', agentId: 'helper-1' }))
+  on('agent.report', (_: any, e: any) => ({ text: e.text }))
+  on('fs.stat', (_: any, e: any) => {
+    if (e.path.endsWith('inbox.jsonl')) return { value: { kind: 'file', size: seen.inbox.length, mtimeMs: 0, isLink: false } }
+    if (seen.files.includes(e.path)) return { value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }
+    return { deny: 'no such file' }
+  })
+  on('fs.read', (_: any, e: any) => ({ value: seen.inbox.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? seen.inbox.length)) }))
+  on('process.run', (_: any, e: any) => {
+    const argv: string[] = [...e.argv]
+    seen.ran.push(argv)
+    const script = argv.find(part => part.endsWith('.py'))?.split('/').pop()
+    const last = argv[argv.length - 1] ?? ''
+    let stdout = ''
+    if (script === 'scan.py') stdout = JSON.stringify(seen.scan)
+    else if (script === 'projects.py') stdout = last.endsWith('.py') ? JSON.stringify([WATCHED, 'blog']) : JSON.stringify({ ok: true })
+    else if (script === 'publish.py') seen.page.push(JSON.parse(last))
+    else if (argv[0] === 'gh') stdout = (seen.scan.prs as any[])[0]?.head ?? ''
+    else if (argv[0] === 'cat' && last.includes('/helpers/')) stdout = '---\nname: x\n---\nInstructions'
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  return Object.assign(seen, { clock, shown: () => seen.page[seen.page.length - 1] })
+}
+
+const says = ($: any, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+const compose = ($: any) => $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] })
+const open = ($: any) => says($, 'vibe coding, open the panel')
+// One press of a button on the page, as its server writes it.
+async function press(at: any, click: Record<string, unknown>) {
+  at.inbox += JSON.stringify({ at: Date.now(), postId: null, choice: null, ...click }) + '\n'
+  await at.clock.advance(1000)
+  await at.clock.settle()
+}
+
+describe('asleep until she asks', () => {
+  test('an ordinary chat gets one command and no rules, tools or scan', async ($, on) => {
+    const at = world(on)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+    await says($, 'fix the typo on the home page')
+    expect(at.commands).toEqual(['vibe-team'])
+    expect(at.tools).toEqual([])
+    expect(at.ran).toEqual([])
+    expect((await compose($)).sections).toHaveLength(1)
+  })
+
+  for (const text of ['vibe coding', 'open the panel', '打开面板', 'spy coding', 'Vibe Team']) {
+    test(`"${text}" wakes it`, async ($, on) => {
+      const at = world(on)
+      await says($, text)
+      expect(at.tools).toEqual(['post', 'test_report', 'watch'])
+    })
+  }
+
+  for (const text of ['what is vibe coding?', 'vibe coding 是什么?', 'add a panel to the settings page']) {
+    test(`"${text}" does not`, async ($, on) => {
+      const at = world(on)
+      await says($, text)
+      expect(at.tools).toEqual([])
+    })
+  }
+})
+
+describe('better structured: the chat knows how to work', () => {
+  test('a chat that wakes is told to say the idea back, where things stand and the next step', async ($, on) => {
+    world(on)
+    await compose($)
+    const told = ((await open($)) as any).context.join('\n')
+    expect(told).toContain('say it back')
+    expect(told).toContain('Start when she says yes')
+    expect(told).toContain('vibe-team:consultant')
+    expect(told).toContain('Next step: Skeleton')
+    expect(told).not.toContain('GUIDES/')
+  })
+
+  test('consultant, checker and tester are there, and the consultant cannot change anything', async ($, on) => {
+    const at = world(on)
+    await open($)
+    expect(at.agents.map(one => one.name)).toEqual(['consultant', 'checker', 'tester'])
+    expect(at.agents[0].tools).toEqual(['Read', 'Grep', 'Glob'])
+    for (const one of at.agents) for (const tool of ['Edit', 'Write']) expect(one.tools).not.toContain(tool)
+  })
+
+  test('no plan: code waits, the plan itself may be written, and her answer lets the code through', async ($, on) => {
+    world(on)
+    await open($)
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    expect((await edit()).deny).toContain('no plan yet')
+    expect(((await $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/docs/SPEC.md`, content: 'plan' })) as any).deny).toBeUndefined()
+    // Asking again without her does not get past it.
+    expect((await edit()).deny).toContain('no plan yet')
+    await says($, 'skip it')
+    expect((await edit()).deny).toBeUndefined()
+  })
+
+  test('with a plan, code goes straight through', async ($, on) => {
+    world(on, { files: [`${HOME}/${WATCHED}/docs/SPEC.md`] })
+    await open($)
+    const done = (await $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' })) as any
+    expect(done.deny).toBeUndefined()
+  })
+
+  test('a new page waits until Vercel is connected', async ($, on) => {
+    world(on, { files: [`${HOME}/${WATCHED}/docs/SPEC.md`] })
+    await open($)
+    const done = (await $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/src/app/cart/page.tsx`, content: 'x' })) as any
+    expect(done.deny).toContain('Vercel is not connected')
+  })
+
+  test('two chats do not edit one file', async ($, on) => {
+    world(on, {
+      files: [`${HOME}/${WATCHED}/docs/SPEC.md`],
+      store: { claims: { [`${WATCHED}/src/cart.ts`]: { session: 'chat-2', agent: 'main', at: Date.now() } } },
+    })
+    await open($)
+    const edit = (file: string) => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/${file}`, old_string: 'a', new_string: 'b' }) as any
+    expect((await edit('src/cart.ts')).deny).toContain('Another chat is changing src/cart.ts')
+    expect((await edit('src/other.ts')).deny).toBeUndefined()
+  })
+})
+
+describe('she can see what is going on', () => {
+  test('the page shows the steps as they move', async ($, on) => {
+    const at = world(on)
+    await open($)
+    const plan = (input: Record<string, unknown>) => $.tool.call({ tool: 'mcp__ccd_turn__update_plan', ...input } as any)
+    await plan({ items: [{ content: 'Draw the cart', status: 'in_progress' }, { content: 'Test it', status: 'pending' }] })
+    await plan({ advance: true })
+    await at.clock.settle()
+    expect(at.shown().plan).toEqual([{ text: 'Draw the cart', status: 'completed' }, { text: 'Test it', status: 'in_progress' }])
+  })
+
+  test('a helper shows with the exact words it was given, and as finished when it reports', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await $.agent.spawn({ tool_use_id: 't', prompt: 'Which technique fits the cart?', description: 'Consultant: cart', subagentType: 'vibe-team:consultant', provider: {}, parentModel: 'm', background: false, fork: false } as any)
+    expect(at.shown().helpers[0]).toMatchObject({ prompt: 'Which technique fits the cart?', isDone: false })
+    await $.agent.report({ agentId: 'helper-1', subagentType: 'vibe-team:consultant', provider: {}, status: 'completed', text: 'ok' } as any)
+    expect(at.shown().helpers[0].isDone).toBe(true)
+  })
+
+  test('a question at the end of a turn is also on the page, and closes when she answers in the chat', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await $.tool.call({ tool: 'mcp__ccd_turn__wrap_up', ask: 'Which look?', recap: 'Two are ready.', actions: [{ label: 'Warm' }, { label: 'Plain' }] } as any)
+    await at.clock.settle()
+    const asked = () => at.shown().posts.find((post: any) => post.text === 'Which look?')
+    expect(asked().choices.map((one: any) => one.label)).toEqual(['Warm', 'Plain'])
+    await says($, 'warm')
+    await at.clock.settle()
+    expect(asked().answered).toBe('Warm')
+  })
+})
+
+describe('the consultant\'s advice becomes her decision', () => {
+  const advise = ($: any) => $.tool.call({
+    tool: 'mcp__vibe-team__post', role: 'consultant', kind: 'decision', text: 'How should the cart be built?',
+    options: ['One page first', 'All at once'], advice: 'Try a small piece first', reason: 'A wrong direction costs one page.',
+  })
+
+  test('it is shown with its reason; one press reaches the chat once and is recorded', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await advise($)
+    const post = at.shown().posts.find((one: any) => one.text === 'How should the cart be built?')
+    expect(post).toMatchObject({ role: 'consultant', advice: 'Try a small piece first', reason: 'A wrong direction costs one page.' })
+    await press(at, { kind: 'choice', postId: post.id, choice: 0 })
+    await press(at, { kind: 'choice', postId: post.id, choice: 1 })
+    expect(at.prompts).toHaveLength(1)
+    expect(at.prompts[0]).toContain('I choose "One page first"')
+    expect(at.ran.filter(argv => argv.some(part => part.endsWith('log.py'))).map(argv => argv.slice(-2))).toEqual([['Try a small piece first', 'Chose "One page first"']])
+  })
+
+  test('a press from long ago does nothing', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await advise($)
+    const post = at.shown().posts.find((one: any) => one.kind === 'decision')
+    await press(at, { kind: 'choice', postId: post.id, choice: 0, at: Date.now() - 11 * 60_000 })
+    expect(at.prompts).toEqual([])
+  })
+
+  test('starting a task hands over what done means', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, { kind: 'task', postId: 'task-7' })
+    expect(at.prompts[0]).toContain('start task #7')
+    expect(at.prompts[0]).toContain('It is done when: the total is right')
+  })
+})
+
+describe('she can ask why', () => {
+  const advise = ($: any) => $.tool.call({ tool: 'mcp__vibe-team__post', role: 'consultant', kind: 'note', text: 'Name the library' })
+  const note = (at: any) => at.shown().posts.find((one: any) => one.text === 'Name the library')
+
+  test('Explain answers on the page, from facts about her own project, without disturbing the chat', async ($, on) => {
+    const at = world(on)
+    const asked: string[] = []
+    on('model.complete', (_: any, e: any) => {
+      asked.push(e.prompt)
+      return { value: { isAnswered: true, text: 'A library is ready-made work.' } }
+    })
+    await open($)
+    await advise($)
+    await press(at, { kind: 'explain', postId: note(at).id })
+    expect(asked[0]).toContain('Project name: shop')
+    expect(asked[0]).toContain('Course step she is on: Skeleton')
+    expect(note(at)).toMatchObject({ explanation: 'A library is ready-made work.', explainPending: false })
+    expect(at.prompts).toEqual([])
+  })
+
+  test('when it cannot be answered there, the chat explains instead', async ($, on) => {
+    const at = world(on)
+    on('model.complete', () => ({ value: { isAnswered: false, reason: 'error' } }))
+    await open($)
+    await advise($)
+    await press(at, { kind: 'explain', postId: note(at).id })
+    expect(at.prompts[0]).toContain('Explain: Name the library')
+    expect(note(at).explainPending).toBe(false)
+  })
+})
+
+describe('nothing goes live unchecked', () => {
+  const texts = (at: any) => at.shown().posts.map((post: any) => post.text)
+  const verdict = ($: any, result: string) => $.tool.call({ tool: 'mcp__vibe-team__post', role: 'checker', text: 'Checked', verdict: { pr: 12, result } } as any)
+
+  test('no merge is offered before the Checker, only a review', async ($, on) => {
+    const at = world(on, { scan: scanOf({ prs: [pull()] }) })
+    await open($)
+    expect(texts(at)).toContain('Have the Checker review "Add the cart"?')
+    expect(texts(at)).not.toContain('Merge "Add the cart"?')
+  })
+
+  for (const [result, checks, isOffered] of [['safe', 'passed', true], ['safe', 'failed', false], ['safe', 'running', false], ['fix-first', 'passed', false], ['could-not-check', 'passed', false]] as const) {
+    test(`Checker says ${result}, checks ${checks}: merge ${isOffered ? 'is' : 'is not'} offered`, async ($, on) => {
+      const at = world(on, { scan: scanOf({ prs: [pull({ checks })] }) })
+      await open($)
+      await verdict($, result)
+      expect(texts(at).includes('Merge "Add the cart"?')).toBe(isOffered)
+    })
+  }
+
+  test('a new commit after the check takes the merge away again', async ($, on) => {
+    const at = world(on, { scan: scanOf({ prs: [pull()] }) })
+    await open($)
+    await verdict($, 'safe')
+    expect(texts(at)).toContain('Merge "Add the cart"?')
+    at.scan = scanOf({ prs: [pull({ head: 'bbbbbbb2' })] })
+    await $.tool.call({ tool: 'Bash', command: 'git push' })
+    await at.clock.advance(1000)
+    expect(texts(at)).not.toContain('Merge "Add the cart"?')
+  })
+})
