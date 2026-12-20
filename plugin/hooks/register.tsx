@@ -215,8 +215,13 @@ async function submitClick($: EngineInterface, label: string, sentence: string) 
     .catch(() => null)
 }
 
+// Taking over what another chat saved can bring another project: then what was pressed is no longer on show.
+const isStillOn = async ($: EngineInterface, scan: Scan | null) => nameOf(await watchedProject($)) === scan?.project
+
 async function markAnswered($: EngineInterface, post: Post, label: string) {
+  const { scan } = await read($, panel)
   await catchUp($)
+  if (!(await isStillOn($, scan))) return
   await update($, panel, (was): PanelState => ({
     ...was,
     posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: label } : one)),
@@ -363,10 +368,10 @@ async function explainOnPage($: EngineInterface, scan: Scan, post: Post) {
   } catch {
     answer = ''
   }
-  // She switched project while it was being written: the answer belongs to a post that is no longer shown.
-  if ((await read($, panel)).scan?.path !== scan.path) return
   // The model took a while: what another chat saved meanwhile stays.
   await catchUp($)
+  // She switched project while it was being written: the answer belongs to a post that is no longer shown.
+  if (!(await isStillOn($, scan))) return
   await setExplain($, post, false, answer === '' ? undefined : answer)
   await publish($)
   if (answer === '') await submitClick($, 'Explain', say.explain(post))
@@ -453,6 +458,7 @@ async function handleClick($: EngineInterface, line: string) {
     if (state.dismissed.includes(post.id)) return
     if (post.role === 'consultant') await logAdvice($, post.text, 'Not now')
     await catchUp($)
+    if (!(await isStillOn($, scan))) return
     await update($, panel, (was): PanelState => ({ ...was, dismissed: [...was.dismissed, post.id].slice(-60) }))
     await publish($)
     return
@@ -1183,6 +1189,7 @@ export const register: Register = on => {
     // The chat says which project it is on. Its old list stays with the old one until it writes a new one.
     if (answer.isDone) {
       workOn = nameOf(await watchedProject($))
+      await catchUp($)
       await publish($)
     }
 

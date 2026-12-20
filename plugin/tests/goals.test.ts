@@ -186,6 +186,10 @@ describe('several chats at once', () => {
       at.seen.whileReading = () => { at.seen.whileReading = () => {}; chat2Saves(at) }
       await $.tool.call({ tool: 'Bash', command: 'git commit -m x' } as any)
     },
+    'says which project it works on, already on show': async ($, _, at) => {
+      chat2Saves(at)
+      await call($, 'vibe-team__watch', { project: 'shop' })
+    },
     'opens a pull request': async ($, _, at) => {
       chat2Saves(at)
       await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' } as any)
@@ -211,6 +215,34 @@ describe('several chats at once', () => {
         expect(now.posts.map((post: any) => post.id)).toContain('ask-2')
       }
     })
+  test('what another chat saves to a project while this one switches to it stays', async ($, on) => {
+    const at = world(on, { project: '~/dev/cafe', ...bundle })
+    await open($)
+    await at.clock.settle()
+    at.seen.whileReading = () => { at.seen.whileReading = () => {}; chat2Saves(at) }
+    await call($, 'vibe-team__watch', { project: 'shop' })
+    await at.clock.settle()
+    const now = at.store.get('bundle:shop') as any
+    expect(now.goals[0].parts[0].status).toBe('done')
+    expect(now.posts.map((post: any) => post.id)).toContain('ask-2')
+  })
+  test('an explanation does not land on a card of the project another chat put on show meanwhile', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    await call($, 'vibe-team__post', { kind: 'note', text: 'Name the colours once', tool_use_id: 'n' })
+    const note = at.seen.page.at(-1).posts.find((post: any) => post.text === 'Name the colours once')
+    at.seen.whileAsking = () => {
+      at.store.set('bundle:cafe', { ...(at.store.get('bundle:shop') as object), posts: [{ ...(at.store.get('bundle:shop') as any).posts.find((post: any) => post.id === note.id), explainPending: false }] })
+      at.store.set('project', '~/dev/cafe')
+      at.store.set('writer', 'chat-2')
+    }
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'explain', postId: note.id, choice: null }) + '\n'
+    for (let second = 0; second < 3; second += 1) {
+      await at.clock.advance(1000)
+      await at.clock.settle()
+    }
+    expect(JSON.stringify(at.store.get('bundle:cafe'))).not.toContain('Because.')
+  })
   for (const id of ['chat-0', 'chat-2'])
     test(`a chat that comes back after the laptop slept is on the page again (${id})`, async ($, on) => {
       const at = world(on, bundle)
