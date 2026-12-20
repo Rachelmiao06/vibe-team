@@ -52,6 +52,8 @@ export type Scan = {
   tasks?: { number: number; title: string; isDone: boolean; doneWhen: string; touches?: string[]; after?: number[]; needsYou?: boolean }[]
   steps: { name: string; isDone: boolean }[]
   library: { total: number; drafts: number }
+  /** The project's decision log as main holds it; url is empty when it is not on GitHub, null when there is no log. Absent in a scan kept from before this field. */
+  decisions?: { count: number; path: string; url: string } | null
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
   /** The parts of a web app and how they connect; null when the project is not one. Absent in a scan kept from before this field. */

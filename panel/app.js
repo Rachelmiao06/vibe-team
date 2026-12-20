@@ -333,13 +333,22 @@ function whoBlock(scan, state, sorted, night, hasDecision) {
     </section>`
 }
 
+// The project's own record of what was decided and why. Nothing is said about it in a scan from before it was read.
+function decisionLog(log) {
+  if (log === undefined) return []
+  if (log === null) return ['<p class="soft">No decision log yet. It starts with the first choice that changes direction.</p>']
+  const many = log.count > 0 ? ` (${log.count})` : ''
+  if (!/^https:\/\/github\.com\//.test(log.url)) return [`<p class="soft">All decisions, with reasons${many}: ${esc(log.path)}, only on this laptop.</p>`]
+  return [`<p class="log-link"><a class="link go" href="${esc(log.url)}" target="_blank" rel="noopener">All decisions, with reasons${many} ↗</a></p>`]
+}
+
 // What is over: kept on the Review page, so the Now page holds only what is open.
 function historyBlock(scan, posts, helpers) {
   const line = text => `<div class="answered">${text}</div>`
   const part = (title, rows) => (rows.length ? `<h2 class="sub">${title}</h2>${rows.join('')}` : '')
   return `<section class="over narrow">
     ${part('Finished tasks', (scan.tasks ?? []).filter(task => task.isDone).map(task => line(`✓ ${esc(task.title)}`)))}
-    ${part('What you decided', posts.filter(post => post.kind === 'decision' && post.answered).map(post => line(`✓ ${esc(post.text)} — ${esc(post.answered)}`)))}
+    ${part('What you decided', [...posts.filter(post => post.kind === 'decision' && post.answered).map(post => line(`✓ ${esc(post.text)} — ${esc(post.answered)}`)), ...decisionLog(scan.decisions)])}
     ${part('Agents that finished', helpers.filter(helper => helper.isDone).slice(-5).reverse().map(helper => line(`✓ ${esc(helper.name)}`)))}
     <div class="library">${icon('book')}Techniques library · ${scan.library.total} entries${scan.library.drafts ? ` · ${scan.library.drafts} drafts` : ''}</div>
   </section>`

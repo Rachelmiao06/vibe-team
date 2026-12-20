@@ -1,0 +1,133 @@
+// Is the reason behind a decision kept, and looked at before it is changed? Each test plays one moment of her working with it.
+// Nothing here touches a real project: git, GitHub, files and the page are stand-ins.
+import { describe, expect, mock, test } from 'claude-code/testing'
+
+const HOME = '/Users/mac/dev'
+const WATCHED = 'shop'
+
+const scanOf = (more: Record<string, unknown> = {}) => ({
+  project: WATCHED, path: `${HOME}/${WATCHED}`, ok: true, problems: [], where: 'live', versions: 4,
+  live: { sha: 'abc1234', date: '2026-12-19', subject: 'Merge pull request #3', pr: 3 },
+  laptopMain: { ahead: 0, behind: 0 }, current: { branch: 'main', uncommitted: 0 },
+  prs: [], collisions: [], laptopOnly: [], recentMerges: [], cleanup: { laptopBranches: 0, githubBranches: 0, worktrees: 0 },
+  hardCodedColours: 0, hasStyles: true, issues: { total: 2, closed: 1 },
+  tasks: [{ number: 7, title: 'Cart page', isDone: false, doneWhen: 'the total is right', touches: [], after: [], needsYou: false }],
+  steps: [{ name: 'Plan', isDone: true }, { name: 'Skeleton', isDone: false }],
+  library: { total: 14, drafts: 0 }, shot: { sha: 'abc1234' }, scannedAt: 'now', ...more,
+})
+const pull = (more: Record<string, unknown> = {}) => ({
+  number: 12, title: 'Add the cart', branch: 'cart', head: 'aaaaaaa1', isDraft: false, updated: '2026-12-19', hasConflict: false,
+  checks: 'passed', preview: null, url: '', fileCount: 2, mergesSince: 0, ...more,
+})
+
+// Everything around the plugin. `files` are the paths that exist; `page` is every state the web page was given.
+function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as Record<string, unknown> } = {}) {
+  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[] }
+  const clock = mock.clock(on)
+  mock.store(on, { project: `~/dev/${WATCHED}`, inboxOffset: 0, ...store })
+  on('session.id', () => ({ value: 'chat-1' }))
+  on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
+  on('command.register', (_: any, e: any) => { seen.commands.push(e.name); return { value: { command: e.name } } })
+  on('tool.register', (_: any, e: any) => { seen.tools.push(e.name); return { value: { tool: `mcp__vibe-team__${e.name}` } } })
+  on('agent.register', (_: any, e: any) => { seen.agents.push(e); return { value: { agent: e.name } } })
+  on('ui.close', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+  on('prompt.compose', () => ({ sections: [{ id: 'base', text: 'base', scope: 'session' }] }))
+  on('prompt.submit', (_: any, e: any) => {
+    if (e.origin.kind === 'plugin') seen.prompts.push(e.text)
+    return { text: e.text, context: e.context }
+  })
+  on('tool.call', () => ({ result: {} }))
+  on('turn.start', () => ({}))
+  on('turn.complete', () => ({}))
+  on('agent.spawn', () => ({ model: 'm', agentId: 'helper-1' }))
+  on('agent.report', (_: any, e: any) => ({ text: e.text }))
+  on('fs.stat', (_: any, e: any) => {
+    if (e.path.endsWith('inbox.jsonl')) return { value: { kind: 'file', size: seen.inbox.length, mtimeMs: 0, isLink: false } }
+    if (seen.files.includes(e.path)) return { value: { kind: 'file', size: 1, mtimeMs: 0, isLink: false } }
+    return { deny: 'no such file' }
+  })
+  on('fs.read', (_: any, e: any) => ({ value: seen.inbox.slice(e.offset ?? 0, (e.offset ?? 0) + (e.length ?? seen.inbox.length)) }))
+  on('process.run', (_: any, e: any) => {
+    const argv: string[] = [...e.argv]
+    seen.ran.push(argv)
+    const script = argv.find(part => part.endsWith('.py'))?.split('/').pop()
+    const last = argv[argv.length - 1] ?? ''
+    let stdout = ''
+    if (script === 'scan.py') stdout = JSON.stringify(seen.scan)
+    else if (script === 'projects.py') stdout = last.endsWith('.py') ? JSON.stringify([WATCHED, 'blog']) : JSON.stringify({ ok: true })
+    else if (script === 'publish.py') seen.page.push(JSON.parse(last))
+    else if (argv[0] === 'gh') stdout = (seen.scan.prs as any[])[0]?.head ?? ''
+    else if (argv[0] === 'cat' && last.includes('/helpers/')) stdout = '---\nname: x\n---\nInstructions'
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  return Object.assign(seen, { clock, shown: () => seen.page[seen.page.length - 1] })
+}
+
+const says = ($: any, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
+const compose = ($: any) => $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] })
+const open = ($: any) => says($, 'vibe coding, open the panel')
+// One press of a button on the page, as its server writes it.
+async function press(at: any, click: Record<string, unknown>) {
+  at.inbox += JSON.stringify({ at: Date.now(), postId: null, choice: null, ...click }) + '\n'
+  await at.clock.advance(1000)
+  await at.clock.settle()
+}
+
+const ask = ($: any, more: Record<string, unknown> = {}) =>
+  $.tool.call({ tool: 'mcp__vibe-team__post', role: 'consultant', kind: 'decision', text: 'Cards or a list?', options: ['Cards', 'List'], advice: 'Use cards', reason: 'A list would look empty.', ...more } as any)
+const cardOf = (at: any, text: string) => at.shown().posts.find((post: any) => post.text === text)
+
+describe('the reason is kept, not only the choice', () => {
+  test('a press tells the chat what to write down, with what was rejected', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await ask($)
+    await press(at, { kind: 'choice', postId: cardOf(at, 'Cards or a list?').id, choice: 1 })
+    const told = at.prompts[at.prompts.length - 1] ?? ''
+    expect(told).toContain('I choose "List"')
+    expect(told).toContain('docs/DECISIONS.md')
+    expect(told).toContain('not: Cards')
+    // She did not follow the advice, so its reason must not pass for hers.
+    expect(told).toContain('only if she followed that advice')
+    expect(told).toContain('reason not given')
+  })
+
+  test('an answer in the chat does the same', async ($, on) => {
+    world(on)
+    await open($)
+    await ask($)
+    const done = (await $.tool.call({ tool: 'mcp__vibe-team__post', answers: { match: 'cards or a list', choice: 'Cards' } } as any)) as any
+    expect(JSON.stringify(done)).toContain('docs/DECISIONS.md')
+    expect(JSON.stringify(done)).toContain('not: List')
+  })
+
+  test('merging is routine: nothing to write down', async ($, on) => {
+    const at = world(on, { scan: scanOf({ prs: [pull()] }) })
+    await open($)
+    const card = at.shown().posts.find((post: any) => post.kind === 'decision')
+    expect(card).toBeDefined()
+    await press(at, { kind: 'choice', postId: card.id, choice: 0 })
+    expect(at.prompts.length).toBeGreaterThan(0)
+    expect(at.prompts.join(' ')).not.toContain('DECISIONS.md')
+  })
+
+  test('the words on the page stay short: the instruction is only for the chat', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await ask($)
+    expect(JSON.stringify(at.shown())).not.toContain('DECISIONS.md')
+  })
+})
+
+describe('an old decision is looked at before it is changed', () => {
+  test('the chat is told to read the file first and to ask before reversing a line', async ($, on) => {
+    world(on)
+    await compose($)
+    const told = ((await open($)) as any).context.join('\n')
+    expect(told).toContain('docs/DECISIONS.md')
+    expect(told).toContain('would reverse a line')
+    expect(told).toContain('never make up the why')
+  })
+})

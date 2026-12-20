@@ -315,6 +315,18 @@ const say = {
     `In ${scan.path}: list the branches already merged into main and the unused worktrees (which are on the laptop, which on GitHub). Delete only after I say yes, and touch nothing that is not merged.`,
 }
 
+// What the chat is told with her answer: keep the reason, in the project's own decision file, not only the choice.
+// Cards made by rules (merge, checks, update) are routine and never go there.
+const keepReason = (post: Post, choice: string) => {
+  if (post.isFromRules) return ''
+  const others = post.options.filter(option => option.toLowerCase() !== choice.toLowerCase())
+  return [
+    ` If this changes direction, add one line to the project's docs/DECISIONS.md, on the branch of the work: date · what · why${others.length > 0 ? ` · not: ${others.join(', ')}` : ''}.`,
+    post.reason ? `The card's reason was "${post.reason}": use it only if she followed that advice.` : '',
+    'Her own words come first; if she gave no reason, write "reason not given", not "she preferred it".',
+  ].filter(part => part !== '').join(' ')
+}
+
 // Records what she decided about a piece of advice, so unused techniques can be found later.
 async function logAdvice($: EngineInterface, advice: string, decision: string) {
   await $.process
@@ -334,6 +346,7 @@ Rachel reads the Vibe Team panel beside the chat instead of logs. The panel show
   - Where work should run is the consultant's advice too, but give it yourself, without a helper: when she brings a whole new piece of work for another project or topic, or a new piece of work after this chat was summarized, say once, before starting, that a new chat would suit it and why, and ask. Never for a question or a small fix.
   - "vibe-team:checker": once, before you call a pull request ready to merge. Post its verdict with the verdict field. Merging is always Rachel's click.
   - "vibe-team:tester": when she asks for a test. Read GUIDES/testing.md first. For your own work, check it yourself.
+- The project's docs/DECISIONS.md holds what was decided and why. Before a change would reverse a line, post a decision that names the old reason. When she decides something that changes direction, add one line with the work (date · what · why · not: what was rejected). The why is only what she said: never make up the why, not even "she preferred it"; write "reason not given". Not for merges, fixes or the order of work.
 - When a project is wrapping up, or she asks for a review: read GUIDES/review.md and fill the Review page. When she says the panel itself gets in her way, add it to that page's friction in the same turn: it is a note on the panel, not a task.
 - The panel shows one project in ~/dev. "Switch to <project>" means ${WATCH_TOOL}; say which project it is on afterwards.
 - "I'm going to sleep" (我要睡觉了), or she is back and ~/dev/vibe-team/panel/overnight.json has a row that is "working": read GUIDES/sleep.md.
@@ -518,7 +531,7 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   if (found.length > 1 || !post) return no(`${found.length} open decisions contain "${match}"; use postId.`)
   if (post.advice !== '') await logAdvice($, post.advice, `Chose "${choice}" (in the chat)`)
   await markAnswered($, post, choice)
-  return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.` }
+  return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${keepReason(post, choice)}` }
 }
 
 const VERDICTS: readonly Verdict['result'][] = ['safe', 'fix-first', 'could-not-check']
@@ -749,13 +762,13 @@ async function handleClick($: EngineInterface, line: string) {
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     await markAnswered($, post, option)
     await publish($)
-    return submitClick($, option, say.pick(scan, post, option))
+    return submitClick($, option, say.pick(scan, post, option) + keepReason(post, option))
   }
   if (click.kind === 'do') {
     if (post.role === 'consultant') await logAdvice($, post.text, 'Do it')
     await markAnswered($, post, 'Do it')
     await publish($)
-    return submitClick($, 'Do it', say.doNote(scan, post))
+    return submitClick($, 'Do it', say.doNote(scan, post) + keepReason(post, 'Do it'))
   }
 }
 
