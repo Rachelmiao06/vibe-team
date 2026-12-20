@@ -1,6 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
+import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import type { Click, Helper, LaptopBranch, PanelState, PlanStep, Post, ProjectMemory, PullRequest, Role, Scan, TestFailure, TestTester, TestTrace, Tests, Verdict } from '../types'
 
 const PANE = 'vibe-team'
@@ -1202,52 +1203,29 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
 
 // --- The merge guard: a merge typed as a command follows the same rules as the Merge button on the page ---
 
-// A merge where a command can start, so a file or a message that only mentions one is left alone.
-const MERGE_COMMAND = /(?:^|[\n;&|({`!]|-c\s+["']|\b(?:then|do|else|xargs|env|command|time|exec)\s)\s*(?:\w+=\S*\s+)*(?:\S*\/)?gh\s+(?:(?:-R|--repo)[= ]\S+\s+)?pr\s+merge\b/g
-// The same thing by another door: GitHub's own address for a merge.
-const MERGE_BY_API = /\bgh\s+api\b[^\n;|]*(?:\/pulls\/[^\s/]+\/merge\b|mergePullRequest)/
-// The one shape it lets through: an optional cd, then the merge, first.
-const PLAIN_MERGE = /^\s*(?:cd\s+("[^"]+"|'[^']+'|[^\s;&|]+)\s*&&\s*)?gh\s+pr\s+merge\b([^\n;&|]*)/
-const PLAIN_SHAPE = 'Run the merge as a command of its own, with the number written out: cd <project folder> && gh pr merge 12 --merge.'
-// Only her own typed words open it: "merge 12 anyway".
-const MERGE_ANYWAY = /\bmerge\s+(?:pr\s*)?#?(\d+)\s+anyway\b|(?:直接|强行|还是)合并\s*(?:pr\s*)?#?(\d+)/gi
-const SAYS_NO = /\b(?:don'?t|don’t|do\s+not|never|not)\b|不要|别|不能/i
+const PLAIN_SHAPE = 'Run the merge with Bash, as a command of its own, with the number written out: cd <project folder> && gh pr merge 12 --merge.'
+const MERGE_UNCHECKED = 'Vibe Team could not check this merge, so it did not run it. Tell Rachel.'
+const refuseMerge = (why: string) => ({ deny: `Vibe Team did not run this merge. ${why} Do not look for another way to merge it.` })
 // Pull request number -> the commit that was refused, and those she then let through.
 const refusedMerges = new Map<string, string>()
 const anyway = new Map<string, string>()
 
 function hearAnyway(text: string) {
-  for (const line of text.split(/[\n.!?。！？；;]/)) {
-    if (SAYS_NO.test(line)) continue
-    for (const found of line.matchAll(MERGE_ANYWAY)) {
-      const number = found[1] ?? found[2] ?? ''
-      const head = refusedMerges.get(number)
-      if (head !== undefined) anyway.set(number, head)
-    }
-  }
+  const number = anywayNumber(text)
+  const head = refusedMerges.get(number)
+  if (head !== undefined) anyway.set(number, head)
 }
-
-const MERGE_UNCHECKED = 'Vibe Team could not check this merge, so it did not run it. Tell Rachel.'
-const isMerge = (command: string) => MERGE_BY_API.test(command) || command.replace(/\\\r?\n/g, ' ').match(MERGE_COMMAND) !== null
 
 // What to do with a command: leave it alone, refuse it, or run it pinned to the commit that was checked.
 async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: string; command?: string }> {
   if (!isMerge(typed) || !(await isAwake($))) return {}
-  const command = typed.replace(/\\\r?\n/g, ' ')
-  const merges = [...command.matchAll(MERGE_COMMAND)].length
-  const refuse = (why: string) => ({ deny: `Vibe Team did not run this merge. ${why} Do not look for another way to merge it.` })
-  const plain = PLAIN_MERGE.exec(command)
-  if (merges !== 1 || !plain || MERGE_BY_API.test(command)) return refuse(PLAIN_SHAPE)
-
-  const words = (plain[2] ?? '').replace(/"[^"]*"|'[^']*'/g, 'text').split(/\s+/).filter(word => word !== '')
-  const targets = words.filter(word => /^#?\d+$/.test(word) || /^https:\/\/github\.com\/[^/]+\/[^/]+\/pull\/\d+$/.test(word))
-  if (targets.length !== 1) return refuse(PLAIN_SHAPE)
-  const repo = /(?:^|\s)(?:-R|--repo)[= ](\S+)/.exec(plain[2] ?? '')?.[1] ?? ''
-  const folder = (plain[1] ?? '').replace(/^["']|["']$/g, '') || (await $.session.cwd())
-  if (/[$`]/.test(folder + repo)) return refuse(PLAIN_SHAPE)
+  const merge = plainMerge(typed)
+  if (merge === 'help') return {}
+  if (merge === null) return refuseMerge(PLAIN_SHAPE)
+  const folder = merge.folder || (await $.session.cwd())
 
   const ran = await $.process
-    .run(['python3', '-B', `${$.plugin.root}/scripts/pull.py`, folder, (targets[0] ?? '').replace('#', ''), repo], { timeoutMs: 20_000 })
+    .run(['python3', '-B', `${$.plugin.root}/scripts/pull.py`, folder, merge.target, merge.repo], { timeoutMs: 20_000 })
     .catch(() => null)
   let pr: { ok?: boolean; number?: number; head?: string; state?: string; checks?: string } = {}
   try {
@@ -1256,9 +1234,9 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
     pr = {}
   }
   const head = pr.head ?? ''
-  if (pr.ok !== true || !/^[0-9a-f]{7,40}$/.test(head)) return refuse('GitHub could not be read, so nobody knows whether it is ready. Check the number and the folder, then try again.')
-  // Already merged or closed: GitHub answers that itself.
-  if (pr.state !== 'OPEN') return {}
+  if (pr.ok !== true || !/^[0-9a-f]{7,40}$/.test(head)) return refuseMerge('GitHub could not be read, so nobody knows whether it is ready. Check the number and the folder, then try again.')
+  // Already merged or closed: GitHub answers that itself. Still tied, in case the shell stands in another project.
+  if (pr.state !== 'OPEN') return { command: pinned(typed, head) }
 
   const number = String(pr.number)
   if (anyway.get(number) !== head) {
@@ -1282,12 +1260,10 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
                   : ''
     if (why !== '') {
       refusedMerges.set(number, head)
-      return refuse(`#${number} is not ready: ${why} Tell Rachel why it waits. If she still wants it, she types "merge ${number} anyway".`)
+      return refuseMerge(`#${number} is not ready: ${why} Tell Rachel why it waits. If she still wants it, she types "merge ${number} anyway".`)
     }
   }
-  // Pinned: if anything was pushed since it was checked, GitHub refuses the merge.
-  const bare = command.replace(/\s--match-head-commit[= ]\S+/g, '')
-  return { command: bare.replace(/\bgh\s+pr\s+merge\b/, `gh pr merge --match-head-commit ${head}`) }
+  return { command: pinned(typed, head) }
 }
 
 // The page's small server, started when it is not running.
@@ -1710,6 +1686,20 @@ export const register: Register = on => {
     // An error must not open the guard: a merge that was not checked does not run.
     next.called || !isMerge(String((e as unknown as { command?: unknown }).command ?? '')) ? next(e) : { deny: MERGE_UNCHECKED },
   )
+
+  // The other ways a chat could merge: a command in the Terminal panel or a watcher, and the app's auto-merge.
+  for (const tool of ['mcp__terminal__run_in_terminal', 'Monitor'] as const) {
+    on('tool.call', { tool }, async ($, e, next) =>
+      isMerge(String((e as unknown as { command?: unknown }).command ?? '')) && (await isAwake($)) ? refuseMerge(PLAIN_SHAPE) : next(e),
+    ).catch(($, e, next) =>
+      next.called || !isMerge(String((e as unknown as { command?: unknown }).command ?? '')) ? next(e) : { deny: MERGE_UNCHECKED },
+    )
+  }
+  on('tool.call', { tool: 'mcp__ccd_pr__set_auto_merge' }, async ($, e, next) =>
+    (e as unknown as { enabled?: unknown }).enabled !== false && (await isAwake($))
+      ? refuseMerge('Auto-merge would land it without the Checker. If Rachel wants it, she turns it on in the app.')
+      : next(e),
+  ).catch(($, e, next) => (next.called || (e as unknown as { enabled?: unknown }).enabled === false ? next(e) : { deny: MERGE_UNCHECKED }))
 
   // Files being edited in the watched project: read it again once the editing pauses.
   for (const tool of ['Edit', 'Write'] as const) {

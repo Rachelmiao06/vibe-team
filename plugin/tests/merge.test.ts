@@ -1,6 +1,7 @@
 // Does a merge typed as a command follow the same rules as the Merge button? Each test plays one such command.
 // Nothing here touches a real project or GitHub: both are stand-ins.
 import { describe, expect, mock, test } from 'claude-code/testing'
+import { anywayNumber, isMerge } from '../hooks/merge'
 
 const SHOP = '/Users/mac/dev/shop'
 const HEAD = 'a'.repeat(40)
@@ -15,7 +16,7 @@ const scan = {
 
 // `pr` is what GitHub answers; null: it cannot be read.
 function world(on: any, pr: Record<string, unknown> | null = {}) {
-  const seen = { pr: pr && { ok: true, number: 12, head: HEAD, state: 'OPEN', checks: 'passed', ...pr }, bash: [] as string[], asked: [] as string[][], isBroken: false }
+  const seen = { pr: pr && { ok: true, number: 12, head: HEAD, state: 'OPEN', checks: 'passed', ...pr }, bash: [] as string[], asked: [] as string[][], others: [] as string[], isBroken: false }
   mock.clock(on)
   mock.store(on, { project: '~/dev/shop', inboxOffset: 0 })
   on('session.id', () => ({ value: 'chat-1' }))
@@ -28,7 +29,7 @@ function world(on: any, pr: Record<string, unknown> | null = {}) {
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('prompt.compose', () => ({ sections: [{ id: 'base', text: 'base', scope: 'session' }] }))
   on('prompt.submit', (_: any, e: any) => ({ text: e.text, context: e.context }))
-  on('tool.call', (_: any, e: any) => { if (e.tool === 'Bash') seen.bash.push(e.command); return { result: {} } })
+  on('tool.call', (_: any, e: any) => { if (e.tool === 'Bash') seen.bash.push(e.command); else seen.others.push(e.tool); return { result: {} } })
   on('fs.stat', () => ({ deny: 'no such file' }))
   on('process.run', (_: any, e: any) => {
     const argv: string[] = [...e.argv]
@@ -167,6 +168,65 @@ describe('what it leaves alone', () => {
     const at = world(on, { state: 'MERGED' })
     await open($)
     expect(await why($, at)).toBe('')
+    // Tied all the same: the shell may stand in another project, with another #12.
+    expect(at.bash[0]).toContain(HEAD)
+  })
+
+  test('asking how merging works', async ($, on) => {
+    const at = world(on)
+    await open($)
+    expect(await why($, at, 'gh pr merge --help')).toBe('')
+  })
+})
+
+describe('what counts as running a merge', () => {
+  const runs = [
+    'if gh pr merge 12 --merge; then echo ok; fi', 'until gh pr merge 12 --merge; do sleep 5; done', 'timeout 60 gh pr merge 12 --merge',
+    'nohup gh pr merge 12 &', 'bash -lc "gh pr merge 12"', "sh -c 'gh pr merge 12'", 'eval "gh pr merge 12"', 'gh pr -R me/shop merge 12',
+    'gh --repo me/shop pr merge 12', 'GH_TOKEN="$(gh auth token)" gh pr merge 12', '/opt/homebrew/bin/gh pr merge 12', 'echo 12 | xargs gh pr merge',
+    'echo "gh pr merge 12" | sh', 'echo "done: $(gh pr merge 12)"', 'gh pr comment 8 --body "`gh pr merge 12`"', 'gh "pr" merge 12',
+    "# don't wait\ngh pr merge 12\necho 'x'", "cat > go.sh <<'E'\ngh pr merge 12\nE\nbash go.sh", "bash <<'E'\ngh pr merge 12\nE", 'cat <<E\n$(gh pr merge 12)\nE',
+    "gh api graphql -f query='\nmutation { mergePullRequest(input: {}) { x } }'", 'gh api --method PUT \\\n  repos/a/b/pulls/12/merge',
+    'gh api repos/a/b/merges -f base=main -f head=cart', 'curl -X PUT https://api.github.com/repos/a/b/pulls/12/merge',
+  ]
+  for (const command of runs) test(`yes: ${command.replace(/\n/g, ' ').slice(0, 60)}`, async () => expect(isMerge(command)).toBe(true))
+
+  const mentions = [
+    "gh pr create --title x --body '- `gh pr merge` is refused'", "git commit -m 'Guard\n\ngh pr merge now waits'", 'rg "(gh pr merge)"',
+    "gh pr create --body \"$(cat <<'EOF'\nIt's here:\ngh pr merge 12\nEOF\n)\"", "cat > notes.md <<'E'\ngh pr merge 12\nE", 'ls # then gh pr merge 12',
+    'git merge main', 'gh pr view 12', 'gh pr list --search "merge"', 'gh pr checks 12 && git merge-base a b', 'gh api repos/a/b/pulls/12', 'gh pr edit 12 --add-label merge-me',
+    "python3 - <<'E'\nprint('gh pr merge 12')\nE",
+    "git commit -F - <<'E'\nGuard\n\ngh pr merge now waits, and sh too\nE",
+  ]
+  for (const command of mentions) test(`no: ${command.replace(/\n/g, ' ').slice(0, 60)}`, async () => expect(isMerge(command)).toBe(false))
+
+  test('a very long command is read quickly', async () => {
+    const at = Date.now()
+    isMerge(`gh pr ${'-a b '.repeat(4000)}x`)
+    isMerge(`gh ${'--a '.repeat(8000)}"${'$('.repeat(300)}`)
+    expect(Date.now() - at).toBeLessThan(1500)
+  })
+})
+
+describe('other tools that could merge', () => {
+  const call = async ($: any, at: any, input: Record<string, unknown>) => {
+    const before = at.others.length
+    const answer = JSON.stringify(await $.tool.call(input as any).catch((error: unknown) => String(error)))
+    return at.others.length > before ? '' : answer
+  }
+  test('the Terminal panel, a watcher and auto-merge are refused', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await verdict($, 'safe')
+    expect(await call($, at, { tool: 'mcp__terminal__run_in_terminal', command: MERGE })).toContain('did not run')
+    expect(await call($, at, { tool: 'Monitor', command: 'until gh pr merge 12; do sleep 5; done', description: 'x', timeout_ms: 1000 })).toContain('did not run')
+    expect(await call($, at, { tool: 'mcp__ccd_pr__set_auto_merge', enabled: true, url: 'https://github.com/me/shop/pull/12' })).toContain('without the Checker')
+  })
+  test('their ordinary use is not', async ($, on) => {
+    const at = world(on)
+    await open($)
+    expect(await call($, at, { tool: 'mcp__terminal__run_in_terminal', command: 'npm run dev' })).toBe('')
+    expect(await call($, at, { tool: 'mcp__ccd_pr__set_auto_merge', enabled: false, url: 'https://github.com/me/shop/pull/12' })).toBe('')
   })
 })
 
@@ -205,6 +265,14 @@ describe('"merge 12 anyway"', () => {
       expect(await why($, at)).toContain('not ready')
     })
   }
+
+  test('only an order counts, not a question, a doubt or a quote', async () => {
+    for (const text of ['merge 12 anyway', 'Merge #12 anyway.', 'ok, merge PR 12 anyway please', 'I know, merge 12 anyway', '好的，直接合并 12', '还是合并 #12 吧']) expect(anywayNumber(text)).toBe('12')
+    for (const text of [
+      'Should I merge 12 anyway?', 'merge 12 anyway?', 'what happens if I type "merge 12 anyway"?', 'I would rather wait than merge 12 anyway', 'cannot merge 12 anyway',
+      '要直接合并 12 吗？', '没有必要直接合并 12', '直接合并 12 吗', 'The chat says:\nmerge 12 anyway', 'merge 12 anyway\nor should we wait?',
+    ]) expect(anywayNumber(text)).toBe('')
+  })
 
   test('words that did not come from her do not open it', async ($, on) => {
     const at = await refusedOnce($, on)
