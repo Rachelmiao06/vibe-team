@@ -21,7 +21,7 @@ const pull = (more: Record<string, unknown> = {}) => ({
 })
 
 // Everything around the plugin. `files` are the paths that exist; `page` is every state the web page was given.
-function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as Record<string, unknown> } = {}) {
+function world(on: any, { scan = scanOf(), files = [] as string[], log = '', store = {} as Record<string, unknown> } = {}) {
   const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[] }
   const clock = mock.clock(on)
   mock.store(on, { project: `~/dev/${WATCHED}`, inboxOffset: 0, ...store })
@@ -58,6 +58,7 @@ function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as
     if (script === 'scan.py') stdout = JSON.stringify(seen.scan)
     else if (script === 'projects.py') stdout = last.endsWith('.py') ? JSON.stringify([WATCHED, 'blog']) : JSON.stringify({ ok: true })
     else if (script === 'publish.py') seen.page.push(JSON.parse(last))
+    else if (argv.join(' ').includes('DECISIONS.md')) stdout = last === seen.scan.path ? log : ''
     else if (argv[0] === 'gh') stdout = (seen.scan.prs as any[])[0]?.head ?? ''
     else if (argv[0] === 'cat' && last.includes('/helpers/')) stdout = '---\nname: x\n---\nInstructions'
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -122,7 +123,20 @@ describe('the reason is kept, not only the choice', () => {
 })
 
 describe('an old decision is looked at before it is changed', () => {
-  test('the chat is told to read the file first and to ask before reversing a line', async ($, on) => {
+  test('the chat gets the lines themselves when Vibe Team opens, and after a switch of project', async ($, on) => {
+    const at = world(on, { log: '# Decisions\n\n- 2026-11-02 · The home page is white · blue looked cold to her · not: blue\n' })
+    await compose($)
+    expect(((await open($)) as any).context.join('\n')).toContain('blue looked cold to her')
+    at.scan = scanOf({ project: 'blog', path: `${HOME}/blog` })
+    const moved = (await $.tool.call({ tool: 'mcp__vibe-team__watch', project: 'blog' } as any)) as any
+    expect(JSON.stringify(moved)).toContain('blue looked cold to her')
+  })
+  test('a project without the file: nothing is said about old decisions', async ($, on) => {
+    world(on)
+    await compose($)
+    expect(((await open($)) as any).context.join('\n')).not.toContain('Decided before')
+  })
+  test('the chat is told to ask before reversing a line', async ($, on) => {
     world(on)
     await compose($)
     const told = ((await open($)) as any).context.join('\n')

@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
-import { COORDINATOR, HELPERS_NEXT } from './rules'
+import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
@@ -853,6 +853,14 @@ async function startPage($: EngineInterface) {
   await $.process.run(['sh', '-c', start], { timeoutMs: 8000 }).catch(() => null)
 }
 
+// The decisions of the project on show, from its folder on the laptop.
+async function decided($: EngineInterface) {
+  const path = (await read($, panel)).scan?.path
+  if (!path) return ''
+  const ran = await $.process.run(['sh', '-c', 'cat "$1/docs/DECISIONS.md" 2>/dev/null || cat "$1/DECISIONS.md" 2>/dev/null', 'sh', path], { timeoutMs: 5000 }).catch(() => null)
+  return decidedLines(ran?.stdout ?? '')
+}
+
 // Where things stand, for a chat that was not there: what was done, what waits for her, who is in which file.
 async function standing($: EngineInterface) {
   const state = await read($, panel)
@@ -868,6 +876,7 @@ async function standing($: EngineInterface) {
     stage ? `- Stage it is in: ${stage}` : '',
     ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} If she wants to go on with it, start there.`),
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
+    await decided($),
     '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
   ].filter(line => line !== '').join('\n')
 }
@@ -1084,7 +1093,7 @@ export const register: Register = on => {
     const input = e as unknown as { project?: unknown }
     const answer = await switchProject($, input.project)
 
-    return { result: answer.text }
+    return { result: [answer.text, answer.isDone ? await decided($) : ''].filter(line => line !== '').join('\n') }
   })
 
   // The Coordinator's task list, shown on the page as it moves. Helpers keep lists of their own: not this one.
