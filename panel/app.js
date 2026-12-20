@@ -343,31 +343,28 @@ function yourTurn(scan, decisions, notes, night, tasks, turns) {
 const isBusyNow = state => hasChat !== false && state.isWorking === true
 const mark = (word, look) => `<span class="state ${look}">${word}</span>`
 
-// What is being done, with who does it. A part of a goal says so in its own row, so it is not repeated here.
-function doingBlock(state, work) {
+// What is being done outside a big goal, one row each: what it is, and who does it. A goal says so in its own row.
+function doingRows(state, work) {
   const { groups, steps, loose } = work.sorted
   const isGone = hasChat === false
-  const isBusy = isBusyNow(state)
-  const isOnPart = openGoals(state).some(goal => goal.parts.some(isPartLive))
-  const doing = [
-    ...groups.working.map(task => `<b>${esc(task.title)}</b>${stepList(steps.get(task.number), isGone)}`),
-    ...(loose.some(step => step.status !== 'completed') ? [stepList(loose, isGone)] : []),
-    ...((state.queued ?? []).length ? [`<ol class="steps-of">${state.queued.map(text => `<li class="pending"><span>${esc(text)}</span>${mark('you asked', 'waiting')}</li>`).join('')}</ol>`] : []),
+  const main = isBusyNow(state) ? mark('Main agent · working', 'working') : isGone ? mark('stopped', 'waiting') : mark('started', 'found')
+  const row = (title, note, end, inside, key) => (inside ? foldRow(title, note, end, inside, key) : taskRow(title, note, end))
+  const left = loose.filter(step => step.status !== 'completed')
+  const now = left.find(step => step.status === 'in_progress') ?? left[0]
+  return [
+    ...groups.working.map(task => {
+      const own = steps.get(task.number) ?? []
+      return row(task.title, own.find(step => step.status === 'in_progress')?.text ?? '', main, own.length ? stepList(own, isGone) : '', `task-${task.number}`)
+    }),
+    ...(now ? [row(now.text, loose.length > 1 ? `Step ${loose.indexOf(now) + 1} of ${loose.length}` : '', main, loose.length > 1 ? stepList(loose, isGone) : '', 'loose-steps')] : []),
+    ...state.helpers.filter(helper => !helper.isDone).map(helper => {
+      const label = roleOf(helper)
+      const what = helper.name.replace(new RegExp(`^(${label}|helper)\\s*:?\\s*`, 'i'), '')
+      return row(what[0] ? what[0].toUpperCase() + what.slice(1) : helper.name, '', mark(`${label} · working`, 'working'), helper.prompt && `<pre class="told">${esc(helper.prompt)}</pre>`, `helper-${helper.id ?? helper.name}`)
+    }),
+    ...work.night.away.map(one => taskRow(one.title, '', mark('Cloud · working', 'working'))),
+    ...(state.queued ?? []).map(text => taskRow(text, 'You asked for this.', mark('next', 'waiting'))),
   ]
-  const agent = (colour, sign, who, what, prompt, key) => {
-    const line = `<span class="badge ${colour}">${sign}</span><span class="who ${colour}">${esc(who)}</span><span class="doing">${what}</span>${mark('working', 'working')}`
-    return prompt
-      ? `<details class="agent on" ${keep(key)}><summary>${line}${chev}</summary><pre class="told">${esc(prompt)}</pre></details>`
-      : `<div class="agent on"><div class="line">${line}</div></div>`
-  }
-  const main = !doing.length && (!isBusy || isOnPart) ? '' : `<div class="agent main${isBusy ? ' on' : ''}"><div class="line"><span class="badge avatar">M</span><span class="who">Main agent</span><span class="doing">${doing.length ? '' : 'Answering you.'}</span>${isGone ? mark('stopped', 'waiting') : isBusy ? mark('working', 'working') : mark('started', 'found')}</div>${doing.length ? `<div class="does">${doing.join('')}</div>` : ''}</div>`
-  const others = state.helpers.filter(helper => !helper.isDone).map(helper => {
-    const [label, colour, sign] = roleOf(helper)
-    const what = helper.name.replace(new RegExp(`^(${label}|helper)\\s*:?\\s*`, 'i'), '')
-    return agent(colour, icon(sign), label, esc(what[0] ? what[0].toUpperCase() + what.slice(1) : helper.name), helper.prompt, `helper-${helper.id ?? helper.name}`)
-  })
-  const rows = main + others.join('') + work.night.away.map(one => agent('w-b', icon('branch'), 'Cloud', esc(one.title), '', '')).join('')
-  return rows && `<h3>Being done</h3>${rows}`
 }
 
 // What an online site still needs before many people use it, the most important first.
@@ -439,6 +436,8 @@ function goalButton(scan, goal, number, isMain) {
 const goalTurns = state => (state.isWorking && hasChat !== false ? [] : openGoals(state).filter(goal => goal.isAgreed && !goal.parts.some(part => part.status === 'doing'))
   .flatMap(goal => goal.parts.filter(part => canStartPart(goal, part)).slice(0, 1).map(part => ({ goal, part, number: goal.parts.indexOf(part) + 1 }))))
 
+const foldRow = (title, note, end, inside, key) => `<li><details ${keep(key)}><summary class="task"><span class="what"><b>${esc(title)}</b>${note ? `<span class="soft">${esc(note)}</span>` : ''}</span>${end}${chev}</summary><div class="inside">${inside}</div></details></li>`
+
 function goalRows(state, goal, turns, prRow) {
   const { scan } = state
   const parts = goal.parts.map((part, index) => {
@@ -448,10 +447,16 @@ function goalRows(state, goal, turns, prRow) {
     const note = part.status === 'done' ? '' : [part.note, before.length && part.status === 'next' ? `After ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
     const made = part.status === 'done' ? [] : scan.prs.filter(pr => (part.prs ?? []).includes(pr.number))
     const inside = (part.status === 'doing' && part.steps?.length ? stepList(part.steps, hasChat === false) : '') + (made.length ? `<ol class="rows">${made.map(prRow).join('')}</ol>` : '')
-    return taskRow(part.name, note, end) + (inside ? `<li class="inside">${inside}</li>` : '')
+    return inside ? foldRow(part.name, note, end, inside, `part-${goal.id}-${index + 1}`) : taskRow(part.name, note, end)
   })
   const done = goal.parts.filter(part => part.status === 'done').length
-  return taskRow(goal.title, '', `<span class="soft">${done} of ${goal.parts.length} done</span>`) + `<li class="inside"><ol class="rows">${parts.join('')}</ol></li>`
+  // Closed, the goal is one row like any other task, and still says where it is.
+  const now = goal.parts.find(part => part.status === 'doing')
+  const turn = turns.find(one => one.goal === goal)?.part
+  const open = scan.prs.filter(pr => goal.parts.some(part => part.status !== 'done' && (part.prs ?? []).includes(pr.number))).length
+  const where = [now ? `Now: ${now.name}` : turn ? `Next: ${turn.name}` : '', open ? `${count(open, 'change')} built, not merged yet` : ''].filter(Boolean).join(' · ')
+  const who = now ? (isPartLive(now) && isBusyNow(state) ? mark('Main agent · working', 'working') : mark('started', 'found')) : turn ? mark('waits for you', 'needs') : ''
+  return foldRow(goal.title, where, `<span class="soft">${done} of ${goal.parts.length} done</span>${who}`, `<ol class="rows parts">${parts.join('')}</ol>`, `goal-${goal.id}`)
 }
 
 // The whole picture: everything that is not finished, each thing once, with who is on it. What waits for her is in it too,
@@ -464,33 +469,38 @@ function pictureBlock(state, work, canStart) {
   // A change made for a part stands with that part, not a second time in the list.
   const own = new Set(agreed.flatMap(goal => goal.parts.filter(part => part.status !== 'done').flatMap(part => part.prs ?? [])))
   const prs = work.prs.filter(pr => !own.has(pr.number))
+  const doing = doingRows(state, work)
   const waiting = [...work.decisions.map(post => post.text), ...work.night.back.map(one => one.title), ...groups.you.map(task => task.title), ...work.notes.map(post => post.text)]
-  const total = waiting.length + work.goals.length + prs.length + groups.working.length + groups.ready.length + groups.later.length + (wantsVercel ? 1 : 0) + better.length
   const why = pr => (pr.hasConflict ? 'It cannot be merged yet: it changes the same lines as newer work.' : pr.checks === 'failed' ? 'It cannot be merged yet: its automatic checks failed.' : pr.isDraft ? 'Still a draft.' : pr.checks === 'running' ? 'Its automatic checks are running.' : 'Ready to be checked.')
   const link = pr => (/^https:\/\/github\.com\//.test(pr.url ?? '') ? `<a class="link" href="${esc(pr.url)}" target="_blank" rel="noopener">Open ↗</a>` : '')
-  const prRow = pr => taskRow(headline(pr.title), [pr.about, why(pr)].filter(Boolean).join(' '), link(pr))
-  const list = (title, rows) => (rows.length ? `<h3>${title}</h3><ol class="rows">${rows.join('')}</ol>` : '')
+  const prRow = pr => taskRow(headline(pr.title), [pr.about, why(pr)].filter(Boolean).join(' '), link(pr) + mark('built, not merged', 'found'))
   const isNear = (scan.tasks ?? []).length > 0 && groups.working.length + groups.ready.length + groups.later.length + groups.you.length <= 1
-  const vercel = wantsVercel ? [taskRow(ONLINE, isNear ? 'It is nearly done. You get a link to share.' : 'Worth doing early, so you see every change on a real page.', partButton(scan, 'part-hosting', ONLINE, false))] : []
+  const vercel = wantsVercel ? [taskRow(ONLINE, isNear ? 'It is nearly done. You get a link to share.' : 'Worth doing early, so you see every change on a real page.', mark('suggested', 'waiting') + partButton(scan, 'part-hosting', ONLINE, false))] : []
   // Three at a time keeps it calm; the rest is one click away.
-  const betterRows = better.map((one, index) => taskRow(one.name, one.why, partButton(scan, one.key, one.name, index === 0 && canStart && work.next?.name === one.name)))
+  const suggested = mark('suggested', 'waiting')
+  const betterRows = better.map((one, index) => taskRow(one.name, one.why, suggested + partButton(scan, one.key, one.name, index === 0 && canStart && work.next?.name === one.name)))
   const more = betterRows.length > 3 ? `<details class="more" ${keep('improvements')}><summary>${chev}${betterRows.length - 3} more</summary><ol class="rows">${betterRows.slice(3).join('')}</ol></details>` : ''
+  // One list. Each row says at its end how it stands, so no group needs a title.
+  const rows = [
+    ...agreed.map(goal => goalRows(state, goal, turns, prRow)),
+    ...doing,
+    ...waiting.map(name => taskRow(name, '', mark('waits for you', 'needs'))),
+    ...prs.map(prRow),
+    ...groups.ready.map((task, index) => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, mark('not started', 'waiting') + startButton(scan, task, index === 0 && canStart))),
+    ...groups.later.map(task => taskRow(task.title, task.why, mark('in line', 'waiting'))),
+    ...ideas.map(goal => taskRow(goal.title, goal.parts.map(part => part.name).join(' · '), mark('idea', 'waiting') + goalButton(scan, goal, goal.parts.length ? 1 : 0, false))),
+    ...vercel,
+  ]
+  const total = rows.length + better.length
   const asked = waiting.length + turns.length
-  const doing = groups.working.length + agreed.filter(goal => goal.parts.some(part => part.status === 'doing')).length
-  const said = [asked && `${asked} ${asked === 1 ? 'waits' : 'wait'} for you`, doing && `${doing} being done`, better.length && better.length < total && (isSite(scan) ? `${better.length} to make it ready for many people` : `${better.length} suggested`)].filter(Boolean).join(', ')
+  const running = doing.length - (state.queued ?? []).length + agreed.filter(goal => goal.parts.some(part => part.status === 'doing')).length
+  const tips = better.length + vercel.length
+  const said = [asked && `${asked} ${asked === 1 ? 'waits' : 'wait'} for you`, running && `${running} being done`, groups.ready.length > 1 && `${groups.ready.length} can start at the same time`, tips && (isSite(scan) ? `${tips} to make it ready for many people` : `${tips} suggested`)].filter(Boolean).join(', ')
   return `
     <section class="who-does"><h2>The whole picture</h2>
-      <p class="soft sum">${total ? `${count(total, 'thing')} not finished${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing is left. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}</p>
+      <p class="soft sum">${total ? `${count(total, 'thing')} not finished${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing is left. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}${isBusyNow(state) && !running ? ' The main agent is answering you.' : ''}</p>
       ${hasChat === false ? '<p class="soft">No chat is connected, so nobody is working. Open one and say “vibe coding, open the panel”.</p>' : ''}
-      ${doingBlock(state, work)}
-      ${list(agreed.length > 1 ? 'Big goals' : 'Big goal', agreed.map(goal => goalRows(state, goal, turns, prRow)))}
-      ${list('Waiting for you', waiting.map(name => taskRow(name, '', mark('see above', 'needs'))))}
-      ${list('Built, not merged yet', prs.map(prRow))}
-      ${list(groups.ready.length > 1 ? 'Not started · these can run at the same time' : 'Not started', groups.ready.map((task, index) => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, startButton(scan, task, index === 0 && canStart))))}
-      ${list('Later', groups.later.map(task => taskRow(task.title, task.why, '')))}
-      ${list('Ideas, not agreed yet', ideas.map(goal => taskRow(goal.title, goal.parts.map(part => part.name).join(' · '), goalButton(scan, goal, goal.parts.length ? 1 : 0, false))))}
-      ${list('The Consultant suggests', vercel)}
-      ${list(isSite(scan) ? 'To be ready for many people' : 'The Consultant suggests', betterRows.slice(0, 3))}${more}
+      ${total ? `<ol class="rows">${rows.join('')}${betterRows.slice(0, 3).join('')}</ol>` : ''}${more}
     </section>`
 }
 
@@ -526,10 +536,10 @@ function nowPage(state, posts) {
 // Each kind of helper has its own colour and mark, while it works and after.
 function roleOf(helper) {
   const kind = `${helper.type} ${helper.name}`.toLowerCase()
-  if (/consult|advis/.test(kind)) return ['Consultant', 'w-c', 'star']
-  if (/tester|re-test/.test(kind)) return ['Tester', 'w-b', 'ring']
-  if (/review|checker/.test(kind)) return ['Checker', 'w-k', 'shield']
-  return ['Builder', 'w-a', 'branch']
+  if (/consult|advis/.test(kind)) return 'Consultant'
+  if (/tester|re-test/.test(kind)) return 'Tester'
+  if (/review|checker/.test(kind)) return 'Checker'
+  return 'Builder'
 }
 
 // Only what is about the project as a whole. A chat from before 20 December still sends a row for each pull request ("#12 has
@@ -745,7 +755,7 @@ function agentsOn(state, parts) {
   const most = partFinder(parts)
   const put = (id, who) => { if (parts.has(id)) at.set(id, [...new Set([...(at.get(id) ?? []), who])]) }
   for (const helper of state.helpers.filter(one => !one.isDone)) {
-    const role = roleOf(helper)[0]
+    const role = roleOf(helper)
     if (role === 'Checker') put('checks', role)
     else if (role === 'Tester') put('screens', role)
     else if (role === 'Builder') put(most(helper.prompt.match(/(?:src|app|lib|components|public|\.github|tests?)\/[\w./[\]-]+/g) ?? []), role)

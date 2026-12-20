@@ -311,12 +311,12 @@ class Panel(unittest.TestCase):
         # What waits for her is in the whole picture too, in one line, and who works on what stands there.
         self.assertNotIn('Who is doing what', now)
         picture = now.split('The whole picture', 1)[1]
-        for words in ('wait for you', '1 being done', 'Being done M Main agent', 'Waiting for you How should the cart be built? see above', 'Consultant Cart'):
+        for words in ('wait for you', '2 being done', 'Main agent · working', 'How should the cart be built? waits for you', 'Cart Consultant · working'):
             self.assertIn(words, picture)
         self.assertNotIn('Try a small piece first', picture)
         # Search can start beside the cart; the other two wait, and say for what.
-        started, later = now.split('Later', 1)
-        self.assertIn('Search page', started.split('Not started', 1)[1])
+        self.assertRegex(picture, r'Search page Done when: .*? not started Start')
+        later = picture.split('Search page', 1)[1]
         self.assertIn('After task 2: both change the same files.', later)
         self.assertRegex(later, r'Checkout\s+After task 2\.')
 
@@ -336,16 +336,17 @@ class Panel(unittest.TestCase):
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
         left = now.split('The whole picture', 1)[1]
-        for said in ('Big goal A solid base 1 of 4 done', 'Layer 1: clean up done', 'Layer 2: checks Main agent · working', 'Ask the Checker next', 'Layer 3: verify After Layer 2. in line', 'Layer 4: rules Start', 'Ideas, not agreed yet Let friends join Start'):
+        for said in ('A solid base Now: Layer 2: checks · 1 change built, not merged yet 1 of 4 done Main agent · working', 'Layer 1: clean up done', 'Layer 2: checks Main agent · working', 'Ask the Checker next', 'Layer 3: verify After Layer 2. in line', 'Layer 4: rules Start', 'Let friends join idea Start'):
             self.assertIn(said, left)
         # Each thing stands once, with who is on it in its own row.
         self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (1, 1, 0, 0))
-        self.assertNotIn(mine['title'], left.split('Ideas, not agreed yet')[1])
         # A part is done and nothing goes on: the next one waits for her, so she need not remember it.
         parts[1]['status'] = 'done'
         idle = self.look(server, {**state, 'plan': [], 'isWorking': False}, 'now')['now']
         yours = idle.split('Needs you', 1)[1].split('The whole picture', 1)[0]
         self.assertIn('Layer 3: verify Layer 2 is done. This is next in “A solid base”. Start', yours)
+        # The goal is closed at first: one row, like any other task.
+        self.assertRegex(self.html['now'], r'<details data-keep="goal-g1">')
         # Only one button stands out, so it is clear which comes first.
         self.assertEqual(self.html['now'].split('id="body"', 1)[-1].count('class="btn small main"'), 1)
         for one in parts:
@@ -387,7 +388,7 @@ class Panel(unittest.TestCase):
         folded = re.findall(r'data-post="(part-[^"]+)"', folded)
         self.assertIn(f'{len(folded)} more', left)
         self.assertIn(f'{3 + len(folded)} things not finished', left)
-        self.assertIn('To be ready for many people', left)
+        self.assertIn('suggested', left)
         self.assertIn(first, left)
         self.assertIn(f'Next {first} Open it on Now', page['structure'])
         self.assertNotIn('data-act=', self.html['structure'].split('id="body"', 1)[1])

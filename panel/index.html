@@ -224,7 +224,6 @@
   /* working now */
   .state { font-size: 12px; line-height: 17px; border-radius: var(--radius-full); padding: 2px 10px; flex: none; }
   .state.working { background: var(--done-soft); color: var(--done); } .state.done { background: var(--quiet-fill); color: var(--ink-soft); }
-  .w-a { color: var(--role-builder-a); } .w-b { color: var(--role-builder-b); } .w-k { color: var(--role-checker); } .w-c { color: var(--role-consultant); }
   .told { margin: 12px 0 4px 21px; padding: 12px 14px; background: var(--white); border-radius: var(--radius-box); box-shadow: var(--shadow-pill);
           font-family: var(--font); font-size: 13px; line-height: 19px; color: var(--ink-soft); white-space: pre-wrap; max-height: 220px; overflow: auto; }
   .yours { margin-bottom: var(--gap-section); }
@@ -232,18 +231,10 @@
   .rows, .steps-of { list-style: none; margin: 0; padding: 0; }
   .rows .task { display: flex; gap: 14px; align-items: center; padding: 10px 0; }
   .what { flex: 1; min-width: 0; display: grid; gap: 2px; } .what b { font-weight: 550; } .what .soft { font-size: 13px; line-height: 19px; }
-  .who-does h3 { margin: 28px 0 4px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--ink-faint); }
   .sum { margin: calc(var(--gap-group) * -1 + 4px) 0 var(--gap-group); }
-  .agent > summary, .agent .line { display: flex; align-items: center; gap: 12px; padding: 10px 0; }
-  .agent .badge { width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center; flex: none; }
-  .agent .badge:not(.avatar) { background: color-mix(in srgb, currentColor 12%, transparent); } .agent .badge .icon { width: 16px; height: 16px; }
-  .agent.on .badge { animation: breathe var(--t-breathe) ease-in-out infinite; }
-  .agent .who { width: 88px; flex: none; font-weight: 600; white-space: nowrap; }
-  .agent .doing { flex: 1; min-width: 0; color: var(--ink-body); }
-  .agent.sub { margin-left: 14px; padding-left: 28px; border-left: 1.5px solid var(--line); }
-  .agent .does { margin-left: 14px; padding: 0 0 12px 28px; border-left: 1.5px solid var(--line); } .does b { display: block; font-weight: 550; color: var(--ink); } .does > * + b { margin-top: 12px; }
   .steps-of li { display: flex; gap: 14px; justify-content: space-between; align-items: flex-start; padding: 4px 0; font-size: 14px; color: var(--ink-body); }
-  .rows .inside { padding: 0 0 10px 18px; }
+  /* opened: a line down the side says what belongs to the row above */
+  .rows .inside { margin: 2px 0 12px 5px; padding: 0 0 2px 20px; border-left: 1.5px solid var(--line); }
   .steps-of .completed { color: var(--ink-faint); }
   .btn.small { padding: 6px 14px; font-size: 13px; line-height: 18px; }
   .plan li { display: flex; gap: 14px; justify-content: space-between; align-items: center; padding: 8px 0 8px 86px; color: var(--ink-body); }
@@ -408,8 +399,7 @@
     .sky::before, .sky::after { left: 0; width: 88%; }
     .live { flex-wrap: wrap; font-size: 18px; line-height: 26px; gap: 4px 10px; padding: 14px 22px; border-radius: 28px; } .live > * { white-space: nowrap; }
     .grid { grid-template-columns: minmax(0, 1fr); }
-    .agent > summary, .agent .line { flex-wrap: wrap; } .agent .who { flex: 1; width: auto; } .agent .doing:not(:empty) { order: 1; flex: 1 0 100%; padding-left: 42px; } .agent .doing:empty { display: none; }
-    .agent.sub { margin-left: 14px; padding-left: 14px; } .rows .task { flex-wrap: wrap; } .rows .what { flex-basis: 60%; }
+    .rows .task { flex-wrap: wrap; } .rows .what { flex-basis: 60%; } .rows summary.task { position: relative; padding-right: 26px; } .rows summary .chev { position: absolute; right: 0; top: 14px; }
     .progress { min-width: 0; max-width: none; flex-basis: 100%; }
     .review { grid-template-columns: minmax(0, 1fr); gap: var(--gap-section); } .notes { position: static; width: auto; max-height: none; animation: none; } .notes-light { left: 0; right: 0; width: auto; }
     .cols, .vs-head { display: none; }
