@@ -16,3 +16,5 @@ One row for each piece of the consultant's advice Rachel acted on. Fill in "Did 
 | 2026-12-20 | Make a task list | Do it |  |
 | 2026-12-20 | Look at the preview on your phone, then merge | Chose "Merge" (in the chat) |  |
 | 2026-12-20 | Remove it | Chose "Remove it" (in the chat) |  |
+| 2026-12-20 | Headings, no circles | Chose "Her own design: who on the left, sign and action on the righ" (in the chat) |  |
+| 2026-12-20 | Only in Needs you | Chose "Only in Needs you" (in the chat) |  |
