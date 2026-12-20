@@ -43,7 +43,7 @@ export type Scan = {
   where?: 'live' | 'github' | 'laptop'
   /** How many versions main holds. */
   versions?: number
-  /** What to settle before the next step: true and false are read from the project, null is a question for her. */
+  /** What to settle in the stage she is in: true and false are read from the project, null is a question for her. */
   gate?: { stage: string; items: { text: string; isDone: boolean | null }[] } | null
   /** The newest picture of the live site, when one was taken. */
   shot?: { url: string; at: string; sha: string; file: string } | null
@@ -54,6 +54,10 @@ export type Scan = {
   issues: { total: number; closed: number }
   /** The project's task list (its GitHub issues), in order. Absent in a scan kept from before this field. */
   tasks?: { number: number; title: string; isDone: boolean; doneWhen: string; touches?: string[]; after?: number[]; needsYou?: boolean }[]
+  /** The one path of the project, for websites and tools; the first that is not done is where she is. Empty when it
+   * could not be worked out. Absent in a scan kept from before this field. */
+  stages?: { name: string; isDone: boolean }[]
+  /** The same path for a website, empty for a tool. Read `stages` instead: this stays for chats opened before it. */
   steps: { name: string; isDone: boolean }[]
   library: { total: number; drafts: number }
   /** The project's decision log as main holds it; url is empty when it is not on GitHub, null when there is no log. Absent in a scan kept from before this field. */

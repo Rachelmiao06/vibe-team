@@ -16,6 +16,7 @@ import tempfile
 import threading
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CHROME = next((path for path in ('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', shutil.which('google-chrome'),
@@ -38,6 +39,9 @@ ISSUES = [
 
 
 class Panel(unittest.TestCase):
+    def setUp(self):
+        self.html = {}
+
     @classmethod
     def setUpClass(cls):
         cls.home = tempfile.mkdtemp()
@@ -49,6 +53,7 @@ class Panel(unittest.TestCase):
         with open(os.path.join(tools, 'gh'), 'w') as fake:
             fake.write(f'#!{sys.executable}\nimport os, sys\nhome = {cls.home!r}\n'
                        'if os.path.exists(home + "/offline"): sys.exit(1)\n'
+                       'if sys.argv[1:3] == ["api", "graphql"]: print(0); sys.exit()\n'
                        'name = {"pr": "prs", "issue": "issues"}.get(sys.argv[1])\n'
                        'if not name: sys.exit(1)\nprint(open(home + "/" + name + ".json").read())\n')
         os.chmod(fake.name, os.stat(fake.name).st_mode | stat.S_IXUSR)
@@ -96,8 +101,14 @@ class Panel(unittest.TestCase):
 
     def test_reads_where_the_project_stands(self):
         scan = self.script('scan.py', '~/dev/shop')
-        self.assertEqual([step['name'] for step in scan['steps'] if step['isDone']], ['Plan'])
-        self.assertEqual(scan['gate']['stage'], 'Skeleton')
+        self.assertEqual([(stage['name'], stage['isDone']) for stage in scan['stages']], [('Plan', True), ('Build', False), ('Online', False), ('Ready for many people', False)])
+        # Chats opened before the stages still read the old name.
+        self.assertEqual(scan['steps'], scan['stages'])
+        self.assertEqual(scan['gate']['stage'], 'Build')
+        asked = [item['text'] for item in scan['gate']['items']]
+        for text in ('Rules written down', 'Automatic checks on every change', 'A look picked from two or three directions', 'Tasks written as a list', 'Which tasks can run at the same time'):
+            self.assertIn(text, asked)
+        self.assertNotIn('Vercel connected', asked)
         self.assertEqual(scan['hardCodedColours'], 14)
         self.assertEqual([one['branch'] for one in scan['laptopOnly']], ['only-here'])
         self.assertFalse(scan['laptopOnly'][0]['isOnGitHub'])
@@ -168,7 +179,7 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'reviews.json'):
+        for name in ('index.html', 'app.js', 'reviews.json', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
         spec = importlib.util.spec_from_file_location('panel_server', os.path.join(ROOT, 'panel', 'server.py'))
         server = importlib.util.module_from_spec(spec)
@@ -213,6 +224,36 @@ class Panel(unittest.TestCase):
         for body in ({'kind': 'delete'}, {'kind': 'watch', 'project': '../x'}, {'kind': 'choice', 'postId': 'a', 'choice': 9}):
             self.assertEqual(self.ask(server, 'POST', '/act', body)[0], 400, body)
 
+    def look(self, server, state, *names):
+        """The words on each page of the panel, as a browser draws them from this state."""
+        with open(server.STATE, 'w') as out:
+            json.dump(state, out)
+
+        def draw(name):
+            with tempfile.TemporaryDirectory() as profile:
+                done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
+                                       '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
+            return done.stdout
+
+        names = names or ('now', 'structure', 'git', 'tests', 'review')
+        page = {}
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            for name, html in zip(names, pool.map(draw, names)):
+                self.html[name] = html
+                body = html.split('id="body"', 1)[-1].split('<script', 1)[0]
+                # A button without its text to copy does nothing when pressed.
+                for button in re.findall(r'<button[^>]*data-act=[^>]*>', body):
+                    self.assertRegex(button, r'data-(copy|skip)="[^"]', f'{button} on the {name} page')
+                page[name] = self.words(body)
+        return page
+
+    def words(self, html):
+        return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', html))
+
+    def state_of(self, scan, **more):
+        return {'updatedAt': 1, 'scan': scan, 'posts': [], 'tests': None, 'projects': ['shop'], 'isWorking': False, 'queued': [], 'checks': [], 'stepNote': '',
+                'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}, **more}
+
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_the_page_says_who_does_what_what_waits_and_why(self):
         server = self.serve()
@@ -227,34 +268,130 @@ class Panel(unittest.TestCase):
                   'projects': ['shop'], 'isWorking': True, 'queued': [], 'checks': [], 'stepNote': '',
                  'helpers': [{'id': 'h', 'name': 'Consultant: cart', 'type': 'vibe-team:consultant', 'prompt': 'Which technique fits?', 'isDone': False}],
                  'plan': [{'text': 'Task 2: add up the total', 'status': 'in_progress'}], 'copy': {'syncMain': 'x', 'tidy': 'x'}}
-        with open(server.STATE, 'w') as out:
-            json.dump(state, out)
-        page = {}
-        for name in ('now', 'structure', 'git', 'tests', 'review'):
-            with tempfile.TemporaryDirectory() as profile:
-                done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
-                                       '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
-            body = done.stdout.split('id="body"', 1)[-1].split('<script', 1)[0]
-            # A button without its text to copy does nothing when pressed.
-            for button in re.findall(r'<button[^>]*data-act=[^>]*>', body):
-                self.assertRegex(button, r'data-(copy|skip)="[^"]', f'{button} on the {name} page')
-            page[name] = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', body))
-        for name, phrases in {'structure': ('Build You are here', '1 of 6 tasks is done.', 'To reach “Online” Do this first Cart page', 'how to read the map',
+        page = self.look(server, state)
+        for name, phrases in {'structure': ('Build You are here', '1 of 6 tasks is done.', 'Next How should the cart be built? Open it on Now', 'how to read the map',
                                             'Browser protections sent with every page not yet', 'saved by mistake cannot tell from here'),
-                              'git': ('Add the cart', 'Add the search · conflict', 'only-here · laptop only', 'Touches the same files as "Add the search"'),
+                              'git': ('Add the cart', 'Add the search · conflict, checks failed', 'only-here · laptop only', 'Touches the same files as "Add the search"'),
                               'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
-                              'review': ('✓ Skeleton', '✓ Which look? — Warm', 'Techniques library')}.items():
+                              'review': ('✓ Skeleton', '✓ Which look? — Warm', 'Why I built Vibe Team')}.items():
             for words in phrases:
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
         for words in ('How should the cart be built?', 'Try a small piece first', 'A wrong direction costs one page.', 'Pick a name',
-                      'Add up the total', 'Which technique fits?', 'To finish Skeleton', 'Vercel connected', 'Put it online with Vercel'):
+                      'Add up the total', 'Which technique fits?', 'To finish Build', 'Rules written down', 'Put it online with Vercel'):
             self.assertIn(words, now)
         # Search can start beside the cart; the other two wait, and say for what.
         started, later = now.split('Later', 1)
         self.assertIn('Search page', started.split('Not started', 1)[1])
         self.assertIn('After task 2: both change the same files.', later)
         self.assertRegex(later, r'Checkout\s+After task 2\.')
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_review_is_about_the_project_and_why_is_about_the_tool(self):
+        page = self.look(self.serve(), self.state_of(self.script('scan.py', '~/dev/shop')), 'review', 'why')
+        self.assertIn('✓ Skeleton', page['review'])
+        for words in ('The problems you started with', 'Is it working?', 'Friction'):
+            self.assertNotIn(words, page['review'])
+            self.assertIn(words, page['why'])
+        for words in ('Hamel Husain', 'Andrej Karpathy', 'Where it shows up'):
+            self.assertIn(words, page['why'])
+        # It has no tab of its own: Review stays marked.
+        self.assertRegex(self.html['why'], r'href="#review" class="on"')
+
+    def online(self):
+        """The made-up shop after it went online: no components.json, and some parts are not ready."""
+        scan = self.script('scan.py', '~/dev/shop')
+        parts = scan['structure']['parts']
+        next(one for one in parts if one['id'] == 'hosting')['facts'][0]['is'] = True
+        scan['stages'] = scan['steps'] = [{'name': name, 'isDone': name in ('Plan', 'Build')} for name in ('Plan', 'Build', 'Online', 'Ready for many people')]
+        scan['gate'] = {'stage': 'Online', 'items': [{'text': 'Looked at on a phone', 'isDone': None}]}
+        scan['prs'], scan['collisions'], scan['tasks'], scan['issues'] = [], [], [], {'total': 0, 'closed': 0}
+        return scan
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_what_would_improve_an_online_site_is_on_now_and_structure_names_the_first(self):
+        page = self.look(self.serve(), self.state_of(self.online()), 'now', 'structure')
+        first = 'Add browser protections to every page'
+        left = page['now'].split('What is left', 1)[1].split('Who is doing what', 1)[0]
+        self.assertNotIn('Nothing', left)
+        shown, folded = self.html['now'].split('<details class="more"', 1)
+        rows = re.findall(r'data-post="(part-[^"]+)"', shown)
+        self.assertEqual((len(rows), rows[0]), (3, 'part-safety:0'))
+        folded = re.findall(r'data-post="(part-[^"]+)"', folded)
+        self.assertIn(f'{len(folded)} more', left)
+        self.assertIn(f'{3 + len(folded)} things To be ready for many people', left)
+        self.assertIn(first, left)
+        self.assertIn(f'Next {first} Open it on Now', page['structure'])
+        self.assertNotIn('data-act=', self.html['structure'].split('id="body"', 1)[1])
+        self.assertNotIn('Add a page for a wrong address', page['structure'])
+        # One path, the same on both pages.
+        self.assertIn('Online You are here Ready for many people', page['structure'])
+        top = self.words(self.html['now'].split('id="top"', 1)[1].split('id="body"', 1)[0])
+        self.assertIn('Plan Build Online Ready for many people Stage 3 of 4', top)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_structure_names_a_suggestion_when_it_is_first_on_now(self):
+        note = {'id': 'n', 'role': 'consultant', 'kind': 'note', 'text': 'Back up 1 local change', 'advice': '', 'reason': '', 'context': '', 'source': 'the course', 'detail': '',
+                'full': '', 'answered': '', 'explanation': '', 'explainPending': False, 'isFromRules': True, 'choices': [], 'doIt': 'x', 'explain': 'x'}
+        page = self.look(self.serve(), self.state_of(self.online(), posts=[note]), 'now', 'structure')
+        self.assertIn('Back up 1 local change', page['now'])
+        self.assertIn('Next Back up 1 local change', page['structure'])
+        # Every mark the page uses is there.
+        for html in self.html.values():
+            for name in re.findall(r'href="#(i-[a-z]+)"', html):
+                self.assertIn(f'id="{name}"', html)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_an_improvement_written_in_an_open_pull_request_is_listed_once(self):
+        scan = self.online()
+        screens = next(one for one in scan['structure']['parts'] if one['id'] == 'screens')
+        screens['facts'][0]['note'] = 'Written already, waiting in pull request #12.'
+        scan['prs'] = [{**self.script('scan.py', '~/dev/shop')['prs'][1], 'title': 'A crash page'}]
+        page = self.look(self.serve(), self.state_of(scan), 'now', 'structure')
+        self.assertIn('A crash page', page['now'])
+        self.assertNotIn('Add a page for when something crashes', page['now'])
+        self.assertIn('Next A crash page', page['structure'])
+        self.assertRegex(page['now'], r'(\d+) things · \d+ to make it ready for many people')
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_without_a_plan_both_pages_say_to_write_it(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        scan['stages'] = [{**stage, 'isDone': False} for stage in scan['stages']]
+        scan['tasks'] = [task for task in scan['tasks'] if not task['needsYou']]
+        scan['gate'] = {'stage': 'Plan', 'items': [{'text': 'Write the plan', 'isDone': False}]}
+        page = self.look(self.serve(), self.state_of(scan), 'now', 'structure')
+        self.assertIn('To finish Plan Write the plan', page['now'])
+        self.assertIn('Next Write the plan Open it on Now', page['structure'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_git_says_each_problem_once_and_never_drops_one(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        fine, broken = scan['prs'][1], scan['prs'][0]
+        scan['prs'] = [{**fine, 'number': 30 - n, 'title': f'Change {n}', 'branch': f'change-{n}'} for n in range(7)] + [{**broken, 'title': 'Old search'}]
+        scan['collisions'] = []
+        # What a chat opened before 20 December still sends.
+        checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hand-typed colours', 'tone': 'bad'}]
+        page = self.look(self.serve(), self.state_of(scan, checks=checks), 'git')['git']
+        drawing, rest = self.html['git'].split('<svg class="graph"', 1)[1].split('</svg>', 1)
+        self.assertIn('Old search · conflict, checks failed', self.words(drawing))
+        rest = self.words(rest.split('<script', 1)[0])
+        self.assertEqual((rest.count('conflict'), rest.count('checks failed')), (1, 1))
+        self.assertIn('Old search conflict, checks failed', rest)
+        self.assertNotIn('Branches that need attention', page)
+        self.assertNotIn('#30 checks passed', rest)
+        self.assertIn('Checks 14 hand-typed colours', rest)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_scan_from_before_the_stages_draws_without_a_path(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        del scan['stages']
+        scan['steps'] = [{'name': 'Plan', 'isDone': True}, {'name': 'Skeleton', 'isDone': False}]
+        scan['gate'] = {'stage': 'Skeleton', 'items': [{'text': 'Vercel connected', 'isDone': False}]}
+        page = self.look(self.serve(), self.state_of(scan))
+        for name, words in {'now': 'What is left', 'structure': 'how to read the map', 'git': 'Add the cart', 'tests': 'No test run yet', 'review': 'Why I built Vibe Team'}.items():
+            self.assertIn(words, page[name], name)
+            for wrong in ('You are here', 'class="step ', 'To finish Skeleton'):
+                self.assertNotIn(wrong, self.html[name].split('<body', 1)[1].split('<script', 1)[0], name)
 
 
 if __name__ == '__main__':

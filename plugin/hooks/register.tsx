@@ -53,37 +53,22 @@ const day = (date: string) => {
 const shortBranch = (branch: string) => branch.replace(/^(claude|rachel)\//, '').replace(/-[0-9a-f]{6}$/, '')
 
 
-// 1 · The small strip at the top: what is live, and which step the project is on.
-const stepReason = (scan: Scan, name: string) =>
-  name === 'Look'
-    ? `${scan.hardCodedColours} colours are still typed by hand`
-    : name === 'Build'
-      ? scan.issues.total === 0
-        ? 'no task list yet, so progress cannot be counted'
-        : `${scan.issues.closed} of ${scan.issues.total} agreed tasks done`
-      : 'this step is not finished'
+// 1 · The small strip at the top: what is live, and which stage the project is in.
+const stageOf = (scan: Scan | null | undefined) => scan?.stages?.find(stage => !stage.isDone)?.name ?? ''
 
-const chips = (scan: Scan) => {
-  const list: { text: string; tone: 'ok' | 'bad' | 'run' }[] = []
-  for (const pr of scan.prs.filter(one => !one.isDraft)) {
-    list.push(
-      pr.checks === 'failed'
-        ? { text: `✕ #${pr.number} checks failed`, tone: 'bad' }
-        : pr.checks === 'running'
-          ? { text: `◌ #${pr.number} checks running`, tone: 'run' }
-          : pr.checks === 'none'
-            ? { text: `◌ #${pr.number} has no automatic checks`, tone: 'run' }
-            : { text: `✓ #${pr.number} checks passed`, tone: 'ok' },
-    )
-    if (pr.hasConflict) list.push({ text: `✕ #${pr.number} has a conflict`, tone: 'bad' })
-  }
-  if (scan.hasStyles !== false) list.push(
-    scan.hardCodedColours > 0
-      ? { text: `✕ ${scan.hardCodedColours} hand-typed colours`, tone: 'bad' }
-      : { text: '✓ all colours use tokens', tone: 'ok' },
-  )
-  return list
+const stepReason = (scan: Scan) => {
+  const stage = stageOf(scan)
+  if (stage === 'Plan') return 'there is no written plan yet'
+  if (stage === 'Build') return scan.issues.total === 0 ? 'no task list yet, so progress cannot be counted' : `${scan.issues.closed} of ${scan.issues.total} agreed tasks done`
+  if (stage === 'Online') return 'anyone can open it, but some parts are not ready yet'
+  return ''
 }
+
+// What is checked about the project as a whole. A pull request's own checks are on its card on the Git page.
+const chips = (scan: Scan): { text: string; tone: 'ok' | 'bad' }[] =>
+  scan.hasStyles === false
+    ? []
+    : [scan.hardCodedColours > 0 ? { text: `${scan.hardCodedColours} hand-typed colours`, tone: 'bad' } : { text: 'all colours use tokens', tone: 'ok' }]
 
 // The end of the id of a post that only tells her something: it has no "Do it".
 const RUNNING = '-running'
@@ -312,7 +297,7 @@ const COORDINATOR = `# Vibe Team: you are Rachel's Coordinator
 
 Rachel reads the Vibe Team page instead of logs. The panel shows your task list (steps of a task from the project's own list begin with "Task 3: ", so they show under it), helpers, commits and pull requests by itself: never post those. Work as you normally would; these are the only additions.
 - A new idea or a big change: before building, say it back in one or two plain sentences, add a small sketch when it is something she will see (when it loads or saves something: also what she sees when it is empty, loading, failed and done), and say what she can look at to know it is done. Start when she says yes. Small fixes: just do them.
-- When the page shows a new step, read GUIDES/stages.md and ask her what is still open for it. She may say skip.
+- When the page shows a new stage, read GUIDES/stages.md and ask her what is still open for it. She may say skip.
 - ${POST_TOOL}: a "decision" when she must choose, and one "report" when a piece of work lands. Nothing in between. If she answers a decision in the chat, mark it with the answers field.
 - Helpers cost far more than doing it yourself. Use one only here:
   - "vibe-team:consultant": before a large new feature, or when she asks for a better way. Small advice: follow it. Big advice: post it as a decision.
@@ -437,11 +422,8 @@ async function publish($: EngineInterface, isFromScan = false) {
     plan: state.plan ?? [],
     isWorking: state.isWorking === true,
     queued: state.queued ?? [],
-    checks: chips(scan).map(chip => ({
-      text: chip.text.slice(2),
-      tone: chip.tone,
-    })),
-    stepNote: stepReason(scan, scan.steps.find(step => !step.isDone)?.name ?? ''),
+    checks: chips(scan),
+    stepNote: stepReason(scan),
     copy: { syncMain: say.syncMain(scan), tidy: say.tidy(scan) },
   }
   await $.process
@@ -623,7 +605,6 @@ function projectFacts(scan: Scan, post: Post) {
   const prs = [...scan.prs].sort((a, b) => Number(b.number === about) - Number(a.number === about))
   const laptop = scan.laptopOnly.filter(item => !item.isOnGitHub).map(item => shortBranch(item.branch))
   const noPr = scan.laptopOnly.filter(item => item.isOnGitHub).map(item => shortBranch(item.branch))
-  const step = scan.steps.find(one => !one.isDone)
   const lines = [
     `- Project name: ${scan.project}`,
     `- ${scan.where === 'laptop' ? 'Not on GitHub, only on her laptop. Latest version' : scan.where === 'github' ? 'On GitHub, not a website. Latest version' : 'Live version'}: ${scan.live.pr ? `change #${scan.live.pr}, ` : ''}"${clip(scan.live.subject, 80)}", from ${day(scan.live.date)}`,
@@ -634,7 +615,7 @@ function projectFacts(scan: Scan, post: Post) {
     `- Colours typed by hand in the code: ${scan.hardCodedColours}`,
     scan.issues.total === 0 ? '- Task list: none yet' : `- Task list: ${scan.issues.closed} of ${scan.issues.total} tasks done`,
     scan.laptopMain.behind > 0 ? `- Main on her laptop is ${scan.laptopMain.behind} steps behind GitHub` : '',
-    step ? `- Course step she is on: ${step.name}` : '',
+    stageOf(scan) ? `- Stage the project is in: ${stageOf(scan)}` : '',
     `- Old merged branches that could be cleaned up: ${scan.cleanup.laptopBranches} on the laptop, ${scan.cleanup.githubBranches} on GitHub`,
   ].filter(line => line !== '')
   const kept: string[] = []
@@ -1245,13 +1226,13 @@ async function standing($: EngineInterface) {
   const project = state.scan?.project ?? nameOf(await watchedProject($))
   const me = await $.session.id()
   const busy = Object.entries(await readClaims($)).filter(([key, claim]) => claim.session !== me && key.startsWith(`${project}/`))
-  const step = state.scan?.steps.find(one => !one.isDone)
+  const stage = stageOf(state.scan)
   return [
     `Vibe Team is open in this chat. The panel is on ${project}, at ${PAGE_URL}: show that page to Rachel in the browser pane, and say in one line where things stand.`,
     `If she means another project, switch with ${WATCH_TOOL}.`,
     ...state.posts.filter(post => post.kind === 'report').slice(-3).map(post => `- Done before: ${post.text}`),
     ...openDecisions(state).slice(0, 4).map(post => `- Waiting for her: ${post.text}`),
-    step ? `- Next step: ${step.name}` : '',
+    stage ? `- Stage it is in: ${stage}` : '',
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
     '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
   ].filter(line => line !== '').join('\n')

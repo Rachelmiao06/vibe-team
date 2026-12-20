@@ -6,6 +6,7 @@ changes files, branches, GitHub or Vercel.
 
 Usage: scan.py /path/to/project
 """
+import glob
 import json
 import os
 import re
@@ -179,6 +180,85 @@ def clashes(project, pr):
     return code == 1
 
 
+# Any of these holds the plan.
+PLANS = ('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md')
+
+
+def part_facts(found, key):
+    return next((part['facts'] or [] for part in (found or {}).get('parts', []) if part['id'] == key), [])
+
+
+def is_online(found):
+    """Whether anyone can open the site: the first thing Hosting is judged on. None when it cannot be told."""
+    return next((fact['is'] for fact in part_facts(found, 'hosting')), False)
+
+
+def has_judged_answers(name):
+    """Whether the Tests page holds answers of the project's AI that were judged. The chats keep them in their shared memory."""
+    try:
+        newest = max(glob.glob(os.path.expanduser('~/.claude/plugins/store/vibe-team_inline-*.json')), key=os.path.getmtime)
+        with open(newest, encoding='utf-8') as held:
+            return bool(json.load(held)[f'bundle:{name}']['tests']['traces'])
+    except (OSError, ValueError, KeyError, TypeError):
+        return False
+
+
+def stages_of(found, is_site, is_planned, total, closed):
+    """The one path of a project: its big stages, in order. The first that is not done is where she is.
+    The page and the chat read it from here, so they always give the same answer."""
+    is_open = is_online(found) is True
+    if is_open or (is_site and found):
+        judged = [part['facts'] for part in found['parts'] if part['facts'] is not None]
+        is_ready = is_open and all(fact['is'] is True for facts in judged for fact in facts)
+        # A site people can open is past planning and building, whatever file is missing. It stays at Online until every part is ready.
+        path = [('Plan', is_planned or is_open), ('Build', is_open), ('Online', is_ready), ('Ready for many people', is_ready)]
+    else:
+        is_built = total > 0 and closed == total
+        path = [('Plan', is_planned), ('Build', is_built), ('Finished', is_built)]
+    # One path: a stage counts as done only when every stage before it is done.
+    stages, reached = [], True
+    for name, is_done in path:
+        reached = reached and is_done
+        stages.append({'name': name, 'isDone': reached})
+    return stages
+
+
+def gate_items(stage, has, scan, colours):
+    """What to settle in this stage. True and false are facts from the folder; None is a question only she can answer.
+    Left out: what the Now page already lists as a to-do, such as putting the site online."""
+    found = scan.get('structure')
+    if stage == 'Plan':
+        return [('Write the plan', False), ('Who it is for, and the one thing they come to do', None),
+                ('Does it save anything, or need accounts?', None), ('What you will look at to know it is done', None)]
+    if stage == 'Build':
+        left = [task for task in scan['tasks'] if not task['isDone']]
+        is_offered = scan['where'] == 'live' and bool(found)
+        return [*([] if is_offered else [('Vercel connected', has('.vercel')), ('One change already seen live', None)]),
+                ('Rules written down', has('CLAUDE.md')), ('Automatic checks on every change', has('.github/workflows')),
+                ('A look picked from two or three directions', None),
+                ('Colours set once, not typed by hand' + (f' ({colours} still are)' if colours > 10 else ''), colours <= 10),
+                ('Tasks written as a list', scan['issues']['total'] > 0),
+                # Tasks that all name their files are sorted by the page itself.
+                *([] if left and all(task['touches'] for task in left) else [('Which tasks can run at the same time', None)])]
+    if stage == 'Online':
+        goes_live = [fact['is'] for fact in part_facts(found, 'hosting')[1:2]] == [True]
+        # What code cannot show keeps a site at Online too, so it is asked here: otherwise nothing would say why.
+        unknown = [fact['text'] for part in found['parts'] if part['id'] != 'hosting' for fact in part['facts'] or [] if fact['is'] is None]
+        return [*([] if has(*PLANS) else [('A written plan', False)]), *([] if has('CLAUDE.md') else [('Rules written down', False)]),
+                *([] if goes_live else [('One change already seen live', None)]), ('Looked at on a phone', None), *((text, None) for text in unknown)]
+    return []
+
+
+def uses_web(project):
+    try:
+        with open(os.path.join(project, 'package.json'), encoding='utf-8') as held:
+            manifest = json.load(held)
+        return any(name in {**(manifest.get('dependencies') or {}), **(manifest.get('devDependencies') or {})}
+                   for name in ('next', 'react', 'vite', 'astro', 'svelte', 'vue'))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return True
+
+
 def main():
     project = os.path.expanduser(sys.argv[1])
     name = project.rstrip('/').split('/')[-1]
@@ -350,7 +430,7 @@ def main():
 
     # The parts of the app and how they connect, for the Structure page. A failure here must not take the rest down.
     try:
-        result['structure'] = structure(project, base, with_files, result['ai']['has'], os.path.exists(os.path.join(project, '.vercel')))
+        result['structure'] = structure(project, base, with_files, result['ai']['has'], os.path.exists(os.path.join(project, '.vercel')), has_judged_answers(name))
     except Exception:
         result['problems'].append('could not read the structure')
 
@@ -393,38 +473,21 @@ def main():
                       'needsYou': says('Needs').lower().startswith('rachel')})
     result['tasks'] = sorted(tasks, key=lambda one: one['number'])
 
-    steps = [
-        {'name': 'Plan', 'isDone': has('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md')},
-        {'name': 'Skeleton', 'isDone': has('package.json') and has('components.json', 'src/components/ui', 'components/ui')},
-        {'name': 'Rules', 'isDone': has('CLAUDE.md') and has('.github/workflows')},
-        {'name': 'Look', 'isDone': has('src/app/globals.css', 'app/globals.css') and colours <= 10},
-        {'name': 'Build', 'isDone': len(issues) > 0 and closed == len(issues)},
-        {'name': 'Go live', 'isDone': has('.vercel') and bool(sha)},
-    ]
-    # The steps are one path: a step counts as done only when every step before it is done.
-    # (What is live is shown on its own, so "Go live" here means this round of work.)
-    reached = True
-    for step in steps:
-        reached = reached and step['isDone']
-        step['isDone'] = reached
-    # The path is for websites. A project with code of another kind (a script, a menu bar tool) has no such steps.
+    # Scripts and menu bar tools have no website path: for them `steps` stays empty, which is how a chat tells them apart.
     other_code = ('.py', '.js', '.mjs', '.swift', '.html', '.sh', '.ts', '.tsx', '.go', '.rs')
     is_other = not is_site and any(f.endswith(other_code) for f in lines(['git', 'ls-files'], project))
-    result['steps'] = [] if is_other else steps
-
-    # What to settle before the next step. True and false are facts from the folder; None is a question only she can answer.
-    asks = {
-        'Plan': [('A written plan', steps[0]['isDone']), ('Who it is for, and the one thing they come to do', None),
-                 ('Does it save anything, or need accounts?', None), ('What you will look at to know it is done', None)],
-        'Skeleton': [('Vercel connected', has('.vercel')), ('One change already seen live', None)],
-        'Rules': [('Rules written down', has('CLAUDE.md')), ('Automatic checks on every change', has('.github/workflows'))],
-        'Look': [('A look picked from two or three directions', None),
-                 ('Colours set once, not typed by hand' + (f' ({colours} still are)' if colours > 10 else ''), colours <= 10)],
-        'Build': [('Tasks written as a list', len(issues) > 0), ('Which tasks can run at the same time', None)],
-        'Go live': [('Vercel connected', has('.vercel')), ('Looked at on a phone', None)],
-    }
-    due = next((step['name'] for step in result['steps'] if not step['isDone']), None)
-    result['gate'] = {'stage': due, 'items': [{'text': text, 'isDone': done} for text, done in asks[due]]} if due else None
+    found = result.get('structure')
+    stages = stages_of(found, is_site, is_other or has(*PLANS), len(issues), closed)
+    # When nobody knows whether the site is online: no path, rather than a wrong one.
+    is_unclear = 'structure' not in result or (is_site and found and is_online(found) is None)
+    result['stages'] = [] if is_unclear else stages
+    # The same path under its old name: chats opened before 20 December still read it.
+    result['steps'] = [] if is_other else stages
+    due = next((stage['name'] for stage in result['stages'] if not stage['isDone']), None)
+    # A command-line tool has a package.json too, and needs no Vercel and no look.
+    is_tool = is_other or (has('package.json') and not found and not has('.vercel') and not uses_web(project))
+    items = [] if is_tool else gate_items(due, has, result, colours)
+    result['gate'] = {'stage': due, 'items': [{'text': text, 'isDone': done} for text, done in items]} if items else None
 
     # The newest picture of the live site, when shot.py has taken one.
     try:
