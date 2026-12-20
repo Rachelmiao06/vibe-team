@@ -234,8 +234,20 @@
   .what { flex: 1; min-width: 0; display: grid; gap: 2px; } .what b { font-weight: 550; } .what .soft { font-size: 13px; line-height: 19px; }
   .sum { margin: calc(var(--gap-group) * -1 + 4px) 0 var(--gap-group); }
   .steps-of li { display: flex; gap: 14px; justify-content: space-between; align-items: flex-start; padding: 4px 0; font-size: 14px; color: var(--ink-body); }
-  /* opened: a line down the side says what belongs to the row above */
-  .rows .inside { margin: 2px 0 12px 5px; padding: 0 0 2px 20px; border-left: 1.5px solid var(--line); }
+  /* a task list without boxes: a circle in front says how far each thing is, one thin line between them */
+  .list { max-width: 820px; } .list > li + li { border-top: 1px solid var(--line); } .list > li.task, .list > li > details > summary { padding: 15px 0; }
+  .list > li b { font-size: 15px; line-height: 22px; color: var(--ink); }
+  .sign { width: 18px; height: 18px; flex: none; align-self: flex-start; margin-top: 2px; border-radius: 50%; border: 1.5px solid var(--ink-faint); display: grid; place-items: center; }
+  .sign.now { border-color: var(--accent); background: conic-gradient(var(--accent) 50%, transparent 0); } .sign.lit { box-shadow: 0 0 0 4px var(--accent-soft); }
+  .sign:has(+ .what > b:only-child) { align-self: center; margin-top: 0; }
+  .sign.built { border-color: var(--accent); background: conic-gradient(var(--accent) 80%, transparent 0); }
+  .sign.you { border: 5px solid var(--role-checker); } .sign.idea { border-style: dashed; }
+  .sign.done { border-color: var(--done); color: var(--done); } .sign.done .icon { width: 10px; height: 10px; }
+  .aside { font-size: 13px; white-space: nowrap; flex: none; }
+  .bar { display: flex; gap: 3px; flex: none; } .bar i { width: 18px; height: 4px; border-radius: 2px; background: var(--main-line); } .bar .done { background: var(--done); } .bar .doing { background: var(--accent); }
+  /* opened: what belongs to a row stands under its words, smaller */
+  .rows .inside { padding: 0 0 10px 32px; } .inside .list > li.task, .inside .list > li > details > summary { padding: 11px 0; } .inside .list > li b, .inside .rows b { font-size: 14px; line-height: 20px; }
+  .inside .told { margin-left: 0; }
   .steps-of .completed { color: var(--ink-faint); }
   .btn.small { padding: 6px 14px; font-size: 13px; line-height: 18px; }
   .plan li { display: flex; gap: 14px; justify-content: space-between; align-items: center; padding: 8px 0 8px 86px; color: var(--ink-body); }
@@ -400,7 +412,7 @@
     .sky::before, .sky::after { left: 0; width: 88%; }
     .live { flex-wrap: wrap; font-size: 18px; line-height: 26px; gap: 4px 10px; padding: 14px 22px; border-radius: 28px; } .live > * { white-space: nowrap; }
     .grid { grid-template-columns: minmax(0, 1fr); }
-    .rows .task { flex-wrap: wrap; } .rows .what { flex-basis: 60%; } .rows summary.task { position: relative; padding-right: 26px; } .rows summary .chev { position: absolute; right: 0; top: 14px; }
+    .rows .task { flex-wrap: wrap; } .rows .what { flex-basis: 55%; } .bar { display: none; } .rows summary .state { margin-left: 32px; } .rows summary.task { position: relative; padding-right: 26px; } .rows summary .chev { position: absolute; right: 0; top: 14px; }
     .progress { min-width: 0; max-width: none; flex-basis: 100%; }
     .review { grid-template-columns: minmax(0, 1fr); gap: var(--gap-section); } .notes { position: static; width: auto; max-height: none; animation: none; } .notes-light { left: 0; right: 0; width: auto; }
     .cols, .vs-head { display: none; }

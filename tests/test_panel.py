@@ -311,11 +311,11 @@ class Panel(unittest.TestCase):
         # What waits for her is in the whole picture too, in one line, and who works on what stands there.
         self.assertNotIn('Who is doing what', now)
         picture = now.split('The whole picture', 1)[1]
-        for words in ('wait for you', '2 being done', 'Main agent · working', 'How should the cart be built? waits for you', 'Cart Consultant · working'):
+        for words in ('wait for you', '2 being done', 'Main agent · working', '1 suggested', 'How should the cart be built? Answer it above. waits for you', 'Cart Getting advice. Consultant · working'):
             self.assertIn(words, picture)
         self.assertNotIn('Try a small piece first', picture)
         # Search can start beside the cart; the other two wait, and say for what.
-        self.assertRegex(picture, r'Search page Done when: .*? not started Start')
+        self.assertRegex(picture, r'Search page Done when: .*? Start')
         later = picture.split('Search page', 1)[1]
         self.assertIn('After task 2: both change the same files.', later)
         self.assertRegex(later, r'Checkout\s+After task 2\.')
@@ -338,6 +338,9 @@ class Panel(unittest.TestCase):
         left = now.split('The whole picture', 1)[1]
         for said in ('A solid base Now: Layer 2: checks · 1 change built, not merged yet 1 of 4 done Main agent · working', 'Layer 1: clean up done', 'Layer 2: checks Main agent · working', 'Ask the Checker next', 'Layer 3: verify After Layer 2. in line', 'Layer 4: rules Start', 'Let friends join idea Start'):
             self.assertIn(said, left)
+        # A circle in front of each row says how far it is.
+        for look, name in (('now lit', 'A solid base'), ('done', 'Layer 1: clean up'), ('now lit', 'Layer 2: checks'), ('open', 'Layer 3: verify'), ('idea', 'Let friends join')):
+            self.assertRegex(self.html['now'], rf'class="sign {look}"[^>]*>(?:<svg.*?</svg>)?</i><(?:span|div) class="what"><b>{name}')
         # Each thing stands once, with who is on it in its own row.
         self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (1, 1, 0, 0))
         # A part is done and nothing goes on: the next one waits for her, so she need not remember it.
