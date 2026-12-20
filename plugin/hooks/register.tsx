@@ -95,9 +95,10 @@ let planFor = ''
 let toldShown = ''
 
 // Only the chat knows which project a message is about, so it is told when the page shows another one than it works on: once, and with every press there.
-function otherWork(state: PanelState, isPress = false) {
-  const shown = state.scan?.project ?? ''
-  if (workOn === '' || shown === '' || workOn === shown) {
+async function otherWork($: EngineInterface, isPress = false) {
+  // Just after another chat switched, nothing is read of the new project yet, but its name is known.
+  const shown = (await read($, panel)).scan?.project ?? nameOf(await watchedProject($))
+  if (workOn === '' || workOn === shown) {
     toldShown = ''
     return ''
   }
@@ -224,7 +225,7 @@ async function queueAsk($: EngineInterface, text: string) {
 
 // A click on the web page becomes a prompt for the Coordinator. Framed as the plugin's message, never as her typed words.
 async function submitClick($: EngineInterface, label: string, sentence: string) {
-  const note = otherWork(await read($, panel), true)
+  const note = await otherWork($, true)
   await queueAsk($, `You pressed "${label}"`)
   await $.prompt
     .submit({ text: `Panel click: Rachel pressed "${label}" on the Vibe Team page.\n${sentence}${note && `\n${note}`}` })
@@ -256,7 +257,8 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   // Cards made by rules are known only for the project on show; of another one, only what was posted.
   const open = isAway ? own.posts.filter(post => post.kind === 'decision' && !post.answered && !own.dismissed.includes(post.id)) : openDecisions(own)
   const list = open.length === 0 ? 'No decision is open.' : `Open decisions: ${open.map(post => `${post.id} "${post.text}"`).join('; ')}`
-  const no = (why: string) => ({ isDone: false, text: `Nothing was changed: ${why} ${list}` })
+  const away = isAway ? ` ${await otherWork($, true)}` : ''
+  const no = (why: string) => ({ isDone: false, text: `Nothing was changed: ${why} ${list}${away}` })
   if (choice === '') return no('answers.choice is empty.')
   if (postId === '' && match === '') return no('answers needs a postId or a match.')
   const found = postId !== '' ? open.filter(post => post.id === postId) : open.filter(post => post.text.toLowerCase().includes(match))
@@ -426,12 +428,15 @@ async function handleClick($: EngineInterface, line: string) {
   await catchUp($)
   // These buttons send words the scan holds. One kept from before it held them is read again; without them the press is not used up.
   const needsWords = click.kind === 'sync' || click.kind === 'tidy' || click.kind === 'do'
-  if (needsWords && !(await read($, panel)).scan?.say) await scanNow($)
-  const state = await read($, panel)
-  const scan = state.scan
-  if (!scan || (needsWords && !scan.say)) return
   // The page is open and what it shows was read a while ago.
   if (click.kind === 'read') return scanSoon($)
+  // Another chat can just have switched project: the press is about the new one, so that is read first.
+  const held = (await read($, panel)).scan
+  if (!held || (needsWords && !held.say)) await scanNow($)
+  const state = await read($, panel)
+  const scan = state.scan
+  if (!scan) return submitClick($, 'a button', `The project on show (${nameOf(await watchedProject($))}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`)
+  if (needsWords && !scan.say) return
   if (click.kind === 'sync') return submitClick($, 'Update laptop main', say.syncMain(scan))
   if (click.kind === 'tidy') return submitClick($, 'Clean up old branches', say.tidy(scan))
   if (click.kind === 'task') {
@@ -1069,7 +1074,7 @@ export const register: Register = on => {
       const state = await read($, panel)
       const own = await mine($)
       const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(own.scan?.project ?? '', one) === onGoal)
-      const told = [await decided($), otherWork(state), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
+      const told = [await decided($), await otherWork($), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
@@ -1155,7 +1160,9 @@ export const register: Register = on => {
     if (post.text.trim() !== '') {
       await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, post]) }))
       if (post.kind === 'decision') askedNow = post.id
-      said.push(post.kind === 'decision' ? `Shown in the Vibe Team panel. This decision's id is ${post.id}.` : 'Shown in the Vibe Team panel.')
+      const away = await otherWork($, true)
+      if (away !== '') said.push(`Kept with ${workOn}, so she does not see it on the page now${post.kind === 'decision' ? `: ask her in the chat too. This decision's id is ${post.id}` : ''}. ${away}`)
+      else said.push(post.kind === 'decision' ? `Shown in the Vibe Team panel. This decision's id is ${post.id}.` : 'Shown in the Vibe Team panel.')
     }
 
     await publish($)
@@ -1172,8 +1179,10 @@ export const register: Register = on => {
 
     await publish($)
 
+    const away = await otherWork($, true)
+
     return {
-      result: `Test report shown on the Vibe Team page: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.${isOver && !tests.notChecked?.length ? ' The page says that nobody wrote down what was not checked: send the report again with notChecked.' : ''}`,
+      result: `${away === '' ? 'Test report shown on the Vibe Team page' : `${away} Test report kept with ${workOn}, not on the page now`}: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.${isOver && !tests.notChecked?.length ? ' The page says that nobody wrote down what was not checked: send the report again with notChecked.' : ''}`,
     }
   })
 
@@ -1200,7 +1209,7 @@ export const register: Register = on => {
       return from || isNew ? withPlan({ ...now, goals, goalCount, plan }, plan) : { ...now, goals, goalCount }
     })
     await publish($)
-    const away = otherWork(await read($, panel), true)
+    const away = await otherWork($, true)
     return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })
 

@@ -175,6 +175,49 @@ describe('several chats at once', () => {
     await at.clock.settle()
     expect(at.seen.page.at(-1)).toMatchObject({ scan: { project: 'cafe' }, isWorking: false, plan: [] })
   })
+  // Chat 2 puts cafe on show; nothing of it is read here yet.
+  const chat2Shows = (at: any, project: string) => { at.store.set('project', `~/dev/${project}`); at.store.set('writer', 'chat-2') }
+  const cafeAsks = { posts: [{ id: 'post-c', role: 'coordinator', kind: 'decision', text: 'Which menu?', options: ['Short', 'Long'], advice: '', isFromRules: false }] }
+  test('the first press after another chat switched project is not lost', async ($, on) => {
+    const at = world(on, { ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })
+    await open($)
+    await $.turn.start({ turnId: 't1' } as any)
+    await answers($, 'Ok.')
+    chat2Shows(at, 'cafe')
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'choice', postId: 'post-c', choice: 1 }) + '\n'
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    expect(at.seen.prompts.at(-1)).toContain('pressed "Long"')
+    expect(at.seen.prompts.at(-1)).toContain('the page shows cafe, and you are working on shop')
+    expect((at.store.get('bundle:cafe') as any).posts[0].answered).toBe('Long')
+    chat2Shows(at, 'shop')
+    await press(at, 'goal-g1:1')
+    await at.clock.settle()
+    expect(at.seen.prompts.at(-1)).toContain('Layer 1: clean up')
+  })
+  test('a press on a project that cannot be read is said, not dropped', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    chat2Shows(at, 'cafe')
+    at.seen.whileReading = () => { throw new Error('no') }
+    await press(at, 'goal-g1:1')
+    await at.clock.settle()
+    expect(at.seen.prompts.at(-1)).toContain('could not be read')
+  })
+  test('a chat hears when what it posts is not on the page, from the first message after a switch', async ($, on) => {
+    const at = world(on, { ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })
+    await open($)
+    await $.turn.start({ turnId: 't1' } as any)
+    chat2Shows(at, 'cafe')
+    expect(await told($, 'go on')).toContain('the page shows cafe, and you are working on shop')
+    const result = async (name: string, input: Record<string, unknown>) => String(((await call($, `vibe-team__${name}`, input)) as any).result)
+    const asked = await result('post', { kind: 'decision', text: 'Which logo?', options: ['A', 'B'] })
+    expect(asked).toContain('ask her in the chat too')
+    expect(asked).not.toContain('Shown in')
+    expect(await result('test_report', { target: 'x', testers: [], failures: [], traces: [] })).toContain('not on the page now')
+    // Her answer is to the question on show: the chat hears how to reach it.
+    expect(await result('post', { answers: { match: 'which menu', choice: 'Short' } })).toContain('call mcp__vibe-team__watch with "cafe"')
+  })
   // This chat works on shop, its list is finished, and cafe (with a goal of its own) is put on show.
   const awayFromShop = async ($: any, on: any) => {
     const at = world(on, { ...bundle, 'bundle:cafe': bundle['bundle:shop'] })
