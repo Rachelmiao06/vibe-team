@@ -1798,7 +1798,11 @@ export const register: Register = on => {
     const result = await next(e)
     if (e.agentId === undefined && result.deny === undefined && result.isError !== true && (await isAwake($))) {
       await catchUp($)
+      // The app ticks its list off here, so the page does too. Work that stops for her answer is not finished.
+      const isWaiting = (e as unknown as { blocked?: unknown }).blocked === true
+      if (!isWaiting) await update($, panel, (was): PanelState => ({ ...was, plan: (was.plan ?? []).map(step => ({ ...step, status: 'completed' as const })) }))
       await mirrorAsk($, e as unknown as Record<string, unknown>, e.tool_use_id)
+      void publish($)
     }
 
     return result
