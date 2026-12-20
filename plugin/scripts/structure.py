@@ -47,8 +47,15 @@ def run(argv, cwd, timeout=25):
         return 1, ''
 
 
-def structure(project, base, prs=(), ai=False, is_live=False):
-    """The parts and their links, or None when this is not a web app. prs: open pull requests with their files."""
+# Whether Vercel put any of the last versions of main live. Not only the newest: that one may still be on its way.
+RELEASED = ['gh', 'api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-f',
+            'query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ref(qualifiedName: "refs/heads/main") '
+            '{ target { ... on Commit { history(first: 20) { nodes { status { contexts { context state } } } } } } } } }',
+            '--jq', '[.data.repository.ref.target.history.nodes[]?.status.contexts[]?|select(.context|startswith("Vercel"))|select(.state=="SUCCESS")]|length']
+
+
+def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
+    """The parts and their links, or None when this is not a web app. prs: open pull requests with their files. is_read: the AI's answers were judged on the Tests page."""
     files = run(['git', 'ls-tree', '-r', '--name-only', base], project)[1].splitlines()
     pages = [f for f in files if PAGE.search(f)]
     if not pages:
@@ -79,7 +86,7 @@ def structure(project, base, prs=(), ai=False, is_live=False):
             'uploads': pool.submit(grep, r'\.storage\s*\.?from\(|\.storage\.from\('),
             'signin': pool.submit(grep, r'signInWith|auth\.getUser\('),
             'webhook': pool.submit(grep, r'constructEvent|unmarshal\(|verifyWebhook'),
-            'released': pool.submit(run, ['gh', 'api', 'repos/{owner}/{repo}/commits/main/status', '--jq', '[.statuses[]|select(.context|startswith("Vercel"))|select(.state=="success")]|length'], project),
+            'released': pool.submit(run, RELEASED, project),
             'repo': pool.submit(run, ['gh', 'api', 'repos/{owner}/{repo}'], project),
             'main': pool.submit(run, ['gh', 'api', 'repos/{owner}/{repo}/branches/main', '--jq', '.protected'], project),
             'rules': pool.submit(run, ['gh', 'api', 'repos/{owner}/{repo}/rulesets', '--jq', '[.[]|select(.enforcement=="active")]|length'], project),
@@ -164,11 +171,14 @@ def structure(project, base, prs=(), ai=False, is_live=False):
         add('jobs', 'Background jobs', 'Work that runs on a clock, even when nobody is using the app.',
             [fact('A run that failed says so', False if hides else None, 'It reports success even when the site is down.' if hides else 'Cannot be seen from the code.')], 1, list(timed))
 
-    # Vercel marks each version of main that it put live.
+    # Vercel marks each version of main that it put live. When GitHub cannot be asked, nobody knows.
     released = got['released'][0] == 0 and got['released'][1] not in ('', '0')
+    is_unknown = got['released'][0] != 0 and base == 'origin/main'
     if is_live or released:
         add('hosting', 'Hosting', 'Keeps the app open to the world. If it stops, everything inside stops.',
             [fact('It is open to the world', True), fact('A saved change goes live by itself', released or None, '' if released else 'Cannot be seen from here.')], 1, ['vercel.json'])
+    elif is_unknown:
+        add('hosting', 'Hosting', 'Keeps the app open to the world.', [fact('It is open to the world', None, 'GitHub could not be asked.')], 1)
     else:
         add('hosting', 'Hosting', 'Keeps the app open to the world.', [fact('It is open to the world', False, 'No public address was found.')], 0)
 
@@ -185,7 +195,7 @@ def structure(project, base, prs=(), ai=False, is_live=False):
     if ai:
         evals = [f for f in files if re.search(r'(^|/)evals?(/|\.)', f)]
         add('quality', 'AI quality', 'Real answers are read, the mistakes are grouped and counted. This is error analysis.', [
-            fact('Answers read and sorted into good and bad', False),
+            fact('Answers read and sorted into good and bad', is_read),
             fact('The common mistakes are checked by themselves', bool(evals)),
         ], 1, ['evals'])
     add('watching', 'Watching', 'Looks at the live app and tells you when something breaks.', [

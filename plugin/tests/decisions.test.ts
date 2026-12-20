@@ -12,7 +12,7 @@ const scanOf = (more: Record<string, unknown> = {}) => ({
   prs: [], collisions: [], laptopOnly: [], recentMerges: [], cleanup: { laptopBranches: 0, githubBranches: 0, worktrees: 0 },
   hardCodedColours: 0, hasStyles: true, issues: { total: 2, closed: 1 },
   tasks: [{ number: 7, title: 'Cart page', isDone: false, doneWhen: 'the total is right', touches: [], after: [], needsYou: false }],
-  steps: [{ name: 'Plan', isDone: true }, { name: 'Skeleton', isDone: false }],
+  stages: [{ name: 'Plan', isDone: true }, { name: 'Build', isDone: false }], steps: [{ name: 'Plan', isDone: true }, { name: 'Build', isDone: false }],
   library: { total: 14, drafts: 0 }, shot: { sha: 'abc1234' }, scannedAt: 'now', ...more,
 })
 const pull = (more: Record<string, unknown> = {}) => ({
