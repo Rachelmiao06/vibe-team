@@ -167,13 +167,15 @@ def kind_of(saved):
 
 def starts_as_website(project):
     """A new website whose pages are not on main yet: the folder's own package list already says so."""
-    try:
-        with open(os.path.join(project, 'package.json'), encoding='utf-8') as held:
-            package = json.load(held)
-    except (OSError, ValueError):
-        return False
-    deps = needs(package) if isinstance(package, dict) else set()
-    return bool(deps & set(WEB)) and not deps & {*GAME_NPM, *PHONE_NPM, *EXTENSION_NPM}
+    def held(path):
+        try:
+            with open(os.path.join(project, path), encoding='utf-8') as file:
+                found = json.load(file)
+        except (OSError, ValueError):
+            return {}
+        return found if isinstance(found, dict) else {}
+    deps = needs(held('package.json'))
+    return bool(deps & set(WEB)) and not deps & {*GAME_NPM, *PHONE_NPM, *EXTENSION_NPM} and not any('manifest_version' in held(one) for one in EXTENSION_FILES)
 
 
 def is_released(saved, readme, kind, is_live):

@@ -185,6 +185,24 @@ describe('better structured: the chat knows how to work', () => {
     expect(done.deny).toContain('Vercel is not connected')
   })
 
+  for (const path of ['.claude/worktrees/first/src/app/cart/page.tsx', 'apps/web/src/app/cart/page.tsx'])
+    test(`so does a first page in ${path.split('/src')[0]}, before the project can be told to be a website`, async ($, on) => {
+      world(on, { scan: scanOf({ kind: { kind: 'unknown', name: '', madeWith: '' } }), files: [`${HOME}/${WATCHED}/docs/SPEC.md`] })
+      await open($)
+      const done = (await $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/${path}`, content: 'x' })) as any
+      expect(done.deny).toContain('Vercel is not connected')
+    })
+
+  test('a press on a scan from before the buttons had their words reads the project again first', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, { kind: 'tidy' })
+    expect(at.prompts).toEqual([])
+    at.scan = scanOf({ say: { syncMain: 'sync it', tidy: 'list the merged branches', doNote: 'Follow: {advice}' } }) as any
+    await press(at, { kind: 'tidy' })
+    expect(at.prompts.join()).toContain('list the merged branches')
+  })
+
   test('an edit to a file another chat is in waits until she has spoken', async ($, on) => {
     world(on, {
       files: [`${HOME}/${WATCHED}/docs/SPEC.md`],

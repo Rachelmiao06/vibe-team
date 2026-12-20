@@ -218,12 +218,12 @@ async function keepVerdict($: EngineInterface, report: string, agent: string): P
   return [kept, await picturesMissing($, found.project, found.pr, head)].filter(part => part !== '').join(' ')
 }
 
-// Said when it matters instead of in every chat's rules: her card for this change has no pictures of its newest version.
+// Said when it matters instead of in every chat's rules. Quiet only when the pictures of the newest version are known to be there.
 async function picturesMissing($: EngineInterface, project: string, number: number, head: string) {
   const scan = (await read($, panel)).scan
   const pr = scan?.project === project ? scan.prs.find(one => one.number === number) : undefined
-  if (!pr || pr.proof?.commit === head) return ''
-  return `Her card for #${number} has no pictures of this version. If she can see the change on a screen: run it, look at it yourself, then python3 -B "${$.plugin.root}/scripts/proof.py" <folder it runs in> ${number} --after <http://localhost:port or preview> --tried "<what you did and saw>" --not-checked "<what you did not>", with --page or --size phone when that is where the change is. It opens no login page; if it refuses, tell her why.`
+  if (pr?.proof?.commit === head) return ''
+  return `${pr ? `Her card for #${number} has no pictures of this version.` : `If her card for #${number} has no pictures of this version, make them.`} If she can see the change on a screen: run it, look at it yourself, then python3 -B "${$.plugin.root}/scripts/proof.py" <folder it runs in> ${number} --after <http://localhost:port or preview> --tried "<what you did and saw>" --not-checked "<what you did not>", with --page or --size phone when that is where the change is. It opens no login page; if it refuses, tell her why.`
 }
 
 // The question this turn leaves her with, by post id: the whole answer is added to it when the turn ends.
@@ -324,9 +324,12 @@ async function handleClick($: EngineInterface, line: string) {
     return
   }
   await catchUp($)
+  // These buttons send words the scan holds. One kept from before it held them is read again; without them the press is not used up.
+  const needsWords = click.kind === 'sync' || click.kind === 'tidy' || click.kind === 'do'
+  if (needsWords && !(await read($, panel)).scan?.say) await scanNow($)
   const state = await read($, panel)
   const scan = state.scan
-  if (!scan) return
+  if (!scan || (needsWords && !scan.say)) return
   if (click.kind === 'sync') return submitClick($, 'Update laptop main', say.syncMain(scan))
   if (click.kind === 'tidy') return submitClick($, 'Clean up old branches', say.tidy(scan))
   if (click.kind === 'task') {
@@ -716,7 +719,8 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
     if (why !== '') return why
   }
 
-  const isWebsite = (state.scan?.kind?.kind ?? 'website') === 'website'
+  const kind = state.scan?.kind?.kind ?? 'website'
+  const isWebsite = kind === 'website'
   const isCode = /\.(tsx?|jsx?|css|html)$/.test(rest) || (!isWebsite && /\.(py|swift|kt|java|dart|gd|cs|lua|go|rs|c|cpp|m)$/.test(rest))
   if (isCode && state.scan?.project === project && state.scan.steps.length > 0) {
     const inProject = async (...names: string[]) => {
@@ -728,7 +732,8 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
       const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`)
       if (why !== '') return why
     }
-    if (isWebsite && isNew && /(^|\/)app\/.+\/page\.(tsx|jsx)$/.test(rest) && !(await inProject('.vercel'))) {
+    // Such a page is itself the sign of a website, also in a worktree or folder the scan has not read yet.
+    if ((isWebsite || kind === 'unknown') && isNew && /(^|\/)app\/.+\/page\.(tsx|jsx)$/.test(rest) && !(await inProject('.vercel'))) {
       const why = refuse(`vercel:${project}`, 'Vercel is not connected yet, so nobody could see this page. Connect it before adding pages. If Rachel says to skip it, the same edit goes through.')
       if (why !== '') return why
     }

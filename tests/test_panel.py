@@ -170,7 +170,8 @@ class Panel(unittest.TestCase):
         self.assertEqual(look(), before)
 
     def test_a_new_website_is_one_before_its_first_merge(self):
-        for name, package, kind in (('new-site', '{"dependencies": {"next": "16", "react-dom": "19"}}', 'website'), ('new-game', '{"dependencies": {"phaser": "3", "react-dom": "19"}}', 'unknown')):
+        for name, package, kind in (('new-site', '{"dependencies": {"next": "16", "react-dom": "19"}}', 'website'), ('new-game', '{"dependencies": {"phaser": "3", "react-dom": "19"}}', 'unknown'),
+                                    ('new-extension', '{"dependencies": {"react-dom": "19"}}', 'unknown')):
             folder = os.path.join(self.home, 'dev', name)
             os.makedirs(folder)
             git = lambda *argv: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *argv], cwd=folder, env=self.env, check=True, capture_output=True)
@@ -180,7 +181,9 @@ class Panel(unittest.TestCase):
             git('commit', '-qm', 'start')
             git('checkout', '-qb', 'first-page')
             self.write(os.path.join(folder, 'package.json'), package)
-            self.assertEqual(self.script('scan.py', f'~/dev/{name}')['kind']['kind'], kind)
+            if name == 'new-extension':
+                self.write(os.path.join(folder, 'public', 'manifest.json'), '{"manifest_version": 3}')
+            self.assertEqual(self.script('scan.py', f'~/dev/{name}')['kind']['kind'], kind, name)
 
     def test_only_folders_in_dev_can_be_watched(self):
         self.assertTrue(self.script('projects.py', 'shop')['ok'])
