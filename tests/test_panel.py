@@ -237,7 +237,7 @@ class Panel(unittest.TestCase):
             body = done.stdout.split('id="body"', 1)[-1].split('<script', 1)[0]
             # A button without its text to copy does nothing when pressed.
             for button in re.findall(r'<button[^>]*data-act=[^>]*>', body):
-                self.assertTrue('data-copy=' in button or 'data-skip=' in button, f'{button} on the {name} page')
+                self.assertRegex(button, r'data-(copy|skip)="[^"]', f'{button} on the {name} page')
             page[name] = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', body))
         for name, phrases in {'structure': ('Build You are here', '1 of 6 tasks is done.', 'To reach “Online” Do this first Cart page', 'how to read the map',
                                             'Browser protections sent with every page not yet', 'saved by mistake cannot tell from here'),
