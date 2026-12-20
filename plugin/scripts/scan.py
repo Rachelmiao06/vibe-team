@@ -169,6 +169,15 @@ def decisions(project, base, on_github):
     return None
 
 
+def clashes(project, pr):
+    """Whether a pull request changes the same lines as main. Just after a push GitHub has not worked it out yet
+    and answers UNKNOWN, so git tries the merge here, without touching any file."""
+    if pr.get('mergeable') in ('CONFLICTING', 'MERGEABLE'):
+        return pr['mergeable'] == 'CONFLICTING'
+    code, _ = run(['git', 'merge-tree', '--write-tree', 'origin/main', f"origin/{pr['headRefName']}"], project)
+    return code == 1
+
+
 def main():
     project = os.path.expanduser(sys.argv[1])
     name = project.rstrip('/').split('/')[-1]
@@ -262,7 +271,7 @@ def main():
                 'number': pr['number'], 'title': pr['title'], 'branch': pr['headRefName'],
                 'head': pr.get('headRefOid') or '',
                 'isDraft': bool(pr.get('isDraft')), 'updated': (pr.get('updatedAt') or '')[:10],
-                'hasConflict': pr.get('mergeable') == 'CONFLICTING',
+                'hasConflict': clashes(project, pr),
                 'checks': check_word(pr.get('statusCheckRollup')),
                 'preview': preview, 'url': pr.get('url'), 'about': in_words(pr.get('body')),
                 'files': [f['path'] for f in pr.get('files') or []],
