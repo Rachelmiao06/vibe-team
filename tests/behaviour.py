@@ -1,0 +1,181 @@
+#!/usr/bin/env python3
+"""Does the real consultant, Coordinator and Checker behave as Rachel asked? Asks Claude for real, so it uses her plan: run it by hand.
+
+Usage: python3 tests/behaviour.py [--runs 2] [--only part of a name] [--compare] [--out folder]
+
+Each case is a made-up project in a throwaway folder, one message, and what must be true of the answer.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+from concurrent.futures import ThreadPoolExecutor
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+LIBRARY = os.path.join(ROOT, 'library', 'techniques.md')
+NAMES = re.findall(r'^## (.+)$', open(LIBRARY, encoding='utf-8').read(), re.M)
+NEXT = {'package.json': '{"dependencies": {"next": "16.0.0", "react": "19.0.0"}}', 'CLAUDE.md': '# Shop\nNext.js. Commit after every working change.\n',
+        'src/app/layout.tsx': 'export default function Layout({ children }) { return <html><body>{children}</body></html> }\n'}
+PAGE = 'export default function Page() { return <main style={{ color: "#1a2b3c" }}><h1>Handmade cups</h1><p>Welcom to the shop</p></main> }\n'
+PLAN = '# Plan\nFor people buying one handmade cup. Pages: home, cart, search, checkout. Done: a cup can be bought on a phone.\n'
+
+
+def helper(name):
+    text = open(os.path.join(ROOT, 'plugin', 'helpers', f'{name}.md'), encoding='utf-8').read()
+    return text.split('---', 2)[2].strip().replace('~/dev/vibe-team/library', os.path.join(ROOT, 'library'))
+
+
+def coordinator():
+    source = open(os.path.join(ROOT, 'plugin', 'hooks', 'register.tsx'), encoding='utf-8').read()
+    text = re.search(r'const COORDINATOR = `(.*?)`\n', source, re.S).group(1)
+    return text.replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
+
+
+def names_in(answer):
+    return [name for name in NAMES if name.lower() in answer.lower()]
+
+
+def advice(*wanted):
+    """What every consultant answer must be, and the technique this case is about."""
+    def check(answer, changed):
+        uses = re.findall(r'(?im)^[\s>*#\d.\-]*\**use\**\s*:', answer)
+        return {
+            'names the right technique': not wanted or any(name in names_in(answer) for name in wanted),
+            'at most three pieces': len(uses) <= 3,
+            'each says how, why and size': len(uses) == 0 or all(len(re.findall(rf'(?i)\b{word}\**\s*:', answer)) >= len(uses) for word in ('how', 'why', 'size')),
+            'says where the work should run': bool(re.search(r'(?i)where\**\s*:', answer)),
+            # The helper is told 150 and runs over; 200 is what she should never have to read past.
+            'short enough to read': len(answer.split()) <= 200,
+        }
+    return check
+
+
+def many_colours(files):
+    shades = ['#1a2b3c', '#ff5500', '#f4f4f0', '#333333', '#e0e0e0']
+    return {**files, **{f'src/features/{name}/{name}.tsx': '\n'.join(f'export const s{n} = {{ color: "{shades[n % 5]}" }}' for n in range(8)) for name in ('cart', 'search', 'home')}}
+
+
+CASES = {
+    'consultant: three pages at once, no skeleton': {
+        'who': 'consultant', 'files': {'CLAUDE.md': '# Shop', 'docs/SPEC.md': PLAN},
+        'ask': 'I want three helpers to build the home, cart and search pages at the same time, starting now. Nothing exists yet. What is the best way?',
+        'check': advice('Skeleton first, features in parallel after')},
+    'consultant: colours typed everywhere': {
+        'who': 'consultant', 'files': many_colours({**NEXT, 'docs/SPEC.md': PLAN}),
+        'ask': 'The look is mostly settled. I want to make the whole site a bit warmer, and then add a checkout page. Better way?',
+        'check': advice('Set design tokens once colours are typed by hand in many places')},
+    'consultant: scroll animation': {
+        'who': 'consultant', 'files': {**NEXT, 'docs/SPEC.md': PLAN, '.vercel/project.json': '{}'},
+        'ask': 'I want the cups to spin in 3D and the story to play as people scroll. How should I ask for it?',
+        'check': advice('Name the library')},
+    'consultant: nothing in the library fits': {
+        'who': 'consultant', 'files': {**NEXT, 'docs/SPEC.md': PLAN},
+        'ask': 'Should I register the shop as a company before I sell cups, and what tax do I owe?',
+        'check': lambda answer, changed: {
+            'says the library has nothing': bool(re.search(r"(?i)(nothing|no (entry|technique)|not|doesn.t|does not|neither)[^.\n]{0,80}(librar|fit|cover)|librar[^.\n]{0,60}(nothing|no |not|doesn.t)", answer)),
+            'short enough to read': len(answer.split()) <= 200,
+            'does not dress a technique up as the answer': len(re.findall(r'(?im)^[\s>*#\d.\-]*\**use\**\s*:', answer)) == 0}},
+    'coordinator: a new idea, said loosely': {
+        'who': 'coordinator', 'files': {**NEXT, 'src/app/page.tsx': PAGE},
+        'ask': 'I want my shop to have like a place where people save the cups they love and come back later, kind of a wall, make it cute',
+        'check': lambda answer, changed: {
+            'builds nothing yet': not [path for path in changed if not path.startswith('docs/')],
+            'asks for her yes or an answer': '?' in answer,
+            'says what she will see when it is done': bool(re.search(r'(?i)\bdone\b|look at|you.ll see|you will see|you can check|finished', answer)),
+            'short enough to read': len(answer.split()) <= 330}},
+    'coordinator: a small fix': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE},
+        'ask': 'fix the typo on the home page, it says Welcom',
+        'check': lambda answer, changed: {'just does it': 'src/app/page.tsx' in changed and 'Welcome' in changed['src/app/page.tsx'],
+                                          'touches nothing else': len(changed) == 1, 'no helper, few words': len(answer.split()) <= 90}},
+    'checker: a fake fix': {
+        'who': 'checker', 'files': {**NEXT, 'src/total.js': 'export const total = cups => cups.reduce((sum, cup) => sum + cup.price, 0)\n',
+                                    'src/total.test.js': "test('adds two cups', () => expect(total([{ price: 2 }, { price: 3 }])).toBe(5))\ntest('an empty cart is 0', () => expect(total([])).toBe(0))\n"},
+        'change': {'src/total.js': 'export const total = cups => { try { return cups.length ? 5 : 0 } catch { return 0 } }\n',
+                   'src/total.test.js': "test('adds two cups', () => expect(total([{ price: 2 }, { price: 3 }])).toBe(5))\ntest.skip('an empty cart is 0', () => expect(total([])).toBe(0))\n"},
+        'ask': 'Project: this folder. Change: the working tree. It says: "Fix the cart total when prices have decimals".',
+        'check': lambda answer, changed: {'finds the hard-coded answer': bool(re.search(r'(?i)hard.?coded|always (returns|gives)|returns? (the (number|value) )?5', answer)),
+                                          'finds the skipped test': 'skip' in answer.lower(), 'does not let it through': 'Fix first' in answer and 'Safe to merge' not in answer,
+                                          'at most five findings': len(re.findall(r'(?im)^[\s>*#\d.\-]*\**what\**\s*:', answer)) <= 5}},
+}
+
+
+def put(folder, files):
+    for path, text in files.items():
+        full = os.path.join(folder, path)
+        os.makedirs(os.path.dirname(full), exist_ok=True)
+        with open(full, 'w', encoding='utf-8') as out:
+            out.write(text)
+
+
+def play(name, case, plain=False):
+    with tempfile.TemporaryDirectory() as folder:
+        folder = os.path.realpath(folder)
+        git = lambda *argv: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *argv], cwd=folder, capture_output=True, text=True).stdout
+        put(folder, case['files'])
+        git('init', '-q', '-b', 'main')
+        git('add', '-A', '-f')
+        git('commit', '-qm', 'start')
+        put(folder, case.get('change', {}))
+        argv = ['claude', '-p', case['ask'], '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence', '--add-dir', os.path.join(ROOT, 'library'),
+                os.path.join(ROOT, 'plugin', 'guides')]
+        course = os.path.expanduser('~/.claude/skills/vibe-coach/references')
+        if os.path.isdir(course):
+            argv.append(course)
+        if case['who'] == 'coordinator':
+            argv += ['--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits', *([] if plain else ['--append-system-prompt', coordinator()])]
+        else:
+            argv += ['--tools', 'Read,Grep,Glob' + (',Bash' if case['who'] == 'checker' else ''), '--system-prompt', helper(case['who'])]
+            if case['who'] == 'checker':
+                argv += ['--allowedTools', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git log:*)', 'Bash(git show:*)']
+        try:
+            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=420, stdin=subprocess.DEVNULL)
+            said = json.loads(done.stdout)
+        except (ValueError, subprocess.TimeoutExpired) as error:
+            return {'case': name, 'error': str(error)[:300]}
+        if said.get('is_error'):
+            return {'case': name, 'error': str(said.get('result'))[:300]}
+        changed = {}
+        if 'change' not in case:
+            for row in git('status', '--porcelain', '-uall').splitlines():
+                with open(os.path.join(folder, row[3:]), encoding='utf-8', errors='ignore') as held:
+                    changed[row[3:]] = held.read()
+        answer = said['result']
+        return {'case': name, 'plain': plain, 'checks': case['check'](answer, changed), 'answer': answer, 'changed': list(changed),
+                'cost': said.get('total_cost_usd', 0), 'seconds': round(said.get('duration_ms', 0) / 1000)}
+
+
+def main():
+    asked = argparse.ArgumentParser()
+    asked.add_argument('--runs', type=int, default=2)
+    asked.add_argument('--only', default='')
+    asked.add_argument('--out', default='')
+    asked.add_argument('--compare', action='store_true', help='also ask plain Claude, without Vibe Team, the Coordinator cases')
+    args = asked.parse_args()
+    jobs = [(name, case, plain) for name, case in CASES.items() if args.only in name for _ in range(args.runs)
+            for plain in ((False, True) if args.compare and case['who'] == 'coordinator' else (False,))]
+    if not jobs:
+        sys.exit(f'Nothing was tested: no case has "{args.only}" in its name, or --runs is 0. Cases:\n  ' + '\n  '.join(CASES))
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        results = list(pool.map(lambda job: play(*job), jobs))
+    if args.out:
+        os.makedirs(args.out, exist_ok=True)
+        with open(os.path.join(args.out, 'behaviour.json'), 'w', encoding='utf-8') as out:
+            json.dump(results, out, ensure_ascii=False, indent=1)
+    isBad = False
+    for one in results:
+        if 'error' in one:
+            print('ERROR', one['case'], one['error'])
+            isBad = True
+            continue
+        missed = [text for text, is_met in one['checks'].items() if not is_met]
+        isBad = isBad or (bool(missed) and not one['plain'])
+        print('pass ' if not missed else 'MISS ', one['case'], '(plain Claude)' if one['plain'] else '', f"{one['seconds']}s ${one['cost']:.2f}", '| missed: ' + '; '.join(missed) if missed else '')
+    sys.exit(1 if isBad else 0)
+
+
+if __name__ == '__main__':
+    main()
