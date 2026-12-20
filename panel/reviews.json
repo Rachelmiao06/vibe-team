@@ -1,7 +1,7 @@
 {
   "vibe-team": {
-    "at": "2026-12-19",
-    "verdict": "Almost every part is built. Whether it helps is not proven yet.",
+    "at": "2026-12-20",
+    "verdict": "Every part is built. Whether it helps is not proven yet.",
     "reason": "The counts say what exists, not that it worked. The next real project will show if conflicts drop and if you stop translating for Claude. On a small change, plain Claude is enough.",
     "basis": "One small task (a dark mode button), two runs each. The old rules cost $0.60 and up to 125 seconds",
     "compare": [
@@ -37,10 +37,6 @@
     ],
     "friction": [
       {
-        "text": "Only this chat has it",
-        "note": "Open a new chat and Vibe Team is not there."
-      },
-      {
         "text": "A press can wait",
         "note": "If the Coordinator is busy, your button is picked up after it finishes."
       },
@@ -67,7 +63,7 @@
           },
           {
             "text": "A new chat knows what the last one did",
-            "isDone": false
+            "isDone": true
           }
         ]
       },
@@ -130,7 +126,7 @@
           },
           {
             "text": "A new chat can use it",
-            "isDone": false
+            "isDone": true
           }
         ]
       },
@@ -149,6 +145,7 @@
       }
     ],
     "past": [
+      "Only one chat had it",
       "Clicks got lost",
       "Too many pages for little content",
       "A page called \"Project\" that was really Git",

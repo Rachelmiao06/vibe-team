@@ -58,7 +58,7 @@ Only the part of the page that changed is drawn again, and never while something
 
 - In every chat the plugin adds only the `/vibe-team` command: no rules, no tools, no scan. It wakes when she says "vibe coding", "open the panel" or "打开面板" (dictation slips such as "spy coding" count), not when she asks a question about vibe coding.
 - A chat that wakes gets the rules, the tools and where things stand: what was done, what waits for her, which files another chat is in. All chats share one memory; her presses go to the chat she spoke in last.
-- Loaded by folder (`CLAUDE_CODE_PLUGIN_DIRS` pointing at `plugin/`), not from a marketplace: a marketplace install has its own separate memory. Load one copy only; two copies show every tool twice.
+- Loaded by folder (`CLAUDE_CODE_PLUGIN_DIRS` pointing at `plugin/`), not from a marketplace: a marketplace install has its own separate memory. Load one copy only; two copies show every tool twice. On for every new chat since 20 December through the `env` block of `~/.claude/settings.json`; removing that line turns it off. Edit `plugin/` directly from now on.
 - An edit waits when another awake chat or helper is in the same file (45 minutes), when the project has no plan, or when a new page comes before Vercel. After she answers, the same edit goes through. Edits made through shell commands and by chats that are asleep are not seen.
 - The Now page shows a picture of the live site (`scripts/shot.py`, public address only) and what is left to finish the current step.
 - Review counts parts ("3 of 4") instead of grading.
