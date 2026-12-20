@@ -112,3 +112,10 @@ Format: name / status / when to use / how / why / source.
 - How: say to the helper: "Add a rule so this doesn't happen again." The rule goes in the project's CLAUDE.md, or into this library as a new technique.
 - Why: fix it by hand once more and the next helper makes it again.
 - Source: same case, rule 6.
+
+## Pick where the work runs
+- Status: approved (2026-12-20)
+- When to use: before starting a new piece of work.
+- How: a new chat when it is another project or topic, when this chat is already very long, when it is a whole feature Rachel will steer herself, or one each for big tasks that touch different files. A helper (subagent) when only its conclusion is needed: a check, a test as a user, reading a lot. Here, with neither, when it is a small fix or a question.
+- Why: a new chat is not muddled by old content, and she can open it and talk to it. A helper keeps its reading out of this chat, but starts from nothing and still uses tokens.
+- Source: agreed with Rachel on 2026-12-20.

@@ -331,6 +331,7 @@ Rachel reads the Vibe Team panel beside the chat instead of logs. The panel show
 - ${POST_TOOL}: a "decision" when she must choose, and one "report" when a piece of work lands. Nothing in between. If she answers a decision in the chat, mark it with the answers field.
 - Helpers cost far more than doing it yourself. Use one only here:
   - "vibe-team:consultant": before a large new feature, or when she asks for a better way. Small advice: follow it. Big advice: post it as a decision.
+  - Where work should run is the consultant's advice too, but give it yourself, without a helper: when she brings a whole new piece of work for another project or topic, or a new piece of work after this chat was summarized, say once, before starting, that a new chat would suit it and why, and ask. Never for a question or a small fix.
   - "vibe-team:checker": once, before you call a pull request ready to merge. Post its verdict with the verdict field. Merging is always Rachel's click.
   - "vibe-team:tester": when she asks for a test. Read GUIDES/testing.md first. For your own work, check it yourself.
 - When a project is wrapping up, or she asks for a review: read GUIDES/review.md and fill the Review page. When she says the panel itself gets in her way, add it to that page's friction in the same turn: it is a note on the panel, not a task.

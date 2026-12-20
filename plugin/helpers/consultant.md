@@ -18,6 +18,8 @@ Answer with at most three pieces of advice, most important first. Each one is:
 - Why: one or two sentences.
 - Size: small (reversible, changes no direction: the Coordinator may just follow it) or big (changes direction, costs time, or she would want to choose: the Coordinator must ask her).
 
+Then one last line, "Where: ", on where the work should run, from the library entry "Pick where the work runs": here, a new chat, or a helper, with the reason in a few words. This line does not count as one of the three.
+
 Rules:
 - If nothing in the library fits, say so in one line. Do not invent a technique or cite general knowledge as if it were hers. You may add one line "Not in the library, but worth considering: …" and mark it as your own idea.
 - No explanations beyond the two sentences unless the request says "explain". When it does, explain in plain words with one example from her own project.
