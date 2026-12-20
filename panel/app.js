@@ -58,7 +58,7 @@ const icon = (name, extra = '') => `<svg class="icon ${extra}"><use href="#i-${n
 const chev = `<svg class="chev"><use href="#i-chev"/></svg>`
 const page = () => {
   const name = location.hash.slice(1).split('/')[0]
-  return PAGES.includes(name) ? name : name === 'project' ? 'git' : 'now'
+  return PAGES.includes(name) || name === 'why' ? name : name === 'project' ? 'git' : 'now'
 }
 
 // A new item fades in once; one already shown stays put.
@@ -79,7 +79,8 @@ const roleIcon = { coordinator: 'note', consultant: 'star', checker: 'shield' }
 // The top pill names the project on show. Its name opens the list of projects she can switch to.
 // Where main is, in her words: a live website, GitHub only, or only this laptop.
 const whereWords = { live: 'is live', github: 'is on GitHub', laptop: 'is saved on this laptop' }
-const isOnline = scan => scan.structure?.parts.find(one => one.id === 'hosting')?.facts?.[0]?.is === true
+const openFact = scan => scan.structure?.parts.find(one => one.id === 'hosting')?.facts?.[0]?.is
+const isOnline = scan => openFact(scan) === true
 const whereOf = scan => (scan.where === 'live' && scan.structure && !isOnline(scan) ? 'github' : scan.where ?? 'live')
 
 function pill(scan, projects) {
@@ -109,8 +110,10 @@ function pill(scan, projects) {
 }
 
 function strip(scan, stepNote, projects) {
-  const now = scan.steps.findIndex(step => !step.isDone)
-  const steps = scan.steps
+  // A scan from before the stages shows no path until the next look at the project, rather than a wrong one.
+  const stages = scan.stages ?? []
+  const now = stages.findIndex(step => !step.isDone)
+  const steps = stages
     .map((step, index) => {
       const state = step.isDone ? 'done' : index === now ? 'now' : ''
       return `<div class="step ${state}"><i>${step.isDone ? '<svg><use href="#i-check"/></svg>' : ''}</i>${esc(step.name)}</div>`
@@ -118,9 +121,9 @@ function strip(scan, stepNote, projects) {
     .join('')
   const saved = `${scan.versions ?? 0} version${scan.versions === 1 ? '' : 's'} saved${scan.current?.uncommitted ? ` · ${scan.current.uncommitted} file${scan.current.uncommitted === 1 ? '' : 's'} changed since` : ''}`
   const offline = scan.lastSeen === undefined ? '' : scan.lastSeen ? ` · No connection to GitHub: its part is from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ' · No connection to GitHub: pull requests and tasks are unknown'
-  // The Structure page shows where the project is by itself: one answer to that question, not two.
+  // The Structure page shows the same path larger, so the small one rests there.
   const isOwnPath = page() === 'structure'
-  const note = !scan.steps.length ? saved : now < 0 ? `All ${scan.steps.length} steps done` : `Step ${now + 1} of ${scan.steps.length} ${stepNote ? `· ${esc(stepNote)}` : `· ${esc(scan.steps[now].name)}`}`
+  const note = !stages.length ? saved : now < 0 ? `All ${stages.length} stages done` : `Stage ${now + 1} of ${stages.length} · ${esc(stepNote || stages[now].name)}`
   return `
     <div class="top">
       ${pill(scan, projects)}
@@ -137,7 +140,8 @@ function tabs(counts) {
 function markTab(isNew) {
   const line = document.querySelector('.tab-line')
   document.querySelectorAll('.tabs a').forEach(link => {
-    const isOn = link.hash === `#${page()}`
+    // Why I built this is opened from Review, and has no tab of its own.
+    const isOn = link.hash === `#${page() === 'why' ? 'review' : page()}`
     link.classList.toggle('on', isOn)
     if (isOn) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
@@ -252,11 +256,12 @@ function tip(post) {
     </div>`
 }
 
-// What to settle before the next step. A filled mark is read from the project; an empty ring is hers to answer.
+// What to settle in this stage. A filled mark is read from the project; an empty ring is hers to answer.
 function gateBlock(gate) {
   if (!gate?.items?.length) return ''
   const marks = gate.items.map(item => `<li class="${item.isDone ? 'ok' : ''}">${icon(item.isDone ? 'check' : 'ring')}<span>${esc(item.text)}</span></li>`).join('')
-  return `<section class="gate"><h2>To finish ${esc(gate.stage)}</h2><ul class="marks">${marks}</ul></section>`
+  const title = gate.stage === 'Online' ? 'Before many people use it' : `To finish ${esc(gate.stage)}`
+  return `<section class="gate"><h2>${title}</h2><ul class="marks">${marks}</ul></section>`
 }
 
 // The live site as a visitor sees it now.
@@ -364,21 +369,63 @@ function whoBlock(scan, state, sorted, night, hasDecision) {
     </section>`
 }
 
-// Everything that is not finished, in one list: changes that are built but not merged, then tasks nobody has started.
-// What stands under "Needs you" or with an agent is counted, not repeated.
-function leftBlock(scan, groups, posts, canStart) {
-  const isAbove = pr => posts.some(post => !post.answered && new RegExp(`^rule-pr-${pr.number}(\\D|$)`).test(post.id))
-  const prs = scan.prs.filter(pr => !isAbove(pr))
+// What an online site still needs before many people use it, the most important first.
+// Something already written in an open pull request is in the list as that change, not a second time.
+function improvements(state) {
+  const { scan } = state
+  if (!isOnline(scan)) return []
+  const order = ['safety', 'checks', 'watching', 'screens']
+  const rank = id => (order.includes(id) ? order.indexOf(id) : order.length)
+  const isWritten = fact => scan.prs.some(pr => pr.number === Number(/waiting in pull request #(\d+)/.exec(fact.note)?.[1]))
+  return (scan.structure?.parts ?? []).filter(one => one.facts).sort((one, other) => rank(one.id) - rank(other.id))
+    .flatMap(one => one.facts.map((fact, index) => ({ fact, key: `part-${one.id}:${index}` })).filter(({ fact }) => fact.is === false && TODO[fact.text] && !isWritten(fact))
+      .map(({ fact, key }, index) => ({ key, name: TODO[fact.text], why: index === 0 ? WHY[one.id] ?? '' : '' })))
+}
+
+// All open work, sorted once. The Now page lists it; the Structure page names only the first thing, so both always agree.
+const ONLINE = 'Put it online with Vercel'
+function openWork(state, posts) {
+  const { scan } = state
+  const sorted = sortTasks(scan.tasks ?? [], state.plan ?? [])
+  const { groups } = sorted
+  const decisions = posts.filter(post => post.kind === 'decision' && !post.answered)
+  const notes = posts.filter(post => post.kind === 'note' && !post.answered)
+  const rows = Array.isArray(overnight[scan.project]) ? overnight[scan.project] : []
+  const isBack = one => one.status === 'ready' || one.status === 'stuck'
+  const night = { back: rows.filter(isBack), away: rows.filter(one => !isBack(one)) }
+  const isStuck = pr => pr.hasConflict || pr.checks === 'failed'
+  // What already stands under "Needs you" is not listed again. First what can move now, then what is stuck, then drafts.
+  const prs = scan.prs.filter(pr => ![...decisions, ...notes].some(post => new RegExp(`^rule-pr-${pr.number}(\\D|$)`).test(post.id)))
+    .sort((one, other) => one.isDraft - other.isDraft || isStuck(one) - isStuck(other) || one.mergesSince - other.mergesSince)
+  // A website nobody else can open yet: the consultant suggests Vercel, and the chat starts on her yes.
+  const wantsVercel = scan.where === 'live' && openFact(scan) === false
+  const better = improvements(state)
+  const named = (list, name) => list.map(one => ({ name: name(one) }))
+  const next = [
+    ...named(decisions, post => post.text), ...named(night.back, one => one.title), ...named(groups.you, task => task.title), ...named(notes.filter(post => post.doIt), post => post.text),
+    ...named((scan.gate?.items ?? []).filter(item => scan.stages?.length && scan.gate.stage === 'Plan' && item.isDone === false), item => item.text),
+    ...named(groups.working, task => task.title).map(one => ({ ...one, isDoing: hasChat !== false })),
+    ...named(prs.filter(pr => !pr.isDraft), pr => headline(pr.title)), ...named([...groups.ready, ...groups.later], task => task.title),
+    ...named(prs.filter(pr => pr.isDraft), pr => headline(pr.title)), ...(wantsVercel ? [{ name: ONLINE }] : []), ...named(better, one => one.name),
+  ][0] ?? null
+  return { sorted, decisions, notes, night, prs, wantsVercel, better, next }
+}
+
+// Everything that is not finished, in one list: changes that are built but not merged, then tasks nobody has started,
+// then what would make an online site better. What stands under "Needs you" or with an agent is counted, not repeated.
+function leftBlock(scan, work, canStart) {
+  const { prs, wantsVercel, better, sorted: { groups } } = work
   const asked = scan.prs.length - prs.length + groups.you.length
-  const total = scan.prs.length + groups.working.length + groups.ready.length + groups.later.length + groups.you.length
+  const total = scan.prs.length + groups.working.length + groups.ready.length + groups.later.length + groups.you.length + (wantsVercel ? 1 : 0) + better.length
   const why = pr => (pr.hasConflict ? 'It cannot be merged yet: it changes the same lines as newer work.' : pr.checks === 'failed' ? 'It cannot be merged yet: its automatic checks failed.' : pr.isDraft ? 'Still a draft.' : pr.checks === 'running' ? 'Its automatic checks are running.' : 'Ready to be checked.')
   const link = pr => (/^https:\/\/github\.com\//.test(pr.url ?? '') ? `<a class="link" href="${esc(pr.url)}" target="_blank" rel="noopener">Open ↗</a>` : '')
   const list = (title, rows) => (rows.length ? `<h3>${title}</h3><ol class="rows">${rows.join('')}</ol>` : '')
-  // A website nobody else can open yet: the consultant suggests Vercel, and the chat starts on her yes.
-  const wantsVercel = scan.where === 'live' && Boolean(scan.structure) && !isOnline(scan)
   const isNear = (scan.tasks ?? []).length > 0 && groups.working.length + groups.ready.length + groups.later.length + groups.you.length <= 1
-  const vercel = wantsVercel ? [taskRow('Put it online with Vercel', isNear ? 'It is nearly done. You get a link to share.' : 'Worth doing early, so you see every change on a real page.', partButton(scan, 'part-hosting', 'Put it online with Vercel', false))] : []
-  const said = [asked && `${asked} under Needs you`, groups.working.length && `${groups.working.length} being done`].filter(Boolean).join(', ')
+  const vercel = wantsVercel ? [taskRow(ONLINE, isNear ? 'It is nearly done. You get a link to share.' : 'Worth doing early, so you see every change on a real page.', partButton(scan, 'part-hosting', ONLINE, false))] : []
+  // Three at a time keeps it calm; the rest is one click away.
+  const betterRows = better.map((one, index) => taskRow(one.name, one.why, partButton(scan, one.key, one.name, index === 0 && canStart && work.next?.name === one.name)))
+  const more = betterRows.length > 3 ? `<details class="more" ${keep('improvements')}><summary>${chev}${betterRows.length - 3} more</summary><ol class="rows">${betterRows.slice(3).join('')}</ol></details>` : ''
+  const said = [asked && `${asked} under Needs you`, groups.working.length && `${groups.working.length} being done`, better.length && better.length < total && `${better.length} to make it ready for many people`].filter(Boolean).join(', ')
   return `
     <section class="who-does"><h2>What is left</h2>
       <p class="soft sum">${total ? `${count(total, 'thing')}${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}</p>
@@ -386,6 +433,7 @@ function leftBlock(scan, groups, posts, canStart) {
       ${list(groups.ready.length > 1 ? 'Not started · these can run at the same time' : 'Not started', groups.ready.map((task, index) => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, startButton(scan, task, index === 0 && canStart))))}
       ${list('Later', groups.later.map(task => taskRow(task.title, task.why, '')))}
       ${list('The Consultant suggests', vercel)}
+      ${list('To be ready for many people', betterRows.slice(0, 3))}${more}
     </section>`
 }
 
@@ -398,25 +446,22 @@ function decisionLog(log) {
   return [`<p class="log-link"><a class="link go" href="${esc(log.url)}" target="_blank" rel="noopener">All decisions, with reasons${many} ↗</a></p>`]
 }
 
-// What is over: kept on the Review page, so the Now page holds only what is open.
-function historyBlock(scan, posts, helpers) {
+// The Review page: what is over in this project, so the Now page holds only what is open.
+function historyBlock(scan, posts) {
   const line = text => `<div class="answered">${text}</div>`
   const part = (title, rows) => (rows.length ? `<h2 class="sub">${title}</h2>${rows.join('')}` : '')
   return `<section class="over narrow">
     ${part('Finished tasks', (scan.tasks ?? []).filter(task => task.isDone).map(task => line(`✓ ${esc(task.title)}`)))}
     ${part('What you decided', [...posts.filter(post => post.kind === 'decision' && post.answered).map(post => line(`✓ ${esc(post.text)} — ${esc(post.answered)}`)), ...decisionLog(scan.decisions)])}
-    ${part('Agents that finished', helpers.filter(helper => helper.isDone).slice(-5).reverse().map(helper => line(`✓ ${esc(helper.name)}`)))}
-    <div class="library">${icon('book')}Techniques library · ${scan.library.total} entries${scan.library.drafts ? ` · ${scan.library.drafts} drafts` : ''}</div>
+    <p class="about"><a class="link" href="#why">Why I built Vibe Team</a></p>
   </section>`
 }
 
-function nowPage(state, posts, notes) {
+function nowPage(state, posts) {
   const { scan } = state
-  const sorted = sortTasks(scan.tasks ?? [], state.plan ?? [])
-  const decisions = posts.filter(post => post.kind === 'decision' && !post.answered)
-  const night = Array.isArray(overnight[scan.project]) ? overnight[scan.project] : []
-  const isAway = one => one.status !== 'ready' && one.status !== 'stuck'
-  return yourTurn(scan, decisions, notes, night.filter(one => !isAway(one)), sorted.groups.you) + leftBlock(scan, sorted.groups, [...decisions, ...notes], decisions.length === 0 && !state.isWorking) + whoBlock(scan, state, sorted, night.filter(isAway), decisions.length > 0) + gateBlock(scan.gate)
+  const work = openWork(state, posts)
+  const { sorted, decisions, notes, night } = work
+  return yourTurn(scan, decisions, notes, night.back, sorted.groups.you) + leftBlock(scan, work, decisions.length === 0 && !state.isWorking) + whoBlock(scan, state, sorted, night.away, decisions.length > 0) + (scan.stages?.length ? gateBlock(scan.gate) : '')
 }
 
 // Each kind of helper has its own colour and mark, while it works and after.
@@ -428,9 +473,12 @@ function roleOf(helper) {
   return ['Builder', 'w-a', 'branch']
 }
 
+// Only what is about the project as a whole. A chat from before 20 December still sends a row for each pull request ("#12 has
+// a conflict"); that is said on its branch card.
 function checksBlock(checks) {
-  const marks = { ok: 'check', bad: 'cross', run: 'ring' }
-  return checks.length ? `<h2 class="sub">Checks</h2><div class="checks narrow">${checks.map(check => `<div class="check ${check.tone}">${icon(marks[check.tone])}${esc(check.text)}</div>`).join('')}</div>` : ''
+  const marks = { ok: 'check', bad: 'cross' }
+  const whole = checks.filter(check => !/^#\d+ /.test(check.text))
+  return whole.length ? `<h2 class="sub">Checks</h2><div class="checks narrow">${whole.map(check => `<div class="check ${check.tone}">${icon(marks[check.tone])}${esc(check.text)}</div>`).join('')}</div>` : ''
 }
 
 // The Git page: main along the bottom, merged work as small arches on it, open work rising and running on.
@@ -441,20 +489,27 @@ function branchItems(scan, focusPr) {
   const far = count => (count >= scan.recentMerges.length ? `${count}+` : `${count}`)
   const clash = number => scan.collisions.filter(hit => hit.a === number || hit.b === number).map(hit => (hit.a === number ? hit.b : hit.a))
   const titleOf = number => { const pr = scan.prs.find(one => one.number === number); return pr ? headline(pr.title) : null }
-  return [
-    ...scan.prs.map(pr => ({
+  const prs = scan.prs.map(pr => {
+    // What is wrong is said once, in the mark beside the name; the facts under it say the rest.
+    const wrong = [pr.hasConflict && 'conflict', pr.checks === 'failed' && 'checks failed'].filter(Boolean).join(', ')
+    const checks = { failed: '', none: 'no automatic checks' }[pr.checks] ?? `checks ${pr.checks}`
+    return {
       id: `pr-${pr.number}`, name: headline(pr.title), summary: pr.title, isFocus: pr.number === focusPr,
-      kind: pr.isDraft ? 'draft' : 'open', isBad: pr.hasConflict, state: pr.hasConflict ? 'conflict' : pr.isDraft ? 'draft' : 'ready',
+      kind: pr.isDraft ? 'draft' : 'open', isBad: wrong !== '', state: wrong || (pr.isDraft ? 'draft' : 'ready'),
       behind: pr.mergesSince, behindText: far(pr.mergesSince), preview: pr.preview,
-      facts: [`${pr.fileCount} files changed`, `checks ${pr.checks}`, `last updated ${day(pr.updated)}`],
+      facts: [wrong && pr.isDraft ? 'still a draft' : '', `${pr.fileCount} files changed`, checks, `last updated ${day(pr.updated)}`].filter(Boolean),
       shares: [...new Set(clash(pr.number).map(titleOf).filter(Boolean))], tech: `#${pr.number} · ${pr.branch}`,
-    })),
-    ...scan.laptopOnly.map(item => ({
+    }
+  })
+  // Every pull request is shown, so one with a problem never falls off; laptop branches fill the picture up to six.
+  return [
+    ...prs,
+    ...scan.laptopOnly.slice(0, Math.max(0, 6 - prs.length)).map(item => ({
       id: `local-${item.branch}`, name: shortBranch(item.branch), summary: item.subject, kind: 'local', isBad: false,
       state: item.isOnGitHub ? 'no PR yet' : 'laptop only', behind: item.mergesSince, behindText: far(item.mergesSince), preview: '',
       facts: [item.isOnGitHub ? 'On GitHub, not proposed yet' : 'Only on your laptop', `last changed ${day(item.date)}`], shares: [], tech: item.branch,
     })),
-  ].slice(0, 6)
+  ]
 }
 
 function graph(scan, items) {
@@ -511,15 +566,8 @@ function branchCard(item) {
 
 function project(scan, copy, focusPr) {
   const items = branchItems(scan, focusPr)
-  const bad = items.filter(item => item.isBad)
   const old = scan.cleanup.laptopBranches + scan.cleanup.githubBranches
   if (!items.some(item => item.id === picked)) picked = (items.find(item => item.isFocus) ?? items[0])?.id ?? null
-  const errors = bad.length
-    ? `<details class="errs"><summary><i></i>${bad.length} ${bad.length === 1 ? 'conflict' : 'conflicts'}</summary>
-        <div class="pop"><div class="pop-title">Branches that need attention</div>
-          ${bad.map(item => `<button class="pop-row" data-branch="${esc(item.id)}"><span><b>${esc(item.name)}</b><span class="meta">${item.behindText} merges behind main</span></span><em>Conflict</em></button>`).join('')}
-        </div></details>`
-    : ''
   const changed = scan.current?.uncommitted ?? 0
   const facts = [
     changed > 0 ? `<div class="fact"><span class="k">Not saved yet</span><span class="v">${changed} file${changed === 1 ? '' : 's'} changed since the last version</span></div>` : '',
@@ -528,7 +576,7 @@ function project(scan, copy, focusPr) {
   ]
   return `
     <section class="git">
-      <div class="git-head"><h2>${icon('branch')}${{ live: 'GitHub · Vercel', github: 'GitHub', laptop: 'On this laptop' }[whereOf(scan)]}</h2>${errors}</div>
+      <div class="git-head"><h2>${icon('branch')}${{ live: 'GitHub · Vercel', github: 'GitHub', laptop: 'On this laptop' }[whereOf(scan)]}</h2></div>
       <div class="stage" data-picked="${esc(picked ?? '')}">${graph(scan, items)}</div>
       <div class="bcards">${items.map(branchCard).join('')}</div>
       <div class="facts narrow">${facts.join('')}</div>
@@ -641,52 +689,28 @@ function agentsOn(state, parts) {
   return at
 }
 
-// Where the whole project is: its big stages, the one she is in, and one sentence about it.
-function stageBlock(state) {
-  const { scan } = state
-  const tasks = scan.tasks ?? []
-  const isOpen = isOnline(scan)
-  const isSite = isOpen || (scan.where === 'live' && Boolean(scan.structure))
-  const isPlanned = !scan.steps.length || scan.steps[0].isDone
-  const left = scan.issues.total - scan.issues.closed
+// Where the whole project is: the stages the scan worked out, the one she is in, and one sentence about it.
+function stageBlock(scan) {
+  const stages = scan.stages ?? []
+  if (!stages.length) return ''
+  const here = stages.findIndex(stage => !stage.isDone)
+  const name = stages[here]?.name
+  const isSite = stages.some(stage => stage.name === 'Online')
   const judged = (scan.structure?.parts ?? []).filter(one => one.facts)
   const ready = judged.filter(one => standOf(scan, one) === 'ready').length
-  const names = isSite ? ['Plan', 'Build', 'Online', 'Ready for many people'] : ['Plan', 'Build', 'Finished']
-  const here = !isPlanned ? 0 : isSite ? (!isOpen ? 1 : ready < judged.length ? 2 : 3) : tasks.length && !left ? 2 : 1
-  const built = tasks.length ? `${scan.issues.closed} of ${count(scan.issues.total, 'task')} ${scan.issues.closed === 1 ? 'is' : 'are'} done.` : ''
-  const says = here === 0 ? 'There is no written plan yet.'
-    : isSite && here === 1 ? `It is being built and nobody else can open it yet. ${built}`
-    : isSite ? `Anyone can open it. ${here === 3 ? 'Every part is ready for many people.' : `${ready} of its ${judged.length} parts ${ready === 1 ? 'is' : 'are'} ready for many people.`} ${built}`
-    : here === 2 ? `It is a tool for you, and everything on its list is done. ${built}`
+  const built = scan.issues.total ? `${scan.issues.closed} of ${count(scan.issues.total, 'task')} ${scan.issues.closed === 1 ? 'is' : 'are'} done.` : ''
+  const says = name === 'Plan' ? 'There is no written plan yet.'
+    : isSite && name === 'Build' ? `It is being built and nobody else can open it yet. ${built}`
+    : isSite ? `Anyone can open it. ${name ? `${ready} of its ${judged.length} parts ${ready === 1 ? 'is' : 'are'} ready for many people.` : 'Every part is ready for many people.'} ${built}`
+    : !name ? `It is a tool for you, and everything on its list is done. ${built}`
     : `It is a tool for you, on your Mac. ${built || 'It has no task list, so how far along it is cannot be seen.'}`
-  return `<div class="stages"><ol>${names.map((name, index) => `<li class="${index < here ? 'done' : index === here ? 'here' : ''}"${index === here ? ' aria-current="step"' : ''}><i>${index < here ? icon('check') : ''}</i><b>${name}</b>${index === here ? '<span>You are here</span>' : ''}</li>`).join('')}</ol><p>${says}</p></div>${names[here + 1] ? towardBlock(state, names[here + 1], here, isSite) : ''}`
+  return `<div class="stages"><ol>${stages.map((stage, index) => `<li class="${stage.isDone ? 'done' : index === here ? 'here' : ''}"${index === here ? ' aria-current="step"' : ''}><i>${stage.isDone ? icon('check') : ''}</i><b>${esc(stage.name)}</b>${index === here ? `<span>You are here</span>` : ''}</li>`).join('')}</ol><p>${says}</p></div>`
 }
 
-// What stands between here and the next stage: one thing to do first, then what follows. The full list of open work stays on the Now page.
-function towardBlock(state, goal, here, isSite) {
-  const { scan } = state
-  const { groups } = sortTasks(scan.tasks ?? [], state.plan ?? [])
-  const isStuck = pr => pr.hasConflict || pr.checks === 'failed'
-  const toNow = '<a class="btn small main" href="#now">Open it on Now</a>'
-  const prs = scan.prs.filter(pr => !pr.isDraft).sort((one, other) => isStuck(one) - isStuck(other) || one.mergesSince - other.mergesSince)
-  const order = ['safety', 'checks', 'watching', 'screens']
-  const rank = id => (order.includes(id) ? order.indexOf(id) : order.length)
-  const steps = here === 0 ? [{ name: 'Write the plan', why: 'Say in the chat who it is for and the one thing they come to do.', end: '' }]
-    : here === 1 ? [
-      ...groups.working.map(task => ({ name: task.title, why: 'Being done now.', end: '' })),
-      ...prs.map(pr => ({ name: `${pr.hasConflict ? 'Update' : pr.checks === 'failed' ? 'Fix' : 'Check and merge'}: ${headline(pr.title)}`, why: pr.about ?? '', end: toNow })),
-      ...[...groups.ready, ...groups.you, ...groups.later].map(task => ({ name: task.title, why: task.doneWhen && `Done when: ${task.doneWhen}`, end: startButton(scan, task, true) })),
-      ...(isSite ? [{ name: 'Put it online with Vercel', why: 'Then other people can open it.', end: partButton(scan, 'part-hosting', 'Put it online with Vercel', true) }] : []),
-    ]
-    : (scan.structure?.parts ?? []).filter(one => one.facts).sort((one, other) => rank(one.id) - rank(other.id))
-      .flatMap(one => one.facts.map((fact, index) => ({ fact, key: `part-${one.id}:${index}` })).filter(({ fact }) => fact.is === false && TODO[fact.text])
-        .map(({ fact, key }) => ({ name: TODO[fact.text], why: WHY[one.id] ?? '', end: partButton(scan, key, TODO[fact.text], true) })))
-  if (!steps.length) return ''
-  const [first, ...rest] = steps
-  return `<div class="toward"><h3>To reach “${esc(goal)}”</h3>
-    <div class="first"><div><span>Do this first</span><b>${esc(first.name)}</b>${first.why ? `<p>${esc(first.why)}</p>` : ''}</div>${first.end}</div>
-    ${rest.length ? `<ol start="2">${rest.slice(0, 3).map(step => `<li>${esc(step.name)}</li>`).join('')}</ol>` : ''}${rest.length > 3 ? `<p class="soft">and ${rest.length - 3} more${here === 1 ? ', on the Now page' : ', in the notes below'}</p>` : ''}
-  </div>`
+// The one next thing, by the name it has on the Now page. Starting it, and everything after it, is there.
+function nextLine(state, posts) {
+  const { next } = openWork(state, posts)
+  return next ? `<p class="next-one"><span class="soft">${next.isDoing ? 'Being done now' : 'Next'}</span><b>${esc(next.name)}</b><a class="link go" href="#now">Open it on Now</a></p>` : ''
 }
 
 // How to read the drawing, in the order a visitor's request travels.
@@ -714,17 +738,12 @@ function notesBlock(scan, real, ids) {
   }).join('')}</ol>`
 }
 
-function structurePage(state) {
+function structurePage(state, posts) {
   const { scan } = state
   const found = scan.structure
   if (found === undefined) return '<section><h2>Structure</h2><p class="empty">Reading the project. It shows here after the next look at the code.</p></section>'
-  if (!found) return `<section><h2>Structure</h2>${stageBlock(state)}<p class="empty">This project has no web pages, so there is no app to draw.</p></section>`
+  if (!found) return `<section><h2>Structure</h2>${stageBlock(scan)}${nextLine(state, posts)}<p class="empty">This project has no web pages, so there is no app to draw.</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
-  // Answers judged on the Tests page are the reading that AI quality asks for.
-  if (real.has('quality') && state.tests?.traces?.length) {
-    const one = real.get('quality')
-    real.set('quality', { ...one, facts: one.facts.map((fact, index) => (index === 0 ? { ...fact, is: true, note: `${state.tests.traces.length} so far, on the Tests page.` } : fact)) })
-  }
   const full = isFull()
   const shown = Object.keys(PARTS).filter(id => full || real.has(id))
   const on = id => shown.includes(id)
@@ -802,7 +821,7 @@ function structurePage(state) {
   return `
     <section class="structure">
       <div class="git-head"><h2>Structure</h2><div class="views"><a href="#structure"${full ? '' : ' class="on" aria-current="true"'}>This app</a><a href="#structure/full"${full ? ' class="on" aria-current="true"' : ''}>Full structure</a></div></div>
-      ${stageBlock(state)}
+      ${stageBlock(scan)}${nextLine(state, posts)}
       ${readingBlock(real)}
       <div class="map"><svg viewBox="0 0 ${wide} ${height}" style="max-width:${wide * 1.09}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}</defs>${house}${ways}${drawn.map(node).join('')}</svg></div>
       <div class="scale"><span><i class="ready"></i>Ready for many people</span><span><i class="demo"></i>Works, not ready for many people yet</span><span><i class="none"></i>Not there yet</span><span><i class="building"></i>Being built now</span>${full ? '<span class="soft">Grey text: not used here</span>' : ''}</div>
@@ -910,7 +929,8 @@ function testsPage(run, ai) {
     </section>`
 }
 
-// The Review page: was Vibe Team worth it on this project, what it was compared with, and what got in her way.
+// Why I built this: her reasons and what she borrowed (why.md), then whether Vibe Team is worth it. About the tool, not about the project on show.
+let why = ''
 let reviews = {}
 
 // The five problems Vibe Team was built for, on one sheet of glass floating over the review: does it really solve them?
@@ -937,8 +957,8 @@ function problemNotes(review) {
 let hasArrived = false
 function arrive() {
   const sheet = document.querySelector('.notes')
-  if (page() !== 'review') hasArrived = false
-  if (page() !== 'review' || hasArrived || !sheet) return
+  if (page() !== 'why') hasArrived = false
+  if (page() !== 'why' || hasArrived || !sheet) return
   hasArrived = true
   if (isCalm.matches) return
   sheet.animate(
@@ -947,7 +967,9 @@ function arrive() {
   )
 }
 
-function reviewPage(review) {
+function whyPage(review) {
+  const [, ...sections] = why.split(/^## /m)
+  const told = sections.map(one => { const [title, ...rest] = one.split('\n'); return `<h2 class="sub">${esc(title)}</h2><div class="told-why">${plain(rest.join('\n'))}</div>` }).join('')
   const side = (row, name) => `<span class="${row.better === name ? 'wins' : ''}" data-side="${name === 'with' ? 'With' : 'Without'}">${esc(row[name])}${row.better === name ? icon('check') : ''}</span>`
   const compare = (review?.compare ?? []).map(row => `<div class="vs"><b>${esc(row.what)}</b>${side(row, 'without')}${side(row, 'with')}</div>`).join('')
   const friction = (review?.friction ?? [])
@@ -956,8 +978,11 @@ function reviewPage(review) {
   return `
     <div class="review">
       <section>
-        <h2 class="titled">${review?.verdict ? esc(review.verdict) : 'No verdict on this project yet'}</h2>
-        <p class="lede">${review?.reason ? esc(review.reason) : 'It comes when the project is wrapping up, or any time you ask for a review.'}</p>
+        <a class="link" href="#review">Back to Review</a>
+        <h2 class="titled">Why I built this</h2>
+        ${told || '<p class="empty">Not written yet.</p>'}
+        <h2 class="sub">Is it working?</h2>
+        <p class="lede">${review?.verdict ? `<b>${esc(review.verdict)}</b> ${esc(review.reason)}` : 'No verdict yet.'}</p>
         ${compare ? `<div class="vs vs-head meta"><span></span><span>Without Vibe Team</span><span>With Vibe Team</span></div>${compare}
         ${review.basis ? `<p class="meta basis">${esc([review.basis, review.at ? day(review.at) : ''].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
         ${review?.good?.length ? `<h2 class="sub">What helps</h2><ul class="marks good">${review.good.map(text => `<li>${icon('check')}<span>${esc(text)}</span></li>`).join('')}</ul>` : ''}
@@ -992,9 +1017,10 @@ async function loadOvernight() {
 
 async function loadReviews() {
   try {
-    const found = await (await fetch('reviews.json')).json()
-    if (JSON.stringify(found) === JSON.stringify(reviews) || isHeld()) return
+    const [found, text] = await Promise.all([fetch('reviews.json').then(one => one.json()), fetch('why.md').then(one => (one.ok ? one.text() : ''))])
+    if ((JSON.stringify(found) === JSON.stringify(reviews) && text === why) || isHeld()) return
     reviews = found
+    why = text
     if (lastState) draw(lastState)
   } catch {
     // No reviews yet, or one is being written: the next look finds it.
@@ -1004,7 +1030,6 @@ async function loadReviews() {
 function pick(id) {
   picked = id
   document.querySelectorAll('.br, .bcard').forEach(node => node.classList.toggle('on', (node.dataset.branch ?? node.dataset.for) === id))
-  document.querySelector('.errs')?.removeAttribute('open')
 }
 
 // Draws only the top again, so opening the project list does not restart the page below it.
@@ -1094,7 +1119,6 @@ function draw(state) {
     switcher.pending = null
   }
   const posts = state.posts.filter(post => !skipped.has(post.id))
-  const notes = posts.filter(post => post.kind === 'note' && !post.answered)
   const counts = {
     now: posts.filter(post => post.kind === 'decision' && !post.answered).length,
     git: 0,
@@ -1104,11 +1128,12 @@ function draw(state) {
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
-    now: () => nowPage(state, posts, notes),
-    structure: () => structurePage(state),
+    now: () => nowPage(state, posts),
+    structure: () => structurePage(state, posts),
     git: () => shotBlock(scan.shot, scan.live) + project(scan, state.copy, focusPr) + checksBlock(state.checks),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
-    review: () => reviewPage(reviews[scan.project]) + historyBlock(scan, posts, state.helpers),
+    review: () => historyBlock(scan, posts),
+    why: () => whyPage(reviews['vibe-team']),
   }[page()]()
   // A redraw while she is looking at older history must not throw her back to the newest end.
   const before = document.querySelector('.stage')

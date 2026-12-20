@@ -12,7 +12,7 @@ const scanOf = (more: Record<string, unknown> = {}) => ({
   prs: [], collisions: [], laptopOnly: [], recentMerges: [], cleanup: { laptopBranches: 0, githubBranches: 0, worktrees: 0 },
   hardCodedColours: 0, hasStyles: true, issues: { total: 2, closed: 1 },
   tasks: [{ number: 7, title: 'Cart page', isDone: false, doneWhen: 'the total is right', touches: [], after: [], needsYou: false }],
-  steps: [{ name: 'Plan', isDone: true }, { name: 'Skeleton', isDone: false }],
+  stages: [{ name: 'Plan', isDone: true }, { name: 'Build', isDone: false }], steps: [{ name: 'Plan', isDone: true }, { name: 'Build', isDone: false }],
   library: { total: 14, drafts: 0 }, shot: { sha: 'abc1234' }, scannedAt: 'now', ...more,
 })
 const pull = (more: Record<string, unknown> = {}) => ({
@@ -112,8 +112,23 @@ describe('better structured: the chat knows how to work', () => {
     expect(told).toContain('say it back')
     expect(told).toContain('Start when she says yes')
     expect(told).toContain('vibe-team:consultant')
-    expect(told).toContain('Next step: Skeleton')
+    expect(told).toContain('Stage it is in: Build')
     expect(told).not.toContain('GUIDES/')
+  })
+
+  test('a scan from before the stages names no stage, and nothing breaks', async ($, on) => {
+    const at = world(on, { scan: scanOf({ stages: undefined, steps: [{ name: 'Skeleton', isDone: false }] }) })
+    const told = ((await open($)) as any).context.join('\n')
+    expect(told).not.toContain('Skeleton')
+    expect(told).not.toContain('Stage it is in')
+    expect(at.shown().stepNote).toBe('')
+  })
+
+  test('the page is told about the stage, and about checks of the whole project only', async ($, on) => {
+    const at = world(on, { scan: scanOf({ prs: [pull({ checks: 'failed', hasConflict: true })], hardCodedColours: 3 }) })
+    await open($)
+    expect(at.shown().stepNote).toBe('1 of 2 agreed tasks done')
+    expect(at.shown().checks).toEqual([{ text: '3 hand-typed colours', tone: 'bad' }])
   })
 
   test('consultant, checker and tester are there, and the consultant cannot change anything', async ($, on) => {
@@ -272,7 +287,7 @@ describe('she can ask why', () => {
     await advise($)
     await press(at, { kind: 'explain', postId: note(at).id })
     expect(asked[0]).toContain('Project name: shop')
-    expect(asked[0]).toContain('Course step she is on: Skeleton')
+    expect(asked[0]).toContain('Stage the project is in: Build')
     expect(note(at)).toMatchObject({ explanation: 'A library is ready-made work.', explainPending: false })
     expect(at.prompts).toEqual([])
   })
