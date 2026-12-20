@@ -267,6 +267,8 @@ const say = {
     missing === null
       ? `In ${scan.path}: I want to put this project online with Vercel. Tell me in plain words what you would do and what I must do myself. Start when I say yes.`
       : `In ${scan.path}: on the Structure page, "${name}" does not have this yet: "${missing}". I want to do this next, and only this. Tell me in plain words what you would do. Start when I say yes.`,
+  version: (scan: Scan, pr: number, version: number) =>
+    `In ${scan.path}: go back to version ${version} of pull request #${pr}. Follow "Going back" in ~/dev/vibe-team/plugin/guides/sleep.md: keep every other version, and do not merge.`,
   syncMain: (scan: Scan) =>
     `In ${scan.path}: main on my laptop is ${scan.laptopMain.behind} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.`,
   tidy: (scan: Scan) =>
@@ -695,6 +697,12 @@ async function handleClick($: EngineInterface, line: string) {
     if (index === undefined) return id === 'hosting' ? submitClick($, 'Put it online with Vercel', say.part(scan, part.name, null)) : undefined
     const fact = part.facts?.[Number(index)]
     if (fact?.is === false) await submitClick($, `${part.name}: ${fact.text}`, say.part(scan, part.name, fact.text))
+    return
+  }
+  if (click.kind === 'version') {
+    // "version-51:2" is the second version of pull request 51.
+    const [, pr, version] = /^version-(\d{1,6}):(\d{1,2})$/.exec(click.postId ?? '') ?? []
+    if (pr && version) await submitClick($, `Go back to version ${version}`, say.version(scan, Number(pr), Number(version)))
     return
   }
   const post = allPosts(state, scan).find(one => one.id === click.postId)
