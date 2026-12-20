@@ -1,0 +1,21 @@
+# "I'm going to sleep"
+
+Work she agreed to goes on in the cloud with her laptop closed. It is never merged and never goes live overnight.
+
+## When she says it
+
+1. Pick at most two tasks: from the project's GitHub issues, or problems the testers found. Leave out: anything that needs her decision or her words, anything that needs a key or a file that is only on this laptop, and anything that changes the same files as another pick, an open pull request or a working chat. Nothing fits: say so, start nothing.
+2. Ask once, all picks in one question: what each one changes, and that the cloud uses her Claude plan. She may have agreed already in the same message.
+3. On her yes: the cloud starts from what is on GitHub. Say what on this laptop is not there yet; commit and push only your own work, on its own branch.
+4. Start one cloud session per task: mcp__ccd_session__start_session with initiation "user_asked", target "cloud", context "fresh", and repository "owner/name" when it is not this chat's project. The brief: what is wrong, done when, the files it may touch and the ones it may not, the project's own rules, test it, one branch, one ready pull request in plain English, never merge, never ask her anything overnight: if it needs her, stop and write the question in the pull request or the last message.
+5. Write ~/dev/vibe-team/panel/overnight.json, under the project's folder name: a list of {"title", "note", "status", "url", "session"}. status is "working", "ready" or "stuck"; url is the session's link, later the preview. Only after the start really succeeded. Keep the other projects.
+6. Tell her in one or two lines what is running, and that she can close the laptop.
+
+## When she is back
+
+She says good morning, asks how it went, or a row is still "working" when you wake up.
+
+1. Read what happened: mcp__claude-code-remote__list_events with the session id, and the pull request. No pull request and no end of turn: it is still working. Say that, do not guess.
+2. Pull request open: wait for its checks, then the Checker, once. Post its verdict.
+3. Update the rows: "ready" with the preview link, or "stuck" with the question in note.
+4. Tell her in this order: what needs her, what is ready (preview link), what is still working. Merging is her click. Take a row out once it is merged or she drops it.

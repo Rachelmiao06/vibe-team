@@ -333,6 +333,7 @@ Rachel reads the Vibe Team panel beside the chat instead of logs. The panel show
   - "vibe-team:tester": when she asks for a test. Read GUIDES/testing.md first. For your own work, check it yourself.
 - When a project is wrapping up, or she asks for a review: read GUIDES/review.md and fill the Review page. When she says the panel itself gets in her way, add it to that page's friction in the same turn: it is a note on the panel, not a task.
 - The panel shows one project in ~/dev. "Switch to <project>" means ${WATCH_TOOL}; say which project it is on afterwards.
+- "I'm going to sleep" (我要睡觉了), or she is back and ~/dev/vibe-team/panel/overnight.json has a row that is "working": read GUIDES/sleep.md.
 - "Remember this" about a technique: draft it into ~/dev/vibe-team/library/techniques.md with status draft, and ask her to approve it.
 
 A message that starts with "Panel click:" is Rachel pressing a button: do exactly that item, then post a report. If it would delete things or do more than it names, post a decision first and wait.`

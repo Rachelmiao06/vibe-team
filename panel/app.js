@@ -214,7 +214,7 @@ function coordinator(posts, updatedAt) {
   return `
     <section>
       <div class="speaker"><div class="avatar">C</div>
-        <div><div class="name">Coordinator<span class="meta">${hasChat === false ? 'No chat connected' : lastState?.isWorking ? 'Working' : hasChat ? 'Ready' : esc(clock(updatedAt))}</span></div>${bubbles || '<div class="bubble">Nothing new since you last looked.</div>'}</div></div>
+        <div><div class="name">Messages from your Coordinator<span class="meta">${hasChat === false ? 'No chat connected' : lastState?.isWorking ? 'Working' : hasChat ? 'Ready' : esc(clock(updatedAt))}</span></div>${bubbles || '<div class="bubble">Nothing new since you last looked.</div>'}</div></div>
       ${first ? decision(first, true) : '<p class="empty">No decisions are waiting for you.</p>'}
       ${next}
       ${settled}
@@ -646,6 +646,31 @@ function reviewPage(review) {
     </div>`
 }
 
+// What runs in the cloud while she is away. The Coordinator writes it; the page only shows it.
+let overnight = {}
+const nightWords = { working: ['in the cloud', 'working'], ready: ['ready', 'done'], stuck: ['needs you', 'needs'] }
+function overnightBlock(rows) {
+  if (!Array.isArray(rows) || !rows.length) return ''
+  const row = one => {
+    const [word, look] = nightWords[one.status] ?? nightWords.working
+    const isLink = /^https:\/\//.test(one.url ?? '')
+    const open = isLink ? `<a class="link" href="${esc(one.url)}" target="_blank" rel="noopener">${one.status === 'ready' ? 'Open the preview' : 'Open it'}</a>` : ''
+    return `<li class="task"><div class="what"><b>${esc(one.title)}</b>${one.note ? `<span class="soft">${esc(one.note)}</span>` : ''}${open}</div><span class="state ${look}">${word}</span></li>`
+  }
+  return `<section class="tasks"><h2>Overnight</h2><ol>${rows.map(row).join('')}</ol></section>`
+}
+async function loadOvernight() {
+  try {
+    const reply = await fetch('overnight.json')
+    const found = reply.ok ? await reply.json() : {}
+    if (JSON.stringify(found) === JSON.stringify(overnight) || isHeld()) return
+    overnight = found
+    if (lastState) draw(lastState)
+  } catch {
+    // Being written right now: the next look finds it.
+  }
+}
+
 async function loadReviews() {
   try {
     const found = await (await fetch('reviews.json')).json()
@@ -760,7 +785,7 @@ function draw(state) {
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
-    now: () => `${scan.tasks?.length ? tasksBlock(scan, state.plan ?? [], state.queued) : planBlock(state.plan ?? [], state.helpers, state.queued)}<div class="grid">${coordinator(posts, state.updatedAt)}<div>${shotBlock(scan.shot, scan.live)}${gateBlock(scan.gate)}${advice(notes, scan.library)}</div></div>${team(state.helpers, state.checks)}`,
+    now: () => `${overnightBlock(overnight[scan.project])}${scan.tasks?.length ? tasksBlock(scan, state.plan ?? [], state.queued) : planBlock(state.plan ?? [], state.helpers, state.queued)}<div class="grid">${coordinator(posts, state.updatedAt)}<div>${shotBlock(scan.shot, scan.live)}${gateBlock(scan.gate)}${advice(notes, scan.library)}</div></div>${team(state.helpers, state.checks)}`,
     git: () => project(scan, state.copy, focusPr),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
     review: () => reviewPage(reviews[scan.project]),
@@ -955,6 +980,8 @@ checkChat()
 setInterval(checkChat, 2000)
 loadReviews()
 setInterval(loadReviews, 5000)
+loadOvernight()
+setInterval(loadOvernight, 5000)
 
 // The page itself was changed: an open tab loads the new version by itself, never while she has the project list open.
 let version = null
