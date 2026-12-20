@@ -1,6 +1,6 @@
-# Vibe Team: handoff from the personal-os session (2026-12-19)
+# Vibe Team: the first handoff (2026-12-19, history only)
 
-Rachel asked for this work to live in its own workspace, not under Personal OS. This file carries everything decided and found so far. Nothing has been built. She has NOT yet approved stage 1.
+**Do not work from this file.** It is the research and the first proposal, written before anything was built. Vibe Team has been built since, and parts of it went another way. What it is now: `docs/SPEC.md`. What it is for: `docs/PROBLEMS.md`. Why, and what was borrowed: `panel/why.md`. Kept for the research and its sources.
 
 ## Her goal (her words, lightly ordered)
 - Claude only (no Codex, no Cursor). She does not use the terminal.
@@ -16,7 +16,7 @@ Rachel asked for this work to live in its own workspace, not under Personal OS. 
 - Measured problem: since 2026-11-21, of 78 worktree coding sessions with 5+ code edits, only 3 loaded `vibe-coach` or `vibe-project` (main folders: 2 of 7). No project CLAUDE.md mentions either skill. `~/.claude/settings.json` has no hooks. Count script logic: scan `~/.claude/projects/-Users-mac-dev-*/*.jsonl` for Skill tool calls starting with "vibe" and Edit/Write on code files.
 - Her existing skills: `~/.claude/skills/vibe-coach/` (read-only coach, modes 0-7, course path) and `~/.claude/skills/vibe-project/` (scaffold, issues, feature loop, CI = install/lint/typecheck/build only). Open proposals IG1-IG3 on vibe-project wait for her yes in `~/dev/personal-os/routines/intent-gaps.md`.
 
-## Decision so far
+## Decided by 19 December
 - Borrow Squadra's method; do not install it (github.com/dagoSte/squadra: ~1,050 stars, created 2026-09-28, one maintainer, built for Claude + Codex + Cursor windows). "Stack" (kinojms/stack) has 0 stars; skip.
 - Start small: one builder, one reviewer.
 
@@ -60,12 +60,12 @@ Caveats: their coordinator-doesn't-code rule is honour-system; their proofs assu
 - Cost: multi-agent uses several times the tokens of one session; one session + one read-only reviewer beats a team for sequential work.
 - Sources: code.claude.com/docs/en/{sub-agents,skills,hooks,desktop,agent-teams,agent-view,best-practices,memory,costs}; anthropic.com/engineering/harness-design-long-running-apps; anthropic.com/engineering/multi-agent-research-system; martinfowler.com/articles/harness-engineering.html; addyosmani.com/blog/code-agent-orchestra/; simonwillison.net/2025/Oct/5/parallel-coding-agents/
 
-## Three stages (proposed, not approved)
+## Three stages (the proposal of 19 December, not the plan now)
 1. Checks first on one pilot project (suggested `~/dev/personal-site`; she may pick another): colour check hook + lint rule, SessionStart reminder to load the vibe skills, `reviewer.md` subagent run before every PR. Then recount skill loading.
 2. Coordinator agent (no edit tools) + builder subagent + `docs/BOARD.md` and a visual tracker page.
 3. Only if needed: reviewer that drives the Vercel preview in a browser; weekly debt scan; parallel builders.
 
-## Not verified
+## Not verified on 19 December
 - Whether Desktop honours a no-edit Coordinator as the pinned main session (fallback: written rule + PreToolUse hook that denies its edits).
 - Why skills did not load (listing budget is a guess).
 - The research agents' claims beyond the pages listed; Squadra's code.
