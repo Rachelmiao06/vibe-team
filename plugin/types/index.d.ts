@@ -75,6 +75,8 @@ export type Post = {
   source?: string
   /** Engineering details (numbers, file names), shown only when she opens them. */
   detail?: string
+  /** For a question asked at the end of a turn: the whole answer from the chat, so she can decide on the page. */
+  full?: string
   /** True when a rule made it from the project's state, false when a session posted it. */
   isFromRules: boolean
   /** What Rachel answered for this post: the option's label or "Do it" pressed on the web page, or the choice she gave in the chat. Absent while it is open. */

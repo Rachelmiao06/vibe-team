@@ -96,7 +96,7 @@
   .switcher .pop { left: 0; right: auto; top: calc(100% + 16px); width: 300px; max-height: 348px; overflow-y: auto; }
   .pop-row:hover b, .pop-row[aria-current] b { font-weight: 600; }
   .pop-row .tick { width: 14px; height: 14px; color: var(--done); }
-  .switch-note { position: absolute; left: 24px; top: calc(100% + 14px); white-space: nowrap; }
+  .switch-note { position: absolute; left: 24px; top: calc(100% + 14px); white-space: nowrap; display: flex; gap: 16px; align-items: baseline; }
   .progress { flex: 1; min-width: 380px; max-width: 520px; }
   .steps { display: flex; }
   .step { flex: 1; display: grid; justify-items: center; gap: 6px; font-size: 12px; line-height: 16px; color: var(--ink-faint); position: relative; }
@@ -137,6 +137,14 @@
   .needs::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--accent); }
   .q { font-size: 17px; line-height: 24px; font-weight: 550; color: var(--ink); letter-spacing: -0.02em; margin-top: 10px; }
   .ctx { margin-top: var(--gap-title); color: var(--ink-body); }
+  .full { margin-top: var(--gap-group); padding-top: 14px; border-top: 1px solid var(--line); max-height: 420px; overflow: auto; color: var(--ink-body); font-size: 14px; line-height: 21px; }
+  .full > * + * { margin-top: 10px; }
+  .full p { margin-bottom: 0; } .full > p:first-child { margin-top: 0; }
+  .full ul, .full ol { padding-left: 20px; margin-bottom: 0; }
+  .full table { border-collapse: collapse; width: 100%; }
+  .full th, .full td { text-align: left; vertical-align: top; padding: 7px 14px 7px 0; border-bottom: 1px solid var(--line); }
+  .full th { font-weight: 500; color: var(--ink-soft); }
+  .full a { color: var(--accent); }
   .recommend { display: flex; gap: 12px; margin-top: var(--gap-group); background: var(--accent-soft); border-radius: var(--radius-box); padding: 13px 16px; }
   .recommend .icon { color: var(--role-consultant); margin-top: 2px; }
   .recommend b { display: block; font-weight: 600; color: var(--ink); }

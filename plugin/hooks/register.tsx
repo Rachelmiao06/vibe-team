@@ -22,12 +22,15 @@ const TEST_TOOL = 'mcp__vibe-team__test_report'
 const WATCH_TOOL = 'mcp__vibe-team__watch'
 // The app's own task list: what the Coordinator keeps while it works.
 const PLAN_TOOL = 'mcp__ccd_turn__update_plan'
+// The app's box at the end of a turn: the question the Coordinator leaves her with.
+const WRAP_TOOL = 'mcp__ccd_turn__wrap_up'
 // Commands after which the project looks different: the panel reads it again.
 const CHANGES_PROJECT = /\bgit\b[^|;&]*\b(commit|push|merge|pull|rebase|checkout|switch|branch|worktree)\b|\bgh\s+pr\s+(create|merge|close|reopen|ready)\b/
 // The model that writes a page explanation: an alias for the small fast one.
 const EXPLAIN_MODEL = 'haiku'
 // Where the web page's server writes each button press, one JSON line per click.
 const INBOX = '/Users/mac/dev/vibe-team/panel/inbox.jsonl'
+const STATE_FILE = '/Users/mac/dev/vibe-team/panel/state.json'
 // $.store key: how many bytes of the inbox have been handled. Kept between sessions and reloads.
 const INBOX_OFFSET = 'inboxOffset'
 const INBOX_CHUNK = 1024 * 1024
@@ -692,6 +695,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     reason: post.reason ?? '',
     source: post.source ?? '',
     detail: post.detail ?? '',
+    full: post.full ?? '',
     isFromRules: post.isFromRules,
     answered: post.answered ?? '',
     explanation: post.explanation ?? '',
@@ -806,6 +810,35 @@ async function keepVerdict($: EngineInterface, verdict: { pr?: unknown; result?:
     }
   })
   return `Checker verdict kept for #${pr}: ${result}.`
+}
+
+// The question this turn leaves her with, by post id: the whole answer is added to it when the turn ends.
+let askedNow = ''
+const ASK = 'ask-'
+
+// A question at the end of a turn is also a decision on the page, so she never has to look for it in the chat.
+async function mirrorAsk($: EngineInterface, input: Record<string, unknown>, id: string) {
+  const text = typeof input.ask === 'string' ? input.ask.trim() : ''
+  const options = (Array.isArray(input.actions) ? input.actions : [])
+    .map(one => (one as { label?: unknown } | null)?.label)
+    .filter((label): label is string => typeof label === 'string' && label.trim() !== '')
+    .slice(0, 3)
+  // The Coordinator already put this turn's question on the page itself.
+  if (text === '' || options.length === 0 || askedNow !== '') return
+  askedNow = `${ASK}${id}`
+  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: String(input.recap ?? '').slice(0, 300), isFromRules: false }
+  await update($, panel, (was): PanelState => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
+  await publish($)
+}
+
+// She answered in the chat: the question does not stay open on the page.
+async function closeAsk($: EngineInterface, text: string) {
+  const isOpen = (post: Post) => post.id.startsWith(ASK) && !post.answered
+  const open = (await read($, panel)).posts.find(isOpen)
+  if (!open) return
+  const label = open.options.find(option => option.toLowerCase() === text.trim().toLowerCase()) ?? 'Answered in the chat'
+  await update($, panel, (was): PanelState => ({ ...was, posts: was.posts.map(post => (isOpen(post) ? { ...post, answered: label } : post)) }))
+  void publish($)
 }
 
 // Writes what Explain shows on a post. A rule post is rebuilt on every scan, so its explanation lives in the state's maps.
@@ -1431,6 +1464,16 @@ async function wake($: EngineInterface, isFirst: boolean) {
     const moved = await switchProject($, here)
     if (moved.isDone) return
   }
+  // With no chat awake the page can show another project by itself: start from the one she left there.
+  if (!here) {
+    const left = await $.process.run(['cat', STATE_FILE], { timeoutMs: 5000 }).catch(() => null)
+    try {
+      const page = JSON.parse(left?.stdout ?? '') as { by?: string; scan?: { project?: string } }
+      if (page.by === 'page' && page.scan?.project !== nameOf(await watchedProject($)) && (await switchProject($, page.scan?.project)).isDone) return
+    } catch {
+      // Nothing on show yet.
+    }
+  }
   await scanNow($)
 }
 
@@ -1611,6 +1654,8 @@ export const register: Register = on => {
     asks += 1
     if (await isAwake($)) {
       await takePresses($)
+      await catchUp($)
+      await closeAsk($, e.text)
       return next(e)
     }
     if (!opensPanel(e.text)) return next(e)
@@ -1690,6 +1735,7 @@ export const register: Register = on => {
     // A call that only answers a decision or carries a verdict may come without words of its own.
     if (post.text.trim() !== '') {
       await update($, panel, (was): PanelState => ({ ...was, posts: keepPosts([...was.posts, post]) }))
+      if (post.kind === 'decision') askedNow = post.id
       said.push(post.kind === 'decision' ? `Shown in the Vibe Team panel. This decision's id is ${post.id}.` : 'Shown in the Vibe Team panel.')
     }
 
@@ -1730,6 +1776,27 @@ export const register: Register = on => {
     }
 
     return result
+  }).catch(($, e, next) => next(e))
+
+  on('tool.call', { tool: WRAP_TOOL }, async ($, e, next) => {
+    const result = await next(e)
+    if (e.agentId === undefined && result.deny === undefined && result.isError !== true && (await isAwake($))) {
+      await catchUp($)
+      await mirrorAsk($, e as unknown as Record<string, unknown>, e.tool_use_id)
+    }
+
+    return result
+  }).catch(($, e, next) => next(e))
+
+  on('turn.complete', async ($, e, next) => {
+    const id = askedNow
+    if (e.agentId === undefined && id !== '') {
+      askedNow = ''
+      await update($, panel, (was): PanelState => ({ ...was, posts: was.posts.map(post => (post.id === id ? { ...post, full: e.answer.slice(0, 6000) } : post)) }))
+      await publish($)
+    }
+
+    return next(e)
   }).catch(($, e, next) => next(e))
 
   // A commit, a push, a pull request: by the Coordinator or by a helper, the panel follows by itself.

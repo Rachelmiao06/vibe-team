@@ -62,3 +62,6 @@ Only the part of the page that changed is drawn again, and never while something
 - An edit waits when another awake chat or helper is in the same file (45 minutes), when the project has no plan, or when a new page comes before Vercel. After she answers, the same edit goes through. Edits made through shell commands and by chats that are asleep are not seen.
 - The Now page shows a picture of the live site (`scripts/shot.py`, public address only) and what is left to finish the current step.
 - Review counts parts ("3 of 4") instead of grading.
+- Switching project works with or without a chat: an awake chat does it, otherwise the page's own server reads the project (`show` in `panel/server.py`, which only reads the shared memory). The page says how long it usually takes, offers the way back, and the last pick wins. The next chat starts from the project left on show.
+- With no chat awake, any other press is copied with "Vibe coding, open the panel." in front, instead of claiming it was sent.
+- A question the Coordinator asks at the end of a turn (`wrap_up`) becomes a decision on the page by itself, with the whole answer under it. It closes when she answers in the chat or presses a button. App permission prompts stay in the app.

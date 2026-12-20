@@ -22,10 +22,18 @@ function scopeTo(project) {
   sent = new Map(list(sessionStorage.getItem(`sent:${project}`)))
 }
 // The project list under the top pill: open or not, the project being switched to, and a line to show under the pill.
-const switcher = { isOpen: false, pending: null, since: 0, note: '' }
-const SWITCH_WAIT_MS = 150_000
+const switcher = { isOpen: false, pending: null, since: 0, sentAt: 0, want: null, note: '' }
+// A chat can close at the moment she switches: send it once more, and after this long give up.
+const SWITCH_AGAIN_MS = 12_000
+const SWITCH_WAIT_MS = 45_000
+// How long switching took last time, so the page can say what to expect.
+const usualSwitch = () => Number(localStorage.getItem('switch-ms')) || 3000
+const seconds = ms => { const count = Math.max(1, Math.round(ms / 1000)); return `${count} second${count === 1 ? '' : 's'}` }
 const SENT = 'Sent to the Coordinator.'
 const COPIED = 'Copied. Paste it into the chat and press send.'
+const NO_CHAT = 'No Vibe Team chat is open. Copied: paste it into a new chat and press send.'
+// Wakes Vibe Team in the chat it is pasted into.
+const WAKE = 'Vibe coding, open the panel. '
 const EXPLAINING = 'Explaining… the answer will appear here.'
 const off = isOff => (isOff ? ' disabled' : '')
 const hint = id => `<div class="copied${sent.has(id) ? ' on still' : ''}">${sent.has(id) ? SENT : COPIED}</div>`
@@ -71,9 +79,6 @@ const whereWords = { live: 'is live', github: 'is on GitHub', laptop: 'is saved 
 const whereOf = scan => scan.where ?? 'live'
 
 function pill(scan, projects) {
-  if (switcher.pending) {
-    return `<div class="switcher"><div class="live" role="status"><span class="live-dot"></span><span>Switching…</span><span class="where">${esc(switcher.pending)}</span></div></div>`
-  }
   const names = projects.includes(scan.project) ? projects : [scan.project, ...projects]
   const canSwitch = names.length > 1
   const name = canSwitch
@@ -82,6 +87,14 @@ function pill(scan, projects) {
   const rows = names
     .map(one => `<button class="pop-row" data-watch="${esc(one)}"${one === scan.project ? ' aria-current="true"' : ''}><span><b>${esc(one)}</b></span>${one === scan.project ? icon('check', 'tick') : ''}</button>`)
     .join('')
+  if (switcher.pending) {
+    return `
+    <div class="switcher">
+      <div class="live"><span class="live-dot"></span><span>Opening</span><button class="where pick" data-switch aria-haspopup="true" aria-expanded="${switcher.isOpen}" title="Switch project">${esc(switcher.pending)}${chev}</button></div>
+      ${switcher.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${rows}</div>` : ''}
+      <div class="meta switch-note"><span data-wait role="status">About ${seconds(usualSwitch())}</span><button class="link" data-watch="${esc(scan.project)}">Back to ${esc(scan.project)}</button></div>
+    </div>`
+  }
   return `
     <div class="switcher">
       <div class="live"><span class="live-dot"></span>${name}<span class="sep"></span><span class="where">main</span>
@@ -100,7 +113,7 @@ function strip(scan, stepNote, projects) {
     })
     .join('')
   const saved = `${scan.versions ?? 0} version${scan.versions === 1 ? '' : 's'} saved${scan.current?.uncommitted ? ` · ${scan.current.uncommitted} file${scan.current.uncommitted === 1 ? '' : 's'} changed since` : ''}`
-  const note = !scan.steps.length ? saved : now < 0 ? `All ${scan.steps.length} steps done` : `Step ${now + 1} of ${scan.steps.length} · ${esc(stepNote)}`
+  const note = !scan.steps.length ? saved : now < 0 ? `All ${scan.steps.length} steps done` : `Step ${now + 1} of ${scan.steps.length} ${stepNote ? `· ${esc(stepNote)}` : `· ${esc(scan.steps[now].name)}`}`
   return `
     <div class="top">
       ${pill(scan, projects)}
@@ -138,6 +151,29 @@ function explained(post) {
 // Explain rests while an answer is on its way, and stays open once there is one so she can ask again.
 const explainOff = (post, isSent) => `${off(post.explainPending || (isSent && !post.explanation))}${post.explanation ? ' data-again="1"' : ''}`
 
+// The Coordinator's own words from the chat: paragraphs, lists, tables, bold and links. Everything else stays text.
+function plain(text) {
+  const inline = part => esc(part)
+    .replace(/\*\*(.+?)\*\*/g, '<b>$1</b>')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\[([^\]]+)\]\((https:\/\/[^\s)]+)\)/g, '<a href="$2" target="_blank" rel="noopener">$1</a>')
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
+  const cells = line => line.trim().replace(/^\||\|$/g, '').split('|').map(cell => inline(cell.trim()))
+  const out = []
+  const lines = text.split('\n')
+  for (let at = 0; at < lines.length; at++) {
+    const take = test => { const found = []; while (at < lines.length && test.test(lines[at])) found.push(lines[at++]); at--; return found }
+    const line = lines[at]
+    if (/^\s*\|/.test(line)) {
+      const [head, ...rows] = take(/^\s*\|/).filter(row => !/^[\s|:-]+$/.test(row))
+      out.push(`<table><tr>${cells(head).map(cell => `<th>${cell}</th>`).join('')}</tr>${rows.map(row => `<tr>${cells(row).map(cell => `<td>${cell}</td>`).join('')}</tr>`).join('')}</table>`)
+    } else if (/^\s*[-*] /.test(line)) out.push(`<ul>${take(/^\s*[-*] /).map(one => `<li>${inline(one.replace(/^\s*[-*] /, ''))}</li>`).join('')}</ul>`)
+    else if (/^\s*\d+\. /.test(line)) out.push(`<ol>${take(/^\s*\d+\. /).map(one => `<li>${inline(one.replace(/^\s*\d+\. /, ''))}</li>`).join('')}</ol>`)
+    else if (line.trim()) out.push(`<p>${inline(line.replace(/^#+ /, ''))}</p>`)
+  }
+  return out.join('')
+}
+
 function decision(post, isMain) {
   const recommend = post.advice
     ? `<div class="recommend">${icon('star')}<div><b>${esc(post.advice)}</b>${post.reason ? `<span>${esc(post.reason)}</span>` : ''}</div></div>`
@@ -154,6 +190,7 @@ function decision(post, isMain) {
       <div class="needs">Needs your decision</div>
       <div class="q">${esc(post.text)}</div>
       ${post.context ? `<div class="ctx">${esc(post.context)}</div>` : ''}
+      ${post.full ? `<div class="full">${plain(post.full)}</div>` : ''}
       ${recommend}
       <div class="choices">${choices}<button class="btn ghost"${explainOff(post, isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">${icon('help')}Explain</button></div>
       ${hint(post.id)}
@@ -585,26 +622,50 @@ function closeSwitcher(isFocusBack) {
   redrawTop(isFocusBack ? '[data-switch]' : null)
 }
 
-// She picked a project in the list. The mod switches; the pill says so until the new project's state arrives.
+// She picked a project in the list, or went back while another was still opening. Shown at once; the last pick wins.
 async function watch(name) {
   switcher.isOpen = false
   switcher.note = ''
-  if (!lastState || name === lastState.scan.project) return redrawTop('[data-switch]')
-  let isSent = false
+  if (!lastState) return
+  const isBack = name === lastState.scan.project
+  if (isBack && !switcher.pending) return redrawTop('[data-switch]')
+  switcher.want = name
+  switcher.pending = isBack ? null : name
+  switcher.since = Date.now()
+  redrawTop('[data-switch]')
+  await askSwitch(name)
+}
+
+// A chat that is awake makes the switch; without one the page's own server does, and answers when it is done.
+async function askSwitch(name) {
+  switcher.sentAt = Date.now()
+  let answer = null
   try {
-    const answer = await fetch('act', { method: 'POST', body: JSON.stringify({ kind: 'watch', project: name }), signal: AbortSignal.timeout(3000) })
-    isSent = answer.ok
+    answer = await (await fetch('act', { method: 'POST', body: JSON.stringify({ kind: 'watch', project: name }), signal: AbortSignal.timeout(40_000) })).json()
   } catch {
-    isSent = false
+    answer = { ok: false, why: 'the page could not reach its server' }
   }
-  if (isSent) {
-    switcher.pending = name
-    switcher.since = Date.now()
-  } else {
-    await navigator.clipboard.writeText(`Switch the Vibe Team panel to ${name}.`).catch(() => null)
-    switcher.note = COPIED
-  }
-  redrawTop(isSent ? null : '[data-switch]')
+  // She picked something else while this one was on its way.
+  if (switcher.want !== name) return
+  if (answer.ok) return refresh()
+  stopSwitch(answer.why)
+}
+
+function stopSwitch(why) {
+  const name = switcher.pending
+  switcher.pending = null
+  switcher.want = null
+  if (!name) return
+  switcher.note = `Could not open ${name}${why ? `: ${why}` : ''}. Still on ${lastState?.scan.project ?? 'the same project'}.`
+  redrawTop(null)
+}
+
+// Says how long it has taken, without drawing the pill again.
+function tellWait() {
+  const line = document.querySelector('[data-wait]')
+  if (!line) return
+  const spent = Date.now() - switcher.since
+  line.textContent = spent < usualSwitch() + 1500 ? `About ${seconds(usualSwitch())}` : `Taking longer than usual: ${seconds(spent)}`
 }
 
 let drawnFor = null
@@ -613,7 +674,10 @@ let drawnPage = null
 function draw(state) {
   const { scan } = state
   scopeTo(scan.project)
-  if (switcher.pending === scan.project) switcher.pending = null
+  if (switcher.pending === scan.project) {
+    localStorage.setItem('switch-ms', Math.min(Date.now() - switcher.since, 30_000))
+    switcher.pending = null
+  }
   const posts = state.posts.filter(post => !skipped.has(post.id))
   const notes = posts.filter(post => post.kind === 'note' && !post.answered)
   const counts = {
@@ -683,15 +747,16 @@ window.addEventListener('keyup', release)
 window.addEventListener('blur', release)
 
 async function refresh() {
-  // A switch that never arrived (no session is open, or the project could not be read): stop waiting and say so.
-  if (switcher.pending && Date.now() - switcher.since > SWITCH_WAIT_MS) {
-    switcher.note = `Could not switch to ${switcher.pending}. Still on ${lastState?.scan.project ?? 'the same project'}.`
-    switcher.pending = null
-    redrawTop(null)
-  }
+  if (switcher.want && Date.now() - switcher.since > SWITCH_WAIT_MS) stopSwitch('it took too long')
+  else if (switcher.pending && Date.now() - switcher.sentAt > SWITCH_AGAIN_MS) void askSwitch(switcher.pending)
+  tellWait()
   try {
     const state = await (await fetch(`state.json?${Date.now()}`)).json()
     if (state.updatedAt === lastUpdate || isHeld()) return
+    // On its way to another project: what still arrives about a different one is not drawn.
+    if (switcher.want && state.scan.project !== switcher.want) return
+    // Going back leaves a short while in which the project she left can still arrive.
+    if (switcher.want && (switcher.pending || Date.now() - switcher.since > 8000)) switcher.want = null
     lastUpdate = state.updatedAt
     lastState = state
     draw(state)
@@ -712,7 +777,7 @@ window.addEventListener('resize', () => markTab(true))
 document.fonts?.ready.then(() => markTab(true))
 window.addEventListener('hashchange', () => lastState && draw(lastState))
 
-// Tell the Coordinator which button was pressed. True only when the server took it.
+// Tell the Coordinator which button was pressed. True only when a chat is there to take it.
 async function send(button) {
   const { act, post, choice } = button.dataset
   if (!act) return false
@@ -721,7 +786,7 @@ async function send(button) {
   if (act === 'choice') body.choice = Number(choice)
   try {
     const answer = await fetch('act', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(3000) })
-    return answer.ok
+    return answer.ok && (await answer.json()).ok === true
   } catch {
     return false
   }
@@ -770,7 +835,7 @@ document.addEventListener('click', async event => {
   const isSent = await send(button)
   sending -= 1
   button.classList.remove('sending')
-  if (!isSent) await navigator.clipboard.writeText(button.dataset.copy).catch(() => null)
+  if (!isSent) await navigator.clipboard.writeText(WAKE + button.dataset.copy).catch(() => null)
   const box = button.closest('.card, .tip-body')
   const isChoice = button.classList.contains('btn') && !button.classList.contains('ghost')
   if (isChoice) {
@@ -788,7 +853,7 @@ document.addEventListener('click', async event => {
   }
   const note = box?.querySelector('.copied')
   if (note) {
-    note.textContent = !isSent ? COPIED : act === 'explain' ? EXPLAINING : SENT
+    note.textContent = !isSent ? NO_CHAT : act === 'explain' ? EXPLAINING : SENT
     note.classList.remove('still')
     note.classList.add('on')
   } else if (isSent) {

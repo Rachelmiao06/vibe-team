@@ -4,10 +4,13 @@ and passes her button presses to the Coordinator through inbox.jsonl.
 Run:  python3 panel/server.py   then open http://127.0.0.1:8770
 """
 import datetime
+import glob
 import http.server
 import json
 import os
 import re
+import subprocess
+import sys
 import threading
 import time
 
@@ -52,6 +55,103 @@ def action(body):
     return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice}
 
 
+SCRIPTS = os.path.join(HERE, '..', 'plugin', 'scripts')
+STATE = os.path.join(HERE, 'state.json')
+# What the chats remember together. Only read here, never written.
+STORE = os.path.expanduser('~/.claude/plugins/store/vibe-team_inline-*.json')
+# An awake chat renews its mark every 10 seconds.
+CHAT_STALE_S = 25
+SHOW_LOCK = threading.Lock()
+newest_ask = 0
+
+
+def memory():
+    files = sorted(glob.glob(STORE), key=os.path.getmtime)
+    try:
+        with open(files[-1], encoding='utf-8') as held:
+            found = json.load(held)
+        return found if isinstance(found, dict) else {}
+    except (IndexError, OSError, ValueError):
+        return {}
+
+
+def has_chat():
+    """Whether a chat with Vibe Team awake is there to take a press."""
+    owner = memory().get('owner')
+    at = owner.get('at') if isinstance(owner, dict) else None
+    return isinstance(at, (int, float)) and time.time() - at / 1000 < CHAT_STALE_S
+
+
+def ask(script, *args):
+    done = subprocess.run([sys.executable, '-B', os.path.join(SCRIPTS, script), *args], capture_output=True, text=True, timeout=60)
+    return json.loads(done.stdout)
+
+
+def card(post, path):
+    """A remembered post, as the page reads it."""
+    keep = {key: str(post.get(key) or '') for key in ('id', 'role', 'kind', 'text', 'advice', 'context', 'reason', 'source', 'detail', 'answered', 'explanation', 'full')}
+    whole = ' '.join(part for part in (keep['text'], keep['context']) if part)
+    options = post.get('options') if keep['kind'] == 'decision' else []
+    return {
+        **keep,
+        'isFromRules': False,
+        'explainPending': False,
+        'choices': [{'label': one, 'copy': f'In {path}. About "{whole}": I choose "{one}".'} for one in options or []],
+        'doIt': f'In {path}. Follow this advice: {whole} Tell me your plan first and wait for my OK.' if keep['kind'] == 'note' else '',
+        'explain': f'Explain: {whole} Explain the reason in plain words, with one example from my own project.',
+    }
+
+
+def show(name):
+    """Puts another project on the page without any chat. '' when it worked, else why not."""
+    global newest_ask
+    newest_ask += 1
+    mine = newest_ask
+    with SHOW_LOCK:
+        # She picked something else while this one waited.
+        if mine != newest_ask:
+            return ''
+        try:
+            found = ask('projects.py', name)
+            if not found.get('ok'):
+                return found.get('why') or 'it could not be read'
+            scan = ask('scan.py', found['path'])
+            names = ask('projects.py')
+        except (OSError, ValueError, subprocess.SubprocessError):
+            return 'it could not be read'
+        if not scan.get('ok'):
+            return 'it could not be read'
+        if mine != newest_ask:
+            return ''
+        kept = memory().get(f'bundle:{name}')
+        kept = kept if isinstance(kept, dict) else {}
+        dismissed = kept.get('dismissed') or []
+        posts = [card(post, scan['path']) for post in kept.get('posts') or [] if post.get('id') not in dismissed and not str(post.get('id')).startswith('post-watch-')]
+        posts.append(card({'id': 'page-alone', 'role': 'coordinator', 'kind': 'report', 'text': 'No chat is open, so new advice and decisions are not shown. Say "vibe coding, open the panel" in a new chat to get them.'}, scan['path']))
+        state = {
+            'updatedAt': int(time.time() * 1000),
+            # The next chat that wakes starts from the project she left on show.
+            'by': 'page',
+            'scan': scan,
+            'posts': posts,
+            'helpers': [],
+            'tests': kept.get('tests'),
+            'projects': names if name in names else [name, *names],
+            'plan': [],
+            'checks': [],
+            'stepNote': '',
+            'copy': {
+                'syncMain': f"In {scan['path']}: main on my laptop is {scan['laptopMain']['behind']} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.",
+                'tidy': f"In {scan['path']}: list the branches already merged into main and the unused worktrees (which are on the laptop, which on GitHub). Delete only after I say yes, and touch nothing that is not merged.",
+            },
+        }
+        draft = STATE + '.page.tmp'
+        with open(draft, 'w', encoding='utf-8') as out:
+            json.dump(state, out, ensure_ascii=False)
+        os.replace(draft, STATE)
+        return ''
+
+
 def clean(text):
     return ' '.join(str(text).replace('|', '/').split())[:200]
 
@@ -93,9 +193,18 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if line is None:
             self.send_error(400)
             return
+        if not has_chat():
+            # Nobody is there to take it. Another project can be shown from here; anything else needs a chat.
+            if line['kind'] != 'watch':
+                return self.reply({'ok': False, 'why': 'no chat'})
+            why = show(line['project'])
+            return self.reply({'ok': why == '', 'why': why})
         with INBOX_LOCK, open(INBOX, 'a', encoding='utf-8') as inbox:
             inbox.write(json.dumps(line) + '\n')
-        answer = b'{"ok": true}'
+        self.reply({'ok': True})
+
+    def reply(self, body):
+        answer = json.dumps(body).encode()
         self.send_response(200)
         self.send_header('Content-Type', 'application/json')
         self.send_header('Content-Length', str(len(answer)))
