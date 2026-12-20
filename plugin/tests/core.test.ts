@@ -151,6 +151,17 @@ describe('better structured: the chat knows how to work', () => {
     expect((await edit()).deny).toBeUndefined()
   })
 
+  test('a game waits for a plan too, and is never asked for Vercel', async ($, on) => {
+    const game = { kind: 'game', name: 'a game', madeWith: 'Pygame' }
+    world(on, { scan: scanOf({ kind: game } as any) })
+    await open($)
+    const edit = (path: string) => $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/${path}`, content: 'x' }) as any
+    expect((await edit('game.py')).deny).toContain('no plan yet')
+    await says($, 'skip it')
+    expect((await edit('game.py')).deny).toBeUndefined()
+    expect((await edit('src/app/shop/page.tsx')).deny).toBeUndefined()
+  })
+
   test('it is a reminder, not a lock: whatever she answers lets the edit through', async ($, on) => {
     world(on)
     await open($)
@@ -172,6 +183,24 @@ describe('better structured: the chat knows how to work', () => {
     await open($)
     const done = (await $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/src/app/cart/page.tsx`, content: 'x' })) as any
     expect(done.deny).toContain('Vercel is not connected')
+  })
+
+  for (const path of ['.claude/worktrees/first/src/app/cart/page.tsx', 'apps/web/src/app/cart/page.tsx'])
+    test(`so does a first page in ${path.split('/src')[0]}, before the project can be told to be a website`, async ($, on) => {
+      world(on, { scan: scanOf({ kind: { kind: 'unknown', name: '', madeWith: '' } }), files: [`${HOME}/${WATCHED}/docs/SPEC.md`] })
+      await open($)
+      const done = (await $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/${path}`, content: 'x' })) as any
+      expect(done.deny).toContain('Vercel is not connected')
+    })
+
+  test('a press on a scan from before the buttons had their words reads the project again first', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, { kind: 'tidy' })
+    expect(at.prompts).toEqual([])
+    at.scan = scanOf({ say: { syncMain: 'sync it', tidy: 'list the merged branches', doNote: 'Follow: {advice}' } }) as any
+    await press(at, { kind: 'tidy' })
+    expect(at.prompts.join()).toContain('list the merged branches')
   })
 
   test('an edit to a file another chat is in waits until she has spoken', async ($, on) => {

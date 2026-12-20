@@ -107,17 +107,18 @@ def ask(script, *args):
     return json.loads(done.stdout)
 
 
-def card(post, path):
+def card(post, scan):
     """A remembered post, as the page reads it."""
     keep = {key: str(post.get(key) or '') for key in ('id', 'role', 'kind', 'text', 'advice', 'context', 'reason', 'source', 'detail', 'answered', 'explanation', 'full')}
     whole = ' '.join(part for part in (keep['text'], keep['context']) if part)
+    path = scan['path']
     options = post.get('options') if keep['kind'] == 'decision' else []
     return {
         **keep,
         'isFromRules': False,
         'explainPending': False,
         'choices': [{'label': one, 'copy': f'In {path}. About "{whole}": I choose "{one}".'} for one in options or []],
-        'doIt': f'In {path}. Follow this advice: {whole} Tell me your plan first and wait for my OK.' if keep['kind'] == 'note' else '',
+        'doIt': scan['say']['doNote'].replace('{advice}', whole) if keep['kind'] == 'note' else '',
         'explain': f'Explain: {whole} Explain the reason in plain words, with one example from my own project.',
     }
 
@@ -146,8 +147,8 @@ def show(name):
         kept = memory().get(f'bundle:{name}')
         kept = kept if isinstance(kept, dict) else {}
         dismissed = kept.get('dismissed') or []
-        posts = [card(post, scan['path']) for post in kept.get('posts') or [] if post.get('id') not in dismissed and not str(post.get('id')).startswith('post-watch-')]
-        posts.append(card({'id': 'page-alone', 'role': 'coordinator', 'kind': 'report', 'text': 'No chat is open, so new advice and decisions are not shown. Say "vibe coding, open the panel" in a new chat to get them.'}, scan['path']))
+        posts = [card(post, scan) for post in kept.get('posts') or [] if post.get('id') not in dismissed and not str(post.get('id')).startswith('post-watch-')]
+        posts.append(card({'id': 'page-alone', 'role': 'coordinator', 'kind': 'report', 'text': 'No chat is open, so new advice and decisions are not shown. Say "vibe coding, open the panel" in a new chat to get them.'}, scan))
         state = {
             'updatedAt': int(time.time() * 1000),
             # The next chat that wakes starts from the project she left on show.
@@ -160,10 +161,7 @@ def show(name):
             'plan': [],
             'checks': [],
             'stepNote': '',
-            'copy': {
-                'syncMain': f"In {scan['path']}: main on my laptop is {scan['laptopMain']['behind']} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.",
-                'tidy': f"In {scan['path']}: list the branches already merged into main and the unused worktrees (which are on the laptop, which on GitHub). Delete only after I say yes, and touch nothing that is not merged.",
-            },
+            'copy': {'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']},
         }
         draft = STATE + '.page.tmp'
         with open(draft, 'w', encoding='utf-8') as out:

@@ -169,6 +169,22 @@ class Panel(unittest.TestCase):
         self.script('scan.py', '~/dev/shop')
         self.assertEqual(look(), before)
 
+    def test_a_new_website_is_one_before_its_first_merge(self):
+        for name, package, kind in (('new-site', '{"dependencies": {"next": "16", "react-dom": "19"}}', 'website'), ('new-game', '{"dependencies": {"phaser": "3", "react-dom": "19"}}', 'unknown'),
+                                    ('new-extension', '{"dependencies": {"react-dom": "19"}}', 'unknown')):
+            folder = os.path.join(self.home, 'dev', name)
+            os.makedirs(folder)
+            git = lambda *argv: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *argv], cwd=folder, env=self.env, check=True, capture_output=True)
+            git('init', '-q', '-b', 'main')
+            self.write(os.path.join(folder, 'README.md'), '# New\n')
+            git('add', '-A')
+            git('commit', '-qm', 'start')
+            git('checkout', '-qb', 'first-page')
+            self.write(os.path.join(folder, 'package.json'), package)
+            if name == 'new-extension':
+                self.write(os.path.join(folder, 'public', 'manifest.json'), '{"manifest_version": 3}')
+            self.assertEqual(self.script('scan.py', f'~/dev/{name}')['kind']['kind'], kind, name)
+
     def test_only_folders_in_dev_can_be_watched(self):
         self.assertTrue(self.script('projects.py', 'shop')['ok'])
         for name in ('../shop', 'nothing-here', 'a/b', ''):
@@ -216,6 +232,18 @@ class Panel(unittest.TestCase):
         # One that reads it.
         self.remember(server, owner={'id': 'c', 'at': time.time() * 1000}, inboxOffset=10_000)
         self.assertTrue(json.loads(self.ask(server, 'POST', '/act', press)[1])['ok'])
+
+    def test_the_server_alone_says_what_a_chat_would(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        server = self.serve()
+        self.remember(server, **{'bundle:shop': {'posts': [{'id': 'p', 'kind': 'note', 'text': 'Name the {colours} once.'}]}})
+        server.ask = lambda script, *args: scan if script == 'scan.py' else {'ok': True, 'path': scan['path']} if args else ['shop']
+        self.assertEqual(server.show('shop'), '')
+        with open(server.STATE, encoding='utf-8') as file:
+            state = json.load(file)
+        self.assertEqual(state['copy'], {name: scan['say'][name] for name in ('syncMain', 'tidy')})
+        self.assertEqual(state['posts'][0]['doIt'], f"In {scan['path']}. Follow this advice: Name the {{colours}} once. Tell me your plan first and wait for my OK.")
+        self.assertIn(f"In {scan['path']}: main on my laptop is {scan['laptopMain']['behind']} steps behind", scan['say']['syncMain'])
 
     def test_only_the_page_itself_may_press(self):
         server = self.serve()
@@ -411,6 +439,38 @@ class Panel(unittest.TestCase):
             self.assertIn(words, page[name], name)
             for wrong in ('You are here', 'class="step ', 'To finish Skeleton'):
                 self.assertNotIn(wrong, self.html[name].split('<body', 1)[1].split('<script', 1)[0], name)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_page_of_a_game_speaks_of_a_game(self):
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
+        folder = os.path.join(self.home, 'dev', 'star-game')
+        for path, text in {'docs/SPEC.md': '# Star game', 'game.py': 'import pygame\n', 'art/star.png': 'x'}.items():
+            full = os.path.join(folder, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, 'w') as out:
+                out.write(text)
+        for argv in (('init', '-q', '-b', 'main'), ('add', '.'), ('commit', '-qm', 'First version')):
+            subprocess.run(['git', *argv], cwd=folder, env=self.env, check=True, capture_output=True)
+        scan = self.script('scan.py', '~/dev/star-game')
+        self.assertEqual(scan['kind']['kind'], 'game')
+        # Not empty: the chat stops code before a plan for a game too.
+        self.assertEqual([step['name'] for step in scan['steps'] if step['isDone']], ['Plan'])
+        with open(server.STATE, 'w') as out:
+            json.dump({'updatedAt': 1, 'scan': scan, 'posts': [], 'tests': None, 'projects': ['star-game'], 'isWorking': False, 'queued': [], 'checks': [], 'stepNote': '',
+                       'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}}, out)
+        for name, phrases in {'structure': ('This is a game, made with Pygame.', 'Shared', 'Next Write down how to start it', 'Game rules', 'Art and sound', 'Sharing Not yet'),
+                              'now': ('Write down how to start it', 'Add a first test', 'Make a version others can get', 'To finish Build')}.items():
+            with tempfile.TemporaryDirectory() as profile:
+                done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
+                                       '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
+            body = done.stdout.split('id="body"', 1)[-1].split('<script', 1)[0]
+            for button in re.findall(r'<button[^>]*data-act=[^>]*>', body):
+                self.assertRegex(button, r'data-(copy|skip)="[^"]', f'{button} on the {name} page')
+            text = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', body))
+            for words in phrases:
+                self.assertIn(words, text, f'on the {name} page')
+            self.assertNotRegex(text, r'(?i)vercel|visitor|web page|full structure')
 
 
 if __name__ == '__main__':

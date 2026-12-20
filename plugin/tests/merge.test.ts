@@ -337,6 +337,23 @@ describe("the verdict is the Checker's own", () => {
     expect((await report($, 'Safe to merge')).text).toContain('kept no verdict')
     await closed($, at)
   })
+  for (const [name, proof, isTold] of [['no pictures', null, true], ['pictures of an older version', { commit: 'b'.repeat(40) }, true], ['pictures of this version', { commit: HEAD }, false]] as const)
+    test(`${name}: the chat is ${isTold ? 'told how to make them' : 'not asked for more'}`, async ($, on) => {
+      const pr = scan.prs[0] as any
+      pr.proof = proof
+      try {
+        world(on)
+        await open($)
+        expect((await report($, line('safe'))).text.includes('proof.py')).toBe(isTold)
+      } finally {
+        delete pr.proof
+      }
+    })
+  test('a project that is not on show, or a pull request the panel has not seen: the chat is asked to look', async ($, on) => {
+    world(on)
+    await open($)
+    expect((await report($, line('safe', HEAD, 'cafe'))).text).toContain('If her card for #12 has no pictures')
+  })
   test('reading the line', async () => {
     expect(verdictIn(`x\n**\`${line('safe')}\`**\n`)).toEqual({ result: 'safe', project: 'shop', pr: 12, head: HEAD })
     // Word for word what a real Checker wrote on 20 December: the word "project" was missing.

@@ -1,41 +1,17 @@
-# Vibe Team tracker: look and design tokens (draft)
+# Vibe Team: the look
 
-Reference picked by Rachel on 2026-12-19: attio.com. Used for layout and mood only; none of its code, logo, illustrations or paid fonts are copied. Values below were read from the live page's styles and rounded. This is a draft until she says yes; when the project is scaffolded these become the theme variables in `globals.css`.
+Reference picked by Rachel on 2026-12-19: attio.com. Used for layout and mood only; none of its code, logo, illustrations or paid fonts are copied. Where this file and the page differ, the page is right.
 
 ## The look in one line
 White, flat, quiet. Near-black text, hairline grey borders, almost no shadow, small medium-weight type, one dark button. Colour appears only as small status marks.
 
-## Colour tokens (named by job)
+## Colours, shapes, shadows and spacing
 
-The page keeps its colours in one place: the `:root` block of `panel/index.html`. They are not repeated here, because the copy that was here had gone out of date.
+They are in one place: the `:root` block of `panel/index.html`, named by job. The sizes are not repeated here, because the copies that were here had gone out of date.
 
 ## Type
 
-| Token | Value |
-|---|---|
-| `--font-sans` | Inter |
-| `--font-display` | Inter Display (headings only) |
-| `--font-mono` | JetBrains Mono (prompts, file names) |
-| Base | 14px / 20px, weight 500, letter-spacing -0.01em |
-| Small | 12px / 16px, weight 500 |
-| Body large | 16px / 22px |
-| Heading 3 | 24px / 28px, weight 500 |
-| Heading 2 | 40px / 44px, weight 500, -0.01em |
-| Heading 1 | 64px / 61px, weight 600, -0.02em |
-
-All three fonts are free (Google Fonts). The reference also uses a paid serif (Tiempos) for quotes; left out.
-
-## Shape and depth
-
-| Token | Value | Used for |
-|---|---|---|
-| `--radius-sm` | 6px | Chips, small buttons |
-| `--radius` | 8px | Buttons, inputs |
-| `--radius-md` | 10px | Menus |
-| `--radius-lg` | 12px | Cards, panels |
-| `--radius-full` | 9999px | Pills, dots, avatars |
-| `--shadow-card` | `0 1px 3px rgba(0,0,0,0.04), 0 0 2px rgba(28,40,64,0.18)` | Cards |
-| `--shadow-raised` | `0 4px 12px -1px rgba(0,22,62,0.04), 0 1px 3px -1px rgba(0,22,62,0.18)` | Menus, the open task panel |
+One font, Inter (free, from Google Fonts). The text size is set on `body` in `panel/index.html`; headings and small text are set just below it.
 
 ## Patterns worth borrowing from the reference
 - A dotted-grid canvas with small white node cards joined by thin lines (its workflow view). This is the closest match to "work flowing" and to the circle view.
@@ -44,10 +20,9 @@ All three fonts are free (Google Fonts). The reference also uses a paid serif (T
 - Pill buttons with an icon and a 14px label; one dark primary button per screen.
 - A left sidebar of plain text items, 14px, with the selected row tinted.
 
-## Not decided yet
-- Icons (suggest Lucide, as in her course notes).
-- Dark theme (suggest none for now).
-- How the circle view is drawn (suggest React Flow; see the pre-build list).
+## How it is drawn
+- The icons are `<symbol>`s in `panel/index.html`; the branch drawing and the map are made in `panel/app.js`. No drawing library.
+- One light theme, no dark one.
 
 ## References Rachel added on 2026-12-19 (these override Attio where they differ)
 - `reference/status-card.png`: soft white cards with a pale bezel; a header pill "project • main is going live…"; a checklist of plain sentences, each with a dashed circle and a check.
