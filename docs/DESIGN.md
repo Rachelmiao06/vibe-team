@@ -7,24 +7,7 @@ White, flat, quiet. Near-black text, hairline grey borders, almost no shadow, sm
 
 ## Colour tokens (named by job)
 
-| Token | Value | Used for |
-|---|---|---|
-| `--background` | `#FFFFFF` | Page |
-| `--surface-subtle` | `#FAFAFB` | Sidebar, table header, canvas behind cards |
-| `--surface-muted` | `#F3F4F6` | Hover, selected row, chips |
-| `--foreground` | `#1C1D1F` | Headings and main text |
-| `--text-secondary` | `#505967` | Body text, labels |
-| `--text-tertiary` | `#717A88` | Hints, timestamps |
-| `--text-faint` | `#8F99A8` | Placeholders, disabled |
-| `--border` | `#E6E7EA` | Card and divider lines (1px) |
-| `--border-soft` | `rgba(0,0,0,0.06)` | Lines on tinted surfaces |
-| `--primary` | `#23252A` | Main button |
-| `--primary-foreground` | `#FFFFFF` | Text on the main button |
-| `--status-progress` | `#266DF0` | In progress, links, focus ring |
-| `--status-done` | `#00D17E` | Done, live |
-| `--status-done-soft` | `#E0FCED` | Background of a done chip |
-| `--status-needs-you` | `#9B69FF` | Waiting on Rachel |
-| `--status-blocked` | `#FF5B59` | Conflict, failed check |
+The page keeps its colours in one place: the `:root` block of `panel/index.html`. They are not repeated here, because the copy that was here had gone out of date.
 
 ## Type
 

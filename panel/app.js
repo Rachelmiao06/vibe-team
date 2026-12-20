@@ -181,6 +181,31 @@ function plain(text) {
   return out.join('')
 }
 
+// The pull request a card made by the rules is about.
+const prOf = post => { const found = /^rule-pr-(\d+)(-|$)/.exec(post.id); return found && lastState?.scan.prs.find(pr => pr.number === Number(found[1])) }
+
+// Before and after, as the chat that built the change photographed them, so she can judge by looking.
+function proofBlock(pr) {
+  if (!pr) return ''
+  const proof = pr.proof
+  if (!proof) return '<p class="meta no-proof">No before and after pictures of this change.</p>'
+  const side = (name, one) => {
+    const where = one.address.replace(/^https?:\/\//, '')
+    const src = one.file && `shots/${one.file.split('/').map(encodeURIComponent).join('/')}`
+    return `<figure>${src ? `<a href="${esc(src)}" target="_blank" rel="noopener" title="Open the whole picture"><img src="${esc(src)}" alt="${name} this change"></a>` : `<div class="no-shot">No picture: ${esc(one.why)}.</div>`}
+      <figcaption><b>${name}</b>${where ? `<span class="meta">${esc(where)}</span>` : ''}</figcaption></figure>`
+  }
+  const says = (title, lines) => `<div><dt>${title}</dt><dd>${lines.map(line => `<span>${esc(line)}</span>`).join('')}</dd></div>`
+  const at = `${new Date(proof.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, ${clock(proof.at)}`
+  return `
+    <div class="proof">
+      ${proof.commit === pr.head ? '' : '<p class="old">These pictures show an older version. The change was updated after they were taken.</p>'}
+      <div class="pair ${proof.size === 'phone' ? 'phone' : ''}">${side('Before', proof.before)}${side('After', proof.after)}</div>
+      <dl>${says('Tried', proof.tried)}${says('Not checked', proof.notChecked)}</dl>
+      <p class="meta">${proof.size === 'phone' ? 'Phone' : 'Desktop'} size${proof.page === '/' ? '' : ` · ${esc(proof.page)}`} · taken ${esc(at)} · written by the chat that took them</p>
+    </div>`
+}
+
 function decision(post) {
   const recommend = post.advice
     ? `<div class="recommend">${icon('star')}<div><b>${esc(post.advice)}</b>${post.reason ? `<span>${esc(post.reason)}</span>` : ''}</div></div>`
@@ -197,6 +222,7 @@ function decision(post) {
       <div class="q">${esc(post.text)}</div>
       ${post.context ? `<div class="ctx">${esc(post.context)}</div>` : ''}
       ${post.full ? `<div class="full">${plain(post.full)}</div>` : ''}
+      ${proofBlock(prOf(post))}
       ${recommend}
       <div class="choices">${choices}<button class="btn ghost"${explainOff(post, isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">${icon('help')}Explain</button></div>
       ${hint(post.id)}

@@ -1,6 +1,6 @@
 ---
 name: tester
-description: Rachel's tester. Call it once per persona when she asks for a test, and before telling her a feature is done. Give it a project path, a URL to test (a local run or a preview), and ONE persona (name, personality, method). It uses the site as that person and reports every place that breaks, confuses or blocks them, with at most 8 findings. It never edits files, commits, signs in, submits real forms or sends anything.
+description: Rachel's tester. Call it once per persona when she asks for a test. Give it a project path, a URL to test (a local run or a preview), and ONE persona (name, personality, method). It uses the site as that person and reports every place that breaks, confuses or blocks them, with at most 8 findings. It never edits files, commits, signs in, submits real forms or sends anything.
 tools: Read, Grep, Glob, Bash, mcp__Claude_Browser__navigate, mcp__Claude_Browser__computer, mcp__Claude_Browser__read_page, mcp__Claude_Browser__get_page_text, mcp__Claude_Browser__find, mcp__Claude_Browser__javascript_tool, mcp__Claude_Browser__read_console_messages, mcp__Claude_Browser__resize_window, mcp__Claude_Browser__tabs_create, mcp__Claude_Browser__tabs_close, mcp__Claude_Browser__browser_batch
 ---
 

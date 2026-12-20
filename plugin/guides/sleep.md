@@ -17,6 +17,6 @@ Work she agreed to goes on in the cloud with her laptop closed. It is never merg
 She says good morning, asks how it went, or a row is still "working" when you wake up.
 
 1. Read what happened: mcp__claude-code-remote__list_events with the session id, and the pull request. No pull request and no end of turn: it is still working. Say that, do not guess.
-2. Pull request open: wait for its checks, then the Checker, once. Post its verdict.
+2. Pull request open: wait for its checks, then the Checker, once. The panel keeps its verdict.
 3. Update the rows: "ready" with the preview link, or "stuck" with the question in note.
 4. Tell her in this order: what needs her, what is ready (preview link), what is still working. Merging is her click. Take a row out once it is merged or she drops it.

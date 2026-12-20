@@ -16,7 +16,7 @@ const scanOf = (more: Record<string, unknown> = {}) => ({
   library: { total: 14, drafts: 0 }, shot: { sha: 'abc1234' }, scannedAt: 'now', ...more,
 })
 const pull = (more: Record<string, unknown> = {}) => ({
-  number: 12, title: 'Add the cart', branch: 'cart', head: 'aaaaaaa1', isDraft: false, updated: '2026-12-19', hasConflict: false,
+  number: 12, title: 'Add the cart', branch: 'cart', head: 'a'.repeat(40), isDraft: false, updated: '2026-12-19', hasConflict: false,
   checks: 'passed', preview: null, url: '', fileCount: 2, mergesSince: 0, ...more,
 })
 
@@ -172,6 +172,20 @@ describe('better structured: the chat knows how to work', () => {
   })
 })
 
+describe('two helpers in one chat', () => {
+  test('a file one helper is in is closed to the other until the first has reported', async ($, on) => {
+    world(on, { files: [`${HOME}/${WATCHED}/docs/SPEC.md`] })
+    await open($)
+    const helper = { prompt: 'Build', description: 'Builder', subagentType: 'general-purpose', provider: { plugin: 'engine', tier: 'core' } }
+    await $.agent.spawn({ tool_use_id: 't', ...helper, parentModel: 'm', background: true, fork: false } as any)
+    const edit = (agentId?: string) => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/cart.ts`, old_string: 'a', new_string: 'b', ...(agentId ? { agentId } : {}) } as any) as any
+    expect((await edit('helper-1')).deny).toBeUndefined()
+    expect((await edit('helper-2')).deny).toContain('Another helper is changing src/cart.ts')
+    await $.agent.report({ agentId: 'helper-1', subagentType: 'general-purpose', provider: helper.provider, status: 'completed', text: 'ok' } as any)
+    expect((await edit('helper-2')).deny).toBeUndefined()
+  })
+})
+
 describe('she can see what is going on', () => {
   test('the page shows the steps as they move', async ($, on) => {
     const at = world(on)
@@ -275,7 +289,7 @@ describe('she can ask why', () => {
 
 describe('when the page offers a merge', () => {
   const texts = (at: any) => at.shown().posts.map((post: any) => post.text)
-  const verdict = ($: any, result: string) => $.tool.call({ tool: 'mcp__vibe-team__post', role: 'checker', text: 'Checked', verdict: { pr: 12, result } } as any)
+  const verdict = ($: any, result: string) => $.agent.report({ agentId: 'checker-1', subagentType: 'vibe-team:checker', provider: { plugin: 'vibe-team@inline', tier: 'user' }, status: 'completed', text: `No findings.\n\nVerdict: ${result} | project shop | PR 12 | commit ${'a'.repeat(40)}` } as any)
 
   test('no merge is offered before the Checker, only a review', async ($, on) => {
     const at = world(on, { scan: scanOf({ prs: [pull()] }) })
@@ -300,12 +314,21 @@ describe('when the page offers a merge', () => {
     expect(at.shown().posts.find((post: any) => post.text === 'Merge "Add the cart"?').context).toContain('no automatic checks')
   })
 
+  for (const [what, more] of [['clashes with main', { hasConflict: true }], ['is still a draft', { isDraft: true }]] as const) {
+    test(`a change that ${what} is not offered, even when the Checker says safe`, async ($, on) => {
+      const at = world(on, { scan: scanOf({ prs: [pull(more)] }) })
+      await open($)
+      await verdict($, 'safe')
+      expect(texts(at)).not.toContain('Merge "Add the cart"?')
+    })
+  }
+
   test('a new commit after the check takes the merge away again', async ($, on) => {
     const at = world(on, { scan: scanOf({ prs: [pull()] }) })
     await open($)
     await verdict($, 'safe')
     expect(texts(at)).toContain('Merge "Add the cart"?')
-    at.scan = scanOf({ prs: [pull({ head: 'bbbbbbb2' })] })
+    at.scan = scanOf({ prs: [pull({ head: 'b'.repeat(40) })] })
     await $.tool.call({ tool: 'Bash', command: 'git push' })
     await at.clock.advance(1000)
     expect(texts(at)).not.toContain('Merge "Add the cart"?')

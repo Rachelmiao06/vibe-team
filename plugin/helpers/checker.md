@@ -44,3 +44,9 @@ End with exactly one verdict line:
 - `Safe to merge` — no big finding, and the checks you could run passed.
 - `Fix first` — at least one big finding, or a check failed.
 - `Could not check: …` — with the reason, when you could not read the change or could not run enough to judge.
+
+For a pull request, add one last line under it, with nothing after it. The panel reads it, and only this line lets the change be merged:
+`Verdict: safe | project shop | PR 12 | commit 0123456789abcdef0123456789abcdef01234567`
+- The word is `safe`, `fix-first` or `could-not-check`, the same as your verdict.
+- The project is the name of its folder directly inside ~/dev, also when you work in a folder deeper inside it.
+- The commit is the one you read, in full. Ask for it before you start: `gh pr view <number> --json headRefOid`. Ask again at the end: if it changed while you were reading, the verdict is `could-not-check`.

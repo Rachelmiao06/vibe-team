@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 sys.dont_write_bytecode = True
+import proof  # noqa: E402
 from structure import structure  # noqa: E402
 
 
@@ -145,6 +146,17 @@ def find_ai(project):
     return {'has': len(evidence) > 0, 'evidence': evidence}
 
 
+def check_word(checks):
+    """A pull request's automatic checks in one word: failed, running, passed or none."""
+    states = [(c.get('conclusion') or c.get('state') or '').upper() for c in checks or []]
+    passed = ('SUCCESS', 'NEUTRAL', 'SKIPPED')
+    unfinished = ('', 'PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED', 'WAITING', 'REQUESTED')
+    # Anything that is neither finished well nor still going counts as failed: never "passed" by default.
+    if any(s not in passed + unfinished for s in states):
+        return 'failed'
+    return 'running' if any(s in unfinished for s in states) else 'passed' if states else 'none'
+
+
 def decisions(project, base, on_github):
     """The project's decision log: how many lines main holds and where to read it. None when there is none."""
     for path in ('docs/DECISIONS.md', 'DECISIONS.md'):
@@ -250,13 +262,6 @@ def main():
         result['problems'].append('could not read pull requests from GitHub')
     else:
         for pr in json.loads(raw or '[]'):
-            checks = pr.get('statusCheckRollup') or []
-            states = [(c.get('conclusion') or c.get('state') or '').upper() for c in checks]
-            passed = ('SUCCESS', 'NEUTRAL', 'SKIPPED')
-            unfinished = ('', 'PENDING', 'IN_PROGRESS', 'QUEUED', 'EXPECTED', 'WAITING', 'REQUESTED')
-            # Anything that is neither finished well nor still going counts as failed: never "passed" by default.
-            failed = any(s not in passed + unfinished for s in states)
-            waiting = any(s in unfinished for s in states)
             preview = None
             for comment in reversed(pr.get('comments') or []):
                 found = re.search(r'https://[A-Za-z0-9.-]+\.vercel\.app[^\s)\]"<]*', comment.get('body') or '')
@@ -268,7 +273,7 @@ def main():
                 'head': pr.get('headRefOid') or '',
                 'isDraft': bool(pr.get('isDraft')), 'updated': (pr.get('updatedAt') or '')[:10],
                 'hasConflict': clashes(project, pr),
-                'checks': 'failed' if failed else 'running' if waiting else 'passed' if states else 'none',
+                'checks': check_word(pr.get('statusCheckRollup')),
                 'preview': preview, 'url': pr.get('url'), 'about': in_words(pr.get('body')),
                 'files': [f['path'] for f in pr.get('files') or []],
             })
@@ -426,6 +431,10 @@ def main():
         result['shot'] = json.loads(read_text(os.path.expanduser(f'~/dev/vibe-team/panel/shots/{name}.json')) or 'null')
     except ValueError:
         result['shot'] = None
+
+    # The before and after pictures a chat took of each change, when proof.py has been run for it.
+    for pr in prs:
+        pr['proof'] = proof.read(name, pr['number'])
 
     # What the consultant can draw on: her techniques library.
     library = os.path.expanduser('~/dev/vibe-team/library/techniques.md')
