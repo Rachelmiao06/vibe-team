@@ -12,11 +12,14 @@ import re
 import subprocess
 import sys
 
+sys.dont_write_bytecode = True
+from structure import RELEASED  # noqa: E402
+
 TEST = re.compile(r'(\.(test|spec)\.[jt]sx?$)|((^|/)test_[^/]+\.py$)|(_test\.(go|py|dart)$)|(Tests?\.(swift|kt|java|cs)$)|((^|/)tests?/.+\.(rs|py|lua|gd)$)')
 CODE = re.compile(r'\.(py|js|mjs|cjs|ts|tsx|jsx|swift|m|mm|kt|java|dart|go|rs|c|cc|cpp|cs|rb|lua|gd|sh)$')
 # Kept out of the search: made by others, or only an example of something else.
 ASIDE = re.compile(r'(^|/)(node_modules|vendor|dist|build|examples?|mockups?|docs?|archive|third_party)/')
-WEB = ('next', 'react-dom', 'vite', 'astro', 'svelte', 'vue', 'nuxt', 'gatsby', '@angular/core', '@remix-run/react', 'solid-js', 'express', 'hono', 'fastify')
+WEB = ('next', 'react-dom', 'astro', 'svelte', 'vue', 'nuxt', 'gatsby', '@angular/core', '@remix-run/react', 'solid-js', 'express', 'hono', 'fastify')
 GAME_NPM = {'phaser': 'Phaser', 'kaboom': 'Kaboom', 'kaplay': 'Kaplay', 'excalibur': 'Excalibur', 'melonjs': 'melonJS', 'littlejsengine': 'LittleJS'}
 PHONE_NPM = {'expo': 'Expo', 'react-native': 'React Native', '@capacitor/core': 'Capacitor'}
 # Git on a Mac does not know \s or \b, so the space and the end of the word are spelled out.
@@ -25,6 +28,10 @@ ARTS = re.compile(r'\.(png|jpe?g|webp|gif|svg|wav|mp3|ogg|m4a|ttf|otf|glb|gltf|f
 
 KINDS = {'website': 'a website', 'game': 'a game', 'phone': 'a phone app', 'extension': 'a browser extension', 'plugin': 'a Claude Code plugin',
          'tool': 'a tool', 'library': 'a library, code for other programs to use', 'unknown': ''}
+# Made for other people from the start, so their path goes on after building. The others may be only for her.
+FOR_OTHERS = ('game', 'phone', 'library')
+# Why a part matters, where the page's own line speaks of a website.
+WHY = {'screens': 'It is the only way anyone reaches the rest.', 'server': '', 'arts': 'It is most of what the player remembers.'}
 # The words that differ: how people reach it, what does the work, and what counts as someone else having it.
 WORDS = {
     'game': {'in': ('Controls', 'How the player acts: keys, taps or the mouse.'), 'work': ('Game rules', 'Decides what happens: points, winning and losing.'),
@@ -146,7 +153,7 @@ def kind_of(saved):
     return said('unknown', '')
 
 
-def parts_of(saved, found, ai=False, prs=()):
+def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
     """The parts of a project that is not a website, in the same shape structure.py gives for one that is."""
     kind, words = found['kind'], WORDS[found['kind']]
     parts = []
@@ -154,7 +161,7 @@ def parts_of(saved, found, ai=False, prs=()):
     fact = lambda text, is_true, note='': {'text': text, 'is': is_true, 'note': note}
 
     def add(key, name, about, facts=None, level=1, paths=()):
-        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': level, 'paths': list(paths)})
+        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': level, 'paths': list(paths), **({'why': WHY[key]} if key in WHY else {})})
 
     readme = next((f for f in saved.files if re.fullmatch(r'readme(\.\w+)?', f, re.I)), None)
     tells = bool(readme) and bool(re.search(r'^#+ .*(start|install|setup|set up|use|usage|run|play|how to)\b|```', saved.show(readme), re.M | re.I))
@@ -172,11 +179,16 @@ def parts_of(saved, found, ai=False, prs=()):
         add('ai', 'AI', 'The AI model it asks. Whether it answers well is seen in AI quality.')
 
     released = run(['git', 'tag', '--list'], saved.project)[1] != ''
-    if kind != 'phone' and not released:
+    if kind == 'game' and not released:
+        # A game in the browser is shared by its address.
+        code, number = (0, '1') if is_live else run(RELEASED, saved.project)
+        released = code == 0 and number not in ('', '0')
+    if not released:
         code, number = run(['gh', 'api', 'repos/{owner}/{repo}/releases?per_page=1', '--jq', 'length'], saved.project)
         released = code == 0 and number not in ('', '0')
-    add('hosting', *words['out'],
-        [fact('People can get it from the store', None, 'Only the store account can show this.')] if kind == 'phone' else [fact('A version others can get', released)], 0)
+    is_for_others = kind in FOR_OTHERS or released
+    add('hosting', *(words['out'] if is_for_others else ('Your Mac', 'Where it runs.')),
+        [fact('A version others can get', True if released else None if kind == 'phone' else False, 'Only the store account can show this.' if kind == 'phone' and not released else '')], 0)
 
     tests = [f for f in saved.files if TEST.search(f)]
     on_change = [saved.show(f) for f in saved.files if re.match(r'\.github/workflows/.+\.ya?ml$', f)]
@@ -188,14 +200,14 @@ def parts_of(saved, found, ai=False, prs=()):
     ], 0, ['tests', 'test', '.github'])
     if ai:
         add('quality', 'AI quality', 'Real answers are read, the mistakes are grouped and counted. This is error analysis.', [
-            fact('Answers read and sorted into good and bad', False),
+            fact('Answers read and sorted into good and bad', is_read),
             fact('The common mistakes are checked by themselves', any(re.search(r'(^|/)evals?(/|\.)', f) for f in saved.files)),
         ], 1, ['evals'])
 
     have = {one['id'] for one in parts}
     links = [[a, b, verb] for a, b, verb in [('checks', 'hosting', 'lets it in'), ('screens', 'server', 'asks'), ('server', 'arts', 'shows'), ('server', 'data', 'saves'),
                                              ('server', 'ai', 'asks'), ('ai', 'quality', 'answers')] if a in have and b in have]
-    return {'parts': parts, 'links': links}
+    return {'parts': parts, 'links': links, 'isForOthers': is_for_others}
 
 
 if __name__ == '__main__':

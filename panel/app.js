@@ -81,6 +81,8 @@ const roleIcon = { coordinator: 'note', consultant: 'star', checker: 'shield' }
 const whereWords = { live: 'is live', github: 'is on GitHub', laptop: 'is saved on this laptop' }
 const openFact = scan => scan.structure?.parts.find(one => one.id === 'hosting')?.facts?.[0]?.is
 const isOnline = scan => openFact(scan) === true
+// A scan from before the kinds is a website's, or says nothing about it: both are shown as before.
+const isSite = scan => !scan.kind || scan.kind.kind === 'website'
 const whereOf = scan => (scan.where === 'live' && scan.structure && !isOnline(scan) ? 'github' : scan.where ?? 'live')
 
 function pill(scan, projects) {
@@ -260,7 +262,7 @@ function tip(post) {
 function gateBlock(gate) {
   if (!gate?.items?.length) return ''
   const marks = gate.items.map(item => `<li class="${item.isDone ? 'ok' : ''}">${icon(item.isDone ? 'check' : 'ring')}<span>${esc(item.text)}</span></li>`).join('')
-  const title = gate.stage === 'Online' ? 'Before many people use it' : `To finish ${esc(gate.stage)}`
+  const title = ['Online', 'Shared'].includes(gate.stage) ? 'Before many people use it' : `To finish ${esc(gate.stage)}`
   return `<section class="gate"><h2>${title}</h2><ul class="marks">${marks}</ul></section>`
 }
 
@@ -373,13 +375,13 @@ function whoBlock(scan, state, sorted, night, hasDecision) {
 // Something already written in an open pull request is in the list as that change, not a second time.
 function improvements(state) {
   const { scan } = state
-  if (!isOnline(scan)) return []
-  const order = ['safety', 'checks', 'watching', 'screens']
+  if (isSite(scan) && !isOnline(scan)) return []
+  const order = isSite(scan) ? ['safety', 'checks', 'watching', 'screens'] : ['screens', 'checks', 'hosting']
   const rank = id => (order.includes(id) ? order.indexOf(id) : order.length)
   const isWritten = fact => scan.prs.some(pr => pr.number === Number(/waiting in pull request #(\d+)/.exec(fact.note)?.[1]))
-  return (scan.structure?.parts ?? []).filter(one => one.facts).sort((one, other) => rank(one.id) - rank(other.id))
+  return (scan.structure?.parts ?? []).filter(one => one.facts && standOf(scan, one) !== 'own').sort((one, other) => rank(one.id) - rank(other.id))
     .flatMap(one => one.facts.map((fact, index) => ({ fact, key: `part-${one.id}:${index}` })).filter(({ fact }) => fact.is === false && TODO[fact.text] && !isWritten(fact))
-      .map(({ fact, key }, index) => ({ key, name: TODO[fact.text], why: index === 0 ? WHY[one.id] ?? '' : '' })))
+      .map(({ fact, key }, index) => ({ key, name: TODO[fact.text], why: index === 0 ? one.why ?? WHY[one.id] ?? '' : '' })))
 }
 
 // All open work, sorted once. The Now page lists it; the Structure page names only the first thing, so both always agree.
@@ -425,7 +427,7 @@ function leftBlock(scan, work, canStart) {
   // Three at a time keeps it calm; the rest is one click away.
   const betterRows = better.map((one, index) => taskRow(one.name, one.why, partButton(scan, one.key, one.name, index === 0 && canStart && work.next?.name === one.name)))
   const more = betterRows.length > 3 ? `<details class="more" ${keep('improvements')}><summary>${chev}${betterRows.length - 3} more</summary><ol class="rows">${betterRows.slice(3).join('')}</ol></details>` : ''
-  const said = [asked && `${asked} under Needs you`, groups.working.length && `${groups.working.length} being done`, better.length && better.length < total && `${better.length} to make it ready for many people`].filter(Boolean).join(', ')
+  const said = [asked && `${asked} under Needs you`, groups.working.length && `${groups.working.length} being done`, better.length && better.length < total && (isSite(scan) ? `${better.length} to make it ready for many people` : `${better.length} suggested`)].filter(Boolean).join(', ')
   return `
     <section class="who-does"><h2>What is left</h2>
       <p class="soft sum">${total ? `${count(total, 'thing')}${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}</p>
@@ -433,7 +435,7 @@ function leftBlock(scan, work, canStart) {
       ${list(groups.ready.length > 1 ? 'Not started · these can run at the same time' : 'Not started', groups.ready.map((task, index) => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, startButton(scan, task, index === 0 && canStart))))}
       ${list('Later', groups.later.map(task => taskRow(task.title, task.why, '')))}
       ${list('The Consultant suggests', vercel)}
-      ${list('To be ready for many people', betterRows.slice(0, 3))}${more}
+      ${list(isSite(scan) ? 'To be ready for many people' : 'The Consultant suggests', betterRows.slice(0, 3))}${more}
     </section>`
 }
 
@@ -596,6 +598,7 @@ const PARTS = {
   payments: ['Payments', 'Takes money. The card number stays with a payment company such as Stripe.', 'when people pay inside the app'],
   email: ['Email', 'Letters the app sends by itself, such as a password reset.', 'when the app must reach someone who is not looking at it'],
   files: ['File storage', 'The photos, videos and PDFs themselves. Saved data only notes where each one is.', 'when people upload something and expect to find it later'],
+  arts: ['Art and sound', 'The pictures, sounds and letters.', ''],
   data: ['Saved data', 'The records: who wrote what, and when. It is still there tomorrow.', 'when something must still be there tomorrow, or be seen by someone else'],
   hosting: ['Hosting', 'Keeps the app open to the world.', ''],
   checks: ['Checks', 'Stand between a change and the live app.', ''],
@@ -603,7 +606,7 @@ const PARTS = {
   watching: ['Watching', 'Looks at the live app and tells you when something breaks.', ''],
 }
 const LINKS = [['checks', 'hosting', 'lets it in'], ['screens', 'safety', 'asks'], ['safety', 'server', 'lets in'], ['server', 'ai', 'asks'], ['server', 'outside', 'asks'],
-  ['server', 'login', 'asks'], ['server', 'payments', 'charges'], ['server', 'email', 'sends'], ['server', 'files', 'stores'], ['server', 'data', 'saves'],
+  ['server', 'login', 'asks'], ['server', 'payments', 'charges'], ['server', 'email', 'sends'], ['server', 'files', 'stores'], ['server', 'data', 'saves'], ['server', 'arts', 'shows'],
   ['jobs', 'data', 'refreshes'], ['ai', 'quality', 'answers'], ['hosting', 'watching', 'shows what happens']]
 // Why a part matters, said in the consultant's note when the part's own line does not say it already.
 const WHY = {
@@ -632,13 +635,21 @@ const TODO = {
   'The app checks that a payment message is real': 'Check that payment messages are real', 'A run that failed says so': 'Let a failed background job say so',
   'Every change is built and checked by itself': 'Build and check every change automatically', 'Tests run on every change': 'Run tests on every change', 'A change that fails cannot go live': 'Stop a failed change from going live',
   'Answers read and sorted into good and bad': 'Read the AI’s answers and sort good from bad', 'The common mistakes are checked by themselves': 'Check the AI’s common mistakes automatically',
+  'How to start it is written down': 'Write down how to start it', 'A version others can get': 'Make a version others can get', 'There are tests': 'Add a first test',
   'You are told when it breaks': 'Get told when the app breaks', 'You can see how many people use it': 'See how many people use it',
 }
-const STANDS = { off: 'Not used here', none: 'Not yet', demo: 'Demo', nearly: 'Nearly ready', ready: 'Ready', plain: 'In use', own: 'On your Mac' }
+const STANDS = { off: 'Not used here', none: 'Not yet', demo: 'Demo', nearly: 'Nearly ready', ready: 'Ready', plain: 'In use', own: 'On your Mac', unsure: 'Cannot tell' }
+// The words on a part. A website's are its own; another kind brings the names that fit it.
+const standWord = (scan, stand) => (!isSite(scan) && { demo: 'Works', nearly: 'Nearly there', own: 'Runs here' }[stand]) || STANDS[stand]
+const partName = (real, id) => real.get(id)?.name ?? PARTS[id][0]
 // One word for where a part stands. A tool for herself runs on her Mac, so being open to the world is not missing there.
 function standOf(scan, one) {
   if (!one) return 'off'
-  if (one.id === 'hosting' && scan.where !== 'live' && !isOnline(scan)) return 'own'
+  if (!isSite(scan)) {
+    if (one.id === 'hosting' && !scan.structure.isForOthers) return 'own'
+    if (one.facts?.every(fact => fact.is === null)) return 'unsure'
+  }
+  if (isSite(scan) && one.id === 'hosting' && scan.where !== 'live' && !isOnline(scan)) return 'own'
   const level = levelOf(one)
   return level === null ? 'plain' : level === 0 ? 'none' : level === 1 ? 'demo' : level === 1.5 ? 'nearly' : 'ready'
 }
@@ -695,16 +706,25 @@ function stageBlock(scan) {
   if (!stages.length) return ''
   const here = stages.findIndex(stage => !stage.isDone)
   const name = stages[here]?.name
-  const isSite = stages.some(stage => stage.name === 'Online')
+  const isShown = stages.some(stage => stage.name === 'Online')
   const judged = (scan.structure?.parts ?? []).filter(one => one.facts)
   const ready = judged.filter(one => standOf(scan, one) === 'ready').length
   const built = scan.issues.total ? `${scan.issues.closed} of ${count(scan.issues.total, 'task')} ${scan.issues.closed === 1 ? 'is' : 'are'} done.` : ''
   const says = name === 'Plan' ? 'There is no written plan yet.'
-    : isSite && name === 'Build' ? `It is being built and nobody else can open it yet. ${built}`
-    : isSite ? `Anyone can open it. ${name ? `${ready} of its ${judged.length} parts ${ready === 1 ? 'is' : 'are'} ready for many people.` : 'Every part is ready for many people.'} ${built}`
+    : !isSite(scan) ? kindSays(scan, name, ready, judged.length, built)
+    : isShown && name === 'Build' ? `It is being built and nobody else can open it yet. ${built}`
+    : isShown ? `Anyone can open it. ${name ? `${ready} of its ${judged.length} parts ${ready === 1 ? 'is' : 'are'} ready for many people.` : 'Every part is ready for many people.'} ${built}`
     : !name ? `It is a tool for you, and everything on its list is done. ${built}`
     : `It is a tool for you, on your Mac. ${built || 'It has no task list, so how far along it is cannot be seen.'}`
-  return `<div class="stages"><ol>${stages.map((stage, index) => `<li class="${stage.isDone ? 'done' : index === here ? 'here' : ''}"${index === here ? ' aria-current="step"' : ''}><i>${stage.isDone ? icon('check') : ''}</i><b>${esc(stage.name)}</b>${index === here ? `<span>You are here</span>` : ''}</li>`).join('')}</ol><p>${says}</p></div>`
+  return `<div class="stages"><ol>${stages.map((stage, index) => `<li class="${stage.isDone ? 'done' : index === here ? 'here' : ''}"${index === here ? ' aria-current="step"' : ''}><i>${stage.isDone ? icon('check') : ''}</i><b>${esc(stage.name)}</b>${index === here ? `<span>You are here</span>` : ''}</li>`).join('')}</ol><p>${isSite(scan) ? '' : `${kindLine(scan.kind)} `}${says}</p></div>`
+}
+
+const kindLine = kind => (kind.kind === 'unknown' ? 'Cannot tell what kind of project this is, so the map is a general one.' : `This is ${kind.name}${kind.madeWith ? `, made with ${esc(kind.madeWith)}` : ''}.`)
+// The sentence under the stages for a project that is not a website.
+function kindSays(scan, name, ready, parts, built) {
+  if (!scan.structure?.isForOthers) return !name ? `Everything on its list is done. ${built}` : `It is on your Mac, for you. ${built || 'It has no task list, so how far along it is cannot be seen.'}`
+  if (name === 'Build') return `It is being built. ${openFact(scan) === null ? 'Whether others can get it cannot be seen from here.' : 'Nobody else can get it yet.'} ${built}`
+  return `Others can get it. ${name ? `${ready} of its ${parts} parts ${ready === 1 ? 'is' : 'are'} ready for many people.` : 'Every part is ready for many people.'} ${built}`
 }
 
 // The one next thing, by the name it has on the Now page. Starting it, and everything after it, is there.
@@ -714,11 +734,19 @@ function nextLine(state, posts) {
 }
 
 // How to read the drawing, in the order a visitor's request travels.
-function readingBlock(real) {
+function readingBlock(scan, real) {
   const asks = ['ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(id => real.has(id)).map(id => PARTS[id][0])
   const road = real.has('server') ? `A visitor opens Screens. What they ask passes Safety and reaches the Server${asks.length ? `, which turns to ${asks.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : ''}.` : 'A visitor opens Screens, and Safety protects them. There is no server behind it.'
+  if (!isSite(scan)) {
+    const names = ['arts', 'ai', 'data'].filter(id => real.has(id)).map(id => `“${partName(real, id)}”`).join(', ').replace(/, ([^,]*)$/, ' and $1')
+    const way = `It begins at “${esc(partName(real, 'screens'))}” and reaches “${esc(partName(real, 'server'))}”${names ? `, which uses ${esc(names)}` : ''}.`
+    return readingTip(way, real.has('quality') ? '<dt>Below it</dt><dd>Whether the AI answers well.</dd>' : '')
+  }
+  return readingTip(road, '<dt>Below it</dt><dd>What tells you how the app is doing.</dd>')
+}
+function readingTip(road, below) {
   return `<div class="tip by-consultant reading"><div class="badge">${icon(roleIcon.consultant)}</div><div class="tip-body"><div class="role">${roleName.consultant} · how to read the map</div>
-    <dl><dt>Inside the box</dt><dd>${road}</dd><dt>Above it</dt><dd>What a change goes through before it gets in.</dd><dt>Below it</dt><dd>What tells you how the app is doing.</dd></dl></div></div>`
+    <dl><dt>Inside the box</dt><dd>${road}</dd><dt>Above it</dt><dd>What a change goes through before it gets in.</dd>${below}</dl></div></div>`
 }
 
 // The consultant's notes: one for each numbered part on the drawing. What it is, why it matters, and what stands or is missing.
@@ -730,10 +758,10 @@ function notesBlock(scan, real, ids) {
     const stand = standOf(scan, one)
     const facts = stand === 'own' ? [] : one?.facts ?? []
     const about = stand === 'own' ? 'It runs on your Mac. There is no public address, and it does not need one.' : one?.about ?? PARTS[id][1]
-    const why = stand === 'own' ? '' : one ? WHY[id] ?? '' : `An app needs it ${PARTS[id][2]}.`
+    const why = stand === 'own' ? '' : one ? one.why ?? WHY[id] ?? '' : `An app needs it ${PARTS[id][2]}.`
     const order = [true, false, null]
     return `<li id="note-${id}" class="${stand}${part === id ? ' picked' : ''}"><i>${index + 1}</i>
-      <div class="says-it"><h3>${esc(PARTS[id][0])}<span class="stand ${stand}">${STANDS[stand]}</span></h3><p>${esc(about)}</p>${why ? `<p class="soft">${esc(why)}</p>` : ''}</div>
+      <div class="says-it"><h3>${esc(partName(real, id))}<span class="stand ${stand}">${standWord(scan, stand)}</span></h3><p>${esc(about)}</p>${why ? `<p class="soft">${esc(why)}</p>` : ''}</div>
       ${facts.length ? `<ul class="marks">${[...facts].sort((a, b) => order.indexOf(a.is) - order.indexOf(b.is)).map(row).join('')}</ul>` : ''}</li>`
   }).join('')}</ol>`
 }
@@ -744,8 +772,9 @@ function structurePage(state, posts) {
   if (found === undefined) return '<section><h2>Structure</h2><p class="empty">Reading the project. It shows here after the next look at the code.</p></section>'
   if (!found) return `<section><h2>Structure</h2>${stageBlock(scan)}${nextLine(state, posts)}<p class="empty">This project has no web pages, so there is no app to draw.</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
-  const full = isFull()
-  const shown = Object.keys(PARTS).filter(id => full || real.has(id))
+  // The full list is a website's; another kind shows its own parts only.
+  const full = isFull() && isSite(scan)
+  const shown = Object.keys(PARTS).filter(id => (full && id !== 'arts') || real.has(id))
   const on = id => shown.includes(id)
   if (part !== null && !on(part)) part = null
   const agents = agentsOn(state, real)
@@ -753,36 +782,38 @@ function structurePage(state, posts) {
 
   // Where each part is drawn. What the server uses stands in one column; saved data is last, beside the jobs that refresh it.
   const W = 150, H = 50, STEP = 64, TOP = 128
-  const used = ['ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(on)
+  const used = ['arts', 'ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(on)
+  // Without a Safety door the server stands in its place, and what it uses moves up beside it.
+  const S = on('safety') ? 524 : 300, U = S + 240
   const rows = Math.max(on('jobs') ? 2 : 1, used.length)
   const middle = on('jobs') ? Math.floor((rows - 1) / 2) : (rows - 1) / 2
   const y = row => TOP + 46 + row * STEP
   const at = { you: [20, 16], checks: [300, 16], screens: [76, y(middle)], safety: [300, y(middle)] }
-  if (on('server')) at.server = [524, y(middle)]
-  if (on('jobs')) at.jobs = [524, y(rows - 1)]
-  used.forEach((id, index) => { at[id] = [764, y(rows - used.length + index)] })
-  const right = on('server') ? 956 : 476
+  if (on('server')) at.server = [S, y(middle)]
+  if (on('jobs')) at.jobs = [S, y(rows - 1)]
+  used.forEach((id, index) => { at[id] = [U, y(rows - used.length + index)] })
+  const right = on('server') ? (used.length || on('safety') ? U + 192 : S + W + 22) : 476
   const bottom = y(rows - 1) + H + 22
   const low = bottom + 46
-  at.watching = [300, low]
-  if (on('quality')) at.quality = [764, low]
-  const height = low + H + (on('quality') ? 40 : 16)
+  if (on('watching')) at.watching = [300, low]
+  if (on('quality')) at.quality = [U, low]
+  const height = on('watching') || on('quality') ? low + H + (on('quality') ? 40 : 16) : bottom + 16
   const mid = id => at[id][1] + H / 2
 
   const path = (from, to) => {
     if (from === 'checks') return `M375 66V${TOP - 2}`
     if (from === 'hosting') return `M375 ${bottom}V${low - 2}`
-    if (from === 'ai') return `M914 ${mid('ai')}H936V${low + H / 2}H916`
-    if (from === 'jobs') return `M674 ${mid('jobs') + 8}H762`
-    if (from === 'server') return mid(to) === mid('server') ? `M674 ${mid('server')}H762` : `M674 ${mid('server')}H704V${mid(to) - (to === 'data' && on('jobs') ? 8 : 0)}H762`
+    if (from === 'ai') return `M${U + W} ${mid('ai')}H${U + 172}V${low + H / 2}H${U + W + 2}`
+    if (from === 'jobs') return `M${S + W} ${mid('jobs') + 8}H${U - 2}`
+    if (from === 'server') return mid(to) === mid('server') ? `M${S + W} ${mid('server')}H${U - 2}` : `M${S + W} ${mid('server')}H${S + 180}V${mid(to) - (to === 'data' && on('jobs') ? 8 : 0)}H${U - 2}`
     return `M${at[from][0] + W} ${mid(from)}H${at[to][0] - 2}`
   }
   const word = (from, to) => {
     if (from === 'checks') return [385, 100]
     if (from === 'hosting') return [385, low - 14]
-    if (from === 'ai') return [930, bottom + 30, 'end']
-    if (from === 'jobs') return [680, mid('jobs') + 24]
-    if (from === 'server') return [710, mid(to) - (to === 'data' && on('jobs') ? 14 : 6)]
+    if (from === 'ai') return [U + 166, bottom + 30, 'end']
+    if (from === 'jobs') return [S + 156, mid('jobs') + 24]
+    if (from === 'server') return [S + 186, mid(to) - (to === 'data' && on('jobs') ? 14 : 6)]
     return [(at[from][0] + W + at[to][0]) / 2, mid(from) - 8, 'middle']
   }
   const isReal = id => real.has(id)
@@ -795,9 +826,9 @@ function structurePage(state, posts) {
   const back = (id, from) => line(from, id, 'you', null)
   const ways = [
     line('M170 41H298', 'you', 'checks', ['sends a change', [235, 33, 'middle']]),
-    ...LINKS.filter(([from, to]) => on(from) && on(to)).map(([from, to, says]) => line(path(from, to), from, to, [says, word(from, to)])),
-    back('watching', `M300 ${low + H / 2}H40V68`),
-    ...(on('quality') ? [back('quality', `M839 ${low + H}V${low + H + 20}H40V68`)] : []),
+    ...(on('safety') ? LINKS : [['screens', 'server', 'asks'], ...LINKS]).filter(([from, to]) => on(from) && on(to)).map(([from, to, says]) => line(path(from, to), from, to, [says, word(from, to)])),
+    ...(on('watching') ? [back('watching', `M300 ${low + H / 2}H40V68`)] : []),
+    ...(on('quality') ? [back('quality', `M${U + 75} ${low + H}V${low + H + 20}H40V68`)] : []),
   ].join('')
   // Numbers follow the road a request takes, and each one has its note under the drawing.
   const ids = ['screens', 'safety', 'server', 'jobs', ...used, 'hosting', 'checks', 'watching', 'quality'].filter(on)
@@ -809,22 +840,22 @@ function structurePage(state, posts) {
     if (id === 'you') return `<g class="part plain you"><rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2}" y="${top + 30}" text-anchor="middle">You and agents</text></g>`
     const stand = standOf(scan, real.get(id))
     const now = nowOn(id)
-    return `<g class="${classes(id, stand)}" data-part="${id}" tabindex="0" role="button" aria-label="${PARTS[id][0]}, ${STANDS[stand]}${now ? `, ${now}` : ''}">
-      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2}" y="${top + 21}" text-anchor="middle">${PARTS[id][0]}</text><text class="word" x="${x + W / 2}" y="${top + 39}" text-anchor="middle">${now || STANDS[stand]}</text>${mark(id, x + 2, top + 2)}</g>`
+    return `<g class="${classes(id, stand)}" data-part="${id}" tabindex="0" role="button" aria-label="${esc(partName(real, id))}, ${standWord(scan, stand)}${now ? `, ${now}` : ''}">
+      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2}" y="${top + 21}" text-anchor="middle">${esc(partName(real, id))}</text><text class="word" x="${x + W / 2}" y="${top + 39}" text-anchor="middle">${now || standWord(scan, stand)}</text>${mark(id, x + 2, top + 2)}</g>`
   }
   const home = standOf(scan, real.get('hosting'))
-  const house = `<g class="${classes('hosting', home)} house" data-part="hosting" tabindex="0" role="button" aria-label="Hosting, ${STANDS[home]}">
-    <rect x="56" y="${TOP}" width="${right - 56}" height="${bottom - TOP}" rx="22"/><text x="76" y="${TOP + 27}">Hosting</text><text class="word" x="136" y="${TOP + 27}">${nowOn('hosting') || STANDS[home]}</text>${mark('hosting', 62, TOP + 4)}</g>`
+  const house = `<g class="${classes('hosting', home)} house" data-part="hosting" tabindex="0" role="button" aria-label="${esc(partName(real, 'hosting'))}, ${standWord(scan, home)}">
+    <rect x="56" y="${TOP}" width="${right - 56}" height="${bottom - TOP}" rx="22"/><text x="76" y="${TOP + 27}">${esc(partName(real, 'hosting'))}</text><text class="word" x="${isSite(scan) ? 136 : 76 + partName(real, 'hosting').length * 8 + 8}" y="${TOP + 27}">${nowOn('hosting') || standWord(scan, home)}</text>${mark('hosting', 62, TOP + 4)}</g>`
   const drawn = ['you', ...shown.filter(id => id !== 'hosting')]
   const tip = kind => `<marker id="tip-${kind}" class="${kind}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>`
-  const wide = Math.max(right + 4, on('server') ? 960 : 510)
+  const wide = Math.max(right + 4, on('server') && on('safety') ? 960 : 510)
   return `
     <section class="structure">
-      <div class="git-head"><h2>Structure</h2><div class="views"><a href="#structure"${full ? '' : ' class="on" aria-current="true"'}>This app</a><a href="#structure/full"${full ? ' class="on" aria-current="true"' : ''}>Full structure</a></div></div>
+      <div class="git-head"><h2>Structure</h2>${isSite(scan) ? `<div class="views"><a href="#structure"${full ? '' : ' class="on" aria-current="true"'}>This app</a><a href="#structure/full"${full ? ' class="on" aria-current="true"' : ''}>Full structure</a></div>` : ''}</div>
       ${stageBlock(scan)}${nextLine(state, posts)}
-      ${readingBlock(real)}
+      ${readingBlock(scan, real)}
       <div class="map"><svg viewBox="0 0 ${wide} ${height}" style="max-width:${wide * 1.09}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}</defs>${house}${ways}${drawn.map(node).join('')}</svg></div>
-      <div class="scale"><span><i class="ready"></i>Ready for many people</span><span><i class="demo"></i>Works, not ready for many people yet</span><span><i class="none"></i>Not there yet</span><span><i class="building"></i>Being built now</span>${full ? '<span class="soft">Grey text: not used here</span>' : ''}</div>
+      <div class="scale"><span><i class="ready"></i>${isSite(scan) ? 'Ready for many people' : 'Nothing is missing'}</span><span><i class="demo"></i>${isSite(scan) ? 'Works, not ready for many people yet' : 'Works, or cannot be told from here'}</span><span><i class="none"></i>Not there yet</span><span><i class="building"></i>Being built now</span>${full ? '<span class="soft">Grey text: not used here</span>' : ''}</div>
       ${notesBlock(scan, real, ids)}
     </section>`
 }

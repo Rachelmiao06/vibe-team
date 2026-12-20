@@ -8,6 +8,7 @@ import unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'plugin', 'scripts'))
 sys.dont_write_bytecode = True
 import kinds  # noqa: E402
+import scan  # noqa: E402
 
 GAME = {'README.md': '# Star catcher\n## How to play\nRun it.\n', 'game.py': 'import pygame\nimport json\njson.dump({}, open("save.json", "w"))\n', 'art/star.png': 'x', 'sound/pop.wav': 'x'}
 TOOL = {'README.md': '# Rename\nRenames photos.\n', 'rename.py': 'def go():\n    pass\n\nif __name__ == "__main__":\n    go()\n'}
@@ -77,10 +78,25 @@ class Kinds(unittest.TestCase):
     def test_the_parts_of_a_game(self):
         parts, links = self.facts(GAME)
         self.assertEqual([one['name'] for one in parts.values()], ['Controls', 'Game rules', 'Art and sound', 'Saved progress', 'Sharing', 'Checks'])
+        self.assertEqual(self.facts(TOOL)[0]['hosting']['name'], 'Your Mac')
         self.assertTrue(parts['screens']['facts'][0]['is'])
         self.assertFalse(parts['hosting']['facts'][0]['is'])
         self.assertIn(['server', 'arts', 'shows'], links)
         self.assertTrue(self.facts(GAME, tag=True)[0]['hosting']['facts'][0]['is'])
+
+    def test_a_game_goes_on_to_others_and_a_tool_ends_finished(self):
+        def path(files, total=2, closed=2, tag=False):
+            saved = self.read(files, tag)
+            stages = scan.stages_of(kinds.parts_of(saved, kinds.kind_of(saved)), False, True, total, closed)
+            return [one['name'] for one in stages], next((one['name'] for one in stages if not one['isDone']), None)
+        shared = ['Plan', 'Build', 'Shared', 'Ready for many people']
+        self.assertEqual(path(GAME), (shared, 'Build'))
+        self.assertEqual(path(GAME, tag=True), (shared, 'Shared'))
+        self.assertEqual(path({**LIBRARY, 'README.md': '# Dates\n## Install\npip\n'}, tag=True), (shared, None))
+        self.assertEqual(path(TOOL), (['Plan', 'Build', 'Finished'], None))
+        self.assertEqual(path(TOOL, closed=1), (['Plan', 'Build', 'Finished'], 'Build'))
+        # A tool that was given to others is no longer only hers.
+        self.assertEqual(path(TOOL, tag=True), (shared, 'Shared'))
 
     def test_checks_are_read_and_a_test_that_waits_is_named(self):
         self.assertEqual([fact['is'] for fact in self.facts(LIBRARY)[0]['checks']['facts']], [True, True])

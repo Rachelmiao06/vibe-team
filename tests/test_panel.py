@@ -393,6 +393,36 @@ class Panel(unittest.TestCase):
             for wrong in ('You are here', 'class="step ', 'To finish Skeleton'):
                 self.assertNotIn(wrong, self.html[name].split('<body', 1)[1].split('<script', 1)[0], name)
 
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_page_of_a_game_speaks_of_a_game(self):
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
+        folder = os.path.join(self.home, 'dev', 'star-game')
+        for path, text in {'docs/SPEC.md': '# Star game', 'game.py': 'import pygame\n', 'art/star.png': 'x'}.items():
+            full = os.path.join(folder, path)
+            os.makedirs(os.path.dirname(full), exist_ok=True)
+            with open(full, 'w') as out:
+                out.write(text)
+        for argv in (('init', '-q', '-b', 'main'), ('add', '.'), ('commit', '-qm', 'First version')):
+            subprocess.run(['git', *argv], cwd=folder, env=self.env, check=True, capture_output=True)
+        scan = self.script('scan.py', '~/dev/star-game')
+        self.assertEqual((scan['kind']['kind'], scan['steps']), ('game', []))
+        with open(server.STATE, 'w') as out:
+            json.dump({'updatedAt': 1, 'scan': scan, 'posts': [], 'tests': None, 'projects': ['star-game'], 'isWorking': False, 'queued': [], 'checks': [], 'stepNote': '',
+                       'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}}, out)
+        for name, phrases in {'structure': ('This is a game, made with Pygame.', 'Shared', 'Next Write down how to start it', 'Game rules', 'Art and sound', 'Sharing Not yet'),
+                              'now': ('Write down how to start it', 'Add a first test', 'Make a version others can get', 'To finish Build')}.items():
+            with tempfile.TemporaryDirectory() as profile:
+                done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
+                                       '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
+            body = done.stdout.split('id="body"', 1)[-1].split('<script', 1)[0]
+            for button in re.findall(r'<button[^>]*data-act=[^>]*>', body):
+                self.assertRegex(button, r'data-(copy|skip)="[^"]', f'{button} on the {name} page')
+            text = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', body))
+            for words in phrases:
+                self.assertIn(words, text, f'on the {name} page')
+            self.assertNotRegex(text, r'(?i)vercel|visitor|web page|full structure')
+
 
 if __name__ == '__main__':
     unittest.main()
