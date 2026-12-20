@@ -349,6 +349,21 @@
   .snag { padding: 13px 0; border-bottom: 1px solid var(--line); }
   .snag b { font-weight: 600; color: var(--ink); }
 
+  /* Structure: the parts of the app and how they connect */
+  .views { display: flex; gap: 4px; margin-left: auto; } .views a { padding: 6px 14px; border-radius: var(--radius-full); font-size: 13px; color: var(--ink-soft); text-decoration: none; transition: background .25s var(--ease), color .25s var(--ease); }
+  .views a:hover { color: var(--ink); } .views a.on { background: var(--white); color: var(--ink); font-weight: 600; box-shadow: var(--shadow-pill); }
+  .map { overflow-x: auto; padding: 4px 0; } .map svg { display: block; width: 100%; height: auto; }
+  .part { cursor: pointer; outline: none; } .part rect { fill: var(--white); stroke: var(--line); transition: stroke .25s var(--ease); } .part text { font-size: 14px; font-weight: 550; fill: var(--ink); }
+  .part:hover rect { stroke: var(--main-line); } .part.near rect { stroke: var(--accent); } .part.picked rect { stroke: var(--accent); stroke-width: 2; } .part:focus-visible rect { stroke: var(--accent); stroke-width: 3; }
+  .part.house rect { fill: color-mix(in srgb, var(--quiet-fill) 60%, transparent); }
+  .part.off rect { fill: none; stroke-dasharray: 5 5; stroke: var(--main-line); } .part.off text { fill: var(--ink-soft); font-weight: 400; } .part.off.picked rect { stroke: var(--accent); }
+  .part.busy rect { fill: var(--done-soft); stroke: var(--done); animation: breathe var(--t-breathe) ease-in-out infinite; } .part .here { font-size: 12px; fill: var(--done); }
+  .dot { fill: none; stroke: var(--ink-faint); } .dot.full { fill: var(--accent); stroke: none; }
+  .way { fill: none; stroke: var(--main-line); stroke-width: 1.25; } .way.lit { stroke: var(--accent); stroke-width: 2; } .way.off { stroke-dasharray: 4 5; }
+  marker.way path { fill: var(--main-line); } marker.lit path { fill: var(--accent); } .says { font-size: 12px; fill: var(--ink-soft); }
+  .scale { display: flex; flex-wrap: wrap; gap: 8px 22px; margin: 14px 0 var(--gap-section); font-size: 13px; color: var(--ink-soft); } .scale span { display: inline-flex; align-items: center; gap: 8px; } .scale i { width: 22px; height: 12px; border: 1px dashed var(--main-line); border-radius: 4px; }
+  .about h3 { margin: 0 0 6px; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ink); letter-spacing: -0.02em; } .about h3 .soft { margin-left: 10px; font-weight: 400; letter-spacing: 0; } .about p { margin: 0 0 var(--gap-group); max-width: 640px; min-height: 42px; }
+  .why { margin: 0 0 14px; font-size: 14px; font-weight: 600; color: var(--ink); } .structure .acts { margin-top: var(--gap-group); }
   @keyframes trace { to { stroke-dashoffset: 0; } }
   @keyframes settle { from { opacity: 0; transform: translateY(6px); } }
   @keyframes fade { to { opacity: var(--to, 1); } }
@@ -363,6 +378,7 @@
   @media (max-width: 900px) {
     .page { padding: 20px 18px 64px; overflow-x: clip; }
     .sky::before, .sky::after { left: 0; width: 88%; }
+    .live { flex-wrap: wrap; font-size: 18px; line-height: 26px; gap: 4px 10px; padding: 14px 22px; border-radius: 28px; } .live > * { white-space: nowrap; }
     .grid { grid-template-columns: minmax(0, 1fr); }
     .agent > summary, .agent .line { flex-wrap: wrap; } .agent .who { flex: 1; width: auto; } .agent .doing:not(:empty) { order: 1; flex: 1 0 100%; padding-left: 42px; } .agent .doing:empty { display: none; }
     .agent.sub { margin-left: 14px; padding-left: 14px; } .rows .task { flex-wrap: wrap; } .rows .what { flex-basis: 60%; }

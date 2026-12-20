@@ -14,6 +14,9 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
+sys.dont_write_bytecode = True
+from structure import structure  # noqa: E402
+
 
 # What GitHub said last time, per project.
 LAST = os.path.expanduser('~/dev/vibe-team/panel/last')
@@ -241,6 +244,7 @@ def main():
             if shared:
                 collisions.append({'a': first['number'], 'b': second['number'], 'files': shared[:6],
                                    'count': len(shared)})
+    with_files = [{'number': pr['number'], 'files': pr['files']} for pr in prs]
     for pr in prs:
         pr['fileCount'] = len(pr.pop('files'))
     result['prs'] = prs
@@ -298,6 +302,12 @@ def main():
 
     # Does the site use an AI model? Decides whether the AI tester is sent.
     result['ai'] = find_ai(project)
+
+    # The parts of the app and how they connect, for the Structure page. A failure here must not take the rest down.
+    try:
+        result['structure'] = structure(project, base, with_files, result['ai']['has'], os.path.exists(os.path.join(project, '.vercel')))
+    except Exception:
+        result['problems'].append('could not read the structure')
 
     # Where the project is on the course path: each step is a fact read from the folder.
     def has(*names):

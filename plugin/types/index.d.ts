@@ -54,6 +54,11 @@ export type Scan = {
   library: { total: number; drafts: number }
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
+  /** The parts of a web app and how they connect; null when the project is not one. Absent in a scan kept from before this field. */
+  structure?: {
+    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string }[] | null }[]
+    links: [string, string, string][]
+  } | null
   scannedAt: string
   /** Set only when GitHub could not be reached: when its part was last read, 0 when never. */
   lastSeen?: number
@@ -199,7 +204,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'watch'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'watch'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */

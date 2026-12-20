@@ -307,6 +307,8 @@ const say = {
     `In ${scan.path}: tell me in plain words what pull request #${pr.number} (${pr.title}) did, whether it is still useful, and whether to keep it, continue it or close it. Change nothing yet.`,
   task: (scan: Scan, task: { number: number; title: string; doneWhen: string }) =>
     `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen === '' ? '' : ` It is done when: ${task.doneWhen}`} In your own task list, begin each of its steps with "Task ${task.number}: ". When it is done, close it on GitHub.`,
+  part: (scan: Scan, part: { name: string; facts: { text: string; is: boolean | null }[] | null }) =>
+    `In ${scan.path}: I want to move "${part.name}" one level up on the Structure page. Not there yet: ${(part.facts ?? []).filter(one => one.is !== true).map(one => one.text).join('; ')}. Tell me in plain words which one matters most for this project now and what you would do. Start when I say yes.`,
   syncMain: (scan: Scan) =>
     `In ${scan.path}: main on my laptop is ${scan.laptopMain.behind} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.`,
   tidy: (scan: Scan) =>
@@ -717,6 +719,11 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'task') {
     const task = scan.tasks?.find(one => `task-${one.number}` === click.postId && !one.isDone)
     if (task) await submitClick($, `Start: ${task.title}`, say.task(scan, task))
+    return
+  }
+  if (click.kind === 'part') {
+    const part = scan.structure?.parts.find(one => `part-${one.id}` === click.postId)
+    if (part) await submitClick($, `Move up: ${part.name}`, say.part(scan, part))
     return
   }
   const post = allPosts(state, scan).find(one => one.id === click.postId)

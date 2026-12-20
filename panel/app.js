@@ -40,7 +40,7 @@ const WAKE = 'Vibe coding, open the panel. '
 const EXPLAINING = 'Explaining… the answer will appear here.'
 const off = isOff => (isOff ? ' disabled' : '')
 const hint = id => `<div class="copied${sent.has(id) ? ' on still' : ''}">${sent.has(id) ? SENT : COPIED}</div>`
-const PAGES = ['now', 'git', 'tests', 'review']
+const PAGES = ['now', 'structure', 'git', 'tests', 'review']
 let lastUpdate = 0
 let lastState = null
 
@@ -57,7 +57,7 @@ const headline = title => title.split(/[,:(]/)[0].trim() || title
 const icon = (name, extra = '') => `<svg class="icon ${extra}"><use href="#i-${name}"/></svg>`
 const chev = `<svg class="chev"><use href="#i-chev"/></svg>`
 const page = () => {
-  const name = location.hash.slice(1)
+  const name = location.hash.slice(1).split('/')[0]
   return PAGES.includes(name) ? name : name === 'project' ? 'git' : 'now'
 }
 
@@ -126,7 +126,7 @@ function strip(scan, stepNote, projects) {
 }
 
 function tabs(counts) {
-  const label = { now: 'Now', git: 'Git', tests: 'Tests', review: 'Review' }
+  const label = { now: 'Now', structure: 'Structure', git: 'Git', tests: 'Tests', review: 'Review' }
   return `<nav class="tabs">${PAGES.map(name => `<a href="#${name}">${label[name]}${counts[name] ? `<span>${counts[name]}</span>` : ''}</a>`).join('')}<i class="tab-line" aria-hidden="true"></i></nav>`
 }
 
@@ -470,6 +470,197 @@ function project(scan, copy, focusPr) {
     </section>`
 }
 
+// The Structure page: the parts of the app, how they connect, and where each one stands.
+// Every part a web app can have. "when" is said for a part this project does not use.
+const PARTS = {
+  screens: ['Screens', 'What people see and touch.', ''],
+  safety: ['Safety', 'The door between the screens and everything behind them.', ''],
+  server: ['Server', 'Works behind the screens, like a kitchen.', 'when the app must save something, keep a secret key, or ask another service'],
+  jobs: ['Background jobs', 'Work that runs on a clock, even when nobody is using the app.', 'when something must happen without anybody pressing a button, such as a nightly update'],
+  ai: ['AI', 'The AI model the server asks.', 'when the app has to read, write or judge something a fixed rule cannot'],
+  outside: ['Outside services', 'Made by others and asked for help, such as maps or weather.', 'when somebody else already has the data or does the job better'],
+  login: ['Login', 'Knows who someone is, so their things are theirs on any device.', 'when people must find their own things again on another phone, or see things others may not'],
+  payments: ['Payments', 'Takes money. The card number stays with a payment company such as Stripe.', 'when people pay inside the app'],
+  email: ['Email', 'Letters the app sends by itself, such as a password reset.', 'when the app must reach someone who is not looking at it'],
+  files: ['File storage', 'The photos, videos and PDFs themselves. Saved data only notes where each one is.', 'when people upload something and expect to find it later'],
+  data: ['Saved data', 'The records: who wrote what, and when. It is still there tomorrow.', 'when something must still be there tomorrow, or be seen by someone else'],
+  hosting: ['Hosting', 'Keeps the app open to the world.', ''],
+  checks: ['Checks', 'Stand between a change and the live app.', ''],
+  quality: ['AI quality', 'Real answers are read, the mistakes are grouped and counted. This is error analysis.', 'as soon as the app has AI in it'],
+  watching: ['Watching', 'Looks at the live app and tells you when something breaks.', ''],
+}
+const LINKS = [['checks', 'hosting', 'lets it in'], ['screens', 'safety', 'asks'], ['safety', 'server', 'lets in'], ['server', 'ai', 'asks'], ['server', 'outside', 'asks'],
+  ['server', 'login', 'asks'], ['server', 'payments', 'charges'], ['server', 'email', 'sends'], ['server', 'files', 'stores'], ['server', 'data', 'saves'],
+  ['jobs', 'data', 'refreshes'], ['ai', 'quality', 'answers'], ['hosting', 'watching', 'shows what happens']]
+const LEVELS = ['Not started', 'Demo', 'Real users', 'Grown']
+const isFull = () => location.hash === '#structure/full'
+let part = null
+
+// 0 not started, 1 demo, 1.5 on its way, 2 ready for real users. "Grown" cannot be proved from code, so it is never given.
+function levelOf(one) {
+  if (!one?.facts) return null
+  const met = one.facts.filter(fact => fact.is === true).length
+  if (met === one.facts.length) return 2
+  if (one.from === 0) return met === 0 ? 0 : met / one.facts.length < 0.5 ? 1 : 1.5
+  return met === 0 ? 1 : 1.5
+}
+const levelWords = level => (level === 1.5 ? 'Between Demo and Real users' : LEVELS[level])
+
+// Which part each agent is on: a checker is at Checks, a tester at the screens, a builder where the files it was told about are.
+function agentsOn(state, parts) {
+  const at = new Map()
+  const put = (id, who) => { if (parts.has(id)) at.set(id, [...new Set([...(at.get(id) ?? []), who])]) }
+  const partOf = path => {
+    if (/(\.(test|spec)\.|^\.github|^tests?\/|^e2e\/)/.test(path)) return 'checks'
+    if (/(^|\/)(api|route\.[jt]s)(\/|$)/.test(path)) return 'server'
+    let best = null
+    for (const one of parts.values()) for (const root of one.paths) if (isSame(path, root) && root.length > (best?.length ?? 0)) best = { id: one.id, length: root.length }
+    return best?.id ?? null
+  }
+  const most = paths => {
+    const tally = new Map()
+    for (const id of paths.map(partOf).filter(Boolean)) tally.set(id, (tally.get(id) ?? 0) + 1)
+    return [...tally].sort((a, b) => b[1] - a[1])[0]?.[0]
+  }
+  for (const helper of state.helpers.filter(one => !one.isDone)) {
+    const role = roleOf(helper)[0]
+    if (role === 'Checker') put('checks', role)
+    else if (role === 'Tester') put('screens', role)
+    else if (role === 'Builder') put(most(helper.prompt.match(/(?:src|app|lib|components|public|\.github|tests?)\/[\w./[\]-]+/g) ?? []), role)
+  }
+  if (hasChat !== false && state.isWorking) {
+    const { groups } = sortTasks(state.scan.tasks ?? [], state.plan ?? [])
+    for (const task of groups.working) put(most((task.touches ?? []).map(path => path.replace(new RegExp(`^${state.scan.project}/`), ''))), 'Main agent')
+  }
+  return at
+}
+
+function structurePage(state) {
+  const { scan } = state
+  const found = scan.structure
+  if (found === undefined) return '<section><h2>Structure</h2><p class="empty">Reading the project. It shows here after the next look at the code.</p></section>'
+  if (!found) return '<section><h2>Structure</h2><p class="empty">This project has no web pages, so there is no app to draw.</p></section>'
+  const real = new Map(found.parts.map(one => [one.id, one]))
+  // Answers judged on the Tests page are the reading that AI quality asks for.
+  if (real.has('quality') && state.tests?.traces?.length) {
+    const one = real.get('quality')
+    real.set('quality', { ...one, facts: one.facts.map((fact, index) => (index === 0 ? { ...fact, is: true, note: `${state.tests.traces.length} so far, on the Tests page.` } : fact)) })
+  }
+  const full = isFull()
+  const shown = Object.keys(PARTS).filter(id => full || real.has(id))
+  const on = id => shown.includes(id)
+  if (!on(part) && part !== 'you') part = ['safety', 'screens'].find(on)
+  const agents = agentsOn(state, real)
+
+  // Where each part is drawn. What the server uses stands in one column; saved data is last, beside the jobs that refresh it.
+  const W = 150, H = 50, STEP = 64, TOP = 128
+  const used = ['ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(on)
+  const rows = Math.max(on('jobs') ? 2 : 1, used.length)
+  const middle = on('jobs') ? Math.floor((rows - 1) / 2) : (rows - 1) / 2
+  const y = row => TOP + 46 + row * STEP
+  const at = { you: [20, 16], checks: [300, 16], screens: [76, y(middle)], safety: [300, y(middle)] }
+  if (on('server')) at.server = [524, y(middle)]
+  if (on('jobs')) at.jobs = [524, y(rows - 1)]
+  used.forEach((id, index) => { at[id] = [764, y(rows - used.length + index)] })
+  const right = on('server') ? 956 : 476
+  const bottom = y(rows - 1) + H + 22
+  const low = bottom + 46
+  at.watching = [300, low]
+  if (on('quality')) at.quality = [764, low]
+  const height = low + H + (on('quality') ? 40 : 16)
+  const mid = id => at[id][1] + H / 2
+
+  const path = (from, to) => {
+    if (from === 'checks') return `M375 66V${TOP - 2}`
+    if (from === 'hosting') return `M375 ${bottom}V${low - 2}`
+    if (from === 'ai') return `M914 ${mid('ai')}H936V${low + H / 2}H916`
+    if (from === 'jobs') return `M674 ${mid('jobs') + 8}H762`
+    if (from === 'server') return mid(to) === mid('server') ? `M674 ${mid('server')}H762` : `M674 ${mid('server')}H704V${mid(to) - (to === 'data' && on('jobs') ? 8 : 0)}H762`
+    return `M${at[from][0] + W} ${mid(from)}H${at[to][0] - 2}`
+  }
+  const word = (from, to) => {
+    if (from === 'checks') return [385, 100]
+    if (from === 'hosting') return [385, low - 14]
+    if (from === 'ai') return [930, bottom + 30, 'end']
+    if (from === 'jobs') return [680, mid('jobs') + 24]
+    if (from === 'server') return [710, mid(to) - (to === 'data' && on('jobs') ? 14 : 6)]
+    return [(at[from][0] + W + at[to][0]) / 2, mid(from) - 8, 'middle']
+  }
+  const isReal = id => real.has(id)
+  const near = new Set([part])
+  const line = (d, from, to, says) => {
+    const isLit = from === part || to === part
+    if (isLit) { near.add(from); near.add(to) }
+    return `<path class="way${isLit ? ' lit' : ''}${(isReal(from) || from === 'you') && (isReal(to) || to === 'you') ? '' : ' off'}" d="${d}" marker-end="url(#tip-${isLit ? 'lit' : 'way'})"/>${says ? `<text class="says" x="${says[1][0]}" y="${says[1][1]}" text-anchor="${says[1][2] ?? 'start'}">${says[0]}</text>` : ''}`
+  }
+  const back = (id, from) => line(from, id, 'you', null)
+  const ways = [
+    line('M170 41H298', 'you', 'checks', ['sends a change', [235, 33, 'middle']]),
+    ...LINKS.filter(([from, to]) => on(from) && on(to)).map(([from, to, says]) => line(path(from, to), from, to, [says, word(from, to)])),
+    back('watching', `M300 ${low + H / 2}H40V68`),
+    ...(on('quality') ? [back('quality', `M839 ${low + H}V${low + H + 20}H40V68`)] : []),
+  ].join('')
+  const dots = (x, top, level) => [0, 1, 2].map(index => {
+    const cx = x + index * 13
+    if (level >= index + 1) return `<circle class="dot full" cx="${cx}" cy="${top}" r="4.5"/>`
+    return `${level > index ? `<path class="dot full" d="M${cx} ${top - 4}a4 4 0 0 0 0 8z"/>` : ''}<circle class="dot" cx="${cx}" cy="${top}" r="4"/>`
+  }).join('')
+  const node = id => {
+    const [x, top] = at[id]
+    const name = id === 'you' ? 'You and agents' : PARTS[id][0]
+    const level = isReal(id) ? levelOf(real.get(id)) : null
+    const who = agents.get(id)
+    return `<g class="part${near.has(id) ? ' near' : ''}${part === id ? ' picked' : ''}${isReal(id) || id === 'you' ? '' : ' off'}${who ? ' busy' : ''}" data-part="${id}" tabindex="0" role="button" aria-label="${name}${level === null ? (isReal(id) || id === 'you' ? '' : ', not used here') : `, ${levelWords(level)}`}${who ? `, ${who.join(' and ')} here` : ''}">
+      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2}" y="${top + (level === null ? 30 : 22)}" text-anchor="middle">${name}</text>${level === null ? '' : dots(x + W / 2 - 13, top + 36, level)}
+      ${who ? `<text class="here" x="${x + W / 2}" y="${top - 7}" text-anchor="middle">${who.join(', ')} here</text>` : ''}</g>`
+  }
+  const house = `<g class="part house${near.has('hosting') ? ' near' : ''}${part === 'hosting' ? ' picked' : ''}" data-part="hosting" tabindex="0" role="button" aria-label="Hosting, ${levelWords(levelOf(real.get('hosting')))}">
+    <rect x="56" y="${TOP}" width="${right - 56}" height="${bottom - TOP}" rx="22"/><text x="76" y="${TOP + 27}">Hosting</text>${dots(142, TOP + 22, levelOf(real.get('hosting')))}</g>`
+  const drawn = ['you', ...shown.filter(id => id !== 'hosting')]
+  const tip = kind => `<marker id="tip-${kind}" class="${kind}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>`
+  const wide = Math.max(right + 4, on('server') ? 960 : 510)
+  return `
+    <section class="structure">
+      <div class="git-head"><h2>Structure</h2><div class="views"><a href="#structure"${full ? '' : ' class="on" aria-current="true"'}>This app</a><a href="#structure/full"${full ? ' class="on" aria-current="true"' : ''}>Full structure</a></div></div>
+      ${partHead(part, real)}
+      <div class="map"><svg viewBox="0 0 ${wide} ${height}" style="max-width:${wide * 1.09}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}</defs>${house}${ways}${drawn.map(node).join('')}</svg></div>
+      <div class="scale">${LEVELS.map((name, index) => `<span><svg width="38" height="12" aria-hidden="true">${dots(6, 6, index)}</svg>${name}</span>`).join('')}${full ? '<span><i></i>Not used here</span>' : ''}</div>
+      ${partDetail(scan, real.get(part))}
+    </section>`
+}
+
+// What the picked part is: above the map, so a click is always answered in sight.
+function partHead(id, real) {
+  const one = real.get(id)
+  const [name, about, when] = id === 'you' ? ['You and agents', 'Send changes in, and hear back from Watching and AI quality.', ''] : PARTS[id]
+  const level = levelOf(one)
+  const says = one ? one.about : id === 'you' ? about : `${about}${when ? ` You need it ${when}.` : ''}`
+  return `<div class="about" aria-live="polite"><h3>${esc(name)}<span class="soft">${level !== null ? levelWords(level) : one || id === 'you' ? '' : 'Not used here'}</span></h3><p>${esc(says)}</p></div>`
+}
+
+// What the code shows about it, under the map.
+function partDetail(scan, one) {
+  if (!one?.facts) return ''
+  const level = levelOf(one)
+  const key = `part-${one.id}`
+  const mark = { true: ['ok', 'check', ''], false: ['', 'ring', 'Not yet'], null: ['', 'help', 'Cannot tell'] }
+  const copy = `In ${scan.path}: I want to move "${one.name}" one level up on the Structure page. Not there yet: ${one.facts.filter(fact => fact.is !== true).map(fact => fact.text).join('; ')}. Tell me in plain words which one matters most for this project now and what you would do. Start when I say yes.`
+  return `<div class="narrow"><h3 class="why">Why ${esc(one.name)} stands there</h3>
+    <ul class="marks">${one.facts.map(fact => {
+      const [tone, sign, word] = mark[fact.is]
+      const note = [word, esc(fact.note)].filter(Boolean).join(' · ')
+      return `<li class="${tone}">${icon(sign)}<div>${esc(fact.text)}${note ? `<div class="soft">${note}</div>` : ''}</div></li>`
+    }).join('')}</ul>
+    ${level < 2 ? `<div class="acts"><button class="link go"${off(sent.has(key))} data-act="part" data-post="${key}" data-copy="${esc(copy)}">${sent.has(key) ? 'Sent' : 'Move it one level up'}</button>${one.id === 'quality' ? '<a class="link" href="#tests">See the Tests page</a>' : ''}</div>${hint(key)}` : '<p class="soft">Grown means it has held up with many people. Code cannot show that.</p>'}
+  </div>`
+}
+
+function pickPart(id) {
+  part = id
+  if (lastState) draw(lastState)
+  document.querySelector(`[data-part="${id}"]`)?.focus({ preventScroll: true })
+}
+
 // The Tests page: who tried the site, what broke, and (for a project with AI output) how the AI answered.
 const CAST = ['Maya, rushed recruiter on a phone', 'Sam, taps everything', 'Lin, reads every link', 'Omar, slow network', 'Ivy, keyboard only']
 
@@ -758,6 +949,7 @@ function draw(state) {
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
     now: () => nowPage(state, posts, notes),
+    structure: () => structurePage(state),
     git: () => shotBlock(scan.shot, scan.live) + project(scan, state.copy, focusPr) + checksBlock(state.checks),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
     review: () => reviewPage(reviews[scan.project]) + historyBlock(scan, posts, state.helpers),
@@ -771,7 +963,10 @@ function draw(state) {
   drawnPage = page()
   fill('top', strip(scan, state.stepNote, state.projects ?? []))
   markTab(fill('tabs', tabs(counts)))
+  // Where she had moved the map to on a narrow screen stays.
+  const slid = document.querySelector('.map')?.scrollLeft ?? 0
   const isDrawn = fill('body', body)
+  if (isDrawn && slid && !isOther) document.querySelector('.map')?.scrollTo({ left: slid, behavior: 'instant' })
   if (isOther) rise(document.querySelector('.live'))
   if (isOther || isTurned) rise(document.querySelector('#body > .review > section') ?? document.getElementById('body'))
   arrive()
@@ -806,7 +1001,7 @@ function release() {
     refresh()
   }, 50)
 }
-const press = event => { if (event.target.closest?.('button, a, summary, [data-branch]')) isPressing = true }
+const press = event => { if (event.target.closest?.('button, a, summary, [data-branch], [data-part]')) isPressing = true }
 document.addEventListener('pointerdown', press)
 window.addEventListener('pointerup', release)
 window.addEventListener('pointercancel', release)
@@ -867,6 +1062,11 @@ const markSent = (key, value) => {
 
 document.addEventListener('keydown', event => {
   if (event.key === 'Escape' && switcher.isOpen) closeSwitcher(true)
+  const piece = (event.key === 'Enter' || event.key === ' ') && event.target.closest?.('[data-part]')
+  if (piece) {
+    event.preventDefault()
+    pickPart(piece.dataset.part)
+  }
 })
 
 document.addEventListener('click', async event => {
@@ -881,6 +1081,8 @@ document.addEventListener('click', async event => {
   if (!event.target.closest('.switcher .pop')) closeSwitcher(false)
   const branch = event.target.closest('[data-branch]')
   if (branch) return pick(branch.dataset.branch)
+  const piece = event.target.closest('[data-part]')
+  if (piece) return pickPart(piece.dataset.part)
   const button = event.target.closest('button')
   if (!button || button.disabled) return
   // While the panel is moving to another project, what is on screen is the old one: no press is sent about it.
@@ -916,7 +1118,7 @@ document.addEventListener('click', async event => {
     else if (box) box.querySelectorAll('button').forEach(other => (other.disabled = !other.dataset.again))
     else button.disabled = true
     if (act === 'choice') markSent(post, Number(button.dataset.choice))
-    else if (act === 'do' || act === 'task') markSent(post, 'do')
+    else if (act === 'do' || act === 'task' || act === 'part') markSent(post, 'do')
     else if (act === 'sync' || act === 'tidy') markSent(act, true)
   }
   const note = box?.querySelector('.copied')
