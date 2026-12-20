@@ -43,7 +43,7 @@ export const testsFrom = (input: Record<string, unknown>): Tests => {
     name: str(row.name, 40),
     persona: str(row.persona, 300),
     method: str(row.method, 300),
-    status: oneOf(row.status, ['waiting', 'running', 'done'] as const, 'waiting'),
+    status: oneOf(row.status, ['waiting', 'running', 'done', 'could-not-test'] as const, 'waiting'),
     found: count(row.found),
   }))
   const failures = rows(input.failures, 40).map((row, index): TestFailure => {
@@ -68,7 +68,8 @@ export const testsFrom = (input: Record<string, unknown>): Tests => {
     verdict: oneOf(row.verdict, ['ok', 'bad'] as const, 'ok'),
     note: str(row.note, 300),
   }))
-  return { target: str(input.target, 300), testers, failures, traces, ranAt: new Date().toISOString() }
+  const notChecked = (Array.isArray(input.notChecked) ? input.notChecked : []).map(line => str(line, 200).trim()).filter(line => line !== '').slice(0, 5)
+  return { target: str(input.target, 300), testers, failures, traces, notChecked, ranAt: new Date().toISOString() }
 }
 
 // The tools a chat gets when Vibe Team opens.
@@ -122,7 +123,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
               name: { type: 'string', description: 'The persona\'s name, e.g. Maya' },
               persona: { type: 'string', description: 'Who they are, one short line' },
               method: { type: 'string', description: 'How they use the site, one short line' },
-              status: { type: 'string', enum: ['waiting', 'running', 'done'] },
+              status: { type: 'string', enum: ['waiting', 'running', 'done', 'could-not-test'], description: 'could-not-test: the tester answered "Could not test"' },
               found: { type: 'number', description: 'How many findings this tester reported' },
             },
             required: ['id', 'name', 'status'],
@@ -145,6 +146,11 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             },
             required: ['id', 'title', 'severity', 'status'],
           },
+        },
+        notChecked: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Once every tester has answered: what nobody tried, from the testers\' last lines and from what you left out. One to five short plain lines, the most important first, e.g. "Sending the contact form"',
         },
         traces: {
           type: 'array',

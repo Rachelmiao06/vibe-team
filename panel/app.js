@@ -190,11 +190,20 @@ function plain(text) {
 // The pull request a card made by the rules is about.
 const prOf = post => { const found = /^rule-pr-(\d+)(-|$)/.exec(post.id); return found && lastState?.scan.prs.find(pr => pr.number === Number(found[1])) }
 
+// The change itself, running, at the page the pictures show. Not while checks run or have failed: the preview may still be the version before.
+function tryLink(pr) {
+  if (!['passed', 'none'].includes(pr.checks) || !/^https:\/\//.test(pr.preview ?? '')) return ''
+  const page = pr.proof?.page ?? '/'
+  const address = page === '/' ? pr.preview : new URL(pr.preview).origin + page
+  return `<a class="link go" href="${esc(address)}" target="_blank" rel="noopener">Open the preview ↗</a>`
+}
+
 // Before and after, as the chat that built the change photographed them, so she can judge by looking.
 function proofBlock(pr) {
   if (!pr) return ''
   const proof = pr.proof
-  if (!proof) return '<p class="meta no-proof">No before and after pictures of this change.</p>'
+  const tryIt = tryLink(pr)
+  if (!proof) return `<p class="soft no-proof">No before and after pictures of this change, and the Checker only reads the code.${tryIt && ` See for yourself: ${tryIt}`}</p>`
   const side = (name, one) => {
     const where = one.address.replace(/^https?:\/\//, '')
     const src = one.file && `shots/${one.file.split('/').map(encodeURIComponent).join('/')}`
@@ -207,7 +216,7 @@ function proofBlock(pr) {
     <div class="proof">
       ${proof.commit === pr.head ? '' : '<p class="old">These pictures show an older version. The change was updated after they were taken.</p>'}
       <div class="pair ${proof.size === 'phone' ? 'phone' : ''}">${side('Before', proof.before)}${side('After', proof.after)}</div>
-      <dl>${says('Tried', proof.tried)}${says('Not checked', proof.notChecked)}</dl>
+      <dl>${says('Tried', proof.tried)}${says('Not checked', proof.notChecked)}${tryIt && `<div><dt>Try it</dt><dd>${tryIt}</dd></div>`}</dl>
       <p class="meta">${proof.size === 'phone' ? 'Phone' : 'Desktop'} size${proof.page === '/' ? '' : ` · ${esc(proof.page)}`} · taken ${esc(at)} · written by the chat that took them</p>
     </div>`
 }
@@ -946,17 +955,18 @@ const CAST = ['Maya, rushed recruiter on a phone', 'Sam, taps everything', 'Lin,
 
 function testerCards(list) {
   if (!list.length) return '<p class="empty">No test users have started yet.</p>'
-  const pill = { waiting: 'waiting', running: 'working', done: 'done' }
+  const pill = { waiting: 'waiting', running: 'working', done: 'done', 'could-not-test': 'needs' }
+  // Its words are too long to stand beside the name, so they stand where the number found would.
   const cards = list.map((tester, index) => {
     const status = pill[tester.status] ? tester.status : 'waiting'
     const name = String(tester.name ?? `Tester ${index + 1}`)
     return `
       <div class="card tester${fresh(keyOf('tester', tester, index))}">
         <div class="thead"><span class="face f-${(index % 5) + 1}${status === 'running' ? ' is-on' : ''}">${esc(name.trim().charAt(0).toUpperCase())}</span><b>${esc(name)}</b>
-          <span class="state ${pill[status]}">${status}</span></div>
+          ${status === 'could-not-test' ? '' : `<span class="state ${pill[status]}">${status}</span>`}</div>
         ${tester.persona ? `<div class="persona" title="${esc(tester.persona)}">${esc(tester.persona)}</div>` : ''}
         ${tester.method ? `<div class="soft">${esc(tester.method)}</div>` : ''}
-        <div class="meta">found ${Number(tester.found) || 0}</div>
+        <div class="meta">${status === 'could-not-test' ? `<span class="state ${pill[status]}">could not test</span>` : `found ${Number(tester.found) || 0}`}</div>
       </div>`
   })
   return `<div class="testers">${cards.join('')}</div>`
@@ -1021,6 +1031,9 @@ function testsPage(run, ai) {
       </section>`
   }
   const testers = run.testers ?? []
+  const able = testers.filter(one => one.status !== 'could-not-test')
+  const isOver = testers.length > 0 && testers.every(one => ['done', 'could-not-test'].includes(one.status))
+  const missed = run.notChecked?.length ? run.notChecked : ['Nobody wrote this down.']
   const failures = run.failures ?? []
   const when = [run.target, run.ranAt ? day(String(run.ranAt).slice(0, 10)) : ''].filter(Boolean).join(' · ')
   return `
@@ -1028,8 +1041,9 @@ function testsPage(run, ai) {
       <h2${when ? ' class="titled"' : ''}>Test users</h2>
       ${when ? `<div class="meta lede">Tested ${esc(when)}</div>` : ''}
       ${testerCards(testers)}
+      ${isOver ? `<div class="proof"><dl><div><dt>Not checked</dt><dd>${missed.map(line => `<span>${esc(line)}</span>`).join('')}</dd></div></dl></div>` : ''}
       <h2 class="sub">Failure modes<span class="count">${failures.length || ''}</span></h2>
-      ${failureRows(failures, testers.length)}
+      ${testers.length && !able.length && !failures.length ? '<p class="empty">Nobody could test, so this says nothing about the site.</p>' : failureRows(failures, able.length)}
       ${tail}
     </section>`
 }

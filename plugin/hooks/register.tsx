@@ -1037,11 +1037,12 @@ export const register: Register = on => {
     await catchUp($)
     const tests = testsFrom(e as unknown as Record<string, unknown>)
     await update($, panel, (was): PanelState => ({ ...was, tests }))
+    const isOver = tests.testers.length > 0 && tests.testers.every(one => one.status === 'done' || one.status === 'could-not-test')
 
     await publish($)
 
     return {
-      result: `Test report shown on the Vibe Team page: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.`,
+      result: `Test report shown on the Vibe Team page: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.${isOver && !tests.notChecked?.length ? ' The page says that nobody wrote down what was not checked: send the report again with notChecked.' : ''}`,
     }
   })
 
