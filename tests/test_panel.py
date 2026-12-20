@@ -378,6 +378,9 @@ class Panel(unittest.TestCase):
         with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
             json.dump({'shop': [{'title': 'Layer 2: checks', 'note': '', 'status': 'working'}]}, out)
         self.assertNotIn('nobody is on it now', self.look(server, {**state, 'isWorking': False, 'plan': []}, 'now')['now'])
+        with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
+            json.dump({'shop': [{'title': 'Layer 4: rules', 'note': '', 'status': 'working'}]}, out)
+        self.assertIn('Layer 4: rules in the cloud', self.look(server, {**state, 'plan': []}, 'now')['now'])
         os.remove(os.path.join(server.HERE, 'overnight.json'))
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         # A step of something that is not agreed, or not on this page, is shown on its own: no work is hidden.

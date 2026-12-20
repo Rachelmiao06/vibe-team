@@ -1077,15 +1077,17 @@ export const register: Register = on => {
     const starts = Array.isArray(input.update) && input.update.some(row => (row as { status?: unknown } | null)?.status === 'doing')
     const isBusy = was !== undefined && was.id !== goal?.id && was.parts.some(part => part.status === 'doing')
     if (goal?.isAgreed && state.scan && (starts || !isBusy)) onGoal = keyOf(state.scan.project, goal)
-    // Steps that came before her yes was written down find their part now.
+    // Steps that came before her yes was written down find their part now, and steps follow a part that moved.
+    const isNew = goal?.isAgreed === true && state.goals?.find(one => one.id === goal.id)?.isAgreed !== true
+    const isMoved = from?.some((old, index) => old >= 0 && old !== index) === true
     const key = goal && state.scan ? keyOf(state.scan.project, goal) : ''
-    const goalCount = Math.max(state.goalCount ?? 0, ...goals.map(one => Number(one.id.slice(1)) || 0))
+    const goalCount = Math.max(state.goalCount ?? 0, ...[...(state.goals ?? []), ...goals].map(one => Number(one.id.slice(1)) || 0))
     await update($, panel, (now): PanelState => {
       const plan = from && key !== '' ? followParts(now.plan ?? [], key, from) : (now.plan ?? [])
-      return withPlan({ ...now, goals, goalCount, plan }, plan)
+      return from || isNew ? withPlan({ ...now, goals, goalCount, plan }, plan) : { ...now, goals, goalCount }
     })
     await publish($)
-    return { result: !goal ? 'Taken off the page.' : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
+    return { result: !goal ? 'Taken off the page.' : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // Rachel asked in the chat for another project: the panel moves to it.
