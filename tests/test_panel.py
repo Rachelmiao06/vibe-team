@@ -315,20 +315,33 @@ class Panel(unittest.TestCase):
         self.assertRegex(later, r'Checkout\s+After task 2\.')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
-    def test_a_big_plan_shows_what_is_being_done_and_what_waits_in_line(self):
+    def test_a_big_goal_is_one_job_with_its_parts_inside(self):
         step = lambda text, status: {'text': text, 'status': status}
-        part = lambda name, status, after, *steps: {'name': name, 'note': '', 'status': status, 'after': after, 'steps': list(steps)}
+        part = lambda name, status, after, *steps, prs=(): {'name': name, 'note': '', 'status': status, 'after': after, 'steps': list(steps), 'prs': list(prs)}
+        scan = self.script('scan.py', '~/dev/shop')
+        mine = scan['prs'][0]
         parts = [part('Layer 1: clean up', 'done', [], step('Name the colours', 'completed')),
-                 part('Layer 2: checks', 'doing', [1], step('Write the list', 'completed'), step('Try it once', 'in_progress'), step('Ask the Checker', 'pending')),
+                 part('Layer 2: checks', 'doing', [1], step('Write the list', 'completed'), step('Try it once', 'in_progress'), step('Ask the Checker', 'pending'), prs=[mine['number']]),
                  part('Layer 3: verify', 'next', [2]), part('Layer 4: rules', 'next', [1])]
-        state = self.state_of(self.script('scan.py', '~/dev/shop'), bigPlan={'title': 'A solid base', 'parts': parts}, isWorking=True,
-                              plan=[step('Part 2: Try it once', 'in_progress'), step('Answer a question', 'pending')])
+        goals = [{'id': 'g1', 'title': 'A solid base', 'isAgreed': True, 'parts': parts}, {'id': 'g2', 'title': 'Let friends join', 'isAgreed': False, 'parts': []}]
+        state = self.state_of(scan, goals=goals, isWorking=True, plan=[step('Part 2: Try it once', 'in_progress'), step('Answer a question', 'pending')])
         server = self.serve()
+        # A chat is there.
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
-        for said in ('The plan: A solid base', '1 of 4 parts done', 'Layer 1: clean up done', 'Layer 2: checks being done', 'Ask the Checker next', 'Layer 3: verify After Layer 2. in line', 'Layer 4: rules can start', 'Answer a question'):
-            self.assertIn(said, now)
-        # Who is doing what names only the step under way, and the steps of a finished part are not repeated.
+        left = now.split('What is left', 1)[1].split('Who is doing what', 1)[0]
+        for said in ('Big goal A solid base 1 of 4 done', 'Layer 1: clean up done', 'Layer 2: checks being done', 'Ask the Checker next', 'Layer 3: verify After Layer 2. in line', 'Layer 4: rules Start', 'Ideas, not agreed yet Let friends join Start'):
+            self.assertIn(said, left)
+        # Each thing stands once; "Who is doing what" names only the step under way.
         self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (2, 1, 0, 0))
+        self.assertNotIn(mine['title'], left.split('Ideas, not agreed yet')[1])
+        # A part is done and nothing goes on: the next one waits for her, so she need not remember it.
+        parts[1]['status'] = 'done'
+        idle = self.look(server, {**state, 'plan': [], 'isWorking': False}, 'now')['now']
+        yours = idle.split('Needs you', 1)[1].split('What is left', 1)[0]
+        self.assertIn('Layer 3: verify Layer 2 is done. This is next in “A solid base”. Start', yours)
+        # Only one button stands out, so it is clear which comes first.
+        self.assertEqual(self.html['now'].split('id="body"', 1)[-1].count('class="btn small main"'), 1)
         for one in parts:
             one['status'] = 'done'
         page = self.look(server, {**state, 'plan': []}, 'now', 'review')

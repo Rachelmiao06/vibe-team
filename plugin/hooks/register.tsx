@@ -2,9 +2,9 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
-import { hasParts, isOpenPlan, keepSteps, movePlanParts, NOT_ON_PAGE, partLeftOpen, planLine } from './bigplan'
+import { currentGoal, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, moveGoals, NOT_ON_PAGE } from './goals'
 import { COORDINATOR, HELPERS_NEXT } from './rules'
-import { BIG_PLAN_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
+import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
@@ -122,7 +122,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     tests: state.tests ?? null,
     projects: state.projects ?? [scan.project],
     plan: state.plan ?? [],
-    bigPlan: state.bigPlan ?? null,
+    goals: state.goals ?? [],
     isWorking: state.isWorking === true,
     queued: state.queued ?? [],
     checks: chips(scan),
@@ -228,12 +228,14 @@ async function picturesMissing($: EngineInterface, project: string, number: numb
   return `${pr ? `Her card for #${number} has no pictures of this version.` : `If her card for #${number} has no pictures of this version, make them.`} If she can see the change on a screen: run it, look at it yourself, then python3 -B "${$.plugin.root}/scripts/proof.py" <folder it runs in> ${number} --after <http://localhost:port or preview> --tried "<what you did and saw>" --not-checked "<what you did not>", with --page or --size phone when that is where the change is. It opens no login page; if it refuses, tell her why.`
 }
 
-// True when the last answer laid out work in parts and no plan is on the page: the next message brings a reminder.
+// True when the last answer laid out work in parts and no goal is on the page: the next message brings a reminder.
 let laidOutParts = false
-// The chat's task list, and the same steps kept with the part of the big plan they belong to.
+// True once this chat works on a goal. Only that chat is told to go on with it, so two chats never do the same part.
+let isOnGoal = false
+// The chat's task list, and the same steps kept with the part of the goal they belong to.
 const withPlan = (was: PanelState, plan: PlanStep[]): PanelState => {
-  const bigPlan = keepSteps(was.bigPlan, plan)
-  return { ...was, plan, ...(bigPlan ? { bigPlan } : {}) }
+  if (plan.some(step => step.status === 'in_progress' && /^Part #?\d+:/i.test(step.text))) isOnGoal = true
+  return { ...was, plan, goals: keepSteps(was.goals ?? [], plan) }
 }
 
 // The question this turn leaves her with, by post id: the whole answer is added to it when the turn ends.
@@ -348,6 +350,17 @@ async function handleClick($: EngineInterface, line: string) {
     return
   }
   if (click.kind === 'part') {
+    const asked = /^goal-(g\d+):(\d+)$/.exec(click.postId ?? '')
+    if (asked) {
+      const goal = state.goals?.find(one => one.id === asked[1])
+      if (!goal) return
+      const part = goal.parts[Number(asked[2]) - 1]
+      // Starting an idea that has its parts is her yes to it.
+      if (part && !goal.isAgreed) await update($, panel, (was): PanelState => ({ ...was, goals: (was.goals ?? []).map(one => (one.id === goal.id ? { ...one, isAgreed: true } : one)) }))
+      isOnGoal = true
+      await publish($)
+      return submitClick($, `Start: ${part?.name ?? goal.title}`, say.goal(scan, goal, part ? Number(asked[2]) : 0))
+    }
     // "part-hosting" puts the site online; "part-safety:2" is the third thing Safety is judged on.
     const [id, index] = (click.postId ?? '').replace(/^part-/, '').split(':')
     const part = scan.structure?.parts.find(one => one.id === id)
@@ -453,7 +466,7 @@ const memoryOf = (state: PanelState): ProjectMemory => ({
   explained: state.explained ?? {},
   verdicts: state.verdicts ?? {},
   tests: state.tests ?? null,
-  bigPlan: state.bigPlan ?? null,
+  goals: state.goals ?? [],
 })
 
 // What was put away for a project; empty for one never watched before, or when what is stored is not a bundle.
@@ -468,7 +481,7 @@ async function loadMemory($: EngineInterface, name: string): Promise<ProjectMemo
     explained: map<string>(kept.explained),
     verdicts: map<Verdict>(kept.verdicts),
     tests: kept.tests !== null && typeof kept.tests === 'object' ? kept.tests : null,
-    bigPlan: Array.isArray(kept.bigPlan?.parts) ? kept.bigPlan : null,
+    goals: Array.isArray(kept.goals) ? kept.goals.filter(goal => Array.isArray(goal?.parts)) : [],
   }
 }
 
@@ -489,7 +502,7 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     explaining: [],
     verdicts: memory.verdicts,
     ...(memory.tests ? { tests: memory.tests } : {}),
-    ...(memory.bigPlan ? { bigPlan: memory.bigPlan } : {}),
+    goals: memory.goals,
     ...(was.projects ? { projects: was.projects } : {}),
     ...(was.plan ? { plan: was.plan } : {}),
     ...(was.isWorking ? { isWorking: true } : {}),
@@ -839,7 +852,7 @@ async function standing($: EngineInterface) {
     ...state.posts.filter(post => post.kind === 'report').slice(-3).map(post => `- Done before: ${post.text}`),
     ...openDecisions(state).slice(0, 4).map(post => `- Waiting for her: ${post.text}`),
     stage ? `- Stage it is in: ${stage}` : '',
-    isOpenPlan(state.bigPlan) ? planLine(state.bigPlan) : '',
+    ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} If she wants to go on with it, start there.`),
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
     '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
   ].filter(line => line !== '').join('\n')
@@ -919,7 +932,8 @@ export const register: Register = on => {
       await catchUp($)
       await closeAsk($, e.text)
       await queueAsk($, e.text)
-      const told = partLeftOpen((await read($, panel)).bigPlan) || (laidOutParts ? NOT_ON_PAGE : '')
+      const goal = isOnGoal ? currentGoal((await read($, panel)).goals ?? []) : undefined
+      const told = [goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
@@ -1025,15 +1039,16 @@ export const register: Register = on => {
     }
   })
 
-  // The parts she agreed to, or a change to some of them.
-  on('tool.run', { tool: BIG_PLAN_TOOL }, async ($, e) => {
+  // Something big she wants, or a change to it.
+  on('tool.run', { tool: GOAL_TOOL }, async ($, e) => {
     await catchUp($)
-    const { plan, why } = movePlanParts((await read($, panel)).bigPlan, e as unknown as Record<string, unknown>)
-    if (!plan) return { result: why ?? 'Nothing changed.' }
+    const { goals, goal, why } = moveGoals((await read($, panel)).goals ?? [], e as unknown as Record<string, unknown>)
+    if (!goals) return { result: why ?? 'Nothing changed.' }
     laidOutParts = false
-    await update($, panel, (was): PanelState => ({ ...was, bigPlan: plan }))
+    if (goal?.isAgreed) isOnGoal = true
+    await update($, panel, (was): PanelState => ({ ...was, goals }))
     await publish($)
-    return { result: `Shown on the Vibe Team page.\n${planLine(plan)}` }
+    return { result: !goal ? 'Taken off the page.' : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // Rachel asked in the chat for another project: the panel moves to it.
@@ -1088,7 +1103,7 @@ export const register: Register = on => {
     if (e.agentId === undefined && (await isAwake($))) {
       const id = askedNow
       askedNow = ''
-      laidOutParts = hasParts(e.answer) && !isOpenPlan((await read($, panel)).bigPlan)
+      laidOutParts = hasParts(e.answer) && !(await read($, panel)).goals?.some(isOpen)
       await update($, panel, (was): PanelState => ({
         ...was,
         isWorking: false,
@@ -1107,7 +1122,14 @@ export const register: Register = on => {
     const guard = await guardMerge($, typed)
     if (guard.deny !== undefined) return { deny: guard.deny }
     const result = await next(guard.command === undefined ? e : ({ ...e, command: guard.command } as typeof e))
-    if (CHANGES_PROJECT.test(typed) && (await isAwake($))) scanSoon($)
+    if (CHANGES_PROJECT.test(typed) && (await isAwake($))) {
+      scanSoon($)
+      const made = /\bgh\s+pr\s+create\b/.test(typed) ? /github\.com\/[^\s"/]+\/[^\s"/]+\/pull\/(\d+)/.exec(JSON.stringify(result)) : null
+      if (made) {
+        await update($, panel, (was): PanelState => ({ ...was, goals: keepPr(was.goals ?? [], was.plan ?? [], Number(made[1])) }))
+        void publish($)
+      }
+    }
 
     return result
   }).catch(($, e, next) =>

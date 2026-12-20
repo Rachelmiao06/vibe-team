@@ -159,7 +159,7 @@ def show(name):
             'tests': kept.get('tests'),
             'projects': names if name in names else [name, *names],
             'plan': [],
-            'bigPlan': kept.get('bigPlan'),
+            'goals': kept.get('goals') or [],
             'checks': [],
             'stepNote': '',
             'copy': {'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']},

@@ -9,7 +9,7 @@ export const TEST_TOOL = 'mcp__vibe-team__test_report'
 
 export const WATCH_TOOL = 'mcp__vibe-team__watch'
 
-export const BIG_PLAN_TOOL = 'mcp__vibe-team__big_plan'
+export const GOAL_TOOL = 'mcp__vibe-team__goal'
 
 // What the tester may use: reading tools, and the browser pane's tools by name. No tool that edits a file.
 export const TESTER_TOOLS = [
@@ -167,16 +167,17 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
     isDeferred: false,
   },
   {
-    name: 'big_plan',
+    name: 'goal',
     description:
-      'Show a plan of several parts (layers, rounds, phases) on the Vibe Team page, so Rachel sees which part is being done and which wait in line. Call it in the turn she agrees to such a plan, also when it was only talked about. Send title and parts once. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Not for the steps of one request: those are your task list. Never for a plan she has not agreed to.',
+      'Keep a big goal on the Vibe Team page: something Rachel wants that takes several parts (layers, rounds, phases). It stays there until every part is done, so it is not lost among small tasks. Call it in the turn she agrees to it: title and parts. When she only mentions something big, or the consultant suggests it, write it down with agreed: false: it is listed as an idea she can start with one press. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Without goal, the one being worked on is meant. Not for the steps of one request: those are your task list.',
     inputSchema: {
       type: 'object',
       properties: {
-        title: { type: 'string', description: 'What the plan is for, in a few plain words' },
+        title: { type: 'string', description: 'What she gets in the end, in a few plain words. A new title is a new goal' },
+        agreed: { type: 'boolean', description: 'false: an idea she has not said yes to. Left out on a new goal: true' },
         parts: {
           type: 'array',
-          description: 'Every part, in order',
+          description: 'Every part, in order. An idea may come without them',
           items: {
             type: 'object',
             properties: {
@@ -188,7 +189,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             required: ['name'],
           },
         },
-        replaces: { type: 'boolean', description: 'true only when she agreed that this takes the place of an unfinished plan' },
+        goal: { type: 'string', description: 'The id of the goal to change, e.g. "g2", when it is not the one being worked on' },
         update: {
           type: 'array',
           items: {
@@ -201,6 +202,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             required: ['part'],
           },
         },
+        drop: { type: 'boolean', description: 'true only when she said she does not want it any more' },
       },
     },
     isDeferred: false,
