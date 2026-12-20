@@ -21,31 +21,49 @@ export const currentGoal = (goals: Goal[], project = '', on = '') => {
   return open.find(goal => keyOf(project, goal) === on) ?? open.find(goal => goal.parts.some(part => part.status === 'doing')) ?? open[0]
 }
 
-const partsFrom = (rows: Record<string, unknown>[], was?: Goal) =>
+const LABEL = /^([^:：]{1,30})[:：]/
+const labelOf = (name: string) => LABEL.exec(name)?.[1]?.toLowerCase()
+
+// Which part of the old list a row is: the same name, else the same label ("Layer 2: …") when its old name is gone.
+// Never by place alone: other work put where a finished part stood would count as finished.
+function comesFrom(rows: Record<string, unknown>[], was?: Goal) {
+  const names = rows.map(row => text(row.name, 80))
+  return names.map(name => {
+    const same = was?.parts.findIndex(part => part.name === name) ?? -1
+    if (same >= 0 || labelOf(name) === undefined || names.filter(one => labelOf(one) === labelOf(name)).length > 1) return same
+    return was?.parts.findIndex(part => labelOf(part.name) === labelOf(name) && !names.includes(part.name)) ?? -1
+  })
+}
+
+const partsFrom = (rows: Record<string, unknown>[], from: number[], was?: Goal) =>
   rows.map((row, index): GoalPart => {
-    const name = text(row.name, 80)
-    // A clearer name for the same part: the list is as long as before and its old name is gone.
-    const there = was?.parts.length === rows.length ? was.parts[index] : undefined
-    const old = was?.parts.find(part => part.name === name) ?? (there && !rows.some(one => text(one.name, 80) === there.name) ? there : undefined)
+    const old = was?.parts[from[index] ?? -1]
     // Left out, a part waits for the one before it: that is how people say a plan.
     const after = Array.isArray(row.after) ? row.after.map(Number).filter(number => Number.isInteger(number) && number > 0 && number <= rows.length && number !== index + 1) : index > 0 ? [index] : []
-    return { name, note: row.note === undefined ? (old?.note ?? '') : text(row.note, 200), status: statusOf(row.status) ?? old?.status ?? 'next', after, steps: old?.steps ?? [], prs: old?.prs ?? [] }
+    return { name: text(row.name, 80), note: row.note === undefined ? (old?.note ?? '') : text(row.note, 200), status: statusOf(row.status) ?? old?.status ?? 'next', after, steps: old?.steps ?? [], prs: old?.prs ?? [] }
   })
 
-/** One call of the tool: a goal written down, changed or dropped. `why` is set when nothing was kept. */
-export function moveGoals(was: Goal[], input: Record<string, unknown>, current = currentGoal(was)): { goals?: Goal[]; goal?: Goal; why?: string } {
+/**
+ * One call of the tool: a goal written down, changed or dropped. `why` is set when nothing was kept.
+ * `count` is how many goals the project ever had: the id of a dropped one is never given again, its steps still carry it.
+ * `from` says, when the parts were sent again, which old part each one was.
+ */
+export function moveGoals(was: Goal[], input: Record<string, unknown>, current = currentGoal(was), count = 0): { goals?: Goal[]; goal?: Goal; why?: string; from?: number[] } {
   const title = text(input.title, 100)
   const found = was.find(goal => goal.id === input.goal) ?? (title !== '' ? was.find(goal => goal.title === title) : input.goal === undefined ? current : undefined)
   if (!found && title === '') return { why: was.length === 0 ? 'There is no goal on the page yet. Send its title first.' : `Which goal? ${was.map(goal => `${goal.id} "${goal.title}"`).join(', ')}.` }
   if (found && input.drop === true) return { goals: was.filter(goal => goal !== found) }
 
   const rows = input.parts === undefined ? undefined : objects(input.parts).filter(row => text(row.name, 80) !== '').slice(0, 12)
+  const from = rows && comesFrom(rows, found)
+  const lost = from && found?.parts.find((part, index) => part.status !== 'next' && !from.includes(index))
+  if (lost) return { why: `Nothing changed: "${lost.name}" is ${lost.status === 'done' ? 'done' : 'being done'} and is not in the new list. For a clearer name, send update with its number and name. To take it off, set it to "next" first.` }
   const isAgreed = typeof input.agreed === 'boolean' ? input.agreed : (found?.isAgreed ?? true)
   const goal: Goal = {
-    id: found?.id ?? `g${1 + Math.max(0, ...was.map(one => Number(one.id.slice(1)) || 0))}`,
+    id: found?.id ?? `g${1 + Math.max(count, ...was.map(one => Number(one.id.slice(1)) || 0))}`,
     title: title || (found?.title ?? ''),
     isAgreed,
-    parts: rows ? partsFrom(rows, found) : (found?.parts ?? []).map(part => ({ ...part })),
+    parts: rows && from ? partsFrom(rows, from, found) : (found?.parts ?? []).map(part => ({ ...part })),
   }
   if (isAgreed && goal.parts.length === 0) return { why: 'A goal she agreed to needs its parts. Without them, keep it as an idea with agreed: false.' }
   const changes = objects(input.update)
@@ -61,7 +79,7 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
   const others = was.filter(one => one !== found)
   while (others.length >= MOST && others.some(one => !isOpen(one))) others.splice(others.findLastIndex(one => !isOpen(one)), 1)
   if (others.length >= MOST) return { why: `${MOST} goals and ideas are open already. Ask Rachel which one to drop.` }
-  return { goal, goals: [goal, ...others] }
+  return { goal, goals: [goal, ...others], ...(found && from ? { from } : {}) }
 }
 
 const PART = /^Part #?(\d+):\s*(.+)$/i
@@ -72,6 +90,15 @@ export const tieSteps = (steps: PlanStep[], before: PlanStep[], goal: string): P
     if (step.goal !== undefined || !PART.test(step.text)) return step
     const tied = before.find(one => one.text === step.text && (step.status === 'completed' || one.status !== 'completed'))?.goal ?? goal
     return tied === '' ? step : { ...step, goal: tied }
+  })
+
+/** The parts were sent again in another order: the steps of the list follow their own part. A step whose part is gone stands alone. */
+export const followParts = (steps: PlanStep[], goal: string, from: number[]): PlanStep[] =>
+  steps.map(step => {
+    const found = PART.exec(step.text)
+    if (step.goal !== goal || !found) return step
+    const index = from.indexOf(Number(found[1]) - 1)
+    return index < 0 ? { ...step, goal: '' } : { ...step, text: `Part ${index + 1}: ${found[2]}` }
   })
 
 /** Steps are kept with their part of their own goal, and a step under way means the part is. A part marked done stays done. */

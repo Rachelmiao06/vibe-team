@@ -220,6 +220,28 @@ describe('two goals at once', () => {
     await goal($, { title: LAYERS.title, agreed: true })
     expect(at.shown().parts[0]).toMatchObject({ status: 'doing', steps: [{ text: 'name the colours' }] })
   })
+  test('the open step of a dropped goal does not move into the next new one', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    await steps($, { items: [{ content: 'Part 1: old work', status: 'in_progress' }] })
+    await goal($, { drop: true })
+    await goal($, TWO)
+    await steps($, { advance: true })
+    await at.clock.settle()
+    expect(at.seen.page.at(-1).goals.map((one: any) => one.id)).toEqual(['g2'])
+    expect(of(at, 'g2')).toEqual([['next', [], []], ['next', [], []]])
+  })
+  test('a part added in front takes no step from the one that is being done', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    await steps($, { items: [{ content: 'Part 1: a1', status: 'in_progress' }, { content: 'Part 1: a2', status: 'pending' }] })
+    await goal($, { title: LAYERS.title, parts: [{ name: 'Before all' }, ...LAYERS.parts] })
+    await steps($, { advance: true })
+    await at.clock.settle()
+    expect(of(at, 'g1').slice(0, 2)).toEqual([['next', [], []], ['doing', ['a1', 'a2'], []]])
+  })
   test('a list sent again keeps what is done with its own goal', async () => {
     const before = [{ text: 'Part 1: x', status: 'completed' as const, goal: 'shop:g1' }]
     expect(tieSteps([{ text: 'Part 1: x', status: 'completed' }, { text: 'Part 1: y', status: 'in_progress' }, { text: 'Tidy', status: 'pending' }], before, 'shop:g2').map(step => step.goal)).toEqual(['shop:g1', 'shop:g2', undefined])
@@ -250,6 +272,13 @@ describe('changing goals', () => {
     expect(moveGoals(done, renamed).goal?.parts.map(part => [part.name, part.status])[0]).toEqual(['Layer 1: clean up the old code', 'done'])
     expect(moveGoals(done, { update: [{ part: 1, name: 'Clean up the old code' }] }).goal?.parts[0]).toMatchObject({ name: 'Clean up the old code', status: 'done' })
     expect(moveGoals(done, { title: LAYERS.title, parts: [{ name: 'Before all' }, ...LAYERS.parts] }).goal?.parts.map(part => part.status)).toEqual(['next', 'done', 'next', 'next'])
+  })
+  test('other work in the place of a finished part is not finished, and no progress is lost without a word', async () => {
+    const done = moveGoals(was, { update: [{ part: 1, status: 'done' }] }).goals ?? []
+    const other = { title: LAYERS.title, parts: [{ name: 'Something else' }, ...LAYERS.parts.slice(1)] }
+    expect(moveGoals(done, other).goals).toBe(undefined)
+    expect(moveGoals(done, other).why).toContain('"Layer 1: clean up" is done and is not in the new list')
+    expect(moveGoals(was, other).goal?.parts.map(part => part.status)).toEqual(['next', 'next', 'next'])
   })
   test('steps and pull requests go to their own part only', async () => {
     const steps = [{ text: 'Part 2: x', status: 'in_progress' as const, goal: 'shop:g1' }]

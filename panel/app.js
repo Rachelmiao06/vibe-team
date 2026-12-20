@@ -450,7 +450,7 @@ function goalButton(scan, goal, number, isMain) {
   const id = `goal-${goal.id}:${number}`
   const isLeft = goal.parts[number - 1]?.status === 'doing'
   const copy = number
-    ? `In ${scan.path}: ${isLeft ? 'go on with' : 'start'} part ${number}, "${goal.parts[number - 1].name}", of "${goal.title}". ${isLeft ? 'It was started and left: first look at what is there. ' : ''}Begin each of its steps in your own task list with "Part ${number}: ". When it is done, go on with the next part by yourself.`
+    ? `In ${scan.path}: ${isLeft ? 'go on with' : 'start'} part ${number}, "${goal.parts[number - 1].name}", of "${goal.title}". ${isLeft ? 'It was started and left: first look at what is there. ' : ''}${goal.isAgreed ? '' : 'This is my yes to it. '}Take it up with mcp__vibe-team__goal (goal "${goal.id}", ${goal.isAgreed ? '' : 'agreed true, '}part ${number} "doing"). Begin each of its steps in your own task list with "Part ${number}: ". When it is done, go on with the next part by yourself.`
     : `In ${scan.path}: I want to do this idea: "${goal.title}". Say it back in one or two sentences with the parts you would do it in. Start when I say yes.`
   return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(id))} data-act="part" data-post="${id}" data-copy="${esc(copy)}">${sent.has(id) ? 'Sent' : isLeft ? 'Go on' : 'Start'}</button>`
 }
@@ -458,9 +458,10 @@ function goalButton(scan, goal, number, isMain) {
 // Not while a helper works, and not when the part only waits for a merge that stands there already.
 function goalTurns(state, decisions) {
   if (hasChat !== false && (state.isWorking || state.helpers.some(helper => !helper.isDone))) return []
+  const away = (Array.isArray(overnight[state.scan.project]) ? overnight[state.scan.project] : []).filter(one => one.status !== 'ready' && one.status !== 'stuck').map(one => one.title)
   return openGoals(state).filter(goal => goal.isAgreed).flatMap(goal => {
     const part = goal.parts.find(one => one.status === 'doing') ?? goal.parts.find(one => canStartPart(goal, one))
-    if (!part || (part.prs ?? []).some(number => decisions.some(post => new RegExp(`^rule-pr-${number}(\\D|$)`).test(post.id)))) return []
+    if (!part || away.includes(part.name) || away.includes(goal.title) || (part.prs ?? []).some(number => decisions.some(post => new RegExp(`^rule-pr-${number}(\\D|$)`).test(post.id)))) return []
     return [{ goal, part, number: goal.parts.indexOf(part) + 1 }]
   })
 }

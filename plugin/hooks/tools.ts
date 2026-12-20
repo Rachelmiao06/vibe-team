@@ -183,7 +183,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         agreed: { type: 'boolean', description: 'false: an idea she has not said yes to. Left out on a new goal: true' },
         parts: {
           type: 'array',
-          description: 'Every part, in order. An idea may come without them',
+          description: 'Every part, in order. A part that was started keeps its exact name here: rename it with update. An idea may come without them',
           items: {
             type: 'object',
             properties: {

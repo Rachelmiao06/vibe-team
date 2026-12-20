@@ -372,6 +372,13 @@ class Panel(unittest.TestCase):
             left_alone = self.look(server, {**state, 'isWorking': False, 'plan': []}, 'now')['now']
             self.assertIn('Layer 2: checks Started, and nobody is on it now. It is part of “A solid base”. Go on', left_alone.split('The whole picture', 1)[0])
         self.assertNotIn('nobody is working', left_alone)
+        # With no chat the button copies its sentence: it must name the goal, or the work lands in another one.
+        self.assertIn('mcp__vibe-team__goal (goal &quot;g1&quot;, part 2 &quot;doing&quot;)', self.html['now'])
+        # A cloud agent is on that part: nothing to send on, or the same work starts twice.
+        with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
+            json.dump({'shop': [{'title': 'Layer 2: checks', 'note': '', 'status': 'working'}]}, out)
+        self.assertNotIn('nobody is on it now', self.look(server, {**state, 'isWorking': False, 'plan': []}, 'now')['now'])
+        os.remove(os.path.join(server.HERE, 'overnight.json'))
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         # A step of something that is not agreed, or not on this page, is shown on its own: no work is hidden.
         for other in ({'goals': goals[1:]}, {'goals': [{**goals[0], 'isAgreed': False}]}, {'plan': [{**step('Part 2: Try it once', 'in_progress'), 'goal': 'cafe:g1'}]}):

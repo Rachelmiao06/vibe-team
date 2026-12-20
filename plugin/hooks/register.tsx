@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
-import { currentGoal, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
+import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { isCheckerReport, verdictIn } from './verdict'
@@ -478,6 +478,7 @@ const memoryOf = (state: PanelState): ProjectMemory => ({
   verdicts: state.verdicts ?? {},
   tests: state.tests ?? null,
   goals: state.goals ?? [],
+  goalCount: state.goalCount ?? 0,
 })
 
 // What was put away for a project; empty for one never watched before, or when what is stored is not a bundle.
@@ -493,6 +494,7 @@ async function loadMemory($: EngineInterface, name: string): Promise<ProjectMemo
     verdicts: map<Verdict>(kept.verdicts),
     tests: kept.tests !== null && typeof kept.tests === 'object' ? kept.tests : null,
     goals: Array.isArray(kept.goals) ? kept.goals.filter(goal => Array.isArray(goal?.parts)) : [],
+    goalCount: typeof kept.goalCount === 'number' ? kept.goalCount : 0,
   }
 }
 
@@ -514,6 +516,7 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     verdicts: memory.verdicts,
     ...(memory.tests ? { tests: memory.tests } : {}),
     goals: memory.goals,
+    goalCount: memory.goalCount ?? 0,
     ...(was.projects ? { projects: was.projects } : {}),
     ...(was.plan ? { plan: was.plan } : {}),
     ...(was.isWorking ? { isWorking: true } : {}),
@@ -1058,7 +1061,7 @@ export const register: Register = on => {
     const state = await read($, panel)
     const input = e as unknown as Record<string, unknown>
     const was = goalNow(state)
-    const { goals, goal, why } = moveGoals(state.goals ?? [], input, was)
+    const { goals, goal, why, from } = moveGoals(state.goals ?? [], input, was, state.goalCount)
     if (!goals) return { result: why ?? 'Nothing changed.' }
     laidOutParts = false
     // Writing down a second goal does not take the chat off the first; starting a part of it does.
@@ -1066,7 +1069,12 @@ export const register: Register = on => {
     const isBusy = was !== undefined && was.id !== goal?.id && was.parts.some(part => part.status === 'doing')
     if (goal?.isAgreed && state.scan && (starts || !isBusy)) onGoal = keyOf(state.scan.project, goal)
     // Steps that came before her yes was written down find their part now.
-    await update($, panel, (now): PanelState => withPlan({ ...now, goals }, now.plan ?? []))
+    const key = goal && state.scan ? keyOf(state.scan.project, goal) : ''
+    const goalCount = Math.max(state.goalCount ?? 0, ...goals.map(one => Number(one.id.slice(1)) || 0))
+    await update($, panel, (now): PanelState => {
+      const plan = from && key !== '' ? followParts(now.plan ?? [], key, from) : (now.plan ?? [])
+      return withPlan({ ...now, goals, goalCount, plan }, plan)
+    })
     await publish($)
     return { result: !goal ? 'Taken off the page.' : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })

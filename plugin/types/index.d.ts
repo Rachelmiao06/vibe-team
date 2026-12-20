@@ -209,6 +209,8 @@ export type PanelState = {
   plan?: PlanStep[]
   /** The project's big goals and ideas, the one last changed first. */
   goals?: Goal[]
+  /** How many goals the project ever had, so the id of a dropped one is never given again. */
+  goalCount?: number
   /** True while the Coordinator is in a turn. */
   isWorking?: boolean
   /** What she asked while it was working, until its task list is written again. */
@@ -231,6 +233,8 @@ export type ProjectMemory = {
   verdicts: Record<string, Verdict>
   tests: Tests | null
   goals: Goal[]
+  /** How many goals the project ever had, so the id of a dropped one is never given again. */
+  goalCount?: number
 }
 
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
