@@ -9,6 +9,8 @@ export const TEST_TOOL = 'mcp__vibe-team__test_report'
 
 export const WATCH_TOOL = 'mcp__vibe-team__watch'
 
+export const BIG_PLAN_TOOL = 'mcp__vibe-team__big_plan'
+
 // What the tester may use: reading tools, and the browser pane's tools by name. No tool that edits a file.
 export const TESTER_TOOLS = [
   'Read',
@@ -161,6 +163,45 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         },
       },
       required: ['target', 'testers', 'failures', 'traces'],
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'big_plan',
+    description:
+      'Show a plan of several parts (layers, rounds, phases) on the Vibe Team page, so Rachel sees which part is being done and which wait in line. Call it in the turn she agrees to such a plan, also when it was only talked about. Send title and parts once. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Not for the steps of one request: those are your task list. Never for a plan she has not agreed to.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What the plan is for, in a few plain words' },
+        parts: {
+          type: 'array',
+          description: 'Every part, in order',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'Its name as she knows it, with what it is: "Layer 1: clean up the code"' },
+              note: { type: 'string', description: 'One short plain line: what it gives her' },
+              after: { type: 'array', items: { type: 'number' }, description: 'The numbers of the parts it waits for. Left out: the one before it. []: it can run at the same time' },
+              status: { type: 'string', enum: ['next', 'doing', 'done'] },
+            },
+            required: ['name'],
+          },
+        },
+        replaces: { type: 'boolean', description: 'true only when she agreed that this takes the place of an unfinished plan' },
+        update: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              part: { type: 'number', description: 'Its number, counted from 1' },
+              status: { type: 'string', enum: ['next', 'doing', 'done'] },
+              note: { type: 'string', description: 'Where it stands, e.g. "Waiting for your merge"' },
+            },
+            required: ['part'],
+          },
+        },
+      },
     },
     isDeferred: false,
   },

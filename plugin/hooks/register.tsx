@@ -2,11 +2,12 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
+import { hasParts, isOpenPlan, keepSteps, movePlanParts, NOT_ON_PAGE, partLeftOpen, planLine } from './bigplan'
 import { COORDINATOR, HELPERS_NEXT } from './rules'
-import { HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
+import { BIG_PLAN_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
-import type { Click, Helper, PanelState, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
+import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
@@ -121,6 +122,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     tests: state.tests ?? null,
     projects: state.projects ?? [scan.project],
     plan: state.plan ?? [],
+    bigPlan: state.bigPlan ?? null,
     isWorking: state.isWorking === true,
     queued: state.queued ?? [],
     checks: chips(scan),
@@ -224,6 +226,14 @@ async function picturesMissing($: EngineInterface, project: string, number: numb
   const pr = scan?.project === project ? scan.prs.find(one => one.number === number) : undefined
   if (pr?.proof?.commit === head) return ''
   return `${pr ? `Her card for #${number} has no pictures of this version.` : `If her card for #${number} has no pictures of this version, make them.`} If she can see the change on a screen: run it, look at it yourself, then python3 -B "${$.plugin.root}/scripts/proof.py" <folder it runs in> ${number} --after <http://localhost:port or preview> --tried "<what you did and saw>" --not-checked "<what you did not>", with --page or --size phone when that is where the change is. It opens no login page; if it refuses, tell her why.`
+}
+
+// True when the last answer laid out work in parts and no plan is on the page: the next message brings a reminder.
+let laidOutParts = false
+// The chat's task list, and the same steps kept with the part of the big plan they belong to.
+const withPlan = (was: PanelState, plan: PlanStep[]): PanelState => {
+  const bigPlan = keepSteps(was.bigPlan, plan)
+  return { ...was, plan, ...(bigPlan ? { bigPlan } : {}) }
 }
 
 // The question this turn leaves her with, by post id: the whole answer is added to it when the turn ends.
@@ -443,6 +453,7 @@ const memoryOf = (state: PanelState): ProjectMemory => ({
   explained: state.explained ?? {},
   verdicts: state.verdicts ?? {},
   tests: state.tests ?? null,
+  bigPlan: state.bigPlan ?? null,
 })
 
 // What was put away for a project; empty for one never watched before, or when what is stored is not a bundle.
@@ -457,6 +468,7 @@ async function loadMemory($: EngineInterface, name: string): Promise<ProjectMemo
     explained: map<string>(kept.explained),
     verdicts: map<Verdict>(kept.verdicts),
     tests: kept.tests !== null && typeof kept.tests === 'object' ? kept.tests : null,
+    bigPlan: Array.isArray(kept.bigPlan?.parts) ? kept.bigPlan : null,
   }
 }
 
@@ -477,6 +489,7 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     explaining: [],
     verdicts: memory.verdicts,
     ...(memory.tests ? { tests: memory.tests } : {}),
+    ...(memory.bigPlan ? { bigPlan: memory.bigPlan } : {}),
     ...(was.projects ? { projects: was.projects } : {}),
     ...(was.plan ? { plan: was.plan } : {}),
     ...(was.isWorking ? { isWorking: true } : {}),
@@ -826,6 +839,7 @@ async function standing($: EngineInterface) {
     ...state.posts.filter(post => post.kind === 'report').slice(-3).map(post => `- Done before: ${post.text}`),
     ...openDecisions(state).slice(0, 4).map(post => `- Waiting for her: ${post.text}`),
     stage ? `- Stage it is in: ${stage}` : '',
+    isOpenPlan(state.bigPlan) ? planLine(state.bigPlan) : '',
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
     '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
   ].filter(line => line !== '').join('\n')
@@ -905,7 +919,9 @@ export const register: Register = on => {
       await catchUp($)
       await closeAsk($, e.text)
       await queueAsk($, e.text)
-      return next(e)
+      const told = partLeftOpen((await read($, panel)).bigPlan) || (laidOutParts ? NOT_ON_PAGE : '')
+      laidOutParts = false
+      return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
     if (!opensPanel(e.text)) return next(e)
     const needsRules = wasComposedAsleep
@@ -1009,6 +1025,17 @@ export const register: Register = on => {
     }
   })
 
+  // The parts she agreed to, or a change to some of them.
+  on('tool.run', { tool: BIG_PLAN_TOOL }, async ($, e) => {
+    await catchUp($)
+    const { plan, why } = movePlanParts((await read($, panel)).bigPlan, e as unknown as Record<string, unknown>)
+    if (!plan) return { result: why ?? 'Nothing changed.' }
+    laidOutParts = false
+    await update($, panel, (was): PanelState => ({ ...was, bigPlan: plan }))
+    await publish($)
+    return { result: `Shown on the Vibe Team page.\n${planLine(plan)}` }
+  })
+
   // Rachel asked in the chat for another project: the panel moves to it.
   on('tool.run', { tool: WATCH_TOOL }, async ($, e) => {
     const input = e as unknown as { project?: unknown }
@@ -1023,7 +1050,7 @@ export const register: Register = on => {
     if (e.agentId === undefined && result.deny === undefined && result.isError !== true && (await isAwake($))) {
       await catchUp($)
       const input = e as unknown as Record<string, unknown>
-      await update($, panel, (was): PanelState => ({ ...was, plan: movePlan(was.plan ?? [], input), ...(Array.isArray(input.items) ? { queued: [] } : {}) }))
+      await update($, panel, (was): PanelState => withPlan({ ...was, ...(Array.isArray(input.items) ? { queued: [] } : {}) }, movePlan(was.plan ?? [], input)))
       void publish($)
     }
 
@@ -1039,7 +1066,7 @@ export const register: Register = on => {
       const isWaiting = (e as unknown as { blocked?: unknown }).blocked === true
       if (!isWaiting)
         await update($, panel, (was): PanelState =>
-          was.helpers.some(helper => !helper.isDone) ? was : { ...was, plan: (was.plan ?? []).map(step => ({ ...step, status: 'completed' as const })) },
+          was.helpers.some(helper => !helper.isDone) ? was : withPlan(was, (was.plan ?? []).map(step => ({ ...step, status: 'completed' as const }))),
         )
       await mirrorAsk($, e as unknown as Record<string, unknown>, e.tool_use_id)
       void publish($)
@@ -1061,6 +1088,7 @@ export const register: Register = on => {
     if (e.agentId === undefined && (await isAwake($))) {
       const id = askedNow
       askedNow = ''
+      laidOutParts = hasParts(e.answer) && !isOpenPlan((await read($, panel)).bigPlan)
       await update($, panel, (was): PanelState => ({
         ...was,
         isWorking: false,

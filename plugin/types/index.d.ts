@@ -179,6 +179,12 @@ export type Helper = {
 
 export type PlanStep = { text: string; status: 'pending' | 'in_progress' | 'completed' }
 
+/** One part of a big plan. `after` holds the numbers, counted from 1, of the parts it waits for. */
+export type BigPart = { name: string; note: string; status: 'next' | 'doing' | 'done'; after: number[]; steps: PlanStep[] }
+
+/** A plan of several parts that she agreed to. It belongs to the project and outlives the chat that made it. */
+export type BigPlan = { title: string; parts: BigPart[] }
+
 export type PanelState = {
   status: 'idle' | 'loading' | 'ready' | 'failed'
   scan: Scan | null
@@ -198,6 +204,8 @@ export type PanelState = {
   verdicts?: Record<string, Verdict>
   /** The Coordinator's own task list, copied as it works. It belongs to the session, not to a project. */
   plan?: PlanStep[]
+  /** The project's big plan, the last one she agreed to. */
+  bigPlan?: BigPlan
   /** True while the Coordinator is in a turn. */
   isWorking?: boolean
   /** What she asked while it was working, until its task list is written again. */
@@ -219,6 +227,7 @@ export type ProjectMemory = {
   explained: Record<string, string>
   verdicts: Record<string, Verdict>
   tests: Tests | null
+  bigPlan: BigPlan | null
 }
 
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */

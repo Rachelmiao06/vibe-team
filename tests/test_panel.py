@@ -315,6 +315,26 @@ class Panel(unittest.TestCase):
         self.assertRegex(later, r'Checkout\s+After task 2\.')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_big_plan_shows_what_is_being_done_and_what_waits_in_line(self):
+        step = lambda text, status: {'text': text, 'status': status}
+        part = lambda name, status, after, *steps: {'name': name, 'note': '', 'status': status, 'after': after, 'steps': list(steps)}
+        parts = [part('Layer 1: clean up', 'done', [], step('Name the colours', 'completed')),
+                 part('Layer 2: checks', 'doing', [1], step('Write the list', 'completed'), step('Try it once', 'in_progress'), step('Ask the Checker', 'pending')),
+                 part('Layer 3: verify', 'next', [2]), part('Layer 4: rules', 'next', [1])]
+        state = self.state_of(self.script('scan.py', '~/dev/shop'), bigPlan={'title': 'A solid base', 'parts': parts}, isWorking=True,
+                              plan=[step('Part 2: Try it once', 'in_progress'), step('Answer a question', 'pending')])
+        server = self.serve()
+        now = self.look(server, state, 'now')['now']
+        for said in ('The plan: A solid base', '1 of 4 parts done', 'Layer 1: clean up done', 'Layer 2: checks being done', 'Ask the Checker next', 'Layer 3: verify After Layer 2. in line', 'Layer 4: rules can start', 'Answer a question'):
+            self.assertIn(said, now)
+        # Who is doing what names only the step under way, and the steps of a finished part are not repeated.
+        self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (2, 1, 0, 0))
+        for one in parts:
+            one['status'] = 'done'
+        page = self.look(server, {**state, 'plan': []}, 'now', 'review')
+        self.assertNotIn('A solid base', page['now'])
+        self.assertIn('A solid base', page['review'])
+
     def test_review_is_about_the_project_and_why_is_about_the_tool(self):
         page = self.look(self.serve(), self.state_of(self.script('scan.py', '~/dev/shop')), 'review', 'why')
         self.assertIn('✓ Skeleton', page['review'])
