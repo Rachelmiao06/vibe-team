@@ -90,7 +90,7 @@ describe('asleep until she asks', () => {
     test(`"${text}" wakes it`, async ($, on) => {
       const at = world(on)
       await says($, text)
-      expect(at.tools).toEqual(['post', 'test_report', 'watch'])
+      expect(at.tools).toEqual(['post', 'test_report', 'goal', 'watch'])
     })
   }
 
@@ -329,6 +329,26 @@ describe('she can ask why', () => {
     await press(at, { kind: 'explain', postId: note(at).id })
     expect(at.prompts[0]).toContain('Explain: Name the library')
     expect(note(at).explainPending).toBe(false)
+  })
+})
+
+describe('a test report says what nobody tried', () => {
+  const hand = ($: any, status: string, more: Record<string, unknown> = {}) =>
+    $.tool.call({ tool: 'mcp__vibe-team__test_report', target: 'the preview', testers: [{ id: 'm', name: 'Maya', status }], failures: [], traces: [], ...more } as any)
+
+  test('a tester that could not test is kept as that, and what was not checked is kept', async ($, on) => {
+    const at = world(on)
+    await open($)
+    const answer = await hand($, 'could-not-test', { notChecked: ['Sending the contact form', ' ', 7] })
+    expect(at.shown().tests).toMatchObject({ testers: [{ status: 'could-not-test' }], notChecked: ['Sending the contact form', '7'] })
+    expect(JSON.stringify(answer)).not.toContain('notChecked')
+  })
+
+  test('the chat is asked for it once every tester has answered, not before', async ($, on) => {
+    world(on)
+    await open($)
+    expect(JSON.stringify(await hand($, 'running'))).not.toContain('notChecked')
+    expect(JSON.stringify(await hand($, 'done'))).toContain('notChecked')
   })
 })
 

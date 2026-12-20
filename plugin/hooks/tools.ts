@@ -9,6 +9,8 @@ export const TEST_TOOL = 'mcp__vibe-team__test_report'
 
 export const WATCH_TOOL = 'mcp__vibe-team__watch'
 
+export const GOAL_TOOL = 'mcp__vibe-team__goal'
+
 // What the tester may use: reading tools, and the browser pane's tools by name. No tool that edits a file.
 export const TESTER_TOOLS = [
   'Read',
@@ -41,7 +43,7 @@ export const testsFrom = (input: Record<string, unknown>): Tests => {
     name: str(row.name, 40),
     persona: str(row.persona, 300),
     method: str(row.method, 300),
-    status: oneOf(row.status, ['waiting', 'running', 'done'] as const, 'waiting'),
+    status: oneOf(row.status, ['waiting', 'running', 'done', 'could-not-test'] as const, 'waiting'),
     found: count(row.found),
   }))
   const failures = rows(input.failures, 40).map((row, index): TestFailure => {
@@ -66,7 +68,8 @@ export const testsFrom = (input: Record<string, unknown>): Tests => {
     verdict: oneOf(row.verdict, ['ok', 'bad'] as const, 'ok'),
     note: str(row.note, 300),
   }))
-  return { target: str(input.target, 300), testers, failures, traces, ranAt: new Date().toISOString() }
+  const notChecked = (Array.isArray(input.notChecked) ? input.notChecked : []).map(line => str(line, 200).trim()).filter(line => line !== '').slice(0, 5)
+  return { target: str(input.target, 300), testers, failures, traces, notChecked, ranAt: new Date().toISOString() }
 }
 
 // The tools a chat gets when Vibe Team opens.
@@ -120,7 +123,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
               name: { type: 'string', description: 'The persona\'s name, e.g. Maya' },
               persona: { type: 'string', description: 'Who they are, one short line' },
               method: { type: 'string', description: 'How they use the site, one short line' },
-              status: { type: 'string', enum: ['waiting', 'running', 'done'] },
+              status: { type: 'string', enum: ['waiting', 'running', 'done', 'could-not-test'], description: 'could-not-test: the tester answered "Could not test"' },
               found: { type: 'number', description: 'How many findings this tester reported' },
             },
             required: ['id', 'name', 'status'],
@@ -144,6 +147,11 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             required: ['id', 'title', 'severity', 'status'],
           },
         },
+        notChecked: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'Once every tester has answered: what nobody tried, from the testers\' last lines and from what you left out. One to five short plain lines, the most important first, e.g. "Sending the contact form"',
+        },
         traces: {
           type: 'array',
           items: {
@@ -161,6 +169,48 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         },
       },
       required: ['target', 'testers', 'failures', 'traces'],
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'goal',
+    description:
+      'Keep a big goal on the Vibe Team page: something Rachel wants that takes several parts (layers, rounds, phases). It stays there until every part is done, so it is not lost among small tasks. Call it in the turn she agrees to it: title and parts. When she only mentions something big, or the consultant suggests it, write it down with agreed: false: it is listed as an idea she can start with one press. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Without goal, the one being worked on is meant; to take up a part of another goal, send that goal with the part set to "doing" first. Not for the steps of one request: those are your task list.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What is done to what, clear to someone who was not in this chat: "Keep bad code out of the shop", not "A solid base". A new title is a new goal' },
+        agreed: { type: 'boolean', description: 'false: an idea she has not said yes to. Left out on a new goal: true' },
+        parts: {
+          type: 'array',
+          description: 'Every part, in order. A part that was started keeps its exact name here: rename it with update. An idea may come without them',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'Its name as she knows it, then what is done: "Layer 2: stop fixed mistakes from coming back", not "Layer 2: checks"' },
+              note: { type: 'string', description: 'One short plain line: what it gives her' },
+              after: { type: 'array', items: { type: 'number' }, description: 'The numbers of the parts it waits for. Left out: the one before it. []: it can run at the same time' },
+              status: { type: 'string', enum: ['next', 'doing', 'done'] },
+            },
+            required: ['name'],
+          },
+        },
+        goal: { type: 'string', description: 'The id of the goal to change, e.g. "g2", when it is not the one being worked on' },
+        update: {
+          type: 'array',
+          items: {
+            type: 'object',
+            properties: {
+              part: { type: 'number', description: 'Its number, counted from 1' },
+              status: { type: 'string', enum: ['next', 'doing', 'done'] },
+              note: { type: 'string', description: 'Where it stands, e.g. "Waiting for your merge"' },
+              name: { type: 'string', description: 'A clearer name; what was done stays' },
+            },
+            required: ['part'],
+          },
+        },
+        drop: { type: 'boolean', description: 'true only when she said she does not want it any more' },
+      },
     },
     isDeferred: false,
   },

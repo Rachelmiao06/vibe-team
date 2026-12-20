@@ -1,0 +1,310 @@
+import { describe, expect, mock, test } from 'claude-code/testing'
+
+import { currentGoal, hasParts, keepPr, keepSteps, moveGoals, tieSteps } from '../hooks/goals'
+
+const HOME = '/Users/r/dev'
+const scanOf = (project: string) => ({
+  project, path: `${HOME}/${project}`, ok: true, problems: [], where: 'live', versions: 4, live: { sha: 'abc1234', date: '2026-12-19', subject: 'x', pr: 3 },
+  laptopMain: { ahead: 0, behind: 0 }, current: { branch: 'main', uncommitted: 0 }, prs: [], collisions: [], laptopOnly: [], recentMerges: [],
+  cleanup: { laptopBranches: 0, githubBranches: 0, worktrees: 0 }, hardCodedColours: 0, hasStyles: true, issues: { total: 0, closed: 0 }, tasks: [], steps: [],
+  say: { syncMain: 's', tidy: 't', doNote: '{advice}' }, library: { total: 1, drafts: 0 }, shot: { sha: 'abc1234' }, scannedAt: 'now',
+})
+const LAYERS = { title: 'A solid base', parts: [{ name: 'Layer 1: clean up' }, { name: 'Layer 2: checks' }, { name: 'Layer 3: verify', after: [1] }] }
+
+function world(on: any, kept: Record<string, unknown> = {}) {
+  const seen = { page: [] as any[], prompts: [] as string[], inbox: '' }
+  const clock = mock.clock(on)
+  mock.store(on, { project: '~/dev/shop', inboxOffset: 0, ...kept })
+  on('session.id', () => ({ value: 'chat-1' }))
+  on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
+  on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
+  on('tool.register', (_: any, e: any) => ({ value: { tool: `mcp__vibe-team__${e.name}` } }))
+  on('agent.register', (_: any, e: any) => ({ value: { agent: e.name } }))
+  on('ui.close', () => ({ value: undefined }))
+  on('ui.toast', () => ({ value: undefined }))
+  on('prompt.compose', () => ({ sections: [] }))
+  on('prompt.submit', (_: any, e: any) => { if (e.origin.kind === 'plugin') seen.prompts.push(e.text); return { text: e.text, context: e.context } })
+  on('tool.call', (_: any, e: any) => ({ result: e.tool === 'Bash' ? { stdout: 'https://github.com/r/shop/pull/21\n' } : {} }))
+  on('turn.complete', () => ({ text: '' }))
+  on('fs.stat', (_: any, e: any) => (e.path.endsWith('inbox.jsonl') ? { value: { kind: 'file', size: seen.inbox.length, mtimeMs: 0, isLink: false } } : { deny: 'no such file' }))
+  on('fs.read', (_: any, e: any) => ({ value: seen.inbox.slice(e.offset ?? 0) }))
+  on('process.run', (_: any, e: any) => {
+    const argv: string[] = [...e.argv]
+    const script = argv.find(part => part.endsWith('.py'))?.split('/').pop()
+    if (script === 'publish.py') seen.page.push(JSON.parse(argv.at(-1) ?? ''))
+    const stdout = script === 'scan.py' ? JSON.stringify(scanOf(argv.at(-1)?.split('/').pop() ?? '')) : script === 'projects.py' ? JSON.stringify(argv.at(-1)?.endsWith('.py') ? ['shop', 'cafe'] : { ok: true }) : ''
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  return { clock, seen, shown: () => seen.page.at(-1).goals[0] }
+}
+const says = ($: any, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } }) as Promise<any>
+const open = ($: any) => says($, 'vibe coding, open the panel')
+const call = ($: any, name: string, input: Record<string, unknown>) => $.tool.call({ tool: `mcp__${name}`, ...input } as any)
+const goal = ($: any, input: Record<string, unknown>) => call($, 'vibe-team__goal', input)
+const told = async ($: any, text: string) => (await says($, text)).context?.join() ?? ''
+async function press(at: any, postId: string) {
+  at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'part', postId, choice: null }) + '\n'
+  await at.clock.advance(1000)
+  await at.clock.settle()
+}
+const steps = ($: any, input: Record<string, unknown>) => call($, 'ccd_turn__update_plan', input)
+const answers = ($: any, answer: string) => $.turn.complete({ answer } as any)
+
+describe('a big goal stays on the page until it is done', () => {
+  test('its parts stand there, and a step under way marks its part', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    expect(at.shown().parts.map((part: any) => [part.status, part.after])).toEqual([['next', []], ['next', [1]], ['next', [1]]])
+    await steps($, { items: [{ content: 'Part 1: name the colours', status: 'in_progress' }, { content: 'Part 1: split the file', status: 'pending' }] })
+    await at.clock.settle()
+    expect(at.shown().parts[0]).toMatchObject({ status: 'doing', steps: [{ text: 'name the colours', status: 'in_progress' }, { text: 'split the file', status: 'pending' }] })
+  })
+  test('a small request in between does not wipe it, and the pull request made for a part stays with it', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    await steps($, { items: [{ content: 'Part 1: name the colours', status: 'in_progress' }] })
+    await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' } as any)
+    await steps($, { advance: true })
+    await steps($, { items: [{ content: 'Answer a question', status: 'in_progress' }] })
+    await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' } as any)
+    await at.clock.settle()
+    expect(at.shown().parts.map((part: any) => part.prs)).toEqual([[21], [], []])
+    expect(at.shown().parts[0]).toMatchObject({ status: 'doing', steps: [{ text: 'name the colours', status: 'completed' }] })
+  })
+  test('a new chat finds it, and is told', async ($, on) => {
+    const kept = moveGoals([], LAYERS).goals
+    const at = world(on, { 'bundle:shop': { posts: [], dismissed: [], answered: {}, explained: {}, verdicts: {}, tests: null, goals: kept } })
+    expect(await told($, 'vibe coding, open the panel')).toContain('Can start: part 1 "Layer 1: clean up"')
+    expect(at.shown().title).toBe('A solid base')
+  })
+  test('each project keeps its own', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    await call($, 'vibe-team__watch', { project: 'cafe' })
+    expect(at.shown()).toBe(undefined)
+    await call($, 'vibe-team__watch', { project: 'shop' })
+    expect(at.shown().title).toBe('A solid base')
+  })
+})
+
+describe('she does not have to remind the chat', () => {
+  const LONG = 'We do three things. Layer 1: clean up. Layer 2: checks. Layer 3: verify.'
+  test('with every message it knows where the goal stands and goes on', async ($, on) => {
+    world(on)
+    await open($)
+    expect(await told($, 'hi')).toBe('')
+    await goal($, LAYERS)
+    await goal($, { update: [{ part: 1, status: 'done' }] })
+    const line = await told($, 'fix this typo')
+    expect(line).toContain('1 of 3 parts done')
+    expect(line).toContain('Can start: part 2 "Layer 2: checks", part 3')
+    expect(line).toContain('go on with it by yourself')
+    await steps($, { items: [{ content: 'Part 2: write the list', status: 'in_progress' }] })
+    expect(await told($, 'ok')).toContain('Being done: part 2 "Layer 2: checks", at "write the list"')
+    await steps($, { advance: true })
+    expect(await told($, 'ok')).toContain('every step done: mark the part done')
+  })
+  test('a chat that does not work on it is left alone, so two never do the same part', async ($, on) => {
+    world(on, { 'bundle:shop': { posts: [], dismissed: [], answered: {}, explained: {}, verdicts: {}, tests: null, goals: moveGoals([], LAYERS).goals } })
+    await open($)
+    expect(await told($, 'fix this typo')).toBe('')
+  })
+  test('an answer in parts that is not on the page brings one reminder', async ($, on) => {
+    world(on)
+    await open($)
+    await answers($, LONG)
+    expect(await told($, 'yes, start')).toContain('mcp__vibe-team__goal')
+    expect(await told($, 'and?')).toBe('')
+    await goal($, { title: 'Perhaps', agreed: false })
+    await answers($, LONG)
+    expect(await told($, 'yes')).toBe('')
+  })
+  test('what counts as work in parts', async () => {
+    for (const text of [LONG, '第一轮：颜色。第二轮：拆文件。第三轮：规则。', 'Round one, round two and round three.']) expect(hasParts(text)).toBe(true)
+    for (const text of ['Step 1, step 2, step 3: press Save.', 'Layer 1 is done. Layer 1 and layer 2 are live.', 'Three files changed.', '第一，第二，第三。']) expect(hasParts(text)).toBe(false)
+  })
+})
+
+describe('one press starts it', () => {
+  test('the next part of a goal', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    await press(at, 'goal-g1:2')
+    expect(at.seen.prompts.join()).toContain('start part 2, "Layer 2: checks", of "A solid base"')
+  })
+  test('an idea with parts: that is her yes', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, { ...LAYERS, agreed: false })
+    expect(at.shown().isAgreed).toBe(false)
+    await press(at, 'goal-g1:1')
+    expect(at.shown().isAgreed).toBe(true)
+  })
+  test('an idea without parts: it is said back first', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, { title: 'Let friends join', agreed: false })
+    await press(at, 'goal-g1:0')
+    expect(at.seen.prompts.join()).toContain('Say it back')
+    expect(at.shown().isAgreed).toBe(false)
+  })
+})
+
+describe('two goals at once', () => {
+  const TWO = { title: 'Open the cafe', parts: [{ name: 'Find a room' }, { name: 'Paint it' }] }
+  const look = (at: any, id: string) => at.seen.page.at(-1).goals.find((one: any) => one.id === id)
+  const of = (at: any, id: string) => look(at, id).parts.map((part: any) => [part.status, part.steps.map((step: any) => step.text), part.prs])
+  async function first($: any, on: any) {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    await goal($, { update: [{ part: 1, status: 'done' }] })
+    await steps($, { items: [{ content: 'Part 2: a2', status: 'in_progress' }] })
+    await answers($, 'ok')
+    return at
+  }
+  test('writing down a second one does not take the chat off the first', async ($, on) => {
+    const at = await first($, on)
+    await goal($, TWO)
+    await steps($, { items: [{ content: 'Part 2: a2 again', status: 'in_progress' }] })
+    await at.clock.settle()
+    expect(of(at, 'g1')[1][1]).toEqual(['a2 again'])
+    expect(of(at, 'g2').flatMap((part: any) => part[1])).toEqual([])
+    expect(await told($, 'ok')).toContain('"A solid base"')
+  })
+  test('after Start on the second, its steps and pull request are its own, and a done part stays done', async ($, on) => {
+    const at = await first($, on)
+    await goal($, TWO)
+    await answers($, 'ok')
+    await press(at, 'goal-g2:1')
+    expect(at.seen.prompts.join()).toContain('(goal "g2", part 1 "doing")')
+    await goal($, { goal: 'g2', update: [{ part: 1, status: 'doing' }] })
+    await steps($, { items: [{ content: 'Part 1: build b1', status: 'in_progress' }] })
+    await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' } as any)
+    await at.clock.settle()
+    expect(of(at, 'g1')).toEqual([['done', [], []], ['doing', ['a2'], []], ['next', [], []]])
+    expect(of(at, 'g2')).toEqual([['doing', ['build b1'], [21]], ['next', [], []]])
+    expect(await told($, 'ok')).toContain('"Open the cafe"')
+  })
+  test('the last step of a finished goal does not move into another, and the chat is not sent to it', async ($, on) => {
+    const at = await first($, on)
+    await goal($, TWO)
+    await goal($, { goal: 'g1', update: [{ part: 2, status: 'done' }, { part: 3, status: 'done' }] })
+    await steps($, { advance: true })
+    await at.clock.settle()
+    expect(of(at, 'g2')).toEqual([['next', [], []], ['next', [], []]])
+    expect(await told($, 'ok')).toBe('')
+  })
+  test('old steps do not reach the goal of another project', async ($, on) => {
+    const at = world(on, { 'bundle:cafe': { posts: [], dismissed: [], answered: {}, explained: {}, verdicts: {}, tests: null, goals: moveGoals([], TWO).goals } })
+    await open($)
+    await goal($, LAYERS)
+    await steps($, { items: [{ content: 'Part 1: a1', status: 'in_progress' }, { content: 'Part 2: a2', status: 'pending' }] })
+    await call($, 'vibe-team__watch', { project: 'cafe' })
+    await steps($, { advance: true })
+    await at.clock.settle()
+    expect(of(at, 'g1')).toEqual([['next', [], []], ['next', [], []]])
+    expect(await told($, 'ok')).toBe('')
+  })
+  test('a step that came before her yes was written down finds its part', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, { ...LAYERS, agreed: false })
+    await steps($, { items: [{ content: 'Part 1: name the colours', status: 'in_progress' }] })
+    await at.clock.settle()
+    expect(at.shown().parts[0].status).toBe('next')
+    await goal($, { title: LAYERS.title, agreed: true })
+    expect(at.shown().parts[0]).toMatchObject({ status: 'doing', steps: [{ text: 'name the colours' }] })
+  })
+  test('the open step of a dropped goal does not move into the next new one', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    await steps($, { items: [{ content: 'Part 1: old work', status: 'in_progress' }] })
+    await goal($, { drop: true })
+    await goal($, TWO)
+    await steps($, { advance: true })
+    await at.clock.settle()
+    expect(at.seen.page.at(-1).goals.map((one: any) => one.id)).toEqual(['g2'])
+    expect(of(at, 'g2')).toEqual([['next', [], []], ['next', [], []]])
+  })
+  test('a part added in front takes no step from the one that is being done', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    await steps($, { items: [{ content: 'Part 1: a1', status: 'in_progress' }, { content: 'Part 1: a2', status: 'pending' }] })
+    await goal($, { title: LAYERS.title, parts: [{ name: 'Before all' }, ...LAYERS.parts] })
+    await steps($, { advance: true })
+    await at.clock.settle()
+    expect(of(at, 'g1').slice(0, 2)).toEqual([['next', [], []], ['doing', ['a1', 'a2'], []]])
+  })
+  test('a part that is under way can be put back and taken off, and the chat hears that the numbers moved', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, LAYERS)
+    await steps($, { items: [{ content: 'Part 1: a1', status: 'in_progress' }] })
+    const refused = await goal($, { title: LAYERS.title, parts: LAYERS.parts.slice(1, 2) })
+    expect(JSON.stringify(refused)).toContain('is being done and is not in the new list')
+    await goal($, { update: [{ part: 1, status: 'next' }] })
+    expect(JSON.stringify(await goal($, { title: LAYERS.title, parts: LAYERS.parts.slice(1, 2) }))).toContain('The numbers of the parts changed')
+    await steps($, { advance: true })
+    await at.clock.settle()
+    expect(of(at, 'g1')).toEqual([['next', [], []]])
+  })
+  test('goals kept by a version that did not count them: a dropped id is not given again', async ($, on) => {
+    const at = world(on, { 'bundle:shop': { posts: [], dismissed: [], answered: {}, explained: {}, verdicts: {}, tests: null, goals: moveGoals([], LAYERS).goals } })
+    await open($)
+    await goal($, { goal: 'g1', drop: true })
+    await goal($, TWO)
+    expect(at.seen.page.at(-1).goals.map((one: any) => one.id)).toEqual(['g2'])
+  })
+  test('a list sent again keeps what is done with its own goal', async () => {
+    const before = [{ text: 'Part 1: x', status: 'completed' as const, goal: 'shop:g1' }]
+    expect(tieSteps([{ text: 'Part 1: x', status: 'completed' }, { text: 'Part 1: y', status: 'in_progress' }, { text: 'Tidy', status: 'pending' }], before, 'shop:g2').map(step => step.goal)).toEqual(['shop:g1', 'shop:g2', undefined])
+  })
+})
+
+describe('changing goals', () => {
+  const was = moveGoals([], LAYERS).goals ?? []
+  test('one part is marked, the others stay', async () => {
+    expect(moveGoals(was, { update: [{ part: 1, status: 'done' }] }).goal?.parts.map(part => part.status)).toEqual(['done', 'next', 'next'])
+    expect(moveGoals(was, { update: [{ part: 9, status: 'done' }] }).goals).toBe(undefined)
+    expect(moveGoals([], { update: [{ part: 1 }] }).why).toContain('no goal')
+    expect(moveGoals([], { title: 'Big' }).why).toContain('needs its parts')
+  })
+  test('a second goal stands beside the first, and an idea never takes the steps', async () => {
+    const both = moveGoals(was, { title: 'Other', agreed: false }).goals ?? []
+    expect(both.map(one => [one.id, one.title])).toEqual([['g2', 'Other'], ['g1', 'A solid base']])
+    expect(currentGoal(both)?.id).toBe('g1')
+    expect(moveGoals(both, { goal: 'g2', drop: true }).goals?.length).toBe(1)
+  })
+  test('sent again with the same title, it keeps what was done', async () => {
+    const done = moveGoals(was, { update: [{ part: 1, status: 'done' }] }).goals ?? []
+    expect(moveGoals(done, LAYERS).goal?.parts[0]?.status).toBe('done')
+  })
+  test('a clearer name keeps what was done, and a new part does not take it over', async () => {
+    const done = moveGoals(was, { update: [{ part: 1, status: 'done' }] }).goals ?? []
+    expect(moveGoals(done, { update: [{ part: 1, name: 'Clean up the old code' }] }).goal?.parts[0]).toMatchObject({ name: 'Clean up the old code', status: 'done' })
+    expect(moveGoals(done, { title: LAYERS.title, parts: [{ name: 'Before all' }, ...LAYERS.parts] }).goal?.parts.map(part => part.status)).toEqual(['next', 'done', 'next', 'next'])
+  })
+  test('other work in the place of a finished part is not finished, and no progress is lost without a word', async () => {
+    const done = moveGoals(was, { update: [{ part: 1, status: 'done' }] }).goals ?? []
+    const other = { title: LAYERS.title, parts: [{ name: 'Something else' }, ...LAYERS.parts.slice(1)] }
+    expect(moveGoals(done, other).goals).toBe(undefined)
+    expect(moveGoals(done, other).why).toContain('"Layer 1: clean up" is done and is not in the new list')
+    // The same label is not the same work either.
+    for (const parts of [[{ name: 'Layer 1: take payments' }, ...LAYERS.parts.slice(1)], [{ name: 'Layer 1: new first' }, { name: 'Layer 2: clean up' }, { name: 'Layer 3: checks' }]])
+      expect(moveGoals(done, { title: LAYERS.title, parts }).goals).toBe(undefined)
+    expect(moveGoals(was, other).goal?.parts.map(part => part.status)).toEqual(['next', 'next', 'next'])
+  })
+  test('steps and pull requests go to their own part only', async () => {
+    const steps = [{ text: 'Part 2: x', status: 'in_progress' as const, goal: 'shop:g1' }]
+    expect(keepSteps(was, steps, 'shop')[0]?.parts.map(part => part.status)).toEqual(['next', 'doing', 'next'])
+    expect(keepPr(was, steps, 'shop', 5)[0]?.parts.map(part => part.prs)).toEqual([[], [5], []])
+    expect(keepPr(was, [{ text: 'Something else', status: 'in_progress' }], 'shop', 5)).toEqual(was)
+  })
+})

@@ -308,11 +308,98 @@ class Panel(unittest.TestCase):
         for words in ('How should the cart be built?', 'Try a small piece first', 'A wrong direction costs one page.', 'Pick a name',
                       'Add up the total', 'Which technique fits?', 'To finish Build', 'Rules written down', 'Put it online with Vercel'):
             self.assertIn(words, now)
+        # What waits for her is in the whole picture too, in one line, and who works on what stands there.
+        self.assertNotIn('Who is doing what', now)
+        picture = now.split('The whole picture', 1)[1]
+        for words in ('wait for you', '2 being done', 'Main agent · working', '1 suggested', 'How should the cart be built? Answer it above. waits for you', 'Cart Getting advice. Consultant · working'):
+            self.assertIn(words, picture)
+        self.assertNotIn('Try a small piece first', picture)
         # Search can start beside the cart; the other two wait, and say for what.
-        started, later = now.split('Later', 1)
-        self.assertIn('Search page', started.split('Not started', 1)[1])
+        self.assertRegex(picture, r'Search page Done when: .*? Start')
+        later = picture.split('Search page', 1)[1]
         self.assertIn('After task 2: both change the same files.', later)
         self.assertRegex(later, r'Checkout\s+After task 2\.')
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_tests_page_says_what_nobody_tried(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        who = lambda name, status, found=0: {'id': name, 'name': name, 'persona': '', 'method': '', 'status': status, 'found': found}
+        problem = {'id': 'f', 'title': 'The buy button is hidden', 'seen': 1, 'testers': ['Maya'], 'example': '', 'where': '', 'severity': 'high', 'status': 'found', 'fix': ''}
+
+        def shows(testers, failures=(), **more):
+            run = {'target': 'the preview', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'testers': testers, 'failures': list(failures), **more}
+            return self.look(server, self.state_of(scan, tests=run), 'tests')['tests']
+
+        page = shows([who('Maya', 'done', 1), who('Sam', 'could-not-test')], [problem], notChecked=['Sending the contact form'])
+        self.assertIn('could not test', page)
+        self.assertNotIn('found 0', page)
+        self.assertIn('1 of 1 testers', page)
+        self.assertRegex(page, r'Not checked\s+Sending the contact form')
+        page = shows([who('Sam', 'could-not-test')])
+        self.assertIn('Nobody could test', page)
+        self.assertNotIn('No problems found', page)
+        self.assertRegex(shows([who('Maya', 'done')]), r'Not checked\s+Nobody wrote this down')
+        self.assertNotIn('Not checked', shows([who('Maya', 'running')]))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_big_goal_is_one_job_with_its_parts_inside(self):
+        step = lambda text, status: {'text': text, 'status': status}
+        part = lambda name, status, after, *steps, prs=(): {'name': name, 'note': '', 'status': status, 'after': after, 'steps': list(steps), 'prs': list(prs)}
+        scan = self.script('scan.py', '~/dev/shop')
+        mine = scan['prs'][0]
+        parts = [part('Layer 1: clean up', 'done', [], step('Name the colours', 'completed')),
+                 part('Layer 2: checks', 'doing', [1], step('Write the list', 'completed'), step('Try it once', 'in_progress'), step('Ask the Checker', 'pending'), prs=[mine['number']]),
+                 part('Layer 3: verify', 'next', [2]), part('Layer 4: rules', 'next', [1])]
+        goals = [{'id': 'g1', 'title': 'A solid base', 'isAgreed': True, 'parts': parts}, {'id': 'g2', 'title': 'Let friends join', 'isAgreed': False, 'parts': []}]
+        state = self.state_of(scan, goals=goals, isWorking=True, plan=[{**step('Part 2: Try it once', 'in_progress'), 'goal': 'shop:g1'}, step('Answer a question', 'pending')])
+        server = self.serve()
+        # A chat is there.
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
+        now = self.look(server, state, 'now')['now']
+        left = now.split('The whole picture', 1)[1]
+        for said in ('A solid base Now: Layer 2: checks · 1 change built, not merged yet 1 of 4 done Main agent · working', 'Layer 1: clean up done', 'Layer 2: checks Main agent · working', 'Ask the Checker next', 'Layer 3: verify After Layer 2. in line', 'Layer 4: rules Start', 'Let friends join idea Start'):
+            self.assertIn(said, left)
+        # A circle in front of each row says how far it is.
+        for look, name in (('now lit', 'A solid base'), ('done', 'Layer 1: clean up'), ('now lit', 'Layer 2: checks'), ('open', 'Layer 3: verify'), ('idea', 'Let friends join')):
+            self.assertRegex(self.html['now'], rf'class="sign {look}"[^>]*>(?:<svg.*?</svg>)?</i><(?:span|div) class="what"><b>{name}')
+        # Each thing stands once, with who is on it in its own row.
+        self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (1, 1, 0, 0))
+        # A part was started and left, by a chat that is idle or gone: she can send it on.
+        for gone in (False, True):
+            if gone:
+                self.remember(server, owner=None)
+            left_alone = self.look(server, {**state, 'isWorking': False, 'plan': []}, 'now')['now']
+            self.assertIn('Layer 2: checks Started, and nobody is on it now. It is part of “A solid base”. Go on', left_alone.split('The whole picture', 1)[0])
+        self.assertNotIn('nobody is working', left_alone)
+        # With no chat the button copies its sentence: it must name the goal, or the work lands in another one.
+        self.assertIn('mcp__vibe-team__goal (goal &quot;g1&quot;, part 2 &quot;doing&quot;)', self.html['now'])
+        # A cloud agent is on that part: nothing to send on, or the same work starts twice.
+        with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
+            json.dump({'shop': [{'title': 'Layer 2: checks', 'note': '', 'status': 'working'}]}, out)
+        self.assertNotIn('nobody is on it now', self.look(server, {**state, 'isWorking': False, 'plan': []}, 'now')['now'])
+        with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
+            json.dump({'shop': [{'title': 'Layer 4: rules', 'note': '', 'status': 'working'}]}, out)
+        self.assertIn('Layer 4: rules in the cloud', self.look(server, {**state, 'plan': []}, 'now')['now'])
+        os.remove(os.path.join(server.HERE, 'overnight.json'))
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
+        # A step of something that is not agreed, or not on this page, is shown on its own: no work is hidden.
+        for other in ({'goals': goals[1:]}, {'goals': [{**goals[0], 'isAgreed': False}]}, {'plan': [{**step('Part 2: Try it once', 'in_progress'), 'goal': 'cafe:g1'}]}):
+            self.assertIn('Part 2: Try it once', self.look(server, {**state, **other}, 'now')['now'])
+        # A part is done and nothing goes on: the next one waits for her, so she need not remember it.
+        parts[1]['status'] = 'done'
+        idle = self.look(server, {**state, 'plan': [], 'isWorking': False}, 'now')['now']
+        yours = idle.split('Needs you', 1)[1].split('The whole picture', 1)[0]
+        self.assertIn('Layer 3: verify Layer 2 is done. This is next in “A solid base”. Start', yours)
+        # The goal is closed at first: one row, like any other task.
+        self.assertRegex(self.html['now'], r'<details data-keep="goal-g1">')
+        # Only one button stands out, so it is clear which comes first.
+        self.assertEqual(self.html['now'].split('id="body"', 1)[-1].count('class="btn small main"'), 1)
+        for one in parts:
+            one['status'] = 'done'
+        page = self.look(server, {**state, 'plan': []}, 'now', 'review')
+        self.assertNotIn('A solid base', page['now'])
+        self.assertIn('A solid base', page['review'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_result_from_the_cloud_lists_the_versions_she_can_go_back_to(self):
@@ -359,14 +446,15 @@ class Panel(unittest.TestCase):
     def test_what_would_improve_an_online_site_is_on_now_and_structure_names_the_first(self):
         page = self.look(self.serve(), self.state_of(self.online()), 'now', 'structure')
         first = 'Add browser protections to every page'
-        left = page['now'].split('What is left', 1)[1].split('Who is doing what', 1)[0]
+        left = page['now'].split('The whole picture', 1)[1]
         self.assertNotIn('Nothing', left)
         shown, folded = self.html['now'].split('<details class="more"', 1)
         rows = re.findall(r'data-post="(part-[^"]+)"', shown)
         self.assertEqual((len(rows), rows[0]), (3, 'part-safety:0'))
         folded = re.findall(r'data-post="(part-[^"]+)"', folded)
         self.assertIn(f'{len(folded)} more', left)
-        self.assertIn(f'{3 + len(folded)} things To be ready for many people', left)
+        self.assertIn(f'{3 + len(folded)} things not finished', left)
+        self.assertIn('suggested', left)
         self.assertIn(first, left)
         self.assertIn(f'Next {first} Open it on Now', page['structure'])
         self.assertNotIn('data-act=', self.html['structure'].split('id="body"', 1)[1])
@@ -398,7 +486,7 @@ class Panel(unittest.TestCase):
         self.assertIn('A crash page', page['now'])
         self.assertNotIn('Add a page for when something crashes', page['now'])
         self.assertIn('Next A crash page', page['structure'])
-        self.assertRegex(page['now'], r'(\d+) things · \d+ to make it ready for many people')
+        self.assertRegex(page['now'], r'(\d+) things not finished · \d+ to make it ready for many people')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_without_a_plan_both_pages_say_to_write_it(self):
@@ -435,7 +523,7 @@ class Panel(unittest.TestCase):
         scan['steps'] = [{'name': 'Plan', 'isDone': True}, {'name': 'Skeleton', 'isDone': False}]
         scan['gate'] = {'stage': 'Skeleton', 'items': [{'text': 'Vercel connected', 'isDone': False}]}
         page = self.look(self.serve(), self.state_of(scan))
-        for name, words in {'now': 'What is left', 'structure': 'how to read the map', 'git': 'Add the cart', 'tests': 'No test run yet', 'review': 'Why I built Vibe Team'}.items():
+        for name, words in {'now': 'The whole picture', 'structure': 'how to read the map', 'git': 'Add the cart', 'tests': 'No test run yet', 'review': 'Why I built Vibe Team'}.items():
             self.assertIn(words, page[name], name)
             for wrong in ('You are here', 'class="step ', 'To finish Skeleton'):
                 self.assertNotIn(wrong, self.html[name].split('<body', 1)[1].split('<script', 1)[0], name)
@@ -459,8 +547,8 @@ class Panel(unittest.TestCase):
         with open(server.STATE, 'w') as out:
             json.dump({'updatedAt': 1, 'scan': scan, 'posts': [], 'tests': None, 'projects': ['star-game'], 'isWorking': False, 'queued': [], 'checks': [], 'stepNote': '',
                        'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}}, out)
-        for name, phrases in {'structure': ('This is a game, made with Pygame.', 'Shared', 'Next Write down how to start it', 'Game rules', 'Art and sound', 'Sharing Not yet'),
-                              'now': ('Write down how to start it', 'Add a first test', 'Make a version others can get', 'To finish Build')}.items():
+        for name, phrases in {'structure': ('This is a game, made with Pygame.', 'Shared', 'Next Write down how to start this project', 'Game rules', 'Art and sound', 'Sharing Not yet'),
+                              'now': ('Write down how to start this project', 'Add a first automatic test', 'Make a version other people can download', 'To finish Build')}.items():
             with tempfile.TemporaryDirectory() as profile:
                 done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
                                        '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)

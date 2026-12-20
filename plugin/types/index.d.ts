@@ -120,7 +120,7 @@ export type TestTester = {
   name: string
   persona: string
   method: string
-  status: 'waiting' | 'running' | 'done'
+  status: 'waiting' | 'running' | 'done' | 'could-not-test'
   found: number
 }
 
@@ -155,6 +155,8 @@ export type Tests = {
   testers: TestTester[]
   failures: TestFailure[]
   traces: TestTrace[]
+  /** What nobody tried. Reports from before 2026-12-20 do not have it. */
+  notChecked?: string[]
   /** ISO time the report was last written. */
   ranAt: string
 }
@@ -177,7 +179,14 @@ export type Helper = {
   isDone: boolean
 }
 
-export type PlanStep = { text: string; status: 'pending' | 'in_progress' | 'completed' }
+/** `goal` says which goal a step that begins with "Part 2: " belongs to, with its project: "shop:g1". */
+export type PlanStep = { text: string; status: 'pending' | 'in_progress' | 'completed'; goal?: string }
+
+/** One part of a goal. `after` holds the numbers, counted from 1, of the parts it waits for; `prs` the pull requests made for it. */
+export type GoalPart = { name: string; note: string; status: 'next' | 'doing' | 'done'; after: number[]; steps: PlanStep[]; prs: number[] }
+
+/** Something big she wants, in parts. Not agreed yet, it is an idea. It belongs to the project and outlives the chat that wrote it down. */
+export type Goal = { id: string; title: string; isAgreed: boolean; parts: GoalPart[] }
 
 export type PanelState = {
   status: 'idle' | 'loading' | 'ready' | 'failed'
@@ -198,6 +207,10 @@ export type PanelState = {
   verdicts?: Record<string, Verdict>
   /** The Coordinator's own task list, copied as it works. It belongs to the session, not to a project. */
   plan?: PlanStep[]
+  /** The project's big goals and ideas, the one last changed first. */
+  goals?: Goal[]
+  /** How many goals the project ever had, so the id of a dropped one is never given again. */
+  goalCount?: number
   /** True while the Coordinator is in a turn. */
   isWorking?: boolean
   /** What she asked while it was working, until its task list is written again. */
@@ -219,6 +232,9 @@ export type ProjectMemory = {
   explained: Record<string, string>
   verdicts: Record<string, Verdict>
   tests: Tests | null
+  goals: Goal[]
+  /** How many goals the project ever had, so the id of a dropped one is never given again. */
+  goalCount?: number
 }
 
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */

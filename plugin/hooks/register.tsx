@@ -2,11 +2,12 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
+import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, HELPERS_NEXT } from './rules'
-import { HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
+import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
-import type { Click, Helper, PanelState, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
+import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
@@ -121,6 +122,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     tests: state.tests ?? null,
     projects: state.projects ?? [scan.project],
     plan: state.plan ?? [],
+    goals: state.goals ?? [],
     isWorking: state.isWorking === true,
     queued: state.queued ?? [],
     checks: chips(scan),
@@ -224,6 +226,20 @@ async function picturesMissing($: EngineInterface, project: string, number: numb
   const pr = scan?.project === project ? scan.prs.find(one => one.number === number) : undefined
   if (pr?.proof?.commit === head) return ''
   return `${pr ? `Her card for #${number} has no pictures of this version.` : `If her card for #${number} has no pictures of this version, make them.`} If she can see the change on a screen: run it, look at it yourself, then python3 -B "${$.plugin.root}/scripts/proof.py" <folder it runs in> ${number} --after <http://localhost:port or preview> --tried "<what you did and saw>" --not-checked "<what you did not>", with --page or --size phone when that is where the change is. It opens no login page; if it refuses, tell her why.`
+}
+
+// True when the last answer laid out work in parts and no goal is on the page: the next message brings a reminder.
+let laidOutParts = false
+// The goal this chat took up, with its project ("shop:g1"). Only this chat is told to go on with it, so two chats never do the same part.
+let onGoal = ''
+const goalNow = (state: PanelState) => currentGoal(state.goals ?? [], state.scan?.project, onGoal)
+// The chat's task list, and the same steps kept with the part of the goal they belong to.
+const withPlan = (was: PanelState, plan: PlanStep[]): PanelState => {
+  const project = was.scan?.project ?? ''
+  const goal = project === '' ? undefined : goalNow(was)
+  const tied = tieSteps(plan, was.plan ?? [], goal ? keyOf(project, goal) : '')
+  if (goal && tied.some(step => step.status === 'in_progress' && step.goal === keyOf(project, goal))) onGoal = keyOf(project, goal)
+  return { ...was, plan: tied, goals: keepSteps(was.goals ?? [], tied, project) }
 }
 
 // The question this turn leaves her with, by post id: the whole answer is added to it when the turn ends.
@@ -338,6 +354,18 @@ async function handleClick($: EngineInterface, line: string) {
     return
   }
   if (click.kind === 'part') {
+    const asked = /^goal-(g\d+):(\d+)$/.exec(click.postId ?? '')
+    if (asked) {
+      const goal = state.goals?.find(one => one.id === asked[1])
+      if (!goal) return
+      const part = goal.parts[Number(asked[2]) - 1]
+      // Starting an idea that has its parts is her yes to it.
+      if (part && !goal.isAgreed) await update($, panel, (was): PanelState => ({ ...was, goals: (was.goals ?? []).map(one => (one.id === goal.id ? { ...one, isAgreed: true } : one)) }))
+      // While the chat is still on something else, it takes the goal up itself, with the tool.
+      if (part && !state.isWorking) onGoal = keyOf(scan.project, goal)
+      await publish($)
+      return submitClick($, `Start: ${part?.name ?? goal.title}`, say.goal(scan, goal, part ? Number(asked[2]) : 0))
+    }
     // "part-hosting" puts the site online; "part-safety:2" is the third thing Safety is judged on.
     const [id, index] = (click.postId ?? '').replace(/^part-/, '').split(':')
     const part = scan.structure?.parts.find(one => one.id === id)
@@ -449,6 +477,8 @@ const memoryOf = (state: PanelState): ProjectMemory => ({
   explained: state.explained ?? {},
   verdicts: state.verdicts ?? {},
   tests: state.tests ?? null,
+  goals: state.goals ?? [],
+  goalCount: state.goalCount ?? 0,
 })
 
 // What was put away for a project; empty for one never watched before, or when what is stored is not a bundle.
@@ -463,6 +493,8 @@ async function loadMemory($: EngineInterface, name: string): Promise<ProjectMemo
     explained: map<string>(kept.explained),
     verdicts: map<Verdict>(kept.verdicts),
     tests: kept.tests !== null && typeof kept.tests === 'object' ? kept.tests : null,
+    goals: Array.isArray(kept.goals) ? kept.goals.filter(goal => Array.isArray(goal?.parts)) : [],
+    goalCount: typeof kept.goalCount === 'number' ? kept.goalCount : 0,
   }
 }
 
@@ -483,6 +515,8 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     explaining: [],
     verdicts: memory.verdicts,
     ...(memory.tests ? { tests: memory.tests } : {}),
+    goals: memory.goals,
+    goalCount: memory.goalCount ?? 0,
     ...(was.projects ? { projects: was.projects } : {}),
     ...(was.plan ? { plan: was.plan } : {}),
     ...(was.isWorking ? { isWorking: true } : {}),
@@ -832,6 +866,7 @@ async function standing($: EngineInterface) {
     ...state.posts.filter(post => post.kind === 'report').slice(-3).map(post => `- Done before: ${post.text}`),
     ...openDecisions(state).slice(0, 4).map(post => `- Waiting for her: ${post.text}`),
     stage ? `- Stage it is in: ${stage}` : '',
+    ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} If she wants to go on with it, start there.`),
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
     '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
   ].filter(line => line !== '').join('\n')
@@ -911,7 +946,11 @@ export const register: Register = on => {
       await catchUp($)
       await closeAsk($, e.text)
       await queueAsk($, e.text)
-      return next(e)
+      const state = await read($, panel)
+      const goal = onGoal === '' ? undefined : (state.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(state.scan?.project ?? '', one) === onGoal)
+      const told = [goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
+      laidOutParts = false
+      return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
     if (!opensPanel(e.text)) return next(e)
     const needsRules = wasComposedAsleep
@@ -1007,12 +1046,39 @@ export const register: Register = on => {
     await catchUp($)
     const tests = testsFrom(e as unknown as Record<string, unknown>)
     await update($, panel, (was): PanelState => ({ ...was, tests }))
+    const isOver = tests.testers.length > 0 && tests.testers.every(one => one.status === 'done' || one.status === 'could-not-test')
 
     await publish($)
 
     return {
-      result: `Test report shown on the Vibe Team page: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.`,
+      result: `Test report shown on the Vibe Team page: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.${isOver && !tests.notChecked?.length ? ' The page says that nobody wrote down what was not checked: send the report again with notChecked.' : ''}`,
     }
+  })
+
+  // Something big she wants, or a change to it.
+  on('tool.run', { tool: GOAL_TOOL }, async ($, e) => {
+    await catchUp($)
+    const state = await read($, panel)
+    const input = e as unknown as Record<string, unknown>
+    const was = goalNow(state)
+    const { goals, goal, why, from } = moveGoals(state.goals ?? [], input, was, state.goalCount)
+    if (!goals) return { result: why ?? 'Nothing changed.' }
+    laidOutParts = false
+    // Writing down a second goal does not take the chat off the first; starting a part of it does.
+    const starts = Array.isArray(input.update) && input.update.some(row => (row as { status?: unknown } | null)?.status === 'doing')
+    const isBusy = was !== undefined && was.id !== goal?.id && was.parts.some(part => part.status === 'doing')
+    if (goal?.isAgreed && state.scan && (starts || !isBusy)) onGoal = keyOf(state.scan.project, goal)
+    // Steps that came before her yes was written down find their part now, and steps follow a part that moved.
+    const isNew = goal?.isAgreed === true && state.goals?.find(one => one.id === goal.id)?.isAgreed !== true
+    const isMoved = from?.some((old, index) => old >= 0 && old !== index) === true
+    const key = goal && state.scan ? keyOf(state.scan.project, goal) : ''
+    const goalCount = Math.max(state.goalCount ?? 0, ...[...(state.goals ?? []), ...goals].map(one => Number(one.id.slice(1)) || 0))
+    await update($, panel, (now): PanelState => {
+      const plan = from && key !== '' ? followParts(now.plan ?? [], key, from) : (now.plan ?? [])
+      return from || isNew ? withPlan({ ...now, goals, goalCount, plan }, plan) : { ...now, goals, goalCount }
+    })
+    await publish($)
+    return { result: !goal ? 'Taken off the page.' : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // Rachel asked in the chat for another project: the panel moves to it.
@@ -1029,7 +1095,7 @@ export const register: Register = on => {
     if (e.agentId === undefined && result.deny === undefined && result.isError !== true && (await isAwake($))) {
       await catchUp($)
       const input = e as unknown as Record<string, unknown>
-      await update($, panel, (was): PanelState => ({ ...was, plan: movePlan(was.plan ?? [], input), ...(Array.isArray(input.items) ? { queued: [] } : {}) }))
+      await update($, panel, (was): PanelState => withPlan({ ...was, ...(Array.isArray(input.items) ? { queued: [] } : {}) }, movePlan(was.plan ?? [], input)))
       void publish($)
     }
 
@@ -1045,7 +1111,7 @@ export const register: Register = on => {
       const isWaiting = (e as unknown as { blocked?: unknown }).blocked === true
       if (!isWaiting)
         await update($, panel, (was): PanelState =>
-          was.helpers.some(helper => !helper.isDone) ? was : { ...was, plan: (was.plan ?? []).map(step => ({ ...step, status: 'completed' as const })) },
+          was.helpers.some(helper => !helper.isDone) ? was : withPlan(was, (was.plan ?? []).map(step => ({ ...step, status: 'completed' as const }))),
         )
       await mirrorAsk($, e as unknown as Record<string, unknown>, e.tool_use_id)
       void publish($)
@@ -1067,6 +1133,7 @@ export const register: Register = on => {
     if (e.agentId === undefined && (await isAwake($))) {
       const id = askedNow
       askedNow = ''
+      laidOutParts = hasParts(e.answer) && !(await read($, panel)).goals?.some(isOpen)
       await update($, panel, (was): PanelState => ({
         ...was,
         isWorking: false,
@@ -1085,7 +1152,14 @@ export const register: Register = on => {
     const guard = await guardMerge($, typed)
     if (guard.deny !== undefined) return { deny: guard.deny }
     const result = await next(guard.command === undefined ? e : ({ ...e, command: guard.command } as typeof e))
-    if (CHANGES_PROJECT.test(typed) && (await isAwake($))) scanSoon($)
+    if (CHANGES_PROJECT.test(typed) && (await isAwake($))) {
+      scanSoon($)
+      const made = /\bgh\s+pr\s+create\b/.test(typed) ? /github\.com\/[^\s"/]+\/[^\s"/]+\/pull\/(\d+)/.exec(JSON.stringify(result)) : null
+      if (made) {
+        await update($, panel, (was): PanelState => ({ ...was, goals: keepPr(was.goals ?? [], was.plan ?? [], was.scan?.project ?? '', Number(made[1])) }))
+        void publish($)
+      }
+    }
 
     return result
   }).catch(($, e, next) =>

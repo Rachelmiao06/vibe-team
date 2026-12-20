@@ -1,5 +1,5 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
-import type { LaptopBranch, PanelState, PlanStep, Post, PullRequest, Scan, Verdict } from '../types'
+import type { Goal, LaptopBranch, PanelState, PlanStep, Post, PullRequest, Scan, Verdict } from '../types'
 
 export const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
 
@@ -224,6 +224,11 @@ export const say = {
     `In ${scan.path}: tell me in plain words what pull request #${pr.number} (${pr.title}) did, whether it is still useful, and whether to keep it, continue it or close it. Change nothing yet.`,
   task: (scan: Scan, task: { number: number; title: string; doneWhen: string }) =>
     `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen === '' ? '' : ` It is done when: ${task.doneWhen}`} In your own task list, begin each of its steps with "Task ${task.number}: ". When it is done, close it on GitHub.`,
+  // Part 0: an idea that has no parts yet.
+  goal: (scan: Scan, goal: Goal, part: number) =>
+    part === 0
+      ? `In ${scan.path}: I want to do this idea: "${goal.title}". Say it back in one or two sentences with the parts you would do it in. When I say yes, keep the parts with mcp__vibe-team__goal and start.`
+      : `In ${scan.path}: ${goal.parts[part - 1]?.status === 'doing' ? 'go on with' : 'start'} part ${part}, "${goal.parts[part - 1]?.name}", of "${goal.title}". ${goal.parts[part - 1]?.status === 'doing' ? 'It was started and left: first look at what is there. ' : ''}Take it up with mcp__vibe-team__goal (goal "${goal.id}", part ${part} "doing"). Begin each of its steps in your own task list with "Part ${part}: ". When it is done, go on with the next part by yourself.`,
   part: (scan: Scan, name: string, missing: string | null) =>
     missing === null
       ? `In ${scan.path}: I want to put this project online with Vercel. Tell me in plain words what you would do and what I must do myself. Start when I say yes.`
