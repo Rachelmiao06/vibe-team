@@ -15,6 +15,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 sys.dont_write_bytecode = True
+import proof  # noqa: E402
 from structure import structure  # noqa: E402
 
 
@@ -430,6 +431,10 @@ def main():
         result['shot'] = json.loads(read_text(os.path.expanduser(f'~/dev/vibe-team/panel/shots/{name}.json')) or 'null')
     except ValueError:
         result['shot'] = None
+
+    # The before and after pictures a chat took of each change, when proof.py has been run for it.
+    for pr in prs:
+        pr['proof'] = proof.read(name, pr['number'])
 
     # What the consultant can draw on: her techniques library.
     library = os.path.expanduser('~/dev/vibe-team/library/techniques.md')
