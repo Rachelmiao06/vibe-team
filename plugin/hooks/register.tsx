@@ -370,6 +370,12 @@ async function handleClick($: EngineInterface, line: string) {
     if (fact?.is === false) await submitClick($, `${part.name}: ${fact.text}`, say.part(scan, part.name, fact.text))
     return
   }
+  if (click.kind === 'version') {
+    // "version-51:2" is the second version of pull request 51.
+    const [, pr, version] = /^version-(\d{1,6}):(\d{1,2})$/.exec(click.postId ?? '') ?? []
+    if (pr && version) await submitClick($, `Go back to version ${version}`, say.version(scan, Number(pr), Number(version)))
+    return
+  }
   const post = allPosts(state, scan).find(one => one.id === click.postId)
   if (!post) return
   if (click.kind === 'explain') {

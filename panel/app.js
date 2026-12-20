@@ -322,7 +322,7 @@ const count = (number, word) => `${number} ${word}${number === 1 ? '' : 's'}`
 // Everything that waits for her, in one place: decisions, results from the night, tasks only she can do, suggestions.
 function yourTurn(scan, decisions, notes, night, tasks, turns) {
   const rows = [
-    ...night.map(one => taskRow(one.title, one.note, nightEnd(one))),
+    ...night.map(one => taskRow(one.title, one.note, nightEnd(one)) + versionRows(scan, one)),
     ...tasks.map(task => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, startButton(scan, task, false))),
     ...turns.map(({ goal, part, number }, index) => {
       const last = goal.parts.filter(one => one.status === 'done').at(-1)
@@ -1101,11 +1101,28 @@ function nightEnd(one) {
   const open = /^https:\/\//.test(one.url ?? '') ? `<a class="link" href="${esc(one.url)}" target="_blank" rel="noopener">${one.status === 'ready' ? 'Open the preview' : 'Open it'}</a>` : ''
   return `${open}<span class="state ${look}">${word}</span>`
 }
+// The points she can go back to: one for each choice the cloud made by itself. Every one is a whole, working result.
+function versionRows(scan, one) {
+  const versions = Array.isArray(one.versions) ? one.versions : []
+  if (versions.length < 2 || !Number.isInteger(one.pr)) return ''
+  const now = Number.isInteger(one.current) ? one.current : versions.length
+  return versions.map((version, index) => {
+    const number = index + 1
+    const key = `version-${one.pr}:${number}`
+    const copy = `In ${scan.path}: go back to version ${number} of pull request #${one.pr}, "${version.name}". Keep every other version, and do not merge.`
+    const look = /^https:\/\//.test(version.url ?? '') ? `<a class="link" href="${esc(version.url)}" target="_blank" rel="noopener">Look</a>` : ''
+    const end = number === now ? '<span class="state done">this one now</span>'
+      : `<button class="btn small"${off(sent.has(key))} data-act="version" data-post="${key}" data-copy="${esc(copy)}">${sent.has(key) ? 'Sent' : 'Go back to this'}</button>`
+    return `<li class="task version"><div class="what"><b>Version ${number}: ${esc(version.name)}</b>${version.note ? `<span class="soft">${esc(version.note)}</span>` : ''}</div>${look}${end}</li>`
+  }).join('')
+}
 async function loadOvernight() {
   try {
     const reply = await fetch('overnight.json')
     const found = reply.ok ? await reply.json() : {}
     if (JSON.stringify(found) === JSON.stringify(overnight) || isHeld()) return
+    // The cloud's results changed, for example she went back: every version can be pressed again.
+    if (Object.keys(overnight).length) [...sent.keys()].filter(key => key.startsWith('version-')).forEach(key => sent.delete(key))
     overnight = found
     if (lastState) draw(lastState)
   } catch {
@@ -1397,7 +1414,7 @@ document.addEventListener('click', async event => {
     else if (box) box.querySelectorAll('button').forEach(other => (other.disabled = !other.dataset.again))
     else button.disabled = true
     if (act === 'choice') markSent(post, Number(button.dataset.choice))
-    else if (act === 'do' || act === 'task' || act === 'part') markSent(post, 'do')
+    else if (act === 'do' || act === 'task' || act === 'part' || act === 'version') markSent(post, 'do')
     else if (act === 'sync' || act === 'tidy') markSent(act, true)
   }
   const note = box?.querySelector('.copied')
