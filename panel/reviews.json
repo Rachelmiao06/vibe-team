@@ -1,7 +1,7 @@
 {
   "vibe-team": {
     "at": "2026-12-20",
-    "verdict": "It caught a real problem on your site. The page itself still asks too much of you.",
+    "verdict": "It caught a real problem on your site. The simpler page is new, so it is not proven yet.",
     "reason": "In the first real change, the Checker found a way out of the notes that did not work, and it was fixed before you saw it. But you lost track of what was going on several times. On a small change, plain Claude is enough.",
     "basis": "One small task (a dark mode button), two runs each. The old rules cost $0.60 and up to 125 seconds",
     "compare": [
@@ -37,12 +37,6 @@
       "Buttons send the work to the Coordinator, so there is nothing to copy and paste."
     ],
     "friction": [
-      {
-        "text": "Too many things ask for attention at once",
-        "note": "Tasks and Coordinator look like two task lists, things pop up at the start, and nothing says what to look at first.",
-        "by": "you",
-        "at": "2026-12-20"
-      },
       {
         "text": "A merge in another project can stay hidden",
         "note": "The panel shows one project at a time. The fix for personal-site was ready while the page showed vibe-team, so it had to be posted there by hand."
@@ -156,6 +150,7 @@
       }
     ],
     "past": [
+      "Tasks, Coordinator and Helpers said the same thing three times",
       "The same task showed up in two lists",
       "You could not see which tasks there were, or that nothing was running",
       "The chat lost its connection without a word",

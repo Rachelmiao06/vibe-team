@@ -51,7 +51,7 @@ Claude 桌面 app 里聊天旁边的一个面板，是 Rachel 在 vibe coding �
 
 ## Pages (19 December)
 
-Now (Coordinator, advice, helpers, checks) · Git · Tests · Review. Error analysis is a part of Tests and appears only for a project with AI output. Review data lives in panel/reviews.json, one entry per project.
+Now (Needs you, Who is doing what) · Git (the live picture, branches, checks) · Tests · Review (also what is over: finished tasks, her decisions, agents that finished, the library). Error analysis is a part of Tests and appears only for a project with AI output. Review data lives in panel/reviews.json, one entry per project.
 Only the part of the page that changed is drawn again, and never while something is pressed.
 
 ## Asleep until asked (19 December)
@@ -60,7 +60,7 @@ Only the part of the page that changed is drawn again, and never while something
 - A chat that wakes gets the rules, the tools and where things stand: what was done, what waits for her, which files another chat is in. All chats share one memory; her presses go to the chat she spoke in last.
 - Loaded by folder (`CLAUDE_CODE_PLUGIN_DIRS` pointing at `plugin/`), not from a marketplace: a marketplace install has its own separate memory. Two copies in one chat are safe: the engine runs only the first of the same name. So never take a chat's copy away to "hand over". On for every new chat since 20 December through the `env` block of `~/.claude/settings.json`; removing that line turns it off. Edit `plugin/` directly from now on.
 - An edit waits when another awake chat or helper is in the same file (45 minutes), when the project has no plan, or when a new page comes before Vercel. After she answers, the same edit goes through. Edits made through shell commands and by chats that are asleep are not seen.
-- The Now page shows a picture of the live site (`scripts/shot.py`, public address only) and what is left to finish the current step.
+- The Git page shows a picture of the live site (`scripts/shot.py`, public address only) and the Now page what is left to finish the current step.
 - Review counts parts ("3 of 4") instead of grading.
 - Switching project works with or without a chat: an awake chat does it, otherwise the page's own server reads the project (`show` in `panel/server.py`, which only reads the shared memory). The page says how long it usually takes, offers the way back, and the last pick wins. The next chat starts from the project left on show.
 - With no chat awake, any other press is copied with "Vibe coding, open the panel." in front, instead of claiming it was sent.
@@ -70,5 +70,5 @@ Only the part of the page that changed is drawn again, and never while something
 - Without GitHub, the last known pull requests and tasks are shown with their time (`panel/last/`), never an empty list.
 - A merge is offered only when the Checker said safe and the checks passed (or the project has none, and then it says so). Failed checks ask to fix them; running ones only say so, and the page looks again every 45 seconds until they finish.
 - The small panel beside the chat is gone. The page is the only view.
-- The Now page has one task list: the project's GitHub issues. Steps the chat is on sit under their task (a step that begins "Task 3: "). Issues say "Done when:", "Touches:" (files or folders), "After: #2" and "Needs: Rachel"; from those the page sorts them into working on now, can start together, needs you, later (with the reason) and done. A project without issues shows the chat's own list.
-- "I'm going to sleep": the Coordinator asks once, then starts at most two agreed tasks as cloud sessions, one branch and one pull request each, never merged. They show under Overnight on the Now page (`panel/overnight.json`, not saved to GitHub). In the morning it reads the results, has the Checker look, and says what needs her. Steps: `plugin/guides/sleep.md`.
+- The Now page has two blocks (Rachel, 20 December). Needs you: every decision, result or task that waits for her. Who is doing what: the main agent and its steps, each agent beside it, then what nobody has started; it is the task list, so tasks are not listed a second time and the Coordinator has no messages there. Tasks are the project's GitHub issues. Steps the chat is on sit under their task (a step that begins "Task 3: "). Issues say "Done when:", "Touches:" (files or folders), "After: #2" and "Needs: Rachel"; from those the page sorts them into working on now, can start together, needs you, later (with the reason) and done. A project without issues shows the chat's own list.
+- "I'm going to sleep": the Coordinator asks once, then starts at most two agreed tasks as cloud sessions, one branch and one pull request each, never merged. They show as Cloud agents on the Now page, and under Needs you when ready or stuck (`panel/overnight.json`, not saved to GitHub). In the morning it reads the results, has the Checker look, and says what needs her. Steps: `plugin/guides/sleep.md`.
