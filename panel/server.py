@@ -28,7 +28,7 @@ PROJECT = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')
 
 def action(body):
     """The one inbox line for a button press, or None if the body is not exactly a known action."""
-    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project'}:
+    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown'}:
         return None
     kind, post_id, choice = body.get('kind'), body.get('postId'), body.get('choice')
     if kind == 'watch':
@@ -38,6 +38,10 @@ def action(body):
             return None
         return {'at': int(time.time() * 1000), 'kind': kind, 'postId': None, 'choice': None, 'project': project}
     if 'project' in body:
+        return None
+    # The project her page showed at the press. Absent from a page opened before it was sent along.
+    shown = body.get('shown')
+    if 'shown' in body and (not isinstance(shown, str) or not PROJECT.fullmatch(shown) or '..' in shown):
         return None
     if kind in NEEDS_POST:
         if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id):
@@ -52,7 +56,7 @@ def action(body):
             return None
     elif 'choice' in body:
         return None
-    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice}
+    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {})}
 
 
 SCRIPTS = os.path.join(HERE, '..', 'plugin', 'scripts')
@@ -65,6 +69,12 @@ CHAT_STALE_S = 25
 HAND_OVER_S = 5
 SHOW_LOCK = threading.Lock()
 newest_ask = 0
+# With no chat awake nobody reads the project again, so the server does, while she looks at the page.
+REFRESH_S = 60
+# With a chat awake, what it read of the project may be this old before the open page asks it to read again.
+READ_AGAIN_S = 5 * 60
+REFRESH_LOCK = threading.Lock()
+last_refresh = 0.0
 
 
 def memory():
@@ -75,6 +85,12 @@ def memory():
         return found if isinstance(found, dict) else {}
     except (IndexError, OSError, ValueError):
         return {}
+
+
+def refused():
+    """The presses of the last minutes that a chat did nothing with, so the page can make those buttons pressable again."""
+    held = memory().get('refused')
+    return [one for one in held if isinstance(one, dict) and isinstance(one.get('at'), (int, float)) and time.time() - one['at'] / 1000 < 600] if isinstance(held, list) else []
 
 
 def has_chat():
@@ -160,6 +176,7 @@ def show(name):
             'projects': names if name in names else [name, *names],
             'plan': [],
             'goals': kept.get('goals') or [],
+            'verdicts': kept.get('verdicts') or {},
             'checks': [],
             'stepNote': '',
             'copy': {'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']},
@@ -169,6 +186,64 @@ def show(name):
             json.dump(state, out, ensure_ascii=False)
         os.replace(draft, STATE)
         return ''
+
+
+def still_true(post, was, scan):
+    """A card made by the rules holds only while its pull request is as it was. What a chat wrote stays."""
+    if not str(post.get('id')).startswith('rule-'):
+        return True
+    found = re.match(r'rule-pr-(\d+)(?!\d)', str(post.get('id')))
+    same = lambda held: next(((pr.get('head'), pr.get('checks'), pr.get('hasConflict')) for pr in held.get('prs') or [] if found and pr.get('number') == int(found[1])), None)
+    return same(scan) is not None and same(was) == same(scan)
+
+
+def read_again():
+    """A chat is awake but has read nothing for a while: ask it to look at the project again."""
+    global last_refresh
+    try:
+        with open(STATE, encoding='utf-8') as file:
+            read_at = datetime.datetime.fromisoformat(json.load(file)['scan']['scannedAt']).timestamp()
+    except (OSError, ValueError, KeyError, TypeError):
+        return
+    if time.time() - max(read_at, last_refresh) < READ_AGAIN_S:
+        return
+    last_refresh = time.time()
+    with INBOX_LOCK, open(INBOX, 'ab') as inbox:
+        inbox.write(json.dumps({'at': int(time.time() * 1000), 'kind': 'read', 'postId': None, 'choice': None}).encode() + b'\n')
+
+
+def refresh():
+    """Reads the project on show again when no chat does, so the page never asks for something that was settled hours ago."""
+    global last_refresh
+    if has_chat() or time.time() - last_refresh < REFRESH_S or not REFRESH_LOCK.acquire(blocking=False):
+        return
+    try:
+        last_refresh = time.time()
+        with open(STATE, encoding='utf-8') as file:
+            before = json.load(file)
+        if time.time() - before['updatedAt'] / 1000 < REFRESH_S:
+            return
+        found = ask('projects.py', before['scan']['project'])
+        scan = ask('scan.py', found['path']) if found.get('ok') else {}
+        if not scan.get('ok'):
+            return
+        with SHOW_LOCK:
+            with open(STATE, encoding='utf-8') as file:
+                state = json.load(file)
+            # A chat woke up, or she picked another project meanwhile: theirs is newer.
+            if has_chat() or state['updatedAt'] != before['updatedAt']:
+                return
+            posts = [post for post in state.get('posts') or [] if still_true(post, state['scan'], scan)]
+            # What a chat had worked out from the old reading goes: next to the new one it would be wrong.
+            state.update(updatedAt=int(time.time() * 1000), scan=scan, posts=posts, checks=[], stepNote='', copy={'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']}, isWorking=False, helpers=[], chats=[{**chat, 'isWorking': False, 'helpers': []} for chat in state.get('chats') or []])
+            draft = STATE + '.page.tmp'
+            with open(draft, 'w', encoding='utf-8') as out:
+                json.dump(state, out, ensure_ascii=False)
+            os.replace(draft, STATE)
+    except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+        pass
+    finally:
+        REFRESH_LOCK.release()
 
 
 def clean(text):
@@ -207,8 +282,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if not self.is_own():
             return
-        if self.path == '/alive':
-            return self.reply({'hasChat': has_chat()})
+        if self.path in ('/alive', '/alive?looking'):
+            isThere = has_chat()
+            if self.path.endswith('looking'):
+                threading.Thread(target=read_again if isThere else refresh, daemon=True).start()
+            return self.reply({'hasChat': isThere, 'refused': refused()})
         super().do_GET()
 
     def do_POST(self):

@@ -12,9 +12,19 @@ const scanOf = (project: string) => ({
 const LAYERS = { title: 'A solid base', parts: [{ name: 'Layer 1: clean up' }, { name: 'Layer 2: checks' }, { name: 'Layer 3: verify', after: [1] }] }
 
 function world(on: any, kept: Record<string, unknown> = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], inbox: '' }
+  const seen = { page: [] as any[], prompts: [] as string[], inbox: '', whileReading: () => {}, whileAsking: () => {} }
   const clock = mock.clock(on)
-  mock.store(on, { project: '~/dev/shop', inboxOffset: 0, ...kept })
+  // A stand-in for the shared store that a test can write to, as another chat would.
+  const store = new Map<string, unknown>(Object.entries({ project: '~/dev/shop', inboxOffset: 0, ...kept }))
+  const versions = new Map<string, number>()
+  on('store.get', (_: any, e: any) => ({ value: store.get(e.key), ...(e.isVersioned ? { version: versions.get(e.key) ?? 0 } : {}) }))
+  on('store.set', (_: any, e: any) => {
+    const version = versions.get(e.key) ?? 0
+    if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
+    store.set(e.key, structuredClone(e.value))
+    versions.set(e.key, version + 1)
+    return { value: { isSet: true, version: version + 1 } }
+  })
   on('session.id', () => ({ value: 'chat-1' }))
   on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
@@ -25,17 +35,20 @@ function world(on: any, kept: Record<string, unknown> = {}) {
   on('prompt.compose', () => ({ sections: [] }))
   on('prompt.submit', (_: any, e: any) => { if (e.origin.kind === 'plugin') seen.prompts.push(e.text); return { text: e.text, context: e.context } })
   on('tool.call', (_: any, e: any) => ({ result: e.tool === 'Bash' ? { stdout: 'https://github.com/r/shop/pull/21\n' } : {} }))
+  on('model.complete', () => { seen.whileAsking(); return { value: { isAnswered: true, text: 'Because.' } } })
+  on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))
   on('turn.complete', () => ({ text: '' }))
   on('fs.stat', (_: any, e: any) => (e.path.endsWith('inbox.jsonl') ? { value: { kind: 'file', size: seen.inbox.length, mtimeMs: 0, isLink: false } } : { deny: 'no such file' }))
   on('fs.read', (_: any, e: any) => ({ value: seen.inbox.slice(e.offset ?? 0) }))
   on('process.run', (_: any, e: any) => {
     const argv: string[] = [...e.argv]
     const script = argv.find(part => part.endsWith('.py'))?.split('/').pop()
+    if (script === 'scan.py') seen.whileReading()
     if (script === 'publish.py') seen.page.push(JSON.parse(argv.at(-1) ?? ''))
     const stdout = script === 'scan.py' ? JSON.stringify(scanOf(argv.at(-1)?.split('/').pop() ?? '')) : script === 'projects.py' ? JSON.stringify(argv.at(-1)?.endsWith('.py') ? ['shop', 'cafe'] : { ok: true }) : ''
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return { clock, seen, shown: () => seen.page.at(-1).goals[0] }
+  return { clock, seen, store, shown: () => seen.page.at(-1).goals[0] }
 }
 const says = ($: any, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } }) as Promise<any>
 const open = ($: any) => says($, 'vibe coding, open the panel')
@@ -125,6 +138,266 @@ describe('she does not have to remind the chat', () => {
   test('what counts as work in parts', async () => {
     for (const text of [LONG, '第一轮：颜色。第二轮：拆文件。第三轮：规则。', 'Round one, round two and round three.']) expect(hasParts(text)).toBe(true)
     for (const text of ['Step 1, step 2, step 3: press Save.', 'Layer 1 is done. Layer 1 and layer 2 are live.', 'Three files changed.', '第一，第二，第三。']) expect(hasParts(text)).toBe(false)
+  })
+})
+
+describe('several chats at once', () => {
+  const other = (more: Record<string, unknown> = {}) => ({ 'chat-2': { at: Date.now(), project: 'shop', planFor: 'shop', isWorking: true, onGoal: 'shop:g1', queued: [], helpers: [{ id: 'h', name: 'Builder: cart', type: 'x', prompt: '', isDone: false }], plan: [{ text: 'Part 1: name the colours', status: 'in_progress', goal: 'shop:g1' }], ...more } })
+  const bundle = { 'bundle:shop': { posts: [], dismissed: [], answered: {}, explained: {}, verdicts: {}, tests: null, goals: moveGoals([], LAYERS).goals } }
+  test('a small answer here does not hide what another chat is doing', async ($, on) => {
+    const at = world(on, { ...bundle, chats: other() })
+    expect(await told($, 'vibe coding, open the panel')).toContain('Another open chat took it up')
+    await steps($, { items: [{ content: 'Answer a question', status: 'in_progress' }] })
+    await answers($, 'Yes.')
+    await at.clock.settle()
+    const page = at.seen.page.at(-1)
+    expect(page.isWorking).toBe(true)
+    expect(page.helpers.map((one: any) => one.id)).toEqual(['h'])
+    expect(page.plan.map((one: any) => one.text)).toEqual(['Answer a question', 'Part 1: name the colours'])
+    expect(page.chats.map((one: any) => one.isWorking)).toEqual([false, true])
+  })
+  for (const [name, more] of [['for another project', { project: 'cafe', planFor: 'cafe' }], ['of a chat that closed without a word', { at: Date.now() - 60_000 }]] as const)
+    test(`work ${name} is not shown here`, async ($, on) => {
+      const at = world(on, { ...bundle, chats: other(more) })
+      await open($)
+      await at.clock.settle()
+      expect(at.seen.page.at(-1)).toMatchObject({ isWorking: false, helpers: [], plan: [] })
+    })
+  test('she puts another project on show while this chat works: its steps stay with their own project', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    await $.turn.start({ turnId: 't1' } as any)
+    await steps($, { items: [{ content: 'Part 1: name the colours', status: 'in_progress' }] })
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'watch', project: 'cafe', postId: null, choice: null }) + '\n'
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    await steps($, { advance: true })
+    await at.clock.settle()
+    expect(at.seen.page.at(-1)).toMatchObject({ scan: { project: 'cafe' }, isWorking: false, plan: [] })
+  })
+  // Chat 2 puts cafe on show; nothing of it is read here yet.
+  const chat2Shows = (at: any, project: string) => { at.store.set('project', `~/dev/${project}`); at.store.set('writer', 'chat-2') }
+  const cafeAsks = { posts: [{ id: 'post-c', role: 'coordinator', kind: 'decision', text: 'Which menu?', options: ['Short', 'Long'], advice: '', isFromRules: false }] }
+  test('the first press after another chat switched project is not lost', async ($, on) => {
+    const at = world(on, { ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })
+    await open($)
+    await $.turn.start({ turnId: 't1' } as any)
+    await answers($, 'Ok.')
+    chat2Shows(at, 'cafe')
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'choice', postId: 'post-c', choice: 1 }) + '\n'
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    expect(at.seen.prompts.at(-1)).toContain('pressed "Long"')
+    expect(at.seen.prompts.at(-1)).toContain('the page shows cafe, and you are working on shop')
+    expect((at.store.get('bundle:cafe') as any).posts[0].answered).toBe('Long')
+    chat2Shows(at, 'shop')
+    await press(at, 'goal-g1:1')
+    await at.clock.settle()
+    expect(at.seen.prompts.at(-1)).toContain('Layer 1: clean up')
+  })
+  for (const isWhileReading of [false, true])
+    test(`a press on one project never starts work in another that came on show ${isWhileReading ? 'while it was read' : 'just before'}`, async ($, on) => {
+      const at = world(on, { ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })
+      await open($)
+      const before = at.seen.prompts.length
+      chat2Shows(at, 'cafe')
+      if (isWhileReading) at.seen.whileReading = () => { at.seen.whileReading = () => {}; chat2Shows(at, 'shop') }
+      const shown = isWhileReading ? 'cafe' : 'shop'
+      at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'part', postId: 'goal-g1:1', choice: null, shown }) + '\n'
+      await at.clock.advance(1000)
+      await at.clock.settle()
+      const said = at.seen.prompts.slice(before)
+      expect(said.length).toBe(1)
+      expect(said[0]).toContain(`on the page of ${shown}`)
+      expect(said[0]).not.toContain('Layer 1')
+      // The page hears it, so the button can be pressed again.
+      expect(at.store.get('refused')).toMatchObject([{ project: shown, id: 'goal-g1:1' }])
+    })
+  test('a press on a project that cannot be read is said, not dropped', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    chat2Shows(at, 'cafe')
+    at.seen.whileReading = () => { throw new Error('no') }
+    await press(at, 'goal-g1:1')
+    await at.clock.settle()
+    expect(at.seen.prompts.at(-1)).toContain('could not be read')
+    expect(at.store.get('refused')).toMatchObject([{ project: 'cafe', id: 'goal-g1:1' }])
+  })
+  test('a chat hears when what it posts is not on the page, from the first message after a switch', async ($, on) => {
+    const at = world(on, { ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })
+    await open($)
+    await $.turn.start({ turnId: 't1' } as any)
+    chat2Shows(at, 'cafe')
+    expect(await told($, 'go on')).toContain('the page shows cafe, and you are working on shop')
+    const result = async (name: string, input: Record<string, unknown>) => String(((await call($, `vibe-team__${name}`, input)) as any).result)
+    const asked = await result('post', { kind: 'decision', text: 'Which logo?', options: ['A', 'B'] })
+    expect(asked).toContain('ask her in the chat too')
+    expect(asked).not.toContain('Shown in')
+    expect(await result('test_report', { target: 'x', testers: [], failures: [], traces: [] })).toContain('not on the page now')
+    // Her answer is to the question on show: the chat hears how to reach it.
+    expect(await result('post', { answers: { match: 'which menu', choice: 'Short' } })).toContain('call mcp__vibe-team__watch with "cafe"')
+  })
+  // This chat works on shop, its list is finished, and cafe (with a goal of its own) is put on show.
+  const awayFromShop = async ($: any, on: any) => {
+    const at = world(on, { ...bundle, 'bundle:cafe': bundle['bundle:shop'] })
+    await open($)
+    await $.turn.start({ turnId: 't1' } as any)
+    await steps($, { items: [{ content: 'Part 1: name the colours', status: 'completed' }] })
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'watch', project: 'cafe', postId: null, choice: null }) + '\n'
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    const kept = (project: string) => at.store.get(`bundle:${project}`) as any
+    const before = JSON.stringify(kept('cafe').goals)
+    return { at, kept, isCafeUntouched: () => JSON.stringify(kept('cafe').goals) === before && !JSON.stringify(kept('cafe')).includes('shop colours') }
+  }
+  test('all a chat reports is saved with its own project, not with the one on show', async ($, on) => {
+    const { at, kept, isCafeUntouched } = await awayFromShop($, on)
+    const answer = await goal($, { update: [{ part: 1, status: 'done' }] })
+    expect(String((answer as any).result)).toContain('Kept with shop')
+    await call($, 'vibe-team__post', { kind: 'report', text: 'The shop colours have names' })
+    await call($, 'vibe-team__post', { kind: 'decision', text: 'Are the shop colours right?', options: ['Yes', 'No'] })
+    await call($, 'vibe-team__post', { answers: { match: 'are the shop colours', choice: 'Yes' } })
+    await call($, 'vibe-team__test_report', { target: 'shop colours', testers: [], failures: [], traces: [] })
+    await at.clock.settle()
+    expect(kept('shop').goals[0].parts[0].status).toBe('done')
+    expect(kept('shop').posts.map((one: any) => [one.text, one.answered])).toEqual([['The shop colours have names', undefined], ['Are the shop colours right?', 'Yes']])
+    expect(kept('shop').tests.target).toBe('shop colours')
+    expect(isCafeUntouched()).toBe(true)
+    expect(JSON.stringify(at.seen.page.at(-1))).not.toContain('shop colours')
+  })
+  test('a question at the end of a turn is kept and closed with the project it is about', async ($, on) => {
+    const { at, kept, isCafeUntouched } = await awayFromShop($, on)
+    await call($, 'ccd_turn__wrap_up', { ask: 'Merge the shop colours?', actions: [{ label: 'Merge' }], recap: 'Done.', tool_use_id: 'w1' })
+    await answers($, 'The whole answer about the shop colours.')
+    await at.clock.settle()
+    expect(kept('shop').posts.at(-1)).toMatchObject({ text: 'Merge the shop colours?', full: 'The whole answer about the shop colours.' })
+    await says($, 'merge')
+    await at.clock.settle()
+    expect(kept('shop').posts.at(-1).answered).toBe('Merge')
+    expect(isCafeUntouched()).toBe(true)
+  })
+  test('a chat with a finished list is not moved to the project on show, and is told', async ($, on) => {
+    const { at, kept, isCafeUntouched } = await awayFromShop($, on)
+    expect(await told($, 'now do part 2')).toContain('the page shows cafe, and you are working on shop')
+    await $.turn.start({ turnId: 't2' } as any)
+    await steps($, { items: [{ content: 'Part 2: check the shop colours', status: 'in_progress' }] })
+    await at.clock.settle()
+    expect(at.seen.page.at(-1)).toMatchObject({ scan: { project: 'cafe' }, isWorking: false, plan: [] })
+    expect(kept('shop').goals[0].parts[1].status).toBe('doing')
+    expect(isCafeUntouched()).toBe(true)
+  })
+  // Chat 2 finishes part 1 and asks something, as it would write that to the store.
+  const chat2Saves = (at: any) => {
+    const held = at.store.get('bundle:shop') as any
+    at.store.set('bundle:shop', { ...held, posts: [...held.posts, { id: 'ask-2', role: 'coordinator', kind: 'decision', text: 'Which logo?', options: ['A', 'B'], advice: '', isFromRules: false }], goals: moveGoals(held.goals, { update: [{ part: 1, status: 'done' }] }).goals })
+    at.store.set('writer', 'chat-2')
+  }
+  const slow: Record<string, ($: any, on: any, at: any) => Promise<void>> = {
+    'reads the project': async ($, _, at) => {
+      at.seen.whileReading = () => { at.seen.whileReading = () => {}; chat2Saves(at) }
+      await $.tool.call({ tool: 'Bash', command: 'git commit -m x' } as any)
+    },
+    'says which project it works on, already on show': async ($, _, at) => {
+      chat2Saves(at)
+      await call($, 'vibe-team__watch', { project: 'shop' })
+    },
+    'opens a pull request': async ($, _, at) => {
+      chat2Saves(at)
+      await $.tool.call({ tool: 'Bash', command: 'gh pr create --fill' } as any)
+    },
+    'explains something': async ($, _, at) => {
+      at.seen.whileAsking = () => chat2Saves(at)
+      await call($, 'vibe-team__post', { kind: 'note', text: 'Name the colours once', tool_use_id: 'n' })
+      at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'explain', postId: at.seen.page.at(-1).posts.find((post: any) => post.text === 'Name the colours once').id, choice: null }) + '\n'
+    },
+  }
+  for (const [name, act] of Object.entries(slow))
+    test(`what another chat saves while this one ${name} is not written over`, async ($, on) => {
+      const at = world(on, bundle)
+      await open($)
+      await at.clock.settle()
+      await act($, on, at)
+      for (let second = 0; second < 3; second += 1) {
+        await at.clock.advance(1000)
+        await at.clock.settle()
+      }
+      for (const now of [at.store.get('bundle:shop') as any, at.seen.page.at(-1)]) {
+        expect(now.goals[0].parts[0].status).toBe('done')
+        expect(now.posts.map((post: any) => post.id)).toContain('ask-2')
+      }
+    })
+  test('what another chat saves to a project while this one switches to it stays', async ($, on) => {
+    const at = world(on, { project: '~/dev/cafe', ...bundle })
+    await open($)
+    await at.clock.settle()
+    at.seen.whileReading = () => { at.seen.whileReading = () => {}; chat2Saves(at) }
+    await call($, 'vibe-team__watch', { project: 'shop' })
+    await at.clock.settle()
+    const now = at.store.get('bundle:shop') as any
+    expect(now.goals[0].parts[0].status).toBe('done')
+    expect(now.posts.map((post: any) => post.id)).toContain('ask-2')
+  })
+  test('an explanation does not land on a card of the project another chat put on show meanwhile', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    await call($, 'vibe-team__post', { kind: 'note', text: 'Name the colours once', tool_use_id: 'n' })
+    const note = at.seen.page.at(-1).posts.find((post: any) => post.text === 'Name the colours once')
+    at.seen.whileAsking = () => {
+      at.store.set('bundle:cafe', { ...(at.store.get('bundle:shop') as object), posts: [{ ...(at.store.get('bundle:shop') as any).posts.find((post: any) => post.id === note.id), explainPending: false }] })
+      at.store.set('project', '~/dev/cafe')
+      at.store.set('writer', 'chat-2')
+    }
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'explain', postId: note.id, choice: null }) + '\n'
+    for (let second = 0; second < 3; second += 1) {
+      await at.clock.advance(1000)
+      await at.clock.settle()
+    }
+    expect(JSON.stringify(at.store.get('bundle:cafe'))).not.toContain('Because.')
+  })
+  for (const id of ['chat-0', 'chat-2'])
+    test(`a chat that comes back after the laptop slept is on the page again (${id})`, async ($, on) => {
+      const at = world(on, bundle)
+      await open($)
+      await at.clock.advance(10_000)
+      await at.clock.settle()
+      at.store.set('chats', { ...(at.store.get('chats') as object), [id]: other()['chat-2'] })
+      await at.clock.advance(10_000)
+      await at.clock.settle()
+      expect(at.seen.page.at(-1).isWorking).toBe(true)
+    })
+  test('two switches at once: one goes through, the other is refused', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    const answers = await Promise.all(['cafe', 'blog'].map(project => call($, 'vibe-team__watch', { project })))
+    expect(answers.filter((one: any) => JSON.stringify(one).includes('another switch is still under way'))).toHaveLength(1)
+    await at.clock.settle()
+    expect(at.store.get('project')).not.toBe('~/dev/shop')
+  })
+  test('a new list after a switch is not taken for work on the project on show, until the chat moves', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    await $.turn.start({ turnId: 't1' } as any)
+    await steps($, { items: [{ content: 'Part 1: name the colours', status: 'in_progress' }] })
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'watch', project: 'cafe', postId: null, choice: null }) + '\n'
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    expect(await told($, 'go on')).toContain('the page shows cafe, and you are working on shop')
+    expect(await told($, 'go on')).not.toContain('the page shows')
+    await $.turn.start({ turnId: 't2' } as any)
+    await steps($, { items: [{ content: 'Part 1: name the spacing', status: 'in_progress' }] })
+    await at.clock.settle()
+    expect(at.seen.page.at(-1).plan).toEqual([])
+    await call($, 'vibe-team__watch', { project: 'cafe' })
+    await at.clock.settle()
+    // It moved, but its list is still the old one.
+    expect(at.seen.page.at(-1)).toMatchObject({ isWorking: true, plan: [] })
+    await steps($, { items: [{ content: 'Draw the menu', status: 'in_progress' }] })
+    await at.clock.settle()
+    expect(at.seen.page.at(-1).plan.map((one: any) => one.text)).toEqual(['Draw the menu'])
+  })
+  test('parts that wait for each other are refused', async () => {
+    expect(moveGoals([], { title: 'Loop', parts: [{ name: 'One', after: [2] }, { name: 'Two', after: [1] }] }).why).toContain('wait for itself')
+    expect(moveGoals([], LAYERS).why).toBe(undefined)
   })
 })
 

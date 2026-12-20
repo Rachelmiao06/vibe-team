@@ -83,7 +83,7 @@ const openFact = scan => scan.structure?.parts.find(one => one.id === 'hosting')
 const isOnline = scan => openFact(scan) === true
 // A scan from before the kinds is a website's, or says nothing about it: both are shown as before.
 const isSite = scan => !scan.kind || scan.kind.kind === 'website'
-const whereOf = scan => (scan.where === 'live' && scan.structure && !isOnline(scan) ? 'github' : scan.where ?? 'live')
+const whereOf = scan => (scan.where === 'live' && !isOnline(scan) ? 'github' : scan.where ?? 'github')
 
 function pill(scan, projects) {
   const names = projects.includes(scan.project) ? projects : [scan.project, ...projects]
@@ -111,6 +111,15 @@ function pill(scan, projects) {
     </div>`
 }
 
+// Said only when it matters: what is on the page was read a while ago.
+const OLD_MS = 10 * 60_000
+function age(scan) {
+  const at = Date.parse(scan.scannedAt ?? '')
+  if (!at || Date.now() - at < OLD_MS) return ''
+  const isToday = new Date(at).toDateString() === new Date().toDateString()
+  return ` · Last read ${isToday ? 'at' : `${new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })},`} ${clock(at)}`
+}
+
 function strip(scan, stepNote, projects) {
   // A scan from before the stages shows no path until the next look at the project, rather than a wrong one.
   const stages = scan.stages ?? []
@@ -129,7 +138,7 @@ function strip(scan, stepNote, projects) {
   return `
     <div class="top">
       ${pill(scan, projects)}
-      <div class="progress">${steps && !isOwnPath ? `<div class="steps">${steps}</div>` : ''}<div class="meta">${isOwnPath ? saved : note}${offline}</div></div>
+      <div class="progress">${steps && !isOwnPath ? `<div class="steps">${steps}</div>` : ''}<div class="meta">${isOwnPath ? saved : note}${offline}<span data-age>${age(scan)}</span></div></div>
     </div>`
 }
 
@@ -353,6 +362,10 @@ function yourTurn(scan, decisions, notes, night, tasks, turns) {
 
 // Is the chat at work on this right now? A part or task can be started while nobody is on it.
 const isBusyNow = state => hasChat !== false && state.isWorking === true
+// Every open chat's own work. A page from before there were several is one chat.
+const chatsOf = state => state.chats ?? [{ isWorking: state.isWorking === true, plan: state.plan ?? [] }]
+// Is a chat at work right now on a step like this?
+const isOnStep = (state, isIt) => hasChat !== false && chatsOf(state).some(chat => chat.isWorking && chat.plan.some(isIt))
 const aside = word => `<span class="soft aside">${word}</span>`
 const mark = (word, look) => `<span class="state ${look}">${word}</span>`
 
@@ -360,18 +373,24 @@ const mark = (word, look) => `<span class="state ${look}">${word}</span>`
 function doingRows(state, work) {
   const { groups, steps, loose } = work.sorted
   const isGone = hasChat === false
-  const main = isBusyNow(state) ? mark('Main agent · working', 'working') : isGone ? mark('stopped', 'waiting') : mark('started', 'found')
-  const lead = sign('now', isBusyNow(state))
-  const row = (title, note, end, inside, key) => (inside ? foldRow(title, note, end, inside, key, lead) : taskRow(title, note, end, lead))
+  const who = isBusy => isBusy ? mark('Main agent · working', 'working') : isGone ? mark('stopped', 'waiting') : mark('started', 'found')
+  const row = (title, note, end, inside, key, isBusy = !isGone) => (inside ? foldRow(title, note, end, inside, key, sign('now', isBusy)) : taskRow(title, note, end, sign('now', isBusy)))
   const doingIt = { Checker: 'Being reviewed.', Tester: 'Being tried out.', Consultant: 'Getting advice.', Builder: 'Being built.' }
-  const left = loose.filter(step => step.status !== 'completed')
-  const now = left.find(step => step.status === 'in_progress') ?? left[0]
+  // One row for each chat: its own list, at its own step.
+  const lists = chatsOf(state).flatMap((chat, index) => {
+    const own = loose.filter(step => chat.plan.includes(step))
+    const left = own.filter(step => step.status !== 'completed')
+    const now = left.find(step => step.status === 'in_progress') ?? left[0]
+    const isBusy = !isGone && chat.isWorking
+    return now ? [row(now.text, own.length > 1 ? `Step ${own.indexOf(now) + 1} of ${own.length}` : '', who(isBusy), own.length > 1 ? stepList(own, isGone) : '', `loose-steps${index || ''}`, isBusy)] : []
+  })
   return [
     ...groups.working.map(task => {
       const own = steps.get(task.number) ?? []
-      return row(task.title, own.find(step => step.status === 'in_progress')?.text ?? '', main, own.length ? stepList(own, isGone) : '', `task-${task.number}`)
+      const isBusy = isOnStep(state, step => step.status !== 'completed' && Number(/^Task #?(\d+):/.exec(step.text)?.[1]) === task.number)
+      return row(task.title, own.find(step => step.status === 'in_progress')?.text ?? '', who(isBusy), own.length ? stepList(own, isGone) : '', `task-${task.number}`, isBusy)
     }),
-    ...(now ? [row(now.text, loose.length > 1 ? `Step ${loose.indexOf(now) + 1} of ${loose.length}` : '', main, loose.length > 1 ? stepList(loose, isGone) : '', 'loose-steps')] : []),
+    ...lists,
     ...state.helpers.filter(helper => !helper.isDone).map(helper => {
       const label = roleOf(helper)
       const what = helper.name.replace(new RegExp(`^(${label}|helper)\\s*:?\\s*`, 'i'), '')
@@ -402,7 +421,7 @@ function openWork(state, posts) {
   const { scan } = state
   const goals = openGoals(state)
   const partsNow = goals.flatMap(goal => goal.parts.filter(part => part.status === 'doing'))
-  const sorted = sortTasks(scan.tasks ?? [], state.plan ?? [], inGoal(state))
+  const sorted = sortTasks(scan.tasks ?? [], chatsOf(state).flatMap(chat => chat.plan), inGoal(state))
   const { groups } = sorted
   const decisions = posts.filter(post => post.kind === 'decision' && !post.answered)
   const turns = goalTurns(state, decisions)
@@ -439,7 +458,7 @@ const inGoal = state => step => {
 }
 const openBefore = (goal, part) => (part.after ?? []).map(number => goal.parts[number - 1]).filter(one => one && one.status !== 'done')
 const canStartPart = (goal, part) => goal.isAgreed && part.status === 'next' && !openBefore(goal, part).length
-const isPartLive = part => part.status === 'doing' && (part.steps ?? []).some(step => step.status === 'in_progress')
+const isPartLive = (state, goal, part) => part.status === 'doing' && isOnStep(state, step => step.status === 'in_progress' && step.goal === `${state.scan.project}:${goal.id}` && Number(/^Part #?(\d+):/i.exec(step.text)?.[1]) === goal.parts.indexOf(part) + 1)
 const shortName = part => part.name.split(/[:：]/)[0]
 const stepList = (steps, isGone) => {
   const words = { completed: ['done', 'done'], in_progress: isGone ? ['stopped', 'waiting'] : ['now', 'working'], pending: ['next', 'waiting'] }
@@ -474,8 +493,8 @@ function goalRows(state, goal, turns, prRow) {
   const parts = goal.parts.map((part, index) => {
     const before = openBefore(goal, part)
     const isTurn = turns.some(one => one.part === part)
-    const lead = sign(part.status === 'done' ? 'done' : isTurn ? 'you' : part.status === 'doing' ? 'now' : 'open', isPartLive(part) && isBusyNow(state))
-    const end = part.status === 'done' ? aside('done') : isTurn ? mark('waits for you', 'needs') : part.status === 'doing' ? (isPartLive(part) && isBusyNow(state) ? mark('Main agent · working', 'working') : mark('started', 'found')) : before.length ? aside('in line') : isAway(state, part.name) || isAway(state, goal.title) ? aside('in the cloud') : goalButton(scan, goal, index + 1, false)
+    const lead = sign(part.status === 'done' ? 'done' : isTurn ? 'you' : part.status === 'doing' ? 'now' : 'open', isPartLive(state, goal, part))
+    const end = part.status === 'done' ? aside('done') : isTurn ? mark('waits for you', 'needs') : part.status === 'doing' ? (isPartLive(state, goal, part) ? mark('Main agent · working', 'working') : mark('started', 'found')) : before.length ? aside('in line') : isAway(state, part.name) || isAway(state, goal.title) ? aside('in the cloud') : goalButton(scan, goal, index + 1, false)
     const note = part.status === 'done' ? '' : [part.note, before.length && part.status === 'next' ? `After ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
     const made = part.status === 'done' ? [] : scan.prs.filter(pr => (part.prs ?? []).includes(pr.number))
     const inside = (part.status === 'doing' && part.steps?.length ? stepList(part.steps, hasChat === false) : '') + (made.length ? `<ol class="rows">${made.map(prRow).join('')}</ol>` : '')
@@ -487,8 +506,8 @@ function goalRows(state, goal, turns, prRow) {
   const turn = turns.find(one => one.goal === goal)?.part
   const open = scan.prs.filter(pr => goal.parts.some(part => part.status !== 'done' && (part.prs ?? []).includes(pr.number))).length
   const where = [now ? `Now: ${now.name}` : turn ? `Next: ${turn.name}` : '', open ? `${count(open, 'change')} built, not merged yet` : ''].filter(Boolean).join(' · ')
-  const who = turn ? mark('waits for you', 'needs') : now ? (isPartLive(now) && isBusyNow(state) ? mark('Main agent · working', 'working') : mark('started', 'found')) : ''
-  return foldRow(goal.title, where, `<span class="bar" aria-hidden="true">${goal.parts.map(part => `<i class="${part.status}"></i>`).join('')}</span><span class="soft aside">${done} of ${goal.parts.length} done</span>${who}`, `<ol class="rows list">${parts.join('')}</ol>`, `goal-${goal.id}`, sign(turn ? 'you' : now ? 'now' : 'open', now && isPartLive(now) && isBusyNow(state)))
+  const who = turn ? mark('waits for you', 'needs') : now ? (isPartLive(state, goal, now) ? mark('Main agent · working', 'working') : mark('started', 'found')) : ''
+  return foldRow(goal.title, where, `<span class="bar" aria-hidden="true">${goal.parts.map(part => `<i class="${part.status}"></i>`).join('')}</span><span class="soft aside">${done} of ${goal.parts.length} done</span>${who}`, `<ol class="rows list">${parts.join('')}</ol>`, `goal-${goal.id}`, sign(turn ? 'you' : now ? 'now' : 'open', now && isPartLive(state, goal, now)))
 }
 
 // The whole picture: everything that is not finished, each thing once, with who is on it. What waits for her is in it too,
@@ -503,7 +522,9 @@ function pictureBlock(state, work, canStart) {
   const prs = work.prs.filter(pr => !own.has(pr.number))
   const doing = doingRows(state, work)
   const waiting = [...work.decisions.map(post => [post.text, 'Answer it above.']), ...work.night.back.map(one => [one.title, 'Look at it above.']), ...groups.you.map(task => [task.title, 'Only you can do this.']), ...work.notes.map(post => [post.text, 'Read it above.'])]
-  const why = pr => (pr.hasConflict ? 'It cannot be merged yet: it changes the same lines as newer work.' : pr.checks === 'failed' ? 'It cannot be merged yet: its automatic checks failed.' : pr.isDraft ? 'Still a draft.' : pr.checks === 'running' ? 'Its automatic checks are running.' : 'Ready to be checked.')
+  // The same test as the merge rules: a verdict counts only with the run that gave it.
+  const isSafe = pr => Boolean(state.verdicts?.[pr.number]?.agent) && state.verdicts?.[pr.number]?.result === 'safe' && state.verdicts[pr.number].head === pr.head
+  const why = pr => (pr.hasConflict ? 'It cannot be merged yet: it changes the same lines as newer work.' : pr.checks === 'failed' ? 'It cannot be merged yet: its automatic checks failed.' : pr.isDraft ? 'Still a draft.' : pr.checks === 'running' ? 'Its automatic checks are running.' : isSafe(pr) ? 'Checked and safe. You can have it merged.' : 'Ready to be checked.')
   const link = pr => (/^https:\/\/github\.com\//.test(pr.url ?? '') ? `<a class="link" href="${esc(pr.url)}" target="_blank" rel="noopener">Open ↗</a>` : '')
   const prRow = pr => taskRow(headline(pr.title), [pr.about, why(pr)].filter(Boolean).join(' '), aside('built, not merged') + link(pr), sign('built'))
   const isNear = (scan.tasks ?? []).length > 0 && groups.working.length + groups.ready.length + groups.later.length + groups.you.length <= 1
@@ -525,12 +546,13 @@ function pictureBlock(state, work, canStart) {
   ]
   const total = rows.length + better.length
   const asked = waiting.length + turns.length
-  const running = doing.length - (state.queued ?? []).length + agreed.filter(goal => goal.parts.some(part => part.status === 'doing') && !turns.some(one => one.goal === goal)).length
+  const cloud = work.night.away.length
+  const running = doing.length - (state.queued ?? []).length - cloud + agreed.filter(goal => goal.parts.some(part => part.status === 'doing') && !turns.some(one => one.goal === goal)).length
   const tips = better.length + vercel.length
-  const said = [asked && `${asked} ${asked === 1 ? 'waits' : 'wait'} for you`, running && `${running} being done`, groups.ready.length > 1 && `${groups.ready.length} can start at the same time`, tips && (better.length && isSite(scan) ? `${tips} to make it ready for many people` : `${tips} suggested`)].filter(Boolean).join(', ')
+  const said = [asked && `${asked} ${asked === 1 ? 'waits' : 'wait'} for you`, ...(hasChat === false ? [running && `${running} stopped`, cloud && `${cloud} being done`] : [running + cloud > 0 && `${running + cloud} being done`]), groups.ready.length > 1 && `${groups.ready.length} can start at the same time`, tips && (better.length && isSite(scan) ? `${tips} to make it ready for many people` : `${tips} suggested`)].filter(Boolean).join(', ')
   return `
     <section class="who-does"><h2>The whole picture</h2>
-      <p class="soft sum">${total ? `${count(total, 'thing')} not finished${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing is left. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}${isBusyNow(state) && !running ? ' The main agent is answering you.' : ''}</p>
+      <p class="soft sum">${total ? `${count(total, 'thing')} not finished${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing is left. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}${isBusyNow(state) && !running && !cloud ? ' The main agent is answering you.' : ''}</p>
       ${hasChat === false ? '<p class="soft">No chat is connected. Open one and say “vibe coding, open the panel”.</p>' : ''}
       ${total ? `<ol class="rows list">${rows.join('')}${betterRows.slice(0, 3).join('')}</ol>` : ''}${more}
     </section>`
@@ -1369,6 +1391,8 @@ async function refresh() {
   if (switcher.want && Date.now() - switcher.since > SWITCH_WAIT_MS) stopSwitch('it took too long')
   else if (switcher.pending && Date.now() - switcher.sentAt > SWITCH_AGAIN_MS) void askSwitch(switcher.pending)
   tellWait()
+  const old = document.querySelector('[data-age]')
+  if (old && lastState) old.textContent = age(lastState.scan)
   try {
     const state = await (await fetch(`state.json?${Date.now()}`)).json()
     if (state.updatedAt === lastUpdate || isHeld()) return
@@ -1403,6 +1427,8 @@ async function send(button) {
   const body = { kind: act }
   if (post) body.postId = post
   if (act === 'choice') body.choice = Number(choice)
+  // Another chat can be switching project just now: the press is about what she sees.
+  if (lastState) body.shown = lastState.scan.project
   try {
     const answer = await fetch('act', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(9000) })
     return answer.ok && (await answer.json()).ok === true
@@ -1491,10 +1517,28 @@ document.addEventListener('click', async event => {
   }
 })
 
+// Nothing was done with these presses (another project came on show, or it could not be read): their buttons work again, and a card hidden by "Not now" is back.
+function unlock(refused) {
+  const key = one => `${one.at} ${one.id}`
+  const before = list(sessionStorage.getItem('unlocked'))
+  const news = refused.filter(one => !before.includes(key(one)))
+  if (!news.length) return
+  for (const { project, id } of news)
+    for (const [store, name, of] of [[sessionStorage, `sent:${project}`, one => one[0]], [localStorage, `skipped:${project}`, one => one]])
+      store.setItem(name, JSON.stringify(list(store.getItem(name)).filter(one => of(one) !== id)))
+  sessionStorage.setItem('unlocked', JSON.stringify([...before, ...news.map(key)].slice(-50)))
+  // Read again what is locked, and draw also when the words are the same: a press turns its button off by hand.
+  scope = null
+  delete filled.body
+  if (lastState) draw(lastState)
+}
+
 // Says whether anyone is there to take a press, before she makes one.
 async function checkChat() {
   try {
-    const found = (await (await fetch('alive')).json()).hasChat
+    const { hasChat: found, refused } = await (await fetch(document.visibilityState === 'visible' ? 'alive?looking' : 'alive')).json()
+    // A press that is still on its way is marked as sent only after this.
+    if (refused?.length && !isHeld()) unlock(refused)
     if (found === hasChat) return
     hasChat = found
     if (lastState && !isHeld()) draw(lastState)
