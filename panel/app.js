@@ -522,8 +522,9 @@ function pictureBlock(state, work, canStart) {
   const prs = work.prs.filter(pr => !own.has(pr.number))
   const doing = doingRows(state, work)
   const waiting = [...work.decisions.map(post => [post.text, 'Answer it above.']), ...work.night.back.map(one => [one.title, 'Look at it above.']), ...groups.you.map(task => [task.title, 'Only you can do this.']), ...work.notes.map(post => [post.text, 'Read it above.'])]
-  const isSafe = pr => state.verdicts?.[pr.number]?.result === 'safe' && state.verdicts[pr.number].head === pr.head
-  const why = pr => (pr.hasConflict ? 'It cannot be merged yet: it changes the same lines as newer work.' : pr.checks === 'failed' ? 'It cannot be merged yet: its automatic checks failed.' : pr.isDraft ? 'Still a draft.' : pr.checks === 'running' ? 'Its automatic checks are running.' : isSafe(pr) ? 'Checked and safe. A chat can merge it.' : 'Ready to be checked.')
+  // The same test as the merge rules: a verdict counts only with the run that gave it.
+  const isSafe = pr => Boolean(state.verdicts?.[pr.number]?.agent) && state.verdicts?.[pr.number]?.result === 'safe' && state.verdicts[pr.number].head === pr.head
+  const why = pr => (pr.hasConflict ? 'It cannot be merged yet: it changes the same lines as newer work.' : pr.checks === 'failed' ? 'It cannot be merged yet: its automatic checks failed.' : pr.isDraft ? 'Still a draft.' : pr.checks === 'running' ? 'Its automatic checks are running.' : isSafe(pr) ? 'Checked and safe. You can have it merged.' : 'Ready to be checked.')
   const link = pr => (/^https:\/\/github\.com\//.test(pr.url ?? '') ? `<a class="link" href="${esc(pr.url)}" target="_blank" rel="noopener">Open ↗</a>` : '')
   const prRow = pr => taskRow(headline(pr.title), [pr.about, why(pr)].filter(Boolean).join(' '), aside('built, not merged') + link(pr), sign('built'))
   const isNear = (scan.tasks ?? []).length > 0 && groups.working.length + groups.ready.length + groups.later.length + groups.you.length <= 1
@@ -545,12 +546,13 @@ function pictureBlock(state, work, canStart) {
   ]
   const total = rows.length + better.length
   const asked = waiting.length + turns.length
-  const running = doing.length - (state.queued ?? []).length + agreed.filter(goal => goal.parts.some(part => part.status === 'doing') && !turns.some(one => one.goal === goal)).length
+  const cloud = work.night.away.length
+  const running = doing.length - (state.queued ?? []).length - cloud + agreed.filter(goal => goal.parts.some(part => part.status === 'doing') && !turns.some(one => one.goal === goal)).length
   const tips = better.length + vercel.length
-  const said = [asked && `${asked} ${asked === 1 ? 'waits' : 'wait'} for you`, running && `${running} ${hasChat === false ? 'stopped' : 'being done'}`, groups.ready.length > 1 && `${groups.ready.length} can start at the same time`, tips && (better.length && isSite(scan) ? `${tips} to make it ready for many people` : `${tips} suggested`)].filter(Boolean).join(', ')
+  const said = [asked && `${asked} ${asked === 1 ? 'waits' : 'wait'} for you`, ...(hasChat === false ? [running && `${running} stopped`, cloud && `${cloud} being done`] : [running + cloud > 0 && `${running + cloud} being done`]), groups.ready.length > 1 && `${groups.ready.length} can start at the same time`, tips && (better.length && isSite(scan) ? `${tips} to make it ready for many people` : `${tips} suggested`)].filter(Boolean).join(', ')
   return `
     <section class="who-does"><h2>The whole picture</h2>
-      <p class="soft sum">${total ? `${count(total, 'thing')} not finished${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing is left. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}${isBusyNow(state) && !running ? ' The main agent is answering you.' : ''}</p>
+      <p class="soft sum">${total ? `${count(total, 'thing')} not finished${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing is left. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}${isBusyNow(state) && !running && !cloud ? ' The main agent is answering you.' : ''}</p>
       ${hasChat === false ? '<p class="soft">No chat is connected. Open one and say “vibe coding, open the panel”.</p>' : ''}
       ${total ? `<ol class="rows list">${rows.join('')}${betterRows.slice(0, 3).join('')}</ol>` : ''}${more}
     </section>`

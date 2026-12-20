@@ -12,9 +12,19 @@ const scanOf = (project: string) => ({
 const LAYERS = { title: 'A solid base', parts: [{ name: 'Layer 1: clean up' }, { name: 'Layer 2: checks' }, { name: 'Layer 3: verify', after: [1] }] }
 
 function world(on: any, kept: Record<string, unknown> = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], inbox: '' }
+  const seen = { page: [] as any[], prompts: [] as string[], inbox: '', whileReading: () => {} }
   const clock = mock.clock(on)
-  mock.store(on, { project: '~/dev/shop', inboxOffset: 0, ...kept })
+  // A stand-in for the shared store that a test can write to, as another chat would.
+  const store = new Map<string, unknown>(Object.entries({ project: '~/dev/shop', inboxOffset: 0, ...kept }))
+  const versions = new Map<string, number>()
+  on('store.get', (_: any, e: any) => ({ value: store.get(e.key), ...(e.isVersioned ? { version: versions.get(e.key) ?? 0 } : {}) }))
+  on('store.set', (_: any, e: any) => {
+    const version = versions.get(e.key) ?? 0
+    if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
+    store.set(e.key, structuredClone(e.value))
+    versions.set(e.key, version + 1)
+    return { value: { isSet: true, version: version + 1 } }
+  })
   on('session.id', () => ({ value: 'chat-1' }))
   on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
@@ -32,11 +42,12 @@ function world(on: any, kept: Record<string, unknown> = {}) {
   on('process.run', (_: any, e: any) => {
     const argv: string[] = [...e.argv]
     const script = argv.find(part => part.endsWith('.py'))?.split('/').pop()
+    if (script === 'scan.py') seen.whileReading()
     if (script === 'publish.py') seen.page.push(JSON.parse(argv.at(-1) ?? ''))
     const stdout = script === 'scan.py' ? JSON.stringify(scanOf(argv.at(-1)?.split('/').pop() ?? '')) : script === 'projects.py' ? JSON.stringify(argv.at(-1)?.endsWith('.py') ? ['shop', 'cafe'] : { ok: true }) : ''
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return { clock, seen, shown: () => seen.page.at(-1).goals[0] }
+  return { clock, seen, store, shown: () => seen.page.at(-1).goals[0] }
 }
 const says = ($: any, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } }) as Promise<any>
 const open = ($: any) => says($, 'vibe coding, open the panel')
@@ -162,6 +173,54 @@ describe('several chats at once', () => {
     await steps($, { advance: true })
     await at.clock.settle()
     expect(at.seen.page.at(-1)).toMatchObject({ scan: { project: 'cafe' }, isWorking: false, plan: [] })
+  })
+  test('what another chat saves while this one reads the project is not written over', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    await at.clock.settle()
+    const held = at.store.get('bundle:shop') as any
+    const saved = { ...held, verdicts: {}, posts: [{ id: 'ask-2', role: 'coordinator', kind: 'decision', text: 'Which logo?', options: ['A', 'B'], advice: '', isFromRules: false }], goals: moveGoals(held.goals, { update: [{ part: 1, status: 'done' }] }).goals }
+    at.seen.whileReading = () => {
+      at.seen.whileReading = () => {}
+      at.store.set('bundle:shop', saved)
+      at.store.set('writer', 'chat-2')
+    }
+    await $.tool.call({ tool: 'Bash', command: 'git commit -m x' } as any)
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    for (const now of [at.store.get('bundle:shop') as any, at.seen.page.at(-1)]) {
+      expect(now.goals[0].parts[0].status).toBe('done')
+      expect(now.posts.map((post: any) => post.id)).toContain('ask-2')
+    }
+  })
+  test('a chat that comes back after the laptop slept is on the page again', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    await at.clock.advance(10_000)
+    await at.clock.settle()
+    at.store.set('chats', { ...(at.store.get('chats') as object), ...other() })
+    await at.clock.advance(10_000)
+    await at.clock.settle()
+    expect(at.seen.page.at(-1).isWorking).toBe(true)
+  })
+  test('a new list after a switch is not taken for work on the project on show, until the chat moves', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    await $.turn.start({ turnId: 't1' } as any)
+    await steps($, { items: [{ content: 'Part 1: name the colours', status: 'in_progress' }] })
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'watch', project: 'cafe', postId: null, choice: null }) + '\n'
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    expect(await told($, 'go on')).toContain('the page shows cafe, and your unfinished steps are for shop')
+    expect(await told($, 'go on')).toBe('')
+    await $.turn.start({ turnId: 't2' } as any)
+    await steps($, { items: [{ content: 'Part 1: name the spacing', status: 'in_progress' }] })
+    await at.clock.settle()
+    expect(at.seen.page.at(-1).plan).toEqual([])
+    await call($, 'vibe-team__watch', { project: 'cafe' })
+    await steps($, { items: [{ content: 'Draw the menu', status: 'in_progress' }] })
+    await at.clock.settle()
+    expect(at.seen.page.at(-1).plan.map((one: any) => one.text)).toEqual(['Draw the menu'])
   })
   test('parts that wait for each other are refused', async () => {
     expect(moveGoals([], { title: 'Loop', parts: [{ name: 'One', after: [2] }, { name: 'Two', after: [1] }] }).why).toContain('wait for itself')

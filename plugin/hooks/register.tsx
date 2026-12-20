@@ -89,9 +89,23 @@ async function restoreMemory($: EngineInterface) {
 
 // The project this chat's work is for. She can put another one on show while it works: the work stays with its own.
 let workOn = ''
-// The project on show when this turn began: a new task list is about that one.
-let turnOn = ''
+// The project she pressed a button for: the turn it starts is about that one.
+let pressedFor = ''
+// The project on show that this chat was told about, while its own unfinished steps are for another.
+let toldShown = ''
 const hasOpenWork = (state: PanelState) => (state.plan ?? []).some(step => step.status !== 'completed') || state.helpers.some(helper => !helper.isDone)
+
+// Said once after she put another project on show: only the chat knows which one her message is about.
+function otherWork(state: PanelState) {
+  const shown = state.scan?.project ?? ''
+  if (workOn === '' || shown === '' || workOn === shown || !hasOpenWork(state)) {
+    toldShown = ''
+    return ''
+  }
+  if (toldShown === shown) return ''
+  toldShown = shown
+  return `Vibe Team: the page shows ${shown}, and your unfinished steps are for ${workOn}. If this message is about ${shown}, call ${WATCH_TOOL} with "${shown}" before your next task list, or its steps are not shown there.`
+}
 
 // Tells the other chats, through the store, what this one is doing.
 async function sayHere($: EngineInterface) {
@@ -101,14 +115,15 @@ async function sayHere($: EngineInterface) {
   await keepChat($, await $.session.id(), work).catch(() => null)
 }
 
-// A chat that closed is taken off the page by one of those still open: the first by name, so only one does it.
-let wereOpen: string[] = []
+// A chat that closed is taken off the page, and one that came back put on it, by one of those still open: the first by name, so only one does it.
+let wereOpen: string[] | null = null
 async function watchChats($: EngineInterface) {
   await sayHere($)
   const open = Object.keys(await openChats($)).sort()
-  const isOneGone = wereOpen.some(id => !open.includes(id))
+  // Also one that came back: after the laptop slept, a working chat can be missing for a moment.
+  const isSame = wereOpen === null || String(wereOpen) === String(open)
   wereOpen = open
-  if (!isOneGone || open[0] !== (await $.session.id())) return
+  if (isSame || open[0] !== (await $.session.id())) return
   await catchUp($)
   await publish($)
 }
@@ -122,6 +137,8 @@ async function publish($: EngineInterface, isFromScan = false) {
     if (!isFromScan && !isSwitching) void scanNow($)
     return
   }
+  // Kept on every change, so closing the app or starting a new session loses nothing. Before the page is written: that takes longer.
+  if (!isSwitching) await $.store.set(bundleKey(scan.project), memoryOf(state)).catch(() => null)
   const me = await $.session.id()
   await sayHere($)
   const { [me]: mine, ...others } = await openChats($)
@@ -165,8 +182,6 @@ async function publish($: EngineInterface, isFromScan = false) {
   await $.process
     .run(['python3', '-B', `${$.plugin.root}/scripts/publish.py`, JSON.stringify(payload)], { timeoutMs: 10_000 })
     .catch(() => null)
-  // Kept on every change, so closing the app or starting a new session loses nothing.
-  if (!isSwitching) await $.store.set(bundleKey(scan.project), memoryOf(state)).catch(() => null)
 }
 
 // How many bytes a text takes in the file (UTF-8), to move the inbox offset by.
@@ -188,6 +203,7 @@ async function queueAsk($: EngineInterface, text: string) {
 
 // A click on the web page becomes a prompt for the Coordinator. Framed as the plugin's message, never as her typed words.
 async function submitClick($: EngineInterface, label: string, sentence: string) {
+  pressedFor = (await read($, panel)).scan?.project ?? ''
   await queueAsk($, `You pressed "${label}"`)
   await $.prompt
     .submit({ text: `Panel click: Rachel pressed "${label}" on the Vibe Team page.\n${sentence}` })
@@ -617,6 +633,8 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
     return { isDone: true, text: `The panel is already on ${to}.${scan && scan.project === to ? ` ${scanFound(scan)}` : ''}` }
   }
   if (isSwitching) return no('another switch is still under way; try again in a moment.')
+  // What is put away is the newest, not what this chat remembers.
+  await catchUp($, true)
   isSwitching = true
   try {
     try {
@@ -662,7 +680,7 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
 }
 
 async function scanNow($: EngineInterface): Promise<void> {
-  await catchUp($)
+  await catchUp($, true)
   await update($, panel, (was): PanelState => ({ ...was, status: 'loading', note: '' }))
   const project = await watchedProject($)
   const name = nameOf(project)
@@ -677,6 +695,8 @@ async function scanNow($: EngineInterface): Promise<void> {
     // She switched while this was being read: it is about the wrong project now.
     if ((await watchedProject($)) !== project) return isSwitching ? undefined : scanNow($)
     const scan = JSON.parse(ran.stdout) as Scan
+    // Reading takes a while: another chat can have saved something meanwhile, and that must not be written over.
+    await catchUp($, true)
     const projects = listed.includes(name) ? listed : [name, ...listed]
     await update($, panel, (was): PanelState =>
       scan.ok
@@ -730,16 +750,17 @@ let asks = 0
 const refused = new Map<string, number>()
 
 // Another chat wrote to the panel since this one did: take its version of the project before changing anything.
-async function catchUp($: EngineInterface) {
+async function catchUp($: EngineInterface, isReading = false) {
   const me = await $.session.id()
   const writer = await $.store.get(WRITER).catch(() => undefined)
-  if (writer === me) return
+  // While this chat switches project, what it holds is half one and half the other: it takes the rest over afterwards.
+  if (writer === me || isSwitching) return
   const { scan, status } = await read($, panel)
-  if (writer !== undefined && scan && !isSwitching) {
+  if (writer !== undefined) {
     await swapMemory($, '', nameOf(await watchedProject($)), false).catch(() => null)
-    if (scan.project === nameOf(await watchedProject($))) await update($, panel, (was): PanelState => ({ ...was, scan, status }))
+    if (scan && scan.project === nameOf(await watchedProject($))) await update($, panel, (was): PanelState => ({ ...was, scan, status }))
     // What this chat read of the project is older than what the other one saw.
-    if (!isAutoScanning) scanSoon($)
+    if (!isReading) scanSoon($)
   }
   await $.store.set(WRITER, me).catch(() => null)
 }
@@ -901,9 +922,11 @@ let decidedFor = ''
 async function decided($: EngineInterface) {
   const { path, project } = (await read($, panel)).scan ?? {}
   if (!path || !project || project === decidedFor) return ''
-  decidedFor = project
   const ran = await $.process.run(['sh', '-c', 'cat "$1/docs/DECISIONS.md" 2>/dev/null || cat "$1/DECISIONS.md" 2>/dev/null', 'sh', path], { timeoutMs: 5000 }).catch(() => null)
-  return decidedLines(ran?.stdout ?? '', project)
+  // Not read (too slow, or stopped): tried again with the next message. No file is an answer too.
+  if (ran === null || (ran.exitCode !== 0 && ran.exitCode !== 1)) return ''
+  decidedFor = project
+  return decidedLines(ran.stdout, project)
 }
 
 // A chat that opens Vibe Team gets them whatever was told before.
@@ -1009,7 +1032,7 @@ export const register: Register = on => {
       await queueAsk($, e.text)
       const state = await read($, panel)
       const goal = onGoal === '' ? undefined : (state.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(state.scan?.project ?? '', one) === onGoal)
-      const told = [await decided($), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
+      const told = [await decided($), otherWork(state), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
@@ -1148,7 +1171,7 @@ export const register: Register = on => {
     const input = e as unknown as { project?: unknown }
     const answer = await switchProject($, input.project)
     // The chat itself moved, so its work moves along.
-    if (answer.isDone) workOn = turnOn = nameOf(await watchedProject($))
+    if (answer.isDone) workOn = nameOf(await watchedProject($))
 
     return { result: [answer.text, answer.isDone ? await decided($) : ''].filter(line => line !== '').join('\n') }
   })
@@ -1159,8 +1182,6 @@ export const register: Register = on => {
     if (e.agentId === undefined && result.deny === undefined && result.isError !== true && (await isAwake($))) {
       await catchUp($)
       const input = e as unknown as Record<string, unknown>
-      const before = (await read($, panel)).plan ?? []
-      if (Array.isArray(input.items) && turnOn !== '' && !movePlan([], input).some(step => before.some(one => one.text === step.text))) workOn = turnOn
       await update($, panel, (was): PanelState => withPlan({ ...was, ...(Array.isArray(input.items) ? { queued: [] } : {}) }, movePlan(was.plan ?? [], input)))
       void publish($)
     }
@@ -1189,9 +1210,12 @@ export const register: Register = on => {
   on('turn.start', async ($, e, next) => {
     if (e.agentId === undefined && (await isAwake($))) {
       await catchUp($)
-      turnOn = nameOf(await watchedProject($))
-      if (workOn === '' || !hasOpenWork(await read($, panel))) workOn = turnOn
-      await update($, panel, (was): PanelState => ({ ...was, isWorking: true }))
+      // Unfinished steps stay with their project, whatever is on show. Only a press or the watch tool moves the chat: a guess marked work nobody did.
+      const isMoved = pressedFor !== '' && workOn !== '' && pressedFor !== workOn
+      if (pressedFor !== '') workOn = pressedFor
+      else if (workOn === '' || !hasOpenWork(await read($, panel))) workOn = nameOf(await watchedProject($))
+      pressedFor = ''
+      await update($, panel, (was): PanelState => ({ ...was, isWorking: true, ...(isMoved ? { plan: [] } : {}) }))
       void publish($)
     }
 

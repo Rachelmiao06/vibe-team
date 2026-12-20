@@ -312,10 +312,10 @@ class Panel(unittest.TestCase):
         chats = [{'isWorking': False, 'plan': [step('Answer a question')], 'helpers': [], 'queued': []},
                  {'isWorking': True, 'plan': [step('Part 1: Try it once', goal='shop:g1'), step('Draw the logo')], 'helpers': [], 'queued': []}]
         goals = [{'id': 'g1', 'title': 'A solid base', 'isAgreed': True, 'parts': [part('Clean up', 'doing'), part('Checks', 'doing')]}]
-        state = self.state_of(scan, goals=goals, chats=chats, isWorking=True, plan=[one for chat in chats for one in chat['plan']], verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head']}})
+        state = self.state_of(scan, goals=goals, chats=chats, isWorking=True, plan=[one for chat in chats for one in chat['plan']], verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head'], 'agent': 'a1'}})
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
-        for said in ('Clean up Main agent · working', 'Checks started', 'Answer a question started', 'Draw the logo Main agent · working', 'Checked and safe. A chat can merge it.'):
+        for said in ('Clean up Main agent · working', 'Checks started', 'Answer a question started', 'Draw the logo Main agent · working', 'Checked and safe. You can have it merged.'):
             self.assertIn(said, now)
         self.assertNotIn('nobody is on it', now)
         self.assertNotIn('Last read', self.words(self.html['now']))
@@ -323,6 +323,15 @@ class Panel(unittest.TestCase):
         old = self.look(server, {**state, 'scan': {**scan, 'scannedAt': '2026-01-01T12:00:00+00:00'}}, 'now')['now']
         self.assertIn('Last read Jan 1,', self.words(self.html['now']))
         self.assertNotIn('being done', old)
+        # A cloud agent goes on without any chat: it has not stopped.
+        with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
+            json.dump({'shop': [{'title': 'Write the help page', 'note': '', 'status': 'working'}]}, out)
+        cloud = self.look(server, self.state_of(scan, verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head']}}), 'now')['now']
+        os.remove(os.path.join(server.HERE, 'overnight.json'))
+        self.assertIn('1 being done', cloud)
+        # A verdict without the run that gave it does not count for a merge, so the page does not call it safe.
+        self.assertNotIn('Checked and safe', cloud)
+        self.assertNotIn('stopped', cloud.split('The whole picture', 1)[1].split('No chat', 1)[0])
 
     def test_only_the_page_itself_may_press(self):
         server = self.serve()
