@@ -34,7 +34,7 @@
       "The Checker caught a broken way to close the notes on a phone, before it went live.",
       "Two tasks ran at the same time, in two projects, without a conflict.",
       "A test run on your personal site turned up 20 problems.",
-      "Buttons send the work to the Coordinator, so there is nothing to copy and paste."
+      "Buttons send the work to the main agent, so there is nothing to copy and paste."
     ],
     "friction": [
       {
@@ -43,7 +43,7 @@
       },
       {
         "text": "A press can wait",
-        "note": "If the Coordinator is busy, your button is picked up after it finishes."
+        "note": "If the main agent is busy, your button is picked up after it finishes."
       },
       {
         "text": "It costs a little more",
