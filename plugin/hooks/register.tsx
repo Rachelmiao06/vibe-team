@@ -1259,6 +1259,9 @@ async function standing($: EngineInterface) {
 
 const rules = ($: EngineInterface) => COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`).replaceAll('SCRIPTS/', `${$.plugin.root}/scripts/`)
 
+// The app shows a chat its new helpers only from the next message on.
+const HELPERS_NEXT = '- Only in this message: the helpers (vibe-team:checker, vibe-team:consultant, vibe-team:tester) cannot be called yet. They can from her next message on. If she asked for one now, do the rest, tell her the panel is open and that a short "go" starts the helper, and use no other helper in its place.'
+
 // Opens Vibe Team in this chat: its tools, its helpers, and the project as the last chat left it.
 async function wake($: EngineInterface, isFirst: boolean) {
   await registerTools($)
@@ -1467,7 +1470,7 @@ export const register: Register = on => {
     if (!opensPanel(e.text)) return next(e)
     const needsRules = wasComposedAsleep
     await wake($, true)
-    const told = `${needsRules ? `${rules($)}\n\n` : ''}${await standing($)}`
+    const told = `${needsRules ? `${rules($)}\n\n` : ''}${await standing($)}\n${HELPERS_NEXT}`
 
     return next({ ...e, context: [...(e.context ?? []), told] })
   }).catch(($, e, next) => next(e))

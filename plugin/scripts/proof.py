@@ -111,7 +111,7 @@ def shown_commit(project, number, after):
     if git(project, 'status', '--porcelain'):
         raise Refused('this folder has changes that are not committed, so the picture would not show the pull request: commit and push first')
     source = served_from(after)
-    if source not in ('', '/', os.path.realpath(git(project, 'rev-parse', '--show-toplevel'))):
+    if source not in ('', os.path.realpath(git(project, 'rev-parse', '--show-toplevel'))):
         raise Refused(f'{after} is run from another folder ({source}): give the address of this one')
     return head
 
