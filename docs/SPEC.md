@@ -47,7 +47,7 @@ Claude 桌面 app 里聊天旁边的一个面板，是 Rachel 在 vibe coding �
 ## 还没定
 - 面板的名字。
 - 圈用什么画。
-- Squadra 插件留不留。
+- ~~Squadra 插件留不留。~~ 12 月 20 日删掉了：面板已经做了她要的部分。
 
 ## Pages (19 December)
 
