@@ -578,7 +578,7 @@ function lessonRows(project) {
 async function loadLessons() {
   try {
     const reply = await fetch('lessons.json')
-    const found = reply.ok ? await reply.json() : {}
+    const found = (reply.ok && await reply.json()) || {}
     if (JSON.stringify(found) === JSON.stringify(lessons) || isHeld()) return
     lessons = found
     if (lastState) draw(lastState)

@@ -2,6 +2,8 @@
 
 Two suggestions, one at a time, each said once in the "Consultant:" lines in the chat, with the reason in a few words. She decides. If she says no or passes over one, do not bring it up again for this goal. Never for a small fix.
 
+Something that does not go online, like a tool that only runs on her Mac, is "live" here once it is merged and she uses it.
+
 ## Prove it: built, not live yet
 Rachel does this one herself. Do not send a test user in her place; that is only when she asks for a test.
 1. Give her the link to open (or how to start it) and three to five things to try, from the goal's "Done when" lines, in plain words. Ask her to tell you what happened, in any form: words, pictures, a recording.
