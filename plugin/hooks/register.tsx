@@ -305,6 +305,8 @@ const say = {
     `In ${scan.path}: the branch ${item.branch} ${item.isOnGitHub ? 'is on GitHub with no pull request' : 'exists only on my laptop'}. Tell me in plain words what it did and whether it is still useful, and whether to open a pull request or drop it. Change nothing yet.`,
   draft: (scan: Scan, pr: PullRequest) =>
     `In ${scan.path}: tell me in plain words what pull request #${pr.number} (${pr.title}) did, whether it is still useful, and whether to keep it, continue it or close it. Change nothing yet.`,
+  task: (scan: Scan, task: { number: number; title: string; doneWhen: string }) =>
+    `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen === '' ? '' : ` It is done when: ${task.doneWhen}`} When that is true, close the task on GitHub.`,
   syncMain: (scan: Scan) =>
     `In ${scan.path}: main on my laptop is ${scan.laptopMain.behind} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.`,
   tidy: (scan: Scan) =>
@@ -711,6 +713,11 @@ async function handleClick($: EngineInterface, line: string) {
   if (!scan) return
   if (click.kind === 'sync') return submitClick($, 'Update laptop main', say.syncMain(scan))
   if (click.kind === 'tidy') return submitClick($, 'Clean up old branches', say.tidy(scan))
+  if (click.kind === 'task') {
+    const task = scan.tasks?.find(one => `task-${one.number}` === click.postId && !one.isDone)
+    if (task) await submitClick($, `Start: ${task.title}`, say.task(scan, task))
+    return
+  }
   const post = allPosts(state, scan).find(one => one.id === click.postId)
   if (!post) return
   if (click.kind === 'explain') {

@@ -148,7 +148,7 @@ def main():
                                            'number,title,headRefName,headRefOid,isDraft,updatedAt,mergeable,'
                                            'statusCheckRollup,files,url,comments'], project, 60)
             asking_issues = pool.submit(run, ['gh', 'issue', 'list', '--state', 'all', '--limit', '200',
-                                              '--json', 'state'], project)
+                                              '--json', 'state,number,title,body'], project)
             fetched, _ = fetching.result()
             pr_code, pr_raw = asking_prs.result()
             issue_code, issue_raw = asking_issues.result()
@@ -324,6 +324,13 @@ def main():
     issues = json.loads(raw or '[]') if code == 0 else []
     closed = sum(1 for issue in issues if issue.get('state') == 'CLOSED')
     result['issues'] = {'total': len(issues), 'closed': closed}
+    # The tasks themselves, in the order they were written; the open ones first when there are many.
+    tasks = []
+    for issue in sorted((one for one in issues if one.get('number')), key=lambda one: (one.get('state') == 'CLOSED', one['number']))[:30]:
+        goal = re.search(r'Done when:\s*(.+)', issue.get('body') or '')
+        tasks.append({'number': issue['number'], 'title': (issue.get('title') or '')[:120], 'isDone': issue.get('state') == 'CLOSED',
+                      'doneWhen': goal.group(1).strip()[:200] if goal else ''})
+    result['tasks'] = sorted(tasks, key=lambda one: one['number'])
 
     steps = [
         {'name': 'Plan', 'isDone': has('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md')},

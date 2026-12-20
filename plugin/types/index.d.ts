@@ -48,6 +48,8 @@ export type Scan = {
   cleanup: { laptopBranches: number; githubBranches: number; worktrees: number }
   hardCodedColours: number
   issues: { total: number; closed: number }
+  /** The project's task list (its GitHub issues), in order. Absent in a scan kept from before this field. */
+  tasks?: { number: number; title: string; isDone: boolean; doneWhen: string }[]
   steps: { name: string; isDone: boolean }[]
   library: { total: number; drafts: number }
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
@@ -197,7 +199,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'watch'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'watch'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */

@@ -225,6 +225,14 @@
   .plan-bar i { display: block; height: 100%; background: var(--accent); transform-origin: left; }
   .plan-now { flex: 1; min-width: 0; font-weight: 600; color: var(--ink); }
   .plan ol { list-style: none; margin: var(--gap-group) 0 0; padding: 0; }
+  .tasks { margin-bottom: var(--gap-section); border-bottom: 1px solid var(--line); padding-bottom: var(--gap-group); }
+  .tasks ol { list-style: none; margin: var(--gap-group) 0 0; padding: 0; }
+  .tasks li { display: flex; gap: 14px; align-items: center; padding: 10px 0; }
+  .tasks .num { flex: none; width: 24px; color: var(--ink-faint); }
+  .tasks .what { flex: 1; min-width: 0; display: grid; gap: 2px; }
+  .tasks .what b { font-weight: 550; } .tasks .completed .what b { font-weight: 400; color: var(--ink-faint); }
+  .tasks .soft { font-size: 13px; line-height: 19px; }
+  .btn.small { padding: 6px 14px; font-size: 13px; line-height: 18px; }
   .plan li { display: flex; gap: 14px; justify-content: space-between; align-items: center; padding: 8px 0 8px 86px; color: var(--ink-body); }
   .plan li.completed { color: var(--ink-faint); }
   .empty { color: var(--ink-soft); margin: 0 0 var(--gap-group); }

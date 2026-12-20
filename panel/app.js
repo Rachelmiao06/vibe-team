@@ -293,6 +293,22 @@ function planBlock(plan, helpers, queued = []) {
 // The list is open while there is work on it; once she folds it, it stays folded.
 let closedPlan = false
 
+// The project's own task list: what is agreed for it, not just what this chat is busy with.
+function tasksBlock(scan) {
+  const tasks = scan.tasks ?? []
+  if (!tasks.length) return ''
+  const next = tasks.find(task => !task.isDone)
+  const row = task => {
+    const id = `task-${task.number}`
+    const copy = `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen ? ` It is done when: ${task.doneWhen}` : ''} When that is true, close the task on GitHub.`
+    const end = task.isDone
+      ? '<span class="state done">done</span>'
+      : `<button class="btn small${task === next ? ' main' : ''}"${off(sent.has(id))} data-act="task" data-post="${id}" data-copy="${esc(copy)}">${sent.has(id) ? 'Sent' : 'Start'}</button>`
+    return `<li class="${task.isDone ? 'completed' : ''}"><span class="num">${task.number}</span><span class="what"><b>${esc(task.title)}</b>${task.doneWhen && !task.isDone ? `<span class="soft">Done when: ${esc(task.doneWhen)}</span>` : ''}</span>${end}</li>`
+  }
+  return `<section class="tasks"><h2>Tasks<span class="count">${scan.issues.closed} of ${scan.issues.total} done</span></h2><ol>${tasks.map(row).join('')}</ol></section>`
+}
+
 // Each kind of helper has its own colour and mark, while it works and after.
 function roleOf(helper) {
   const kind = `${helper.type} ${helper.name}`.toLowerCase()
@@ -698,7 +714,7 @@ function draw(state) {
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const body = {
-    now: () => `${planBlock(state.plan ?? [], state.helpers, state.queued)}<div class="grid">${coordinator(posts, state.updatedAt)}<div>${shotBlock(scan.shot, scan.live)}${gateBlock(scan.gate)}${advice(notes, scan.library)}</div></div>${team(state.helpers, state.checks)}`,
+    now: () => `${planBlock(state.plan ?? [], state.helpers, state.queued)}${tasksBlock(scan)}<div class="grid">${coordinator(posts, state.updatedAt)}<div>${shotBlock(scan.shot, scan.live)}${gateBlock(scan.gate)}${advice(notes, scan.library)}</div></div>${team(state.helpers, state.checks)}`,
     git: () => project(scan, state.copy, focusPr),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
     review: () => reviewPage(reviews[scan.project]),
@@ -847,7 +863,7 @@ document.addEventListener('click', async event => {
   button.classList.remove('sending')
   if (!isSent) await navigator.clipboard.writeText(WAKE + button.dataset.copy).catch(() => null)
   const box = button.closest('.card, .tip-body')
-  const isChoice = button.classList.contains('btn') && !button.classList.contains('ghost')
+  const isChoice = box && button.classList.contains('btn') && !button.classList.contains('ghost')
   if (isChoice) {
     box.querySelectorAll('.btn').forEach(other => other.classList.remove('picked', 'main'))
     button.classList.add('picked')
@@ -858,7 +874,7 @@ document.addEventListener('click', async event => {
     else if (box) box.querySelectorAll('button').forEach(other => (other.disabled = !other.dataset.again))
     else button.disabled = true
     if (act === 'choice') markSent(post, Number(button.dataset.choice))
-    else if (act === 'do') markSent(post, 'do')
+    else if (act === 'do' || act === 'task') markSent(post, 'do')
     else if (act === 'sync' || act === 'tidy') markSent(act, true)
   }
   const note = box?.querySelector('.copied')
