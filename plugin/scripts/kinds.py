@@ -9,10 +9,10 @@ Usage: kinds.py /path/to/project
 """
 import json
 import re
-import subprocess
 import sys
 
 sys.dont_write_bytecode = True
+from command import run  # noqa: E402
 from structure import RELEASED  # noqa: E402
 
 TEST = re.compile(r'(\.(test|spec)\.[jt]sx?$)|((^|/)test_[^/]+\.py$)|(_test\.(go|py|dart)$)|(Tests?\.(swift|kt|java|cs)$)|((^|/)tests?/.+\.(rs|py|lua|gd)$)')
@@ -50,14 +50,6 @@ WORDS = {
     'unknown': {'in': ('Where it starts', 'The first file that is opened or run.'), 'work': ('The work', 'The code that does the job.'),
                 'out': ('Sharing', 'How someone else gets it.')},
 }
-
-
-def run(argv, cwd, timeout=25):
-    try:
-        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-        return done.returncode, done.stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        return 1, ''
 
 
 class Saved:

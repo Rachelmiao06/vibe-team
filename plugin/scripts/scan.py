@@ -10,12 +10,12 @@ import glob
 import json
 import os
 import re
-import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
 sys.dont_write_bytecode = True
+import command  # noqa: E402
 import proof  # noqa: E402
 from kinds import Saved, kind_of, parts_of  # noqa: E402
 from structure import structure  # noqa: E402
@@ -26,11 +26,7 @@ LAST = os.path.expanduser('~/dev/vibe-team/panel/last')
 
 
 def run(argv, cwd, timeout=40):
-    try:
-        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-        return done.returncode, done.stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        return 1, ''
+    return command.run(argv, cwd, timeout)
 
 
 def lines(argv, cwd):
@@ -528,6 +524,13 @@ def main():
     result['library'] = {
         'total': len(re.findall(r'^## ', text, flags=re.M)),
         'drafts': len(re.findall(r'^- (状态：草稿|Status: draft)', text, flags=re.M)),
+    }
+
+    # What these buttons say, written once: the chat's plugin and the page's server both read it here.
+    result['say'] = {
+        'syncMain': f"In {project}: main on my laptop is {result['laptopMain']['behind']} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.",
+        'tidy': f'In {project}: list the branches already merged into main and the unused worktrees (which are on the laptop, which on GitHub). Delete only after I say yes, and touch nothing that is not merged.',
+        'doNote': f'In {project}. Follow this advice: {{advice}} Tell me your plan first and wait for my OK.',
     }
 
     result['scannedAt'] = datetime.now(timezone.utc).isoformat(timespec='seconds')

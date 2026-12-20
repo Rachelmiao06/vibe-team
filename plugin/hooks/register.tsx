@@ -214,7 +214,16 @@ async function keepVerdict($: EngineInterface, report: string, agent: string): P
     const memory = await loadMemory($, found.project)
     await $.store.set(bundleKey(found.project), { ...memory, ...keep(memory) })
   }
-  return `Vibe Team kept this verdict: ${found.project} #${pr} is ${result} at commit ${head.slice(0, 7)}. It stops counting when anything newer is pushed.`
+  const kept = `Vibe Team kept this verdict: ${found.project} #${pr} is ${result} at commit ${head.slice(0, 7)}. It stops counting when anything newer is pushed.`
+  return [kept, await picturesMissing($, found.project, found.pr, head)].filter(part => part !== '').join(' ')
+}
+
+// Said when it matters instead of in every chat's rules: her card for this change has no pictures of its newest version.
+async function picturesMissing($: EngineInterface, project: string, number: number, head: string) {
+  const scan = (await read($, panel)).scan
+  const pr = scan?.project === project ? scan.prs.find(one => one.number === number) : undefined
+  if (!pr || pr.proof?.commit === head) return ''
+  return `Her card for #${number} has no pictures of this version. If she can see the change on a screen: run it, look at it yourself, then python3 -B "${$.plugin.root}/scripts/proof.py" <folder it runs in> ${number} --after <http://localhost:port or preview> --tried "<what you did and saw>" --not-checked "<what you did not>", with --page or --size phone when that is where the change is. It opens no login page; if it refuses, tell her why.`
 }
 
 // The question this turn leaves her with, by post id: the whole answer is added to it when the turn ends.

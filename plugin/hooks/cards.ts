@@ -214,7 +214,8 @@ export const whole = (post: Post) => [post.text, post.context ?? ''].filter(part
 export const say = {
   pick: (scan: Scan, post: Post, option: string) =>
     `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === 'Merge' ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}`,
-  doNote: (scan: Scan, post: Post) => `In ${scan.path}. Follow this advice: ${whole(post)} Tell me your plan first and wait for my OK.`,
+  // These three are written once, in scripts/scan.py: the page's server says the same with no chat open.
+  doNote: (scan: Scan, post: Post) => (scan.say?.doNote ?? '').replace('{advice}', () => whole(post)),
   explain: (post: Post) =>
     `Explain: ${post.advice !== '' ? `${post.advice}. ${post.reason ?? ''}` : whole(post)} Explain the reason in plain words, with one example from my own project.`,
   branch: (scan: Scan, item: LaptopBranch) =>
@@ -227,10 +228,8 @@ export const say = {
     missing === null
       ? `In ${scan.path}: I want to put this project online with Vercel. Tell me in plain words what you would do and what I must do myself. Start when I say yes.`
       : `In ${scan.path}: on the Structure page, "${name}" does not have this yet: "${missing}". I want to do this next, and only this. Tell me in plain words what you would do. Start when I say yes.`,
-  syncMain: (scan: Scan) =>
-    `In ${scan.path}: main on my laptop is ${scan.laptopMain.behind} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.`,
-  tidy: (scan: Scan) =>
-    `In ${scan.path}: list the branches already merged into main and the unused worktrees (which are on the laptop, which on GitHub). Delete only after I say yes, and touch nothing that is not merged.`,
+  syncMain: (scan: Scan) => scan.say?.syncMain ?? '',
+  tidy: (scan: Scan) => scan.say?.tidy ?? '',
 }
 
 // What the chat is told with her answer: keep the reason, in the project's own decision file, not only the choice.

@@ -217,6 +217,18 @@ class Panel(unittest.TestCase):
         self.remember(server, owner={'id': 'c', 'at': time.time() * 1000}, inboxOffset=10_000)
         self.assertTrue(json.loads(self.ask(server, 'POST', '/act', press)[1])['ok'])
 
+    def test_the_server_alone_says_what_a_chat_would(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        server = self.serve()
+        self.remember(server, **{'bundle:shop': {'posts': [{'id': 'p', 'kind': 'note', 'text': 'Name the {colours} once.'}]}})
+        server.ask = lambda script, *args: scan if script == 'scan.py' else {'ok': True, 'path': scan['path']} if args else ['shop']
+        self.assertEqual(server.show('shop'), '')
+        with open(server.STATE, encoding='utf-8') as file:
+            state = json.load(file)
+        self.assertEqual(state['copy'], {name: scan['say'][name] for name in ('syncMain', 'tidy')})
+        self.assertEqual(state['posts'][0]['doIt'], f"In {scan['path']}. Follow this advice: Name the {{colours}} once. Tell me your plan first and wait for my OK.")
+        self.assertIn(f"In {scan['path']}: main on my laptop is {scan['laptopMain']['behind']} steps behind", scan['say']['syncMain'])
+
     def test_only_the_page_itself_may_press(self):
         server = self.serve()
         self.assertEqual(self.ask(server, 'POST', '/act', {'kind': 'tidy'}, Origin='https://evil.example')[0], 403)

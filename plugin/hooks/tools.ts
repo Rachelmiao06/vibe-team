@@ -1,4 +1,6 @@
 // The tools and helpers a chat gets, and how a test report is read. Words only: nothing here runs or asks anything.
+import type { EngineInterface } from 'claude-code'
+
 import type { TestFailure, TestTester, TestTrace, Tests } from '../types'
 
 export const POST_TOOL = 'mcp__vibe-team__post'
@@ -68,7 +70,7 @@ export const testsFrom = (input: Record<string, unknown>): Tests => {
 }
 
 // The tools a chat gets when Vibe Team opens.
-export const TOOLS = [
+export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'post',
     description:
@@ -178,7 +180,7 @@ export const TOOLS = [
 ]
 
 // The helpers, by name: what each does and may use. Their instructions are in helpers/<name>.md.
-export const HELPERS = [
+export const HELPERS: Omit<Parameters<EngineInterface['agent']['register']>[0], 'prompt'>[] = [
   {
     name: 'consultant',
     description:

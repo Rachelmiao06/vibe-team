@@ -9,9 +9,11 @@ Usage: structure.py /path/to/project
 """
 import json
 import re
-import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
+
+sys.dont_write_bytecode = True
+from command import run  # noqa: E402
 
 CODE = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.py']
 # This file holds the very words it looks for, so it is left out.
@@ -37,14 +39,6 @@ PACKAGES = {
 # Addresses the server talks to that are a service, with the name she knows it by. Others are shown by their address.
 KNOWN = {'fonts.googleapis.com': None, 'places.googleapis.com': 'Google Places', 'generativelanguage.googleapis.com': None, 'api.openai.com': None, 'api.anthropic.com': None,
          'api-v3.mbta.com': 'MBTA', 'api.open-meteo.com': 'Open-Meteo', 'geocoding-api.open-meteo.com': 'Open-Meteo', 'api.weather.gov': 'National Weather Service', 'api.github.com': 'GitHub'}
-
-
-def run(argv, cwd, timeout=25):
-    try:
-        done = subprocess.run(argv, cwd=cwd, capture_output=True, text=True, timeout=timeout)
-        return done.returncode, done.stdout.strip()
-    except (OSError, subprocess.TimeoutExpired):
-        return 1, ''
 
 
 # Whether Vercel put any of the last versions of main live. Not only the newest: that one may still be on its way.

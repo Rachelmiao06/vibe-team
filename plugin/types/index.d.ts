@@ -16,6 +16,8 @@ export type PullRequest = {
   /** Up to 40 of its files. Absent in a scan kept from before this field. */
   paths?: string[]
   mergesSince: number
+  /** The commit its before and after pictures were taken of. Null when there are none. */
+  proof?: { commit: string } | null
 }
 
 export type LaptopBranch = {
@@ -32,6 +34,8 @@ export type Scan = {
   ok: boolean
   problems: string[]
   live: { sha: string; date: string; subject: string; pr: number | null }
+  /** What three buttons say, written once for the chat and the page's server. Absent in a scan kept from before this field. */
+  say?: { syncMain: string; tidy: string; doNote: string }
   laptopMain: { ahead: number; behind: number }
   current: { branch: string; uncommitted: number }
   prs: PullRequest[]
