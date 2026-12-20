@@ -339,43 +339,35 @@ function yourTurn(scan, decisions, notes, night, tasks, turns) {
     </section>`
 }
 
-// Who is doing what: the main agent with its steps, every agent beside it, then what nobody has started.
-function whoBlock(scan, state, sorted, night, hasDecision) {
-  const { groups, steps, loose } = sorted
+// Is the chat at work on this right now? A part or task can be started while nobody is on it.
+const isBusyNow = state => hasChat !== false && state.isWorking === true
+const mark = (word, look) => `<span class="state ${look}">${word}</span>`
+
+// What is being done, with who does it. A part of a goal says so in its own row, so it is not repeated here.
+function doingBlock(state, work) {
+  const { groups, steps, loose } = work.sorted
   const isGone = hasChat === false
-  const helpers = state.helpers.filter(helper => !helper.isDone)
-  // The goal lists every step of a part; here stands only the one under way.
-  const now = openGoals(state).flatMap(goal => goal.parts).map(part => ({ name: part.name, steps: (part.steps ?? []).filter(step => part.status === 'doing' && step.status === 'in_progress') })).filter(part => part.steps.length)
-  const isOpen = list => list.some(step => step.status !== 'completed')
+  const isBusy = isBusyNow(state)
+  const isOnPart = openGoals(state).some(goal => goal.parts.some(isPartLive))
   const doing = [
-    ...now.map(part => `<b>${esc(part.name)}</b>${stepList(part.steps, isGone)}`),
     ...groups.working.map(task => `<b>${esc(task.title)}</b>${stepList(steps.get(task.number), isGone)}`),
-    ...(isOpen(loose) ? [stepList(loose, isGone)] : []),
-    ...((state.queued ?? []).length ? [`<ol class="steps-of">${state.queued.map(text => `<li class="pending"><span>${esc(text)}</span><span class="state waiting">you asked</span></li>`).join('')}</ol>`] : []),
+    ...(loose.some(step => step.status !== 'completed') ? [stepList(loose, isGone)] : []),
+    ...((state.queued ?? []).length ? [`<ol class="steps-of">${state.queued.map(text => `<li class="pending"><span>${esc(text)}</span>${mark('you asked', 'waiting')}</li>`).join('')}</ol>`] : []),
   ]
-  const isBusy = !isGone && state.isWorking
-  const mood = isGone ? ['no chat connected', 'waiting'] : isBusy ? ['working', 'working'] : hasDecision ? ['waiting for you', 'needs'] : ['ready', 'done']
-  const quiet = isGone ? 'Open a chat and say “vibe coding, open the panel”.' : isBusy ? 'Answering you.' : 'Nothing right now.'
-  const agent = (colour, mark, who, what, [word, look], prompt, key) => {
-    const line = `<span class="badge ${colour}">${mark}</span><span class="who ${colour}">${esc(who)}</span><span class="doing">${what}</span><span class="state ${look}">${word}</span>`
+  const agent = (colour, sign, who, what, prompt, key) => {
+    const line = `<span class="badge ${colour}">${sign}</span><span class="who ${colour}">${esc(who)}</span><span class="doing">${what}</span>${mark('working', 'working')}`
     return prompt
-      ? `<details class="agent sub on" ${keep(key)}><summary>${line}${chev}</summary><pre class="told">${esc(prompt)}</pre></details>`
-      : `<div class="agent sub on"><div class="line">${line}</div></div>`
+      ? `<details class="agent on" ${keep(key)}><summary>${line}${chev}</summary><pre class="told">${esc(prompt)}</pre></details>`
+      : `<div class="agent on"><div class="line">${line}</div></div>`
   }
-  const others = helpers.map(helper => {
-    const [label, colour, mark] = roleOf(helper)
+  const main = !doing.length && (!isBusy || isOnPart) ? '' : `<div class="agent main${isBusy ? ' on' : ''}"><div class="line"><span class="badge avatar">M</span><span class="who">Main agent</span><span class="doing">${doing.length ? '' : 'Answering you.'}</span>${isGone ? mark('stopped', 'waiting') : isBusy ? mark('working', 'working') : mark('started', 'found')}</div>${doing.length ? `<div class="does">${doing.join('')}</div>` : ''}</div>`
+  const others = state.helpers.filter(helper => !helper.isDone).map(helper => {
+    const [label, colour, sign] = roleOf(helper)
     const what = helper.name.replace(new RegExp(`^(${label}|helper)\\s*:?\\s*`, 'i'), '')
-    return agent(colour, icon(mark), label, esc(what[0] ? what[0].toUpperCase() + what.slice(1) : helper.name), ['working', 'working'], helper.prompt, `helper-${helper.id ?? helper.name}`)
+    return agent(colour, icon(sign), label, esc(what[0] ? what[0].toUpperCase() + what.slice(1) : helper.name), helper.prompt, `helper-${helper.id ?? helper.name}`)
   })
-  const cloud = night.map(one => agent('w-b', icon('branch'), 'Cloud', esc(one.title), nightWords.working, '', ''))
-  const running = (isBusy ? 1 : 0) + helpers.length + night.length
-  const total = scan.issues?.total ?? 0
-  return `
-    <section class="who-does"><h2>Who is doing what</h2>
-      <p class="soft sum">${running ? `${count(running, 'agent')} working` : 'No agent is working'}${total ? ` · ${scan.issues.closed} of ${count(total, 'task')} done` : ''}</p>
-      <div class="agent main${isBusy ? ' on' : ''}"><div class="line"><span class="badge avatar">M</span><span class="who">Main agent</span><span class="doing">${doing.length && !isGone ? '' : quiet}</span><span class="state ${mood[1]}">${mood[0]}</span></div>${doing.length ? `<div class="does">${doing.join('')}</div>` : ''}</div>
-      ${others.join('')}${cloud.join('')}
-    </section>`
+  const rows = main + others.join('') + work.night.away.map(one => agent('w-b', icon('branch'), 'Cloud', esc(one.title), '', '')).join('')
+  return rows && `<h3>Being done</h3>${rows}`
 }
 
 // What an online site still needs before many people use it, the most important first.
@@ -429,6 +421,7 @@ const isOpenGoal = goal => !goal.parts.length || goal.parts.some(part => part.st
 const openGoals = state => (state.goals ?? []).filter(isOpenGoal)
 const openBefore = (goal, part) => (part.after ?? []).map(number => goal.parts[number - 1]).filter(one => one && one.status !== 'done')
 const canStartPart = (goal, part) => goal.isAgreed && part.status === 'next' && !openBefore(goal, part).length
+const isPartLive = part => part.status === 'doing' && (part.steps ?? []).some(step => step.status === 'in_progress')
 const shortName = part => part.name.split(/[:：]/)[0]
 const stepList = (steps, isGone) => {
   const words = { completed: ['done', 'done'], in_progress: isGone ? ['stopped', 'waiting'] : ['now', 'working'], pending: ['next', 'waiting'] }
@@ -451,8 +444,7 @@ function goalRows(state, goal, turns, prRow) {
   const parts = goal.parts.map((part, index) => {
     const before = openBefore(goal, part)
     const isTurn = turns.some(one => one.part === part)
-    const mark = (word, look) => `<span class="state ${look}">${word}</span>`
-    const end = part.status === 'done' ? mark('done', 'done') : part.status === 'doing' ? mark('being done', 'working') : before.length ? mark('in line', 'waiting') : isTurn ? mark('waits for you', 'needs') : goalButton(scan, goal, index + 1, false)
+    const end = part.status === 'done' ? mark('done', 'done') : part.status === 'doing' ? (isPartLive(part) && isBusyNow(state) ? mark('Main agent · working', 'working') : mark('started', 'found')) : before.length ? mark('in line', 'waiting') : isTurn ? mark('waits for you', 'needs') : goalButton(scan, goal, index + 1, false)
     const note = part.status === 'done' ? '' : [part.note, before.length && part.status === 'next' ? `After ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
     const made = part.status === 'done' ? [] : scan.prs.filter(pr => (part.prs ?? []).includes(pr.number))
     const inside = (part.status === 'doing' && part.steps?.length ? stepList(part.steps, hasChat === false) : '') + (made.length ? `<ol class="rows">${made.map(prRow).join('')}</ol>` : '')
@@ -462,9 +454,9 @@ function goalRows(state, goal, turns, prRow) {
   return taskRow(goal.title, '', `<span class="soft">${done} of ${goal.parts.length} done</span>`) + `<li class="inside"><ol class="rows">${parts.join('')}</ol></li>`
 }
 
-// Everything that is not finished, in one list: changes that are built but not merged, then tasks nobody has started,
-// then what would make an online site better. What stands under "Needs you" or with an agent is counted, not repeated.
-function leftBlock(state, work, canStart) {
+// The whole picture: everything that is not finished, each thing once, with who is on it. What waits for her is in it too,
+// in one short line: its button is above, under "Needs you".
+function pictureBlock(state, work, canStart) {
   const { scan } = state
   const { wantsVercel, better, turns, sorted: { groups } } = work
   const agreed = work.goals.filter(goal => goal.isAgreed)
@@ -472,8 +464,8 @@ function leftBlock(state, work, canStart) {
   // A change made for a part stands with that part, not a second time in the list.
   const own = new Set(agreed.flatMap(goal => goal.parts.filter(part => part.status !== 'done').flatMap(part => part.prs ?? [])))
   const prs = work.prs.filter(pr => !own.has(pr.number))
-  const asked = scan.prs.length - work.prs.length + groups.you.length
-  const total = work.goals.length + prs.length + scan.prs.length - work.prs.length + groups.working.length + groups.ready.length + groups.later.length + groups.you.length + (wantsVercel ? 1 : 0) + better.length
+  const waiting = [...work.decisions.map(post => post.text), ...work.night.back.map(one => one.title), ...groups.you.map(task => task.title), ...work.notes.map(post => post.text)]
+  const total = waiting.length + work.goals.length + prs.length + groups.working.length + groups.ready.length + groups.later.length + (wantsVercel ? 1 : 0) + better.length
   const why = pr => (pr.hasConflict ? 'It cannot be merged yet: it changes the same lines as newer work.' : pr.checks === 'failed' ? 'It cannot be merged yet: its automatic checks failed.' : pr.isDraft ? 'Still a draft.' : pr.checks === 'running' ? 'Its automatic checks are running.' : 'Ready to be checked.')
   const link = pr => (/^https:\/\/github\.com\//.test(pr.url ?? '') ? `<a class="link" href="${esc(pr.url)}" target="_blank" rel="noopener">Open ↗</a>` : '')
   const prRow = pr => taskRow(headline(pr.title), [pr.about, why(pr)].filter(Boolean).join(' '), link(pr))
@@ -483,11 +475,16 @@ function leftBlock(state, work, canStart) {
   // Three at a time keeps it calm; the rest is one click away.
   const betterRows = better.map((one, index) => taskRow(one.name, one.why, partButton(scan, one.key, one.name, index === 0 && canStart && work.next?.name === one.name)))
   const more = betterRows.length > 3 ? `<details class="more" ${keep('improvements')}><summary>${chev}${betterRows.length - 3} more</summary><ol class="rows">${betterRows.slice(3).join('')}</ol></details>` : ''
-  const said = [asked && `${asked} under Needs you`, groups.working.length && `${groups.working.length} being done`, better.length && better.length < total && (isSite(scan) ? `${better.length} to make it ready for many people` : `${better.length} suggested`)].filter(Boolean).join(', ')
+  const asked = waiting.length + turns.length
+  const doing = groups.working.length + agreed.filter(goal => goal.parts.some(part => part.status === 'doing')).length
+  const said = [asked && `${asked} ${asked === 1 ? 'waits' : 'wait'} for you`, doing && `${doing} being done`, better.length && better.length < total && (isSite(scan) ? `${better.length} to make it ready for many people` : `${better.length} suggested`)].filter(Boolean).join(', ')
   return `
-    <section class="who-does"><h2>What is left</h2>
-      <p class="soft sum">${total ? `${count(total, 'thing')}${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}</p>
+    <section class="who-does"><h2>The whole picture</h2>
+      <p class="soft sum">${total ? `${count(total, 'thing')} not finished${said ? ` · ${said}` : ''}` : (scan.tasks ?? []).length ? 'Nothing is left. Everything on the list is done.' : 'Nothing is open, and there is no task list yet.'}</p>
+      ${hasChat === false ? '<p class="soft">No chat is connected, so nobody is working. Open one and say “vibe coding, open the panel”.</p>' : ''}
+      ${doingBlock(state, work)}
       ${list(agreed.length > 1 ? 'Big goals' : 'Big goal', agreed.map(goal => goalRows(state, goal, turns, prRow)))}
+      ${list('Waiting for you', waiting.map(name => taskRow(name, '', mark('see above', 'needs'))))}
       ${list('Built, not merged yet', prs.map(prRow))}
       ${list(groups.ready.length > 1 ? 'Not started · these can run at the same time' : 'Not started', groups.ready.map((task, index) => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, startButton(scan, task, index === 0 && canStart))))}
       ${list('Later', groups.later.map(task => taskRow(task.title, task.why, '')))}
@@ -523,7 +520,7 @@ function nowPage(state, posts) {
   const { scan } = state
   const work = openWork(state, posts)
   const { sorted, decisions, notes, night } = work
-  return yourTurn(scan, decisions, notes, night.back, sorted.groups.you, work.turns) + leftBlock(state, work, decisions.length === 0 && work.turns.length === 0 && !state.isWorking) + whoBlock(scan, state, sorted, night.away, decisions.length > 0) + (scan.stages?.length ? gateBlock(scan.gate) : '')
+  return yourTurn(scan, decisions, notes, night.back, sorted.groups.you, work.turns) + pictureBlock(state, work, decisions.length === 0 && work.turns.length === 0 && !state.isWorking) + (scan.stages?.length ? gateBlock(scan.gate) : '')
 }
 
 // Each kind of helper has its own colour and mark, while it works and after.

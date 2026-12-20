@@ -308,6 +308,12 @@ class Panel(unittest.TestCase):
         for words in ('How should the cart be built?', 'Try a small piece first', 'A wrong direction costs one page.', 'Pick a name',
                       'Add up the total', 'Which technique fits?', 'To finish Build', 'Rules written down', 'Put it online with Vercel'):
             self.assertIn(words, now)
+        # What waits for her is in the whole picture too, in one line, and who works on what stands there.
+        self.assertNotIn('Who is doing what', now)
+        picture = now.split('The whole picture', 1)[1]
+        for words in ('wait for you', '1 being done', 'Being done M Main agent', 'Waiting for you How should the cart be built? see above', 'Consultant Cart'):
+            self.assertIn(words, picture)
+        self.assertNotIn('Try a small piece first', picture)
         # Search can start beside the cart; the other two wait, and say for what.
         started, later = now.split('Later', 1)
         self.assertIn('Search page', started.split('Not started', 1)[1])
@@ -329,16 +335,16 @@ class Panel(unittest.TestCase):
         # A chat is there.
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
-        left = now.split('What is left', 1)[1].split('Who is doing what', 1)[0]
-        for said in ('Big goal A solid base 1 of 4 done', 'Layer 1: clean up done', 'Layer 2: checks being done', 'Ask the Checker next', 'Layer 3: verify After Layer 2. in line', 'Layer 4: rules Start', 'Ideas, not agreed yet Let friends join Start'):
+        left = now.split('The whole picture', 1)[1]
+        for said in ('Big goal A solid base 1 of 4 done', 'Layer 1: clean up done', 'Layer 2: checks Main agent · working', 'Ask the Checker next', 'Layer 3: verify After Layer 2. in line', 'Layer 4: rules Start', 'Ideas, not agreed yet Let friends join Start'):
             self.assertIn(said, left)
-        # Each thing stands once; "Who is doing what" names only the step under way.
-        self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (2, 1, 0, 0))
+        # Each thing stands once, with who is on it in its own row.
+        self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (1, 1, 0, 0))
         self.assertNotIn(mine['title'], left.split('Ideas, not agreed yet')[1])
         # A part is done and nothing goes on: the next one waits for her, so she need not remember it.
         parts[1]['status'] = 'done'
         idle = self.look(server, {**state, 'plan': [], 'isWorking': False}, 'now')['now']
-        yours = idle.split('Needs you', 1)[1].split('What is left', 1)[0]
+        yours = idle.split('Needs you', 1)[1].split('The whole picture', 1)[0]
         self.assertIn('Layer 3: verify Layer 2 is done. This is next in “A solid base”. Start', yours)
         # Only one button stands out, so it is clear which comes first.
         self.assertEqual(self.html['now'].split('id="body"', 1)[-1].count('class="btn small main"'), 1)
@@ -373,14 +379,15 @@ class Panel(unittest.TestCase):
     def test_what_would_improve_an_online_site_is_on_now_and_structure_names_the_first(self):
         page = self.look(self.serve(), self.state_of(self.online()), 'now', 'structure')
         first = 'Add browser protections to every page'
-        left = page['now'].split('What is left', 1)[1].split('Who is doing what', 1)[0]
+        left = page['now'].split('The whole picture', 1)[1]
         self.assertNotIn('Nothing', left)
         shown, folded = self.html['now'].split('<details class="more"', 1)
         rows = re.findall(r'data-post="(part-[^"]+)"', shown)
         self.assertEqual((len(rows), rows[0]), (3, 'part-safety:0'))
         folded = re.findall(r'data-post="(part-[^"]+)"', folded)
         self.assertIn(f'{len(folded)} more', left)
-        self.assertIn(f'{3 + len(folded)} things To be ready for many people', left)
+        self.assertIn(f'{3 + len(folded)} things not finished', left)
+        self.assertIn('To be ready for many people', left)
         self.assertIn(first, left)
         self.assertIn(f'Next {first} Open it on Now', page['structure'])
         self.assertNotIn('data-act=', self.html['structure'].split('id="body"', 1)[1])
@@ -412,7 +419,7 @@ class Panel(unittest.TestCase):
         self.assertIn('A crash page', page['now'])
         self.assertNotIn('Add a page for when something crashes', page['now'])
         self.assertIn('Next A crash page', page['structure'])
-        self.assertRegex(page['now'], r'(\d+) things · \d+ to make it ready for many people')
+        self.assertRegex(page['now'], r'(\d+) things not finished · \d+ to make it ready for many people')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_without_a_plan_both_pages_say_to_write_it(self):
@@ -449,7 +456,7 @@ class Panel(unittest.TestCase):
         scan['steps'] = [{'name': 'Plan', 'isDone': True}, {'name': 'Skeleton', 'isDone': False}]
         scan['gate'] = {'stage': 'Skeleton', 'items': [{'text': 'Vercel connected', 'isDone': False}]}
         page = self.look(self.serve(), self.state_of(scan))
-        for name, words in {'now': 'What is left', 'structure': 'how to read the map', 'git': 'Add the cart', 'tests': 'No test run yet', 'review': 'Why I built Vibe Team'}.items():
+        for name, words in {'now': 'The whole picture', 'structure': 'how to read the map', 'git': 'Add the cart', 'tests': 'No test run yet', 'review': 'Why I built Vibe Team'}.items():
             self.assertIn(words, page[name], name)
             for wrong in ('You are here', 'class="step ', 'To finish Skeleton'):
                 self.assertNotIn(wrong, self.html[name].split('<body', 1)[1].split('<script', 1)[0], name)
