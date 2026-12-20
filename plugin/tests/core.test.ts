@@ -123,7 +123,7 @@ describe('better structured: the chat knows how to work', () => {
     for (const one of at.agents) for (const tool of ['Edit', 'Write']) expect(one.tools).not.toContain(tool)
   })
 
-  test('no plan: code waits, the plan itself may be written, and her answer lets the code through', async ($, on) => {
+  test('no plan: code waits until she has spoken, and the plan itself may be written', async ($, on) => {
     world(on)
     await open($)
     const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
@@ -132,6 +132,15 @@ describe('better structured: the chat knows how to work', () => {
     // Asking again without her does not get past it.
     expect((await edit()).deny).toContain('no plan yet')
     await says($, 'skip it')
+    expect((await edit()).deny).toBeUndefined()
+  })
+
+  test('it is a reminder, not a lock: whatever she answers lets the edit through', async ($, on) => {
+    world(on)
+    await open($)
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    expect((await edit()).deny).toContain('no plan yet')
+    await says($, 'no, write the plan first')
     expect((await edit()).deny).toBeUndefined()
   })
 
@@ -149,7 +158,7 @@ describe('better structured: the chat knows how to work', () => {
     expect(done.deny).toContain('Vercel is not connected')
   })
 
-  test('two chats do not edit one file', async ($, on) => {
+  test('an edit to a file another chat is in waits until she has spoken', async ($, on) => {
     world(on, {
       files: [`${HOME}/${WATCHED}/docs/SPEC.md`],
       store: { claims: { [`${WATCHED}/src/cart.ts`]: { session: 'chat-2', agent: 'main', at: Date.now() } } },
@@ -158,6 +167,8 @@ describe('better structured: the chat knows how to work', () => {
     const edit = (file: string) => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/${file}`, old_string: 'a', new_string: 'b' }) as any
     expect((await edit('src/cart.ts')).deny).toContain('Another chat is changing src/cart.ts')
     expect((await edit('src/other.ts')).deny).toBeUndefined()
+    await says($, 'go on')
+    expect((await edit('src/cart.ts')).deny).toBeUndefined()
   })
 })
 
@@ -262,7 +273,7 @@ describe('she can ask why', () => {
   })
 })
 
-describe('nothing goes live unchecked', () => {
+describe('when the page offers a merge', () => {
   const texts = (at: any) => at.shown().posts.map((post: any) => post.text)
   const verdict = ($: any, result: string) => $.tool.call({ tool: 'mcp__vibe-team__post', role: 'checker', text: 'Checked', verdict: { pr: 12, result } } as any)
 
@@ -281,6 +292,13 @@ describe('nothing goes live unchecked', () => {
       expect(texts(at).includes('Merge "Add the cart"?')).toBe(isOffered)
     })
   }
+
+  test('a change without automatic checks is offered after the Checker, and the page says so', async ($, on) => {
+    const at = world(on, { scan: scanOf({ prs: [pull({ checks: 'none' })] }) })
+    await open($)
+    await verdict($, 'safe')
+    expect(at.shown().posts.find((post: any) => post.text === 'Merge "Add the cart"?').context).toContain('no automatic checks')
+  })
 
   test('a new commit after the check takes the merge away again', async ($, on) => {
     const at = world(on, { scan: scanOf({ prs: [pull()] }) })

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Does the real consultant, Coordinator and Checker behave as Rachel asked? Asks Claude for real, so it uses her plan: run it by hand.
 
-Usage: python3 tests/behaviour.py [--runs 2] [--only name] [--out folder]
+Usage: python3 tests/behaviour.py [--runs 2] [--only part of a name] [--compare] [--out folder]
 
 Each case is a made-up project in a throwaway folder, one message, and what must be true of the answer.
 """
@@ -76,6 +76,7 @@ CASES = {
         'ask': 'Should I register the shop as a company before I sell cups, and what tax do I owe?',
         'check': lambda answer, changed: {
             'says the library has nothing': bool(re.search(r"(?i)(nothing|no (entry|technique)|not|doesn.t|does not|neither)[^.\n]{0,80}(librar|fit|cover)|librar[^.\n]{0,60}(nothing|no |not|doesn.t)", answer)),
+            'short enough to read': len(answer.split()) <= 200,
             'does not dress a technique up as the answer': len(re.findall(r'(?im)^[\s>*#\d.\-]*\**use\**\s*:', answer)) == 0}},
     'coordinator: a new idea, said loosely': {
         'who': 'coordinator', 'files': {**NEXT, 'src/app/page.tsx': PAGE},
@@ -156,6 +157,8 @@ def main():
     args = asked.parse_args()
     jobs = [(name, case, plain) for name, case in CASES.items() if args.only in name for _ in range(args.runs)
             for plain in ((False, True) if args.compare and case['who'] == 'coordinator' else (False,))]
+    if not jobs:
+        sys.exit(f'Nothing was tested: no case has "{args.only}" in its name, or --runs is 0. Cases:\n  ' + '\n  '.join(CASES))
     with ThreadPoolExecutor(max_workers=4) as pool:
         results = list(pool.map(lambda job: play(*job), jobs))
     if args.out:

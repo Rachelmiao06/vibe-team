@@ -193,7 +193,10 @@ class Panel(unittest.TestCase):
         post = {'id': 'post-1', 'role': 'consultant', 'kind': 'decision', 'text': 'How should the cart be built?', 'advice': 'Try a small piece first',
                 'reason': 'A wrong direction costs one page.', 'context': '', 'source': '', 'detail': '', 'full': '', 'answered': '', 'explanation': '',
                 'explainPending': False, 'isFromRules': False, 'choices': [{'label': 'One page first', 'copy': 'x'}], 'doIt': '', 'explain': 'x'}
-        state = {'updatedAt': 1, 'scan': scan, 'posts': [post], 'tests': None, 'projects': ['shop'], 'isWorking': True, 'queued': [], 'checks': [], 'stepNote': '',
+        state = {'updatedAt': 1, 'scan': scan, 'posts': [post, {**post, 'id': 'post-0', 'text': 'Which look?', 'answered': 'Warm'}],
+                 'tests': {'target': 'the preview', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'testers': [{'id': 'm', 'name': 'Maya', 'persona': 'Rushed', 'method': '', 'status': 'done', 'found': 1}],
+                           'failures': [{'id': 'f', 'title': 'The buy button is hidden', 'seen': 1, 'testers': ['Maya'], 'example': 'Never saw it', 'where': 'Home', 'severity': 'high', 'status': 'needs-you', 'fix': ''}]},
+                  'projects': ['shop'], 'isWorking': True, 'queued': [], 'checks': [], 'stepNote': '',
                  'helpers': [{'id': 'h', 'name': 'Consultant: cart', 'type': 'vibe-team:consultant', 'prompt': 'Which technique fits?', 'isDone': False}],
                  'plan': [{'text': 'Task 2: add up the total', 'status': 'in_progress'}], 'copy': {'syncMain': 'x', 'tidy': 'x'}}
         with open(server.STATE, 'w') as out:
@@ -205,7 +208,12 @@ class Panel(unittest.TestCase):
                                        '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
             body = done.stdout.split('id="body"', 1)[-1].split('<script', 1)[0]
             page[name] = re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', body))
-            self.assertGreater(len(page[name].strip()), 60, f'{name} is empty: {done.stderr[-400:]}')
+        for name, phrases in {'structure': ('Screens', 'Why Safety stands there', 'Browser protections sent with every page Not yet', 'Cannot tell · GitHub does not say'),
+                              'git': ('Add the cart', 'Add the search · conflict', 'only-here · laptop only', 'Touches the same files as "Add the search"'),
+                              'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
+                              'review': ('✓ Skeleton', '✓ Which look? — Warm', 'Techniques library')}.items():
+            for words in phrases:
+                self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
         for words in ('How should the cart be built?', 'Try a small piece first', 'A wrong direction costs one page.', 'Pick a name',
                       'Add up the total', 'Which technique fits?', 'To finish Skeleton', 'Vercel connected'):

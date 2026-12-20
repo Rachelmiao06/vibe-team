@@ -77,4 +77,4 @@ Only the part of the page that changed is drawn again, and never while something
 ## Tests (20 December)
 
 - On every push GitHub runs `claude plugin test plugin` (how a chat behaves) and `python3 -m unittest discover tests` (the project reader, the server, the page in a real browser). Both use a made-up project and touch nothing real.
-- `python3 tests/behaviour.py --compare` asks the real consultant, Coordinator and Checker, and plain Claude beside them. It uses her Claude plan (about $2 of use), so it is run by hand, after a change to their instructions.
+- `python3 tests/behaviour.py --compare` asks the real consultant, Coordinator and Checker, and plain Claude beside them. It uses her Claude plan (about $2.20 for a full run with two tries each), so it is run by hand, after a change to their instructions.
