@@ -35,6 +35,7 @@ The full list. For an overview and how to start, see the [README](../README.md).
 ## Limits
 
 - **The dashboard runs on your computer.** It has no accounts or database of its own.
+- **Two features need the Claude desktop app.** AI testers and overnight work rely on its tools and haven't been tried from a terminal.
 - **It uses your Claude plan.** Reviews, AI testers and previews count toward your usage.
 - **Copied doesn't mean sent.** If the dashboard copies a request, paste it into Claude Code and send it.
 - **Previews are estimates.** Trying a change in Structure leaves your project untouched.

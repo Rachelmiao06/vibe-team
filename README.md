@@ -40,7 +40,7 @@ The two waiting rules are enforced by code. Asking the Consultant, and asking yo
 
 > **Early version.** Built and used on one Mac so far. It isn't tested on other computers, and some messages still address the author by name. The code and folders use its first name, `vibe-team`.
 
-You need Python 3, [Claude Code](https://code.claude.com/docs) and the [GitHub CLI](https://cli.github.com). Sign in to both Claude Code and GitHub. Keep the projects you want to follow in `~/dev`.
+You need Python 3, [Claude Code](https://code.claude.com/docs) and the [GitHub CLI](https://cli.github.com). Sign in to both Claude Code and GitHub. Each project you want to follow has to be a Git repository directly inside `~/dev`, such as `~/dev/my-shop`.
 
 Download Tiny PM. The folder has to be this one.
 
@@ -80,6 +80,7 @@ Open [localhost:8770](http://localhost:8770). Repeat the phrase in each chat you
 
 ## Good to know
 
+- **Two features need the Claude desktop app.** AI testers and overnight work rely on its tools and haven't been tried from a terminal.
 - **It uses your Claude plan.** Reviews, AI testers and previews count toward your usage.
 - **Copied doesn't mean sent.** If the dashboard copies a request, paste it into Claude Code and send it.
 - **The guards have limits.** They only cover chats where you opened Tiny PM, and you can overrule them. They can't see a file changed by a typed command, or a merge made on GitHub's own page.
