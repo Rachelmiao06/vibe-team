@@ -267,10 +267,15 @@ describe('she can see what is going on', () => {
 })
 
 describe('the consultant\'s advice becomes her decision', () => {
-  const advise = ($: any) => $.tool.call({
-    tool: 'mcp__vibe-team__post', role: 'consultant', kind: 'decision', text: 'How should the cart be built?',
-    options: ['One page first', 'All at once'], advice: 'Try a small piece first', reason: 'A wrong direction costs one page.',
-  })
+  // Advice carries the Consultant's name only after that helper has answered.
+  const advise = async ($: any) => {
+    await $.agent.spawn({ tool_use_id: 't', prompt: 'Which way?', description: 'Cart', subagentType: 'vibe-team:consultant', provider: {}, parentModel: 'm', background: false, fork: false } as any)
+    await $.agent.report({ agentId: 'helper-1', subagentType: 'vibe-team:consultant', provider: {}, status: 'completed', text: 'ok' } as any)
+    return $.tool.call({
+      tool: 'mcp__vibe-team__post', role: 'consultant', kind: 'decision', text: 'How should the cart be built?',
+      options: ['One page first', 'All at once'], advice: 'Try a small piece first', reason: 'A wrong direction costs one page.',
+    })
+  }
 
   test('it is shown with its reason; one press reaches the chat once and is recorded', async ($, on) => {
     const at = world(on)

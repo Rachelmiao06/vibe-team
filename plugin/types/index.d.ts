@@ -104,6 +104,12 @@ export type Post = {
   detail?: string
   /** For a question asked at the end of a turn: the whole answer from the chat, so she can decide on the page. */
   full?: string
+  /** The run of the Consultant or Checker this came from. Without one, a post under their name is the main agent's own. */
+  by?: string
+  /** Who gives the advice, when that is not who asks: the card "Merge it?" carries the Checker's word. */
+  adviceBy?: Role
+  /** What it belongs to: the goal or task the chat was on when it asked. */
+  about?: string
   /** True when a rule made it from the project's state, false when a session posted it. */
   isFromRules: boolean
   /** What Rachel answered for this post: the option's label or "Do it" pressed on the web page, or the choice she gave in the chat. Absent while it is open. */
@@ -170,13 +176,44 @@ export type Verdict = {
   agent?: string
 }
 
+/** What one agent was last seen doing. Each is there only when it was really seen; times are in milliseconds. */
+export type AgentFacts = {
+  since?: number
+  at?: number
+  /** The last thing it did, in plain words. */
+  last?: string
+  /** The files it changed, the last one at the end. */
+  files?: string[]
+  /** What it was refused and has not got past yet. */
+  waits?: string
+  /** The same command failed this many times with no success in between. */
+  stuck?: { what: string; times: number }
+  /** The question its last turn ended with, by post id. */
+  asked?: string
+}
+
+/** A question she typed on the page, with the answer once there is one. */
+export type Ask = {
+  id: string
+  tab: 'now' | 'structure' | 'git' | 'tests' | 'review'
+  text: string
+  at: number
+  answer?: string
+  answeredAt?: number
+  /** Consultant only when that helper really ran for it. */
+  by?: 'consultant' | 'coordinator'
+}
+
 /** A helper the session started, with the exact prompt it was given. */
-export type Helper = {
+export type Helper = AgentFacts & {
   id: string
   name: string
   type: string
   prompt: string
   isDone: boolean
+  /** How its run ended, and when. Absent while it runs. */
+  end?: 'completed' | 'failed' | 'stopped'
+  endedAt?: number
   /** The project it was started for. */
   project?: string
 }
@@ -213,6 +250,8 @@ export type PanelState = {
   goals?: Goal[]
   /** How many goals the project ever had, so the id of a dropped one is never given again. */
   goalCount?: number
+  /** Her last questions to the Consultant. */
+  asks?: Ask[]
   /** True while the Coordinator is in a turn. */
   isWorking?: boolean
   /** What she asked while it was working, until its task list is written again. */
@@ -235,6 +274,8 @@ export type ChatWork = {
   /** The goal it took up, as "shop:g1", or ''. */
   onGoal: string
   plan: PlanStep[]
+  /** What the main agent of the chat was last seen doing. Absent from a chat opened with an older version. */
+  main?: AgentFacts
   helpers: Helper[]
   queued: string[]
 }
@@ -253,16 +294,20 @@ export type ProjectMemory = {
   goals: Goal[]
   /** How many goals the project ever had, so the id of a dropped one is never given again. */
   goalCount?: number
+  asks?: Ask[]
 }
 
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'ask' | 'watch' | 'read'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */
   project?: string
+  /** For kind "ask": her question, and the part of the page she asked it on. */
+  text?: string
+  tab?: string
   /** The project her page showed at the press. Absent from a page opened by an older version. */
   shown?: string
 }

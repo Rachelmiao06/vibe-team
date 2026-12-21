@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, '..', 'library', 'advice-log.md')
@@ -21,16 +22,38 @@ INBOX = os.path.join(HERE, 'inbox.jsonl')
 INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
 NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version')
-NO_POST = ('sync', 'tidy')
+NO_POST = ('sync', 'tidy', 'ask')
+# The presses that carry words she typed. Everything else is a button, and takes none.
+TYPED = ('ask',)
+# The parts of the page a question can be asked from.
+TABS = ('now', 'structure', 'git', 'tests', 'review')
 # A project's folder name inside ~/dev: what "watch" may carry. The mod checks that the folder exists.
 PROJECT = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')
+# Also the length of the box on the page.
+WISH_MAX = 300
+
+
+def wish(text):
+    """What she typed, on one line and without invisible characters. None when it is empty or too long: never cut, or half a sentence would be answered."""
+    if not isinstance(text, str) or len(text) > 4 * WISH_MAX:
+        return None
+    seen = ''.join(' ' if char.isspace() else char for char in text if char.isspace() or not unicodedata.category(char).startswith('C'))
+    said = ' '.join(seen.split())
+    return said if 2 <= len(said) <= WISH_MAX else None
 
 
 def action(body):
     """The one inbox line for a button press, or None if the body is not exactly a known action."""
-    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown'}:
+    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown', 'text', 'tab'}:
         return None
     kind, post_id, choice = body.get('kind'), body.get('postId'), body.get('choice')
+    typed = isinstance(kind, str) and kind in TYPED
+    # Words are taken for these presses only.
+    if ('text' in body) != typed or ('tab' in body) != (kind == 'ask'):
+        return None
+    said = wish(body['text']) if typed else None
+    if typed and said is None or kind == 'ask' and body['tab'] not in TABS:
+        return None
     if kind == 'watch':
         # Switch the panel to another project: a folder name and nothing else.
         project = body.get('project')
@@ -56,7 +79,8 @@ def action(body):
             return None
     elif 'choice' in body:
         return None
-    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {})}
+    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {}),
+            **({'text': said} if said else {}), **({'tab': body['tab']} if kind == 'ask' else {})}
 
 
 SCRIPTS = os.path.join(HERE, '..', 'plugin', 'scripts')
@@ -125,7 +149,7 @@ def ask(script, *args):
 
 def card(post, scan):
     """A remembered post, as the page reads it."""
-    keep = {key: str(post.get(key) or '') for key in ('id', 'role', 'kind', 'text', 'advice', 'context', 'reason', 'source', 'detail', 'answered', 'explanation', 'full')}
+    keep = {key: str(post.get(key) or '') for key in ('id', 'role', 'kind', 'text', 'advice', 'context', 'reason', 'source', 'detail', 'answered', 'explanation', 'full', 'by', 'adviceBy', 'about')}
     whole = ' '.join(part for part in (keep['text'], keep['context']) if part)
     path = scan['path']
     options = post.get('options') if keep['kind'] == 'decision' else []
@@ -177,6 +201,8 @@ def show(name):
             'plan': [],
             'goals': kept.get('goals') or [],
             'verdicts': kept.get('verdicts') or {},
+            'asks': kept.get('asks') or [],
+            'tips': {'gone': [one for one in dismissed if str(one).startswith('tip-')], 'explained': kept.get('explained') or {}, 'explaining': []},
             'checks': [],
             'stepNote': '',
             'copy': {'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']},
@@ -314,7 +340,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def act(self):
         try:
-            line = action(json.loads(self.rfile.read(min(int(self.headers.get('Content-Length', 0)), 1000))))
+            # Room for a whole typed sentence, also in Chinese (three bytes a character).
+            line = action(json.loads(self.rfile.read(min(int(self.headers.get('Content-Length', 0)), 4000))))
         except ValueError:
             line = None
         if line is None:

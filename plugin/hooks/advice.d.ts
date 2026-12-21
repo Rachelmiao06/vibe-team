@@ -1,0 +1,20 @@
+import type { AgentFacts, Goal, Helper, PullRequest, Scan, Verdict } from '../types'
+
+export type Tip = {
+  id: string
+  source: string
+  title: string
+  why: string
+  /** What happens when she accepts it. */
+  then: string
+  /** What the chat is asked. Absent when accepting only opens another part of the page (`go`). */
+  ask?: string
+  go?: string
+  goLabel?: string
+  prs?: number[]
+  goal?: string
+}
+export const MOST: number
+export function placeOf(pr: PullRequest, verdicts?: Record<string, Verdict>): { place: 'merge' | 'review' | 'not-yet'; why: string }
+export function adviceFor(known: { scan: Scan; goals?: Goal[]; verdicts?: Record<string, Verdict>; chats?: { id?: string; main?: AgentFacts | null; helpers?: Helper[] }[]; learned?: string[] }): Tip[]
+export function isAsked(tip: Pick<Tip, 'id' | 'title'> & Partial<Tip> & { advice?: string }, posts: { id: string; text: string; advice?: string }[]): boolean

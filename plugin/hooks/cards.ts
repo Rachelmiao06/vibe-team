@@ -1,4 +1,5 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
+import type { Tip } from './advice.js'
 import type { Goal, LaptopBranch, PanelState, PlanStep, Post, PullRequest, Scan, Verdict } from '../types'
 
 export const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
@@ -86,7 +87,7 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
         ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Update "${name}" first?`, {
             context: 'It conflicts with what is live.',
             options: ['Update it', 'Later'],
-            advice: 'Consultant recommends updating first',
+            advice: 'Update it first',
             reason: clash
               ? `It and another waiting change both edited ${file}. Merge one, then bring the other up to date.`
               : 'This keeps new work from starting on an old version.',
@@ -119,7 +120,8 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
                     ? 'It has no automatic checks: only the Checker has looked at it.'
                     : `Its checks passed${scan.lastSeen === undefined ? '' : ' when GitHub was last read'}${pr.preview ? ' and a preview is ready' : ''}.`,
                 options: ['Merge', 'Later'],
-                advice: 'Checker says it is safe to merge',
+                advice: 'It is safe to merge',
+                adviceBy: 'checker',
                 reason: 'Finished work should not pile up.',
                 detail,
               })
@@ -129,7 +131,7 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
                     ? 'The Checker tried but could not check this change.'
                     : `Nobody has checked this change with fresh eyes yet.${pr.checks === 'failed' ? ' Its automatic checks failed.' : ''}`,
                 options: ['Review it', 'Later'],
-                advice: verdict === 'could-not-check' ? 'Checker could not check this yet' : 'Checker has not reviewed this yet',
+                advice: verdict === 'could-not-check' ? 'Let the Checker try once more' : 'Have it reviewed first',
                 reason: 'A change should pass a review before it goes live.',
                 detail,
               }),
@@ -209,6 +211,10 @@ export const allPosts = (state: PanelState, scan: Scan): Post[] => {
   return [...derive(scan, state.verdicts ?? {}).map(kept), ...state.posts]
 }
 
+// The advice in the Consultant column comes from rules (advice.js), not from a post. Pressed, it is handled like a note of the Consultant.
+export const isTip = (id: string) => id.startsWith('tip-')
+export const tipPost = (tip: Tip): Post => ({ id: tip.id, role: 'consultant', kind: 'note', text: tip.title, context: tip.why, source: tip.source, options: [], advice: '', isFromRules: true })
+
 // The decisions still waiting for Rachel's answer.
 export const openDecisions = (state: PanelState): Post[] =>
   (state.scan ? allPosts(state, state.scan) : state.posts).filter(
@@ -223,6 +229,7 @@ export const say = {
     `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === 'Merge' ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}`,
   // These three are written once, in scripts/scan.py: the page's server says the same with no chat open.
   doNote: (scan: Scan, post: Post) => (scan.say?.doNote ?? '').replace('{advice}', () => whole(post)),
+  tip: (scan: Scan, tip: Tip) => `In ${scan.path}: ${tip.ask ?? ''}`,
   explain: (post: Post) =>
     `Explain: ${post.advice !== '' ? `${post.advice}. ${post.reason ?? ''}` : whole(post)} Explain the reason in plain words, with one example from my own project.`,
   branch: (scan: Scan, item: LaptopBranch) =>
@@ -267,7 +274,7 @@ export const keepPosts = (posts: Post[]) => posts.filter((post, index) => index 
 // Keeps an answer (or an explanation) only while its rule post still exists: once the item is gone, a later one with the same id starts open.
 export const stillOpen = (scan: Scan, answered: Record<string, string>, verdicts: Record<string, Verdict>) => {
   const ids = derive(scan, verdicts).map(post => post.id)
-  return Object.fromEntries(Object.entries(answered).filter(([id]) => ids.includes(id)))
+  return Object.fromEntries(Object.entries(answered).filter(([id]) => ids.includes(id) || isTip(id)))
 }
 
 // One update of the task list, applied to the steps as they stand: a whole new list, or a move in it.

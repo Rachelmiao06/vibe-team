@@ -77,7 +77,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'post',
     description:
-      'Post one message to the Vibe Team page, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (advice on a better way), checker (what a review or check found); left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. Plain words, no logs, in the language she is writing in.',
+      'Post one message to the Vibe Team page, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (what the vibe-team:consultant helper advised), checker (what the vibe-team:checker helper found): only after that helper answered in this chat, otherwise it is shown as yours; left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. When she asked a question on the page, send the answer with replyTo. Plain words, no logs, in the language she is writing in.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -86,10 +86,11 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         text: { type: 'string', description: 'A short plain headline: what happened, the question to decide, or the advice in a few words. Say what it means for her site, not its ticket number; put numbers and file names in detail' },
         options: { type: 'array', items: { type: 'string' }, description: 'For a decision: 2 or 3 short choices, each a whole phrase of a few words (40 letters at most)' },
         context: { type: 'string', description: 'One plain sentence under the headline: what is going on. No ticket numbers or file names' },
-        advice: { type: 'string', description: 'For a decision: the recommendation as a short headline, e.g. "Consultant recommends updating first"' },
+        advice: { type: 'string', description: 'For a decision: the recommendation as a short headline, e.g. "Update it first". Not who says it: the page writes that above it' },
         reason: { type: 'string', description: 'For a decision: why, in one sentence' },
         source: { type: 'string', description: 'For consultant advice: where it comes from, e.g. "Your library · Name the library"' },
         detail: { type: 'string', description: 'Engineering details (PR numbers, file names, branch names). Hidden until she opens them: anything she would lose or that stops working goes in context, never only here' },
+        replyTo: { type: 'string', description: 'The id of a question she typed on the page, e.g. "q-…": text is the answer, shown where she asked. Nothing else is posted' },
         answers: {
           type: 'object',
           description:

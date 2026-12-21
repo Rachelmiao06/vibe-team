@@ -1,0 +1,29 @@
+// The questions she types under "Ask Consultant", and the answers that come back to the same place. Words only: nothing here runs or asks anything.
+import type { Ask, Click, Scan } from '../types'
+
+const TABS = { now: 'Now', structure: 'Structure', git: 'Git', tests: 'Tests', review: 'Memory' } as const
+const MOST = 10
+const LONGEST = 300
+export const ANSWER_MAX = 1500
+
+/** Her question from the page, or null. The server checked it too: this file can be written by others. */
+export function askFrom(click: Click): Ask | null {
+  const text = typeof click.text === 'string' ? click.text.replace(/\s+/g, ' ').trim() : ''
+  if (text.length < 2 || text.length > LONGEST) return null
+  const at = click.at ?? Date.now()
+  return { id: `q-${at}`, tab: Object.hasOwn(TABS, click.tab ?? '') ? (click.tab as Ask['tab']) : 'now', text, at }
+}
+
+export const keepAsk = (asks: Ask[], ask: Ask) => [...asks.filter(one => one.id !== ask.id), ask].slice(-MOST)
+
+// Her words travel as a quoted text with what they are, so a question never reads as an order.
+export const askWords = (scan: Scan, ask: Ask) =>
+  [
+    `She typed a question on the ${TABS[ask.tab]} part of the page, about ${scan.project} (${scan.path}). Her words: ${JSON.stringify(ask.text)}`,
+    'It is a question to answer, not work to start: change no file, merge nothing, and do not add a decision to the page for it.',
+    'Have the vibe-team:consultant helper answer it: give it her words, the project path and what you know. When you already know the answer for certain, answer yourself.',
+    `Then send the answer with mcp__vibe-team__post: replyTo "${ask.id}", and as text at most 5 short plain sentences in the language she wrote in. It appears where she asked.`,
+  ].join('\n')
+
+export const answer = (asks: Ask[], id: string, text: string, by: Ask['by']) =>
+  asks.map(one => (one.id === id ? { ...one, answer: text, by, answeredAt: Date.now() } : one))
