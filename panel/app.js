@@ -107,22 +107,22 @@ function pill(scan, projects) {
   const names = projects.includes(scan.project) ? projects : [scan.project, ...projects]
   const canSwitch = names.length > 1
   const name = canSwitch
-    ? `<button class="where pick" data-switch aria-haspopup="true" aria-expanded="${switcher.isOpen}" title="Switch project">${esc(scan.project)}${chev}</button>`
-    : `<span class="where">${esc(scan.project)}</span>`
+    ? `<button class="pill-name pick" data-switch aria-haspopup="true" aria-expanded="${switcher.isOpen}" title="Switch project">${esc(scan.project)}${chev}</button>`
+    : `<span class="pill-name">${esc(scan.project)}</span>`
   const rows = names
     .map(one => `<button class="pop-row" data-watch="${esc(one)}"${one === scan.project ? ' aria-current="true"' : ''}><span><b>${esc(one)}</b></span>${one === scan.project ? icon('check', 'tick') : ''}</button>`)
     .join('')
   if (switcher.pending) {
     return `
     <div class="switcher">
-      <div class="live"><span class="live-dot"></span><span>Opening</span><button class="where pick" data-switch aria-haspopup="true" aria-expanded="${switcher.isOpen}" title="Switch project">${esc(switcher.pending)}${chev}</button></div>
+      <div class="live"><span class="live-dot"></span><span>Opening</span><button class="pill-name pick" data-switch aria-haspopup="true" aria-expanded="${switcher.isOpen}" title="Switch project">${esc(switcher.pending)}${chev}</button></div>
       ${switcher.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${rows}</div>` : ''}
       <div class="meta switch-note"><span data-wait role="status">About ${seconds(usualSwitch())}</span><button class="link" data-watch="${esc(scan.project)}">Back to ${esc(scan.project)}</button></div>
     </div>`
   }
   return `
     <div class="switcher">
-      <div class="live"><span class="live-dot"></span>${name}<span class="sep"></span><span class="where">main</span>
+      <div class="live"><span class="live-dot"></span>${name}<span class="sep"></span><span class="pill-name">main</span>
         <span>${scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day(scan.live.date))}` : 'No commits'}</span></div>
       ${canSwitch && switcher.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${rows}</div>` : ''}
       ${switcher.note ? `<div class="meta switch-note" role="status">${esc(switcher.note)}</div>` : ''}

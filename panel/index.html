@@ -41,11 +41,19 @@
     /* test users: muted, only on their small initials */
     --avatar-1: #4F73AD; --avatar-2: #3F8C80; --avatar-3: #7D6CBA; --avatar-4: #A87A3A; --avatar-5: #A9616E;
     /* depth */
-    --glow: rgba(112,118,224,.30);
-    --glow-dot: rgba(101,99,214,.38);
+    /* the light behind the pill at the top: three close hues, so it reads as light and not as a purple stain */
+    --glow-violet: rgba(124,118,232,.26); --glow-blue: rgba(96,152,238,.22); --glow-teal: rgba(92,190,190,.16);
+    --glow-dot-violet: rgba(112,108,222,.62); --glow-dot-blue: rgba(92,142,226,.6); --glow-dot-teal: rgba(84,170,178,.55);
     --rim: rgba(255,255,255,.62);
     --rim-edge: rgba(14,14,16,.06);
     --shadow-bevel: 0 0 0 7px var(--rim), 0 0 0 8px var(--rim-edge), inset 0 1px 0 var(--white), 0 30px 50px -24px rgba(70,74,170,.30);
+    /* the pill floats: a clear rim, a tight contact shadow, then two soft ones. Lifted is the same with more air under it. */
+    --rim-pill: rgba(252,252,254,.92);
+    --shadow-live: inset 0 0 0 1px rgba(14,14,16,.035), inset 0 1px 0 var(--white), 0 0 0 6px var(--rim-pill), 0 0 0 7px rgba(30,30,70,.055),
+                   0 9px 10px -4px rgba(30,30,70,.05), 0 20px 28px -12px rgba(40,44,110,.09), 0 40px 56px -24px rgba(56,62,160,.13);
+    --shadow-live-lifted: inset 0 0 0 1px rgba(14,14,16,.035), inset 0 1px 0 var(--white), 0 0 0 6px var(--rim-pill), 0 0 0 7px rgba(70,72,170,.1),
+                          0 10px 12px -4px rgba(30,30,70,.06), 0 26px 34px -12px rgba(40,44,110,.12), 0 52px 68px -24px rgba(56,62,160,.19);
+    --press-fill: rgba(30,30,70,.045); --press-fill-on: rgba(30,30,70,.075);
     --shadow-float: 0 0 0 1px rgba(14,14,16,.04), 0 2px 4px rgba(14,14,16,.03), 0 22px 40px -22px rgba(30,30,70,.22);
     --shadow-pill: 0 0 0 1px rgba(14,14,16,.05), 0 1px 2px rgba(14,14,16,.04), 0 10px 20px -10px rgba(30,30,70,.2);
     --shadow-drop: rgba(30,30,70,.13);
@@ -76,27 +84,37 @@
 
   /* top: what is live (left) and where this round of work stands (right) */
   .sky { position: relative; isolation: isolate; z-index: 3; }
-  /* the glow reaches over the tabs: it must never take a click */
-  .sky::before, .sky::after { pointer-events: none; }
   .top { display: flex; align-items: center; justify-content: space-between; gap: 32px; flex-wrap: wrap; padding: 10px 8px 26px; }
-  .sky::before { content: ""; position: absolute; z-index: -1; left: -30px; top: 34px; width: 620px; height: 130px; border-radius: 50%;
-                 background: radial-gradient(ellipse at 45% 40%, var(--glow), transparent 68%); filter: blur(22px);
-                 animation: drift 14s ease-in-out infinite alternate; }
-  .sky::after { content: ""; position: absolute; z-index: -1; left: 20px; top: 84px; width: 520px; height: 44px;
-                background-image: radial-gradient(circle at 2px 2px, var(--glow-dot) 1.6px, transparent 2px), radial-gradient(circle at 2px 2px, var(--glow-dot) 1.6px, transparent 2px);
-                background-size: 23px 13px, 37px 17px; background-position: 0 0, 11px 6px;
-                mask-image: radial-gradient(ellipse at 40% 0%, #000 10%, transparent 72%), linear-gradient(100deg, rgba(0,0,0,.42) 38%, #000 50%, rgba(0,0,0,.42) 62%);
-                mask-size: 100% 100%, 300% 100%; mask-position: 0 0, 100% 0; mask-composite: intersect; animation: sweep 7s ease-in-out infinite; }
-  .live { display: inline-flex; align-items: center; gap: 12px; background: linear-gradient(var(--white), var(--white-low)); border-radius: var(--radius-full);
-          box-shadow: var(--shadow-bevel); padding: 17px 30px 17px 24px; font-size: 21px; line-height: 28px; letter-spacing: -0.035em; color: var(--ink); font-weight: 450; }
-  .live .where { color: var(--ink-soft); font-weight: 400; }
+  .live { display: inline-flex; align-items: center; gap: 14px; background: linear-gradient(var(--white), var(--white-low)); border-radius: var(--radius-full); transition: box-shadow .45s var(--ease);
+          box-shadow: var(--shadow-live); padding: 17px 30px 17px 24px; font-size: 21px; line-height: 28px; letter-spacing: -0.035em; color: var(--ink); font-weight: 450; }
+  .live .pill-name { color: var(--ink-soft); font-weight: 400; }
   .live .sep { width: 4px; height: 4px; border-radius: 50%; background: var(--main-line); }
   .live-dot { flex: none; width: 11px; height: 11px; margin-right: 4px; border-radius: 50%; background: var(--done); box-shadow: 0 0 0 5px var(--halo);
               animation: breathe var(--t-breathe) ease-in-out infinite; }
   /* the project's name in the pill opens the list of projects to switch to */
   .switcher { position: relative; }
-  .pick { display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; border-radius: 6px; }
-  .pick:hover, .pick[aria-expanded="true"] { color: var(--ink-soft); }
+  /* the light follows the pill's own width. It reaches over the tabs, so it must never take a click. */
+  .switcher::before, .switcher::after { content: ""; position: absolute; z-index: -1; pointer-events: none; transition: opacity .6s var(--ease); }
+  .switcher::before { inset: 20px -44px -58px; opacity: .8; filter: blur(26px); animation: drift 16s ease-in-out infinite alternate;
+                      background: radial-gradient(42% 50% at 30% 52%, var(--glow-violet), transparent), radial-gradient(44% 46% at 58% 56%, var(--glow-blue), transparent),
+                                  radial-gradient(30% 40% at 82% 48%, var(--glow-teal), transparent); }
+  /* small squares scattered on one strict grid, thinning out as they fall. The picture only says where they show; the colour is the gradient. */
+  .switcher::after { left: 26px; top: calc(100% + 12px); width: min(440px, 100% - 52px); height: 55px; opacity: .6;
+                     background: linear-gradient(90deg, var(--glow-dot-violet), var(--glow-dot-blue) 52%, var(--glow-dot-teal));
+                     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='440' height='55'%3E%3Cpath opacity='.3' d='M319 0h3v3h-3zM396 0h3v3h-3zM11 11h3v3h-3zM33 11h3v3h-3zM88 11h3v3h-3zM286 11h3v3h-3zM77 22h3v3h-3zM132 22h3v3h-3zM209 22h3v3h-3zM231 22h3v3h-3zM319 22h3v3h-3zM363 22h3v3h-3zM297 33h3v3h-3zM308 33h3v3h-3zM396 33h3v3h-3zM154 44h3v3h-3zM220 44h3v3h-3zM330 44h3v3h-3zM352 44h3v3h-3zM396 44h3v3h-3z'/%3E%3Cpath opacity='.6' d='M66 0h3v3h-3zM99 0h3v3h-3zM176 0h3v3h-3zM187 0h3v3h-3zM198 0h3v3h-3zM253 0h3v3h-3zM308 0h3v3h-3zM77 11h3v3h-3zM110 11h3v3h-3zM121 11h3v3h-3zM154 11h3v3h-3zM165 11h3v3h-3zM209 11h3v3h-3zM253 11h3v3h-3zM275 11h3v3h-3zM308 11h3v3h-3zM33 22h3v3h-3zM99 22h3v3h-3zM110 22h3v3h-3zM154 22h3v3h-3zM220 22h3v3h-3zM242 22h3v3h-3zM253 22h3v3h-3zM330 22h3v3h-3zM198 33h3v3h-3z'/%3E%3Cpath opacity='1' d='M110 0h3v3h-3zM132 0h3v3h-3zM209 0h3v3h-3zM220 0h3v3h-3zM231 0h3v3h-3zM242 0h3v3h-3zM143 11h3v3h-3zM198 11h3v3h-3zM242 11h3v3h-3zM198 22h3v3h-3z'/%3E%3C/svg%3E") no-repeat; }
+  .pick { position: relative; display: inline-flex; align-items: center; gap: 6px; background: none; border: 0; padding: 0; transition: color .25s var(--ease); }
+  /* the hover shape is drawn around the name, so nothing in the pill moves */
+  .pick::before { content: ""; position: absolute; z-index: -1; inset: -5px -8px -5px -10px; border-radius: var(--radius-full); background: var(--press-fill);
+                  opacity: 0; transform: scale(.96); transition: opacity .25s var(--ease), transform .35s var(--ease-out), background .25s var(--ease), box-shadow .25s var(--ease); }
+  .live { position: relative; z-index: 0; }
+  .pick:is(:hover, :focus-visible, [aria-expanded="true"])::before { opacity: 1; transform: none; }
+  .live .pick:is(:hover, :focus-visible, [aria-expanded="true"]), .pick:is(:hover, [aria-expanded="true"]) .chev { color: var(--ink); }
+  .pick:is(:active, [aria-expanded="true"])::before { background: var(--press-fill-on); }
+  .live .pick:focus-visible { outline: none; } .pick:focus-visible::before { box-shadow: 0 0 0 1.5px var(--accent), 0 0 0 5px var(--accent-soft); }
+  .pick .chev { transition: transform .35s var(--ease-out), color .25s var(--ease); } .pick:hover:not([aria-expanded="true"]) .chev { transform: translateY(2px); }
+  /* the pill answers only when its name can be pressed */
+  .live:has(.pick:is(:hover, [aria-expanded="true"])) { box-shadow: var(--shadow-live-lifted); }
+  .switcher:has(.pick:is(:hover, [aria-expanded="true"]))::before, .switcher:has(.pick:is(:hover, [aria-expanded="true"]))::after { opacity: 1; }
   .pick[aria-expanded="true"] .chev { transform: rotate(180deg); }
   .switcher .pop { left: 0; right: auto; top: calc(100% + 16px); width: 300px; max-height: 348px; overflow-y: auto; }
   .pop-row:hover b, .pop-row[aria-current] b { font-weight: 600; }
@@ -434,8 +452,7 @@
   @keyframes fade { to { opacity: var(--to, 1); } }
   @keyframes draw { 0% { opacity: 0; } 8% { opacity: var(--to, 1); } 100% { opacity: var(--to, 1); stroke-dashoffset: 0; } }
   /* the light under the pill wanders slowly, and a soft shine crosses the dots */
-  @keyframes drift { from { transform: translateX(-26px) scale(.96); opacity: .72; } to { transform: translateX(96px) scale(1.08); opacity: 1; } }
-  @keyframes sweep { 0%, 12% { mask-position: 0 0, 100% 0; } 88%, 100% { mask-position: 0 0, 0% 0; } }
+  @keyframes drift { from { transform: translateX(-14px) scale(.98); } to { transform: translateX(22px) scale(1.04); } }
   @keyframes hover { 50% { transform: translateY(-5px); } }
   @keyframes wander { to { transform: translate(-22px, 26px) scale(1.06); } }
   @keyframes turn { to { transform: rotate(1turn); } }
@@ -582,7 +599,7 @@
   }
   @media (max-width: 900px) {
     .page { padding: 20px 18px 64px; overflow-x: clip; }
-    .sky::before, .sky::after { left: 0; width: 88%; }
+    .switcher::before { inset-inline: 0; } .switcher::after { display: none; } .pick::before { inset: -2px -6px -2px -8px; }
     .live { flex-wrap: wrap; font-size: 18px; line-height: 26px; gap: 4px 10px; padding: 14px 22px; border-radius: 28px; } .live > * { white-space: nowrap; }
     .grid { grid-template-columns: minmax(0, 1fr); }
     .rows .task { flex-wrap: wrap; } .rows .what { flex-basis: 55%; } .bar { display: none; } .rows summary .state { margin-left: 32px; } .rows summary.task { position: relative; padding-right: 26px; } .rows summary .chev { position: absolute; right: 0; top: 14px; } .rows summary.job .chev { position: static; }
