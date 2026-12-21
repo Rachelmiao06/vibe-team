@@ -26,8 +26,21 @@ INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
 NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots', 'compare', 'handoff')
 NO_POST = ('sync', 'tidy', 'ask')
+# On the Tests page a press names what to do and the finding ("fix:login-screen") or the group of findings ("assign:cause.dead-buttons"), the kinds of test to run ("browser.fixes"),
+# one requirement ("agreed:task-12"), or the test users for a new test ("with:maya.sam").
+CAST = r'with:(?:maya|sam|lin|omar|ivy)(?:\.(?:maya|sam|lin|omar|ivy)){0,4}'
+TESTS_POST = {
+    'finding': re.compile(r'(?:fix|retest|later|dismiss|reopen|guard|rule|propose|noguard|reguard|steps):[A-Za-z0-9_.-]{1,60}'),
+    'test': re.compile(r'(?:{0})(?:\.(?:{0})){{0,2}}|agreed:[A-Za-z0-9_.-]{{1,60}}|extract:(?:readme|plan|tasks)(?:\.(?:readme|plan|tasks)){{0,2}}|'.format('browser|accessibility|ai|manual|fixes|agreed|again|extract|causes|checks|review|shots') + CAST),
+    'trial': re.compile(CAST),
+    'pattern': re.compile(r'(?:investigate:page|(?:investigate|gather|reanalyze|assign|retest|prevent|guard):cause)\.[A-Za-z0-9_.-]{1,60}'),
+    'regroup': re.compile(r'cause\.[A-Za-z0-9_.-]{1,60}'),
+    'require': re.compile(r'(?:remove:)?[A-Za-z0-9_.-]{1,60}'),
+}
 # The presses that carry words she typed. Everything else is a button, and takes none.
-TYPED = ('ask', 'preview', 'explore')
+TYPED = ('ask', 'preview', 'explore', 'trial', 'require', 'regroup')
+# With a new name for a group of findings: the findings that move, each to another group or to none.
+MOVE = re.compile(r'none|cause\.[A-Za-z0-9_.-]{1,60}')
 # What a typed line is about: the scenario a change starts from (may be left out), or the component a question is about.
 ABOUT = {'preview': re.compile(r'scene-[a-z]{2,20}:\d|explore-e\d{1,20}'), 'explore': re.compile(r'ask-[a-z]{2,20}')}
 # The next steps a recommendation can offer: the same names as plugin/hooks/handoff.js. The words for each are the plugin's own.
@@ -49,19 +62,32 @@ def wish(text):
     return said if 2 <= len(said) <= WISH_MAX else None
 
 
+def wish(text):
+    """What she typed, on one line and without invisible characters. None when it is empty or too long: never cut, or half a sentence would be answered."""
+    if not isinstance(text, str) or len(text) > 4 * WISH_MAX:
+        return None
+    seen = ''.join(' ' if char.isspace() else char for char in text if char.isspace() or not unicodedata.category(char).startswith('C'))
+    said = ' '.join(seen.split())
+    return said if 2 <= len(said) <= WISH_MAX else None
+
+
 def action(body):
     """The one inbox line for a button press, or None if the body is not exactly a known action."""
-    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown', 'text', 'tab', 'step'}:
+    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown', 'text', 'tab', 'step', 'moves'}:
         return None
     kind, post_id, choice = body.get('kind'), body.get('postId'), body.get('choice')
-    typed = isinstance(kind, str) and kind in TYPED
-    # Words are taken for these presses only.
+    # Words are taken for these presses only. Taking a requirement out needs none.
+    typed = isinstance(kind, str) and kind in TYPED and not (kind == 'require' and str(post_id).startswith('remove:'))
     if ('text' in body) != typed or ('tab' in body) != (kind == 'ask'):
         return None
     if ('step' in body) != (kind == 'handoff') or kind == 'handoff' and body['step'] not in STEPS:
         return None
     said = wish(body['text']) if typed else None
     if typed and said is None or kind == 'ask' and body['tab'] not in TABS:
+        return None
+    moves = body.get('moves')
+    if 'moves' in body and (kind != 'regroup' or not isinstance(moves, dict) or len(moves) > 40 or not all(
+            re.fullmatch(r'[A-Za-z0-9_.-]{1,60}', one) and isinstance(to, str) and MOVE.fullmatch(to) for one, to in moves.items())):
         return None
     if kind == 'watch':
         # Switch the panel to another project: a folder name and nothing else.
@@ -78,8 +104,11 @@ def action(body):
     if kind in NEEDS_POST:
         if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id):
             return None
-    elif kind in ABOUT:
+    elif isinstance(kind, str) and kind in ABOUT:
         if ('postId' in body or kind == 'explore') and (not isinstance(post_id, str) or not ABOUT[kind].fullmatch(post_id)):
+            return None
+    elif isinstance(kind, str) and kind in TESTS_POST:
+        if not isinstance(post_id, str) or not TESTS_POST[kind].fullmatch(post_id):
             return None
     elif kind in NO_POST:
         if 'postId' in body:
@@ -93,7 +122,7 @@ def action(body):
     elif 'choice' in body:
         return None
     return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {}),
-            **({'text': said} if said else {}), **({'tab': body['tab']} if kind == 'ask' else {}), **({'step': body['step']} if kind == 'handoff' else {})}
+            **({'text': said} if said else {}), **({'tab': body['tab']} if kind == 'ask' else {}), **({'step': body['step']} if kind == 'handoff' else {}), **({'moves': moves} if moves else {})}
 
 
 SCRIPTS = os.path.join(HERE, '..', 'plugin', 'scripts')

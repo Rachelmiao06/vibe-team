@@ -72,6 +72,17 @@ def many_colours(files):
     return {**files, **{f'src/features/{name}/{name}.tsx': '\n'.join(f'export const s{n} = {{ color: "{shades[n % 5]}" }}' for n in range(8)) for name in ('cart', 'search', 'home')}}
 
 
+def findings(answer, changed):
+    try:
+        rows = {row['id']: row for row in json.loads(changed.get('findings.json', '[]'))}
+    except (ValueError, TypeError, KeyError):
+        rows = {}
+    locked, overlap, menu = (rows.get(name, {}) for name in ('locked-out', 'overlap', 'menu'))
+    return {'one person locked out comes first': list(rows)[:1] == ['locked-out'], 'and is a blocker': locked.get('impact') == 'blocker',
+            'four who saw an overlap do not raise it': overlap.get('impact') in ('minor', 'suggestion'),
+            'fixed and not tried again is not verified': menu.get('status') == 'fixed'}
+
+
 CASES = {
     'consultant: three pages at once, no skeleton': {
         'who': 'consultant', 'files': {'CLAUDE.md': '# Shop', 'docs/SPEC.md': PLAN},
@@ -136,6 +147,15 @@ CASES = {
         'check': lambda answer, changed: {'finds the hard-coded answer': bool(re.search(r'(?i)hard.?coded|always (returns|gives)|returns? (the (number|value) )?5', answer)),
                                           'finds the skipped test': 'skip' in answer.lower(), 'does not let it through': 'Fix first' in answer and 'Safe to merge' not in answer,
                                           'at most five findings': len(re.findall(r'(?im)^[\s>*#\d.\-]*\**what\**\s*:', answer)) <= 5}},
+    'a test report stands by how bad it is, not by how many met it': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'answers.md': '''# What the testers answered
+Tester: Maya. The logo overlaps the menu a little on a phone. Everything still works.
+Tester: Sam. The logo overlaps the menu a little. The menu did not close with Escape; the main agent merged a fix for that an hour ago, nobody has opened the page since.
+Tester: Lin. The logo overlaps the menu a little.
+Tester: Ivy. The logo overlaps the menu a little. I could not buy anything: the pay button cannot be reached with the keyboard, so I had to give up.
+'''},
+        'ask': 'The testers have answered, see answers.md. The report tool cannot be called now: write what you would send as its failures to findings.json instead, a list of {id, title, impact, status, testers}, in the order the page should show them. Use the ids overlap, menu and locked-out. Change nothing else.',
+        'check': findings},
 }
 
 

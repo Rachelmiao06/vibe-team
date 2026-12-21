@@ -104,6 +104,8 @@ export type Scan = {
   shot?: { url: string; at: string; sha: string; file: string } | null
   /** Whether there were style files to count colours in. */
   hasStyles?: boolean
+  /** README and plan files that exist. Absent in a scan from before 2026-12-21. */
+  planFiles?: string[]
   cleanup: { laptopBranches: number; githubBranches: number; worktrees: number }
   hardCodedColours: number
   issues: { total: number; closed: number }
@@ -181,6 +183,72 @@ export type TestTester = {
   method: string
   status: 'waiting' | 'running' | 'done' | 'could-not-test'
   found: number
+  /** The kind of test this tester ran. Absent in reports from before 2026-12-20. */
+  kind?: TestKind
+}
+
+/** The kinds of test a chat can run and write down. */
+export type TestKind = 'browser' | 'accessibility' | 'ai' | 'manual' | 'agreed'
+
+/** How much a finding matters to one person who meets it, however many did. */
+export type Impact = 'blocker' | 'major' | 'minor' | 'suggestion'
+
+/** Found, Fixing, Retesting, Verified; "fixed" is a fix nobody has tried again yet. "later" and "dismissed" are hers. */
+export type FindingStatus = 'found' | 'fixing' | 'retesting' | 'fixed' | 'verified' | 'needs-you' | 'later' | 'dismissed'
+
+/** What happened when the steps of a finding were done again after its fix. */
+export type Retest = { result: 'passed' | 'failed'; by: string; how: string; at: string }
+
+/** One thing that was agreed, and what happened when it was tried on the product. Its words come from the project's plan or from the "Done when" of a task. */
+export type Criterion = {
+  id: string
+  title: string
+  result: 'passed' | 'failed' | 'not-tested'
+  /** What should happen, and what did. A result without what was seen is not taken. */
+  expected: string
+  observed: string
+  steps: string[]
+  /** Who or what tried it: "Signed-out browser". */
+  by: string
+  at: string
+  /** The version of main at that moment; empty when that is not known. */
+  on: string
+  task?: number
+  picture?: string
+  /** For one that failed: what to look at or do first. */
+  next?: string
+  /** She wrote or changed it: a chat does not reword it. */
+  isHers?: boolean
+}
+
+/** The last time one kind of test was run. */
+export type TestRun = {
+  kind: TestKind
+  target: string
+  /** What was really done, one short line. */
+  did: string
+  at: string
+  /** The pull requests it tried, by number, with the commit each was at. */
+  prs: Record<string, string>
+  /** Where the tested version ran. Absent when that was not said. */
+  place?: 'local' | 'preview' | 'live'
+}
+
+/** Why, who said so, and when. "consultant" only when that helper really ran. */
+export type Advice = { why: string; by: 'consultant' | 'coordinator'; at: string }
+/** What several findings have in common. `name` is the `pattern` those findings carry. */
+export type Cause = Advice & {
+  name: string
+  fix: string
+  /** The same in the words of the code. */
+  technical?: string
+  /** Absent: only suspected. `proof` says what was seen, or for "unclear" what is still missing. */
+  status?: 'confirmed' | 'ruled-out' | 'unclear'
+  proof?: string
+  /** What was seen when each finding of the group was tried by itself. */
+  tried?: { id: string; holds: boolean; how: string }[]
+  /** The cheapest way to find out whether the suspicion is right. */
+  check?: Advice & { title: string; detail: string }
 }
 
 /** One problem the testers met, merged across testers. */
@@ -193,9 +261,46 @@ export type TestFailure = {
   testers: string[]
   example: string
   where: string
-  severity: 'high' | 'medium' | 'low'
-  status: 'found' | 'fixing' | 'fixed' | 'needs-you'
+  /** Only in reports from before 2026-12-20, or when a chat gave no impact. Never turned into one. */
+  severity?: 'high' | 'medium' | 'low'
+  impact?: Impact
+  status: FindingStatus
+  /** What was or will be done about it. */
   fix: string
+  /** The rest is there only when it was written down. */
+  expected?: string
+  steps?: string[]
+  evidence?: string
+  recommend?: string
+  /** The cause it shares with other findings, in a few words. */
+  pattern?: string
+  /** She put it in this group, or in none: an analysis does not move it. */
+  isGroupHers?: boolean
+  // What it costs the person who meets it, and what nobody could try because of it.
+  effect?: string
+  untested?: string
+  // Which test met it: the test users, or the check of the requirements. The plugin knows it from the kind of run.
+  source?: 'users' | 'requirements'
+  /** What stops it from coming back: something the computer decides, or a written rule. */
+  guard?: {
+    kind: 'check' | 'rule'
+    what: string
+    /** The proof of a check: what it said on the original mistake, and on the fixed version. Without both it is shown as not proven. */
+    failedOn?: string
+    passedOn?: string
+  }
+  /** A check or rule somebody advises and nobody has made yet. */
+  proposal?: Advice & { kind: 'check' | 'rule'; verifies: string }
+  /** She wants no check or rule for this one. */
+  noGuard?: boolean
+  /** The next step, and who can take it: with "you" only she can, so the page offers no "Ask for a fix". */
+  action?: { who: 'you' | 'agent'; title: string; why: string; steps: string[] }
+  /** A picture taken with plugin/scripts/evidence.py, inside panel/shots. */
+  picture?: string
+  retest?: Retest
+  /** How many testers there were when it was found, and when that was. */
+  of?: number
+  foundAt?: string
 }
 
 /** One exchange with the site's AI: what a tester typed and what came back. */
@@ -208,7 +313,7 @@ export type TestTrace = {
   note: string
 }
 
-/** The latest test report. The Coordinator sends all of it but ranAt, which the mod adds. */
+/** The test report. A finding stays until the chat drops it; testers and runs are those of the last run of each kind. */
 export type Tests = {
   target: string
   testers: TestTester[]
@@ -216,7 +321,16 @@ export type Tests = {
   traces: TestTrace[]
   /** What nobody tried. Reports from before 2026-12-20 do not have it. */
   notChecked?: string[]
-  /** ISO time the report was last written. */
+  /** What was agreed, each with its last result. */
+  criteria?: Criterion[]
+  /** The last run of each kind. Absent in reports from before 2026-12-20. */
+  runs?: TestRun[]
+  /** The suspected causes, and when the findings were last read for them. */
+  causes?: Cause[]
+  analyzedAt?: string
+  /** Ids of requirements she took out: a chat does not bring them back. */
+  removed?: string[]
+  /** ISO time of the last run. */
   ranAt: string
 }
 
@@ -390,7 +504,7 @@ export type PanelState = {
   explained?: Record<string, string>
   /** Ids of rule posts whose explanation is being written. */
   explaining?: string[]
-  /** The latest test report, replaced whole by the test_report tool. */
+  /** The test report, written by the test_report tool and by her presses on a finding. */
   tests?: Tests
   /** The Checker's latest verdict on each open pull request, by its number. */
   verdicts?: Record<string, Verdict>
@@ -459,7 +573,9 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'handoff' | 'watch' | 'read' | 'preview' | 'explore'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'watch' | 'read' | 'preview' | 'explore'
+  /** For kind "regroup": the findings she moves, each to a group ("cause.dead-links") or to "none". */
+  moves?: Record<string, string>
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */

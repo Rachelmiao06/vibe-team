@@ -2,6 +2,7 @@
 
 Nothing real is touched: each run has its own home folder, its own port and a stand-in for GitHub.
 """
+import base64
 import http.client
 import http.server
 import importlib.util
@@ -546,7 +547,7 @@ class Panel(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as pool:
             for name, html in zip(names, pool.map(draw, names)):
                 # The parts are one long page: each tab's page is its own section of it.
-                mark = f'id="sheet-{name}"'
+                mark = f'id="sheet-{name.split("/")[0]}"'
                 if mark in html:
                     head, rest = html.split('id="body"', 1)
                     html = f'{head}id="body"{rest.split(mark, 1)[1].split("<section class=\"sheet\"", 1)[0].split("<script", 1)[0]}'
@@ -595,7 +596,7 @@ class Panel(unittest.TestCase):
                                             'Project readiness', 'Browser security headers are missing', 'Current Preview change'),
                               'git': ('#12 Add the cart Ready for Checker review', '#13 Add the search Blocked: conflict', 'Conflicts with main Both edit the same lines.', 'Not ready to merge Still open', 'Automated checks failed',
                                       '1 file also changed in #13', 'Only on this Mac only-here An idea'),
-                              'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
+                              'tests': ('Can people actually use it?', 'Maya', 'The buy button is hidden', 'Needs you'),
                               'review': ('Project memory', 'Skeleton Completed', 'Warm Which look? Decision', 'Copy for Claude', 'Why I built Vibe Team')}.items():
             for words in phrases:
                 self.assertIn(words, page[name], f'on the {name} page')
@@ -723,18 +724,217 @@ class Panel(unittest.TestCase):
 
         def shows(testers, failures=(), **more):
             run = {'target': 'the preview', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'testers': testers, 'failures': list(failures), **more}
-            return self.look(server, self.state_of(scan, tests=run), 'tests')['tests']
+            return self.look(server, self.state_of(scan, tests=run), 'tests/users')['tests/users']
 
         page = shows([who('Maya', 'done', 1), who('Sam', 'could-not-test')], [problem], notChecked=['Sending the contact form'])
-        self.assertIn('could not test', page)
-        self.assertNotIn('found 0', page)
-        self.assertIn('1 of 1 testers', page)
-        self.assertRegex(page, r'Not checked\s+Sending the contact form')
+        self.assertIn('Couldn’t test', page)
+        self.assertNotIn('0 findings', page)
+        self.assertIn('1 of 1 AI tester', page)
+        self.assertRegex(page, r'Not tested\s+Sending the contact form')
         page = shows([who('Sam', 'could-not-test')])
-        self.assertIn('Nobody could test', page)
-        self.assertNotIn('No problems found', page)
-        self.assertRegex(shows([who('Maya', 'done')]), r'Not checked\s+Nobody wrote this down')
-        self.assertNotIn('Not checked', shows([who('Maya', 'running')]))
+        self.assertIn('No tester could open the site', page)
+        self.assertNotIn('No findings', page)
+        self.assertRegex(shows([who('Maya', 'done')]), r'Not tested\s+Test coverage wasn’t recorded')
+        self.assertNotIn('coverage wasn’t recorded', shows([who('Maya', 'running')]))
+
+    def test_a_press_on_the_tests_page_names_what_to_do_and_with_what(self):
+        server = self.serve()
+        for kind, post in (('finding', 'fix:login-screen'), ('finding', 'later:a.b_c'), ('test', 'browser'), ('test', 'browser.fixes.accessibility'), ('test', 'agreed:task-12'),
+                           ('finding', 'propose:login'), ('finding', 'steps:login'), ('test', 'extract:readme.tasks'), ('test', 'with:maya.ivy'), ('require', 'remove:opens'),
+                           *(('pattern', f'{verb}:cause.dead-buttons') for verb in ('investigate', 'gather', 'reanalyze', 'assign', 'retest', 'prevent', 'guard')), ('pattern', 'investigate:page.home')):
+            self.assertEqual(server.action({'kind': kind, 'postId': post})['postId'], post)
+        for kind, post in (('finding', 'login-screen'), ('finding', 'delete:login'), ('finding', 'fix:a b'), ('finding', None), ('test', ''), ('test', 'rm'),
+                           ('test', 'browser.browser.ai.manual'), ('test', 'browser:x'), ('test', 'agreed:'), ('test', 'agreed:../x'),
+                           ('test', 'extract:secrets'), ('test', 'with:noor'), ('pattern', 'delete:cause.x'), ('pattern', 'assign:page.home'), ('regroup', 'cause.x'), ('require', 'add'), ('trial', 'with:maya')):
+            self.assertIsNone(server.action({'kind': kind, 'postId': post}), f'{kind} {post}')
+        # Her words go with a new requirement or a new test, and with nothing else.
+        self.assertEqual(server.action({'kind': 'require', 'postId': 'add', 'text': ' Anyone can\nopen it '})['text'], 'Anyone can open it')
+        self.assertEqual(server.action({'kind': 'trial', 'postId': 'with:maya', 'text': '发送联系表单'})['text'], '发送联系表单')
+        moved = {'kind': 'regroup', 'postId': 'cause.dead-buttons', 'text': 'Dead links'}
+        self.assertEqual(server.action({**moved, 'moves': {'a': 'none', 'b': 'cause.lost-focus'}})['moves'], {'a': 'none', 'b': 'cause.lost-focus'})
+        for moves in ({'a': 'page.home'}, {'../a': 'none'}, ['a'], {'a': 1}):
+            self.assertIsNone(server.action({**moved, 'moves': moves}), moves)
+        self.assertIsNone(server.action({'kind': 'test', 'postId': 'browser', 'moves': {}}))
+        for body in ({'kind': 'require', 'postId': 'add', 'text': ' '}, {'kind': 'trial', 'postId': 'with:maya', 'text': 'x' * 301}, {'kind': 'test', 'postId': 'browser', 'text': 'go'}, {'kind': 'require', 'postId': 'remove:a', 'text': 'go'}):
+            self.assertIsNone(server.action(body), body)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_findings_stand_by_how_bad_they_are_not_by_how_many_met_them(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        testers = [{'id': name, 'name': name, 'persona': '', 'method': '', 'status': 'done', 'found': 1} for name in ('Maya', 'Sam', 'Lin', 'Omar')]
+        make = lambda name, met, **more: {'id': name, 'title': f'Problem {name}', 'seen': met, 'testers': [one['name'] for one in testers][:met], 'example': 'It broke', 'where': 'Home', 'status': 'found', 'fix': '', **more}
+        failures = [make('overlap', 4, impact='minor'), make('taste', 4, impact='suggestion'), make('locked-out', 1, impact='blocker', where='Checkout', expected='It opens', steps=['Open it'], picture='tests/shop/locked-out-1797817836340.png'),
+                    make('old', 3, severity='high'), make('trouble', 2, impact='major', where='Checkout'), make('unknown', 4)]
+        run = {'target': 'the preview', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'testers': testers, 'failures': failures}
+        os.makedirs(os.path.join(server.HERE, 'shots', 'tests', 'shop'))
+        with open(os.path.join(server.HERE, 'shots', 'tests', 'shop', 'locked-out-1797817836340.png'), 'wb') as out:
+            out.write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='))
+        page = self.look(server, self.state_of(scan, tests=run), 'tests/users', 'tests/errors')['tests/users']
+        self.assertEqual(re.findall(r'<b>Problem ([a-z-]+)</b>', self.html['tests/users']), ['locked-out', 'old', 'trouble', 'overlap', 'taste', 'unknown'])
+        # Error analysis: one serious group stands above a larger one that is not.
+        self.assertEqual(re.findall(r'<b>(Checkout|Home)</b>', self.html['tests/errors']), ['Checkout', 'Home'])
+        # A report from before the levels says only what it said, and what nobody wrote down is not on the page.
+        for words in ('Blocker', 'High severity', 'No level recorded', '4 of 4 AI testers'):
+            self.assertIn(words, page)
+        html = self.html['tests/users']
+        self.assertEqual(html.count('<dt>Expected</dt>'), 1)
+        self.assertIn('shots/tests/shop/locked-out-1797817836340.png', html)
+        for press in ('fix:locked-out', 'retest:old', 'later:trouble', 'dismiss:overlap', 'again'):
+            self.assertIn(f'data-post="{press}"', html)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_finding_says_how_far_it_is_and_offers_what_comes_next(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        def html(status, **more):
+            one = {'id': 'f', 'title': 'A login comes up', 'seen': 1, 'testers': [], 'example': 'x', 'where': '', 'impact': 'major', 'status': status, 'fix': '', **more}
+            other = {**one, 'id': 'g', 'status': 'found', 'impact': 'suggestion'}
+            run = {'target': 'x', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'testers': [], 'failures': [one, other]}
+            self.look(server, self.state_of(scan, tests=run), 'tests/users', 'tests/prevention')
+            return self.html
+        # Said to be fixed is not verified: first a retest, and no check yet.
+        fixed = html('fixed')
+        self.assertIn('Awaiting verification', fixed['tests/prevention'])
+        self.assertIn('data-post="retest:f"', fixed['tests/prevention'])
+        self.assertNotRegex(fixed['tests/prevention'], r'data-post="(guard|propose):f"')
+        self.assertRegex(self.words(fixed['tests/users']), r'Retest 1 fix\b')
+        # Fixed and not tried again is out of the open ones, and is never called verified.
+        self.assertNotIn('A login comes up</b><span class="state fixed">Verified', fixed['tests/users'])
+        passed = {'result': 'passed', 'by': 'Maya', 'how': 'Again', 'at': '2026-12-20T00:00:00Z'}
+        # A check is offered only once it says what it verifies, and the Consultant is named only for the Consultant's advice.
+        bare = html('verified', retest=passed)['tests/prevention']
+        self.assertIn('data-post="propose:f"', bare)
+        self.assertNotIn('data-post="guard:f"', bare)
+        proposed = lambda by: html('verified', retest=passed, proposal={'kind': 'check', 'verifies': 'Opens it signed out', 'why': 'Settings change', 'by': by, 'at': passed['at']})['tests/prevention']
+        page = proposed('consultant')
+        for words in ('Consultant recommendation', 'Opens it signed out', 'Settings change', 'data-post="guard:f"', 'data-post="rule:f"', 'data-post="noguard:f"'):
+            self.assertIn(words, page)
+        self.assertNotIn('Consultant recommendation', proposed('coordinator'))
+        guard = {'kind': 'check', 'what': 'A test opens it'}
+        self.assertIn('Not proven', html('verified', retest=passed, guard=guard)['tests/prevention'])
+        guarded = html('verified', retest=passed, guard={**guard, 'failedOn': 'Failed: a login', 'passedOn': 'Passed'})['tests/prevention']
+        for words in ('A test opens it', 'Proven check', 'Failed: a login'):
+            self.assertIn(words, guarded)
+        self.assertNotIn('data-post="guard:f"', guarded)
+        # What only she can do has instructions, and no "Ask for a fix".
+        hers = html('needs-you', action={'who': 'you', 'title': 'Check your settings', 'why': 'x', 'steps': ['Open Vercel']})['tests/users']
+        self.assertIn('Open Vercel', hers)
+        self.assertNotIn('data-post="fix:f"', hers)
+        self.assertIn('data-post="steps:f"', html('needs-you')['tests/users'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_findings_are_grouped_by_cause_only_once_somebody_looked_for_causes(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        make = lambda name, **more: {'id': name, 'title': f'Problem {name}', 'seen': 1, 'testers': [], 'example': 'It broke', 'where': 'Home', 'impact': 'minor', 'status': 'found', 'fix': '', **more}
+        run = {'target': 'x', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'testers': [], 'failures': [make('a'), make('b', impact='major', status='verified'), make('c')]}
+        page = self.look(server, self.state_of(scan, tests=run), 'tests/errors')['tests/errors']
+        self.assertIn('1 group identified by page', page)
+        self.assertRegex(page, r'Home\s+2 findings')
+        self.assertNotIn('Assign fix', page)
+        for one in run['failures'][:2]:
+            one['pattern'] = 'Dead buttons'
+        run.update(causes=[{'name': 'Dead buttons', 'why': 'No handler', 'fix': 'One component', 'by': 'coordinator', 'at': 'x'}], analyzedAt='2026-12-20T00:00:00Z')
+        page = self.look(server, self.state_of(scan, tests=run), 'tests/errors')['tests/errors']
+        for words in ('2 open findings · 1 suspected cause · 0 confirmed', 'No shared cause found', 'Suspected cause', 'No handler', 'Investigate cause', 'Edit group', 'By page', '1 open finding belongs to no cause yet'):
+            self.assertIn(words, page)
+        # A fix is offered once somebody has looked: until then the cause is a guess.
+        for words in ('Analyze findings', 'Assign fix'):
+            self.assertNotIn(words, page)
+        # The four views share one frame: a heading on the left, one on the right, one kind of tab.
+        page = self.look(server, self.state_of(scan, tests=run), 'tests/verification', 'tests/users', 'tests/errors', 'tests/prevention')
+        for name, right in (('verification', 'Code review'), ('users', 'Test coverage'), ('errors', 'Analysis coverage'), ('prevention', 'Project safeguards')):
+            self.assertIn(right, page[f'tests/{name}'])
+            self.assertIn('class="tests-top"', self.html[f'tests/{name}'])
+        # Every state of a cause has one next step, and says no more than is known.
+        check = {'title': 'Look at both buttons', 'why': 'It decides whether one fix is enough', 'detail': 'Press each', 'by': 'consultant', 'at': 'x'}
+        def stands(statuses=('found', 'found'), cause=None, **more):
+            both = [make(name, where=where, status=status, pattern='Dead buttons', **({'retest': {'result': 'passed', 'evidence': 'y', 'at': 'x'}} if status == 'verified' else {}), **more)
+                    for name, where, status in zip('ab', ('Home', 'Contact'), statuses)]
+            one = {**run['causes'][0], 'check': check, 'technical': 'a[role=button]', **(cause or {})}
+            return self.look(server, self.state_of(scan, tests={**run, 'failures': both, 'causes': [one]}), 'tests/errors')['tests/errors']
+        tried = [{'id': name, 'holds': True, 'how': 'Pressed it'} for name in 'ab']
+        proposal = {'kind': 'check', 'verifies': 'Presses both', 'why': 'x', 'by': 'consultant', 'at': 'x'}
+        for page, seen, unseen in (
+            (stands(), ('If confirmed, one fix could resolve 2 findings across 2 pages.', 'Investigate cause', 'Look at both buttons', 'How this will be tested', 'Technical details'), ('Assign fix', 'Same cause')),
+            (stands(cause={'status': 'confirmed', 'proof': 'Both use ui.js', 'tried': tried}), ('One fix could resolve 2 findings across 2 pages.', '0 suspected causes · 1 confirmed', 'Confirmed cause', 'How it was confirmed', 'Both use ui.js', 'One component', 'Same cause', 'Assign fix'), ('If confirmed', 'Investigate cause', 'Look at both buttons')),
+            (stands(cause={'status': 'unclear', 'proof': 'No logs'}), ('Insufficient evidence', 'What’s missing', 'No logs', 'Gather more evidence'), ('Assign fix',)),
+            (stands(cause={'status': 'ruled-out', 'proof': 'Two files', 'tried': [{**one, 'holds': False} for one in tried]}), ('0 suspected causes · 0 confirmed', 'Ruled out', 'This explanation was wrong', 'Another cause', 'Reanalyze'), ('Assign fix', 'one fix could', 'One component')),
+            (stands(('fixed', 'fixed')), ('Fixed, not retested', 'Retest affected findings'), ('Assign fix', 'one fix could')),
+            (stands(('verified', 'verified')), ('Verified', 'Recommend a prevention check'), ('Create prevention check',)),
+            (stands(('verified', 'verified'), proposal=proposal), ('Presses both', 'Create prevention check'), ('Recommend a prevention check',)),
+        ):
+            for words in seen:
+                self.assertIn(words, page)
+            for words in unseen:
+                self.assertNotIn(words, page)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_what_was_agreed_stands_with_what_was_seen(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        make = lambda name, result, **more: {'id': name, 'title': f'Agreed {name}', 'expected': '', 'observed': '', 'steps': [], 'result': result, 'by': '', 'at': '2026-12-19T12:00:00Z', 'on': '', **more}
+        criteria = [make('works', 'passed', observed='It worked'), make('waits', 'not-tested'),
+                    make('opens', 'failed', expected='It opens without signing in.', observed='A login came up.', by='Signed-out browser', steps=['Open it'], picture='tests/shop/opens-1797817836340.png')]
+        run = {'target': '', 'ranAt': '2026-12-19T12:00:00Z', 'traces': [], 'testers': [], 'failures': [], 'criteria': criteria}
+        page = self.look(server, self.state_of({**scan, 'tasks': []}, tests=run), 'tests')['tests']
+        self.assertEqual(re.findall(r'Agreed ([a-z]+)', page), ['opens', 'waits', 'works'])
+        self.assertIn('1 of 3 verified', page)
+        self.assertRegex(page, r'Failed\s+Expected\s+It opens without signing in\.\s+Actual\s+A login came up\.\s+Screenshot unavailable.{0,30}\s+Retest\s+View evidence')
+        self.assertIn('data-post="agreed:opens"', self.html['tests'])
+        self.assertRegex(self.look(server, self.state_of({**scan, 'tasks': [], 'prs': []}, tests={**run, 'runs': [{'kind': 'browser', 'target': 'x', 'did': '', 'at': '2026-12-19T12:00:00Z', 'prs': {}}]}), 'tests/users')['tests/users'], r'Recommended tests\s+Test 1 requirement\s+.{0,12}Agreed waits')
+        self.assertIn('data-keep="agreed-opens" open', self.html['tests'])
+        # A picture that is not there is said, not left out.
+        self.assertNotIn('class="seen-shot"', self.html['tests'])
+        self.assertIn('Screenshot unavailable', page)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_each_finding_says_what_its_own_test_saw(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        # Half past eleven in the evening here is the next day in London, and is still today.
+        evening = time.mktime((2026, 12, 19, 23, 30, 0, 0, 0, -1))
+        at = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(evening))
+        make = lambda name, **more: {'id': name, 'title': name, 'seen': 1, 'testers': ['Maya'], 'of': 1, 'example': 'Nothing happens.', 'where': 'Home', 'impact': 'major', 'status': 'found', 'fix': '', 'foundAt': at, **more}
+        failures = [make('Saving fails', source='users', effect='Nothing is kept.', untested='Removing a cup'), make('Removing fails', source='requirements', testers=['Requirements tester'])]
+        run = {'target': 'x', 'ranAt': at, 'traces': [], 'failures': failures, 'testers': [{'id': 'm', 'name': 'Maya', 'persona': '', 'method': '', 'status': 'done', 'found': 1}]}
+        page = self.look(server, self.state_of(scan, tests=run), 'tests/users', 'tests/prevention')
+        self.assertRegex(page['tests/users'], r'Actual\s+Nothing happens\.\s+Impact\s+Nothing is kept\.\s+Not tested\s+Removing a cup')
+        self.assertRegex(page['tests/users'], r'Removing fails.{0,40}Found in Verification')
+        self.assertIn('Dec 19', page['tests/users'])
+        self.assertNotIn('Dec 20', page['tests/users'])
+        for words in ('No verified fixes yet', 'You have 2 open findings', 'View open findings', 'Project safeguards', 'None recorded yet'):
+            self.assertIn(words, page['tests/prevention'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_an_empty_tests_page_starts_the_first_test(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        page = self.look(server, self.state_of({**scan, 'tasks': []}), 'tests', 'tests/verification', 'tests/errors')
+        self.assertIn('No test results', page['tests'])
+        self.assertRegex(self.html['tests'], r'data-act="test" data-post="(browser|ai|manual)"[^>]*>Run the first test<')
+        self.assertIn('Start with your project plan', page['tests/verification'])
+        # Only sources that are there are offered.
+        self.assertNotIn('data-source="readme"', self.html['tests/verification'])
+        self.look(server, self.state_of({**scan, 'planFiles': ['README.md', 'docs/SPEC.md']}, tests=None), 'tests/verification')
+        self.assertIn('data-post="extract:readme.plan', self.html['tests/verification'])
+        self.assertIn('This project uses AI', page['tests/errors'])
+        self.assertNotIn('Run history', ' '.join(page.values()))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_address_names_the_view_of_tests_so_back_and_a_reload_find_it(self):
+        server = self.serve()
+        # The browser goes back a moment after it is asked: the last lines wait for it.
+        self.after(server, """
+            const was = [], note = () => was.push(location.hash + ' ' + document.querySelector('.test-views .on').dataset.tests)
+            const press = view => { document.querySelector(`[data-tests="${view}"]`).click(); note() }
+            press('errors'); press('prevention'); history.back()
+            setTimeout(() => { note(); document.querySelector('.tests').dataset.was = was.join(', '); document.querySelector('.tests').dataset.light = getComputedStyle(document.querySelector('.tests-top .switcher'), '::before').display }, 400)""")
+        self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), tests=None, projects=['shop', 'cafe']), 'tests/users')
+        # The light of the pill at the top does not shine on the projects beside the title.
+        self.assertIn('data-light="none"', self.html['tests/users'])
+        self.assertIn('data-was="#tests/errors errors, #tests/prevention prevention, #tests/errors errors"', self.html['tests/users'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_big_goal_is_one_job_with_its_parts_inside(self):
@@ -1475,7 +1675,7 @@ print({json.dumps(answer)!r})
         scan['steps'] = [{'name': 'Plan', 'isDone': True}, {'name': 'Skeleton', 'isDone': False}]
         scan['gate'] = {'stage': 'Skeleton', 'items': [{'text': 'Vercel connected', 'isDone': False}]}
         page = self.look(self.serve(), self.state_of(scan))
-        for name, words in {'now': 'Project tasks', 'structure': 'How to read the map', 'git': 'Add the cart', 'tests': 'No test run yet', 'review': 'Why I built Vibe Team'}.items():
+        for name, words in {'now': 'Project tasks', 'structure': 'How to read the map', 'git': 'Add the cart', 'tests': 'No test results', 'review': 'Why I built Vibe Team'}.items():
             self.assertIn(words, page[name], name)
             for wrong in ('You are here', 'class="step ', 'To finish Skeleton'):
                 self.assertNotIn(wrong, self.html[name].split('<body', 1)[1].split('<script', 1)[0], name)

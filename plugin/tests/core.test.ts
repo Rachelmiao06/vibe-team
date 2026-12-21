@@ -359,6 +359,38 @@ describe('a test report says what nobody tried', () => {
   })
 })
 
+describe('her presses on a finding', () => {
+  const report = ($: any) => $.tool.call({ tool: 'mcp__vibe-team__test_report', target: 'the preview', testers: [], failures: [{ id: 'login', title: 'A login comes up', impact: 'blocker', status: 'found' }] } as any)
+
+  for (const [verb, status] of [['later', 'later'], ['dismiss', 'dismissed'], ['reopen', 'found']] as const) {
+    test(`"${verb}" is on the page at once and costs no turn of the chat`, async ($, on) => {
+      const at = world(on)
+      await open($)
+      await report($)
+      const asked = at.prompts.length
+      await press(at, { kind: 'finding', postId: `${verb}:login` })
+      expect(at.shown().tests.failures[0].status).toBe(status)
+      expect(at.prompts.length).toBe(asked)
+    })
+  }
+
+  test('"Ask for a fix" goes to the chat, and the page does not say it is being fixed before it is', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await report($)
+    await press(at, { kind: 'finding', postId: 'fix:login' })
+    expect(at.prompts.at(-1)).toContain('A login comes up')
+    expect(at.shown().tests.failures[0].status).toBe('found')
+  })
+
+  test('"Start the first test" goes to the chat', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, { kind: 'test', postId: 'browser' })
+    expect(at.prompts.at(-1)).toContain('Browser journeys')
+  })
+})
+
 describe('when the page offers a merge', () => {
   const texts = (at: any) => at.shown().posts.map((post: any) => post.text)
   const verdict = ($: any, result: string) => $.agent.report({ agentId: 'checker-1', subagentType: 'vibe-team:checker', provider: { plugin: 'vibe-team@inline', tier: 'user' }, status: 'completed', text: `No findings.\n\nVerdict: ${result} | project shop | PR 12 | commit ${'a'.repeat(40)}` } as any)

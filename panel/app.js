@@ -43,7 +43,7 @@ let sessions = 0
 let canRead = null
 const COPIED = 'Copied. Paste it into your chat and send it.'
 const NO_CHAT = 'Copied, not sent. No chat is connected: paste it into a chat and send it.'
-const NOT_SENT = 'Not sent. No chat is connected, and the browser refused the copy.'
+const NOT_SENT = 'Not sent and not copied. Select this request, copy it, and send it in a chat.'
 // Wakes Vibe Team in the chat it is pasted into.
 const WAKE = 'Vibe coding, open the panel. '
 const EXPLAINING = 'Preparing an explanation…'
@@ -1076,7 +1076,7 @@ function memoryEntries(state, posts) {
   }
   for (const one of lessonsOf(name)) {
     const said = LESSON_SAID.filter(([key]) => one[key]).map(([key, label]) => `${label}: ${one[key]}`).join('. ')
-    entries.push({ kind: 'lesson', date: String(one.at ?? '').slice(0, 10), title: one.goal, body: facts(LESSON_SAID.map(([key, label]) => [label, one[key]])),
+    entries.push({ kind: 'lesson', date: localDate(one.at), title: one.goal, body: facts(LESSON_SAID.map(([key, label]) => [label, one[key]])),
       copy: `Context from ${name}'s memory, a lesson from "${one.goal}". ${said}. Keep it in mind.`,
       rule: one.change ? `In ${scan.path}: make this lesson permanent, so the mistake does not happen again: "${one.change}". Tell me whether it should be a line in the project's rules or an automatic check, then do it when I say yes.` : '' })
   }
@@ -2734,56 +2734,327 @@ function pickPart(id) {
   document.getElementById('part-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
 
-// The Tests page: who tried the site, what broke, and (for a project with AI output) how the AI answered.
-const CAST = ['Maya, rushed recruiter on a phone', 'Sam, taps everything', 'Lin, reads every link', 'Omar, slow network', 'Ivy, keyboard only']
-
-function testerCards(list) {
-  if (!list.length) return '<p class="empty">No test users have started yet.</p>'
-  const pill = { waiting: 'waiting', running: 'working', done: 'done', 'could-not-test': 'needs' }
-  // Its words are too long to stand beside the name, so they stand where the number found would.
-  const cards = list.map((tester, index) => {
-    const status = pill[tester.status] ? tester.status : 'waiting'
-    const name = String(tester.name ?? `Tester ${index + 1}`)
-    return `
-      <div class="card tester${fresh(keyOf('tester', tester, index))}">
-        <div class="thead"><span class="face f-${(index % 5) + 1}${status === 'running' ? ' is-on' : ''}">${esc(name.trim().charAt(0).toUpperCase())}</span><b>${esc(name)}</b>
-          ${status === 'could-not-test' ? '' : `<span class="state ${pill[status]}">${status}</span>`}</div>
-        ${tester.persona ? `<div class="persona" title="${esc(tester.persona)}">${esc(tester.persona)}</div>` : ''}
-        ${tester.method ? `<div class="soft">${esc(tester.method)}</div>` : ''}
-        <div class="meta">${status === 'could-not-test' ? `<span class="state ${pill[status]}">could not test</span>` : `found ${Number(tester.found) || 0}`}</div>
-      </div>`
-  })
-  return `<div class="testers">${cards.join('')}</div>`
+// The Tests page: does it work, where could it break, what was not tried yet. Findings first, the most serious on top.
+const CAST = [
+  { name: 'Maya', persona: 'A rushed recruiter on a phone, with 30 seconds', method: 'Reads only the first screen, taps the single most obvious thing, and leaves.' },
+  { name: 'Sam', persona: 'Chaotic and impatient', method: 'Taps everything, twice, while it is still loading. Goes back, reloads, types unexpected input.' },
+  { name: 'Lin', persona: 'A careful reader', method: 'Opens every link and menu, reads every sentence, notices what contradicts itself.' },
+  { name: 'Omar', persona: 'A slow network and a small old phone', method: 'Does not wait: acts the moment anything appears, and gives up after a few seconds.' },
+  { name: 'Ivy', persona: 'Keyboard only, with a screen reader', method: 'Never uses a pointer. Notes what cannot be reached, named or left again.' },
+]
+const testerFace = (name, index, isOn) => {
+  const known = CAST.findIndex(one => one.name === name)
+  return `<span class="face f-${((known < 0 ? index : known) % 5) + 1}${isOn ? ' is-on' : ''}" aria-hidden="true">${esc(name.trim().charAt(0).toUpperCase())}</span>`
 }
 
-function failureRows(list, total) {
-  if (!list.length) return '<p class="empty">No problems found so far.</p>'
-  const pill = { found: ['found', 'Found'], fixing: ['fixing', 'Fixing'], fixed: ['fixed', 'Fixed'], 'needs-you': ['needs', 'Needs you'] }
-  const rows = list.map((failure, index) => {
-    const key = keyOf('fail', failure, index)
-    const names = failure.testers ?? []
-    const count = failure.seen ?? names.length
-    const seen = total ? `${count} of ${total} testers` : `${count} ${count === 1 ? 'tester' : 'testers'}`
-    const [look, word] = pill[failure.status] ?? pill.found
-    const status = failure.status === 'fixed' && failure.fix ? `${word} · ${failure.fix}` : word
-    const example = String(failure.example ?? '')
-    return `
-      <details class="fail${fresh(key)}" ${keep(key)}>
-        <summary class="f-grid">
-          <span class="issue"><b>${failure.severity === 'high' ? '<i class="sev" title="High severity"></i>' : ''}${esc(failure.title)}</b>${failure.where ? `<span class="soft">${esc(failure.where)}</span>` : ''}</span>
-          <span class="soft" title="${esc(names.join(', '))}">${esc(seen)}</span>
-          <span class="one soft">${esc(example)}</span>
-          <span class="state ${look}" title="${esc(status)}">${esc(status)}</span>${chev}
-        </summary>
-        <pre class="told">${esc(example || 'No example recorded.')}</pre>
-      </details>`
+// How bad it is for one person who meets it. A report from before the levels says only what it said: its severity, never a level made up for it.
+const LEVELS = { blocker: [0, 'Blocker', 'bad'], major: [2, 'Major', 'needs'], minor: [4, 'Minor', ''], suggestion: [6, 'Suggestion', ''] }
+const SEVERITIES = { high: [1, 'High severity', 'bad'], medium: [3, 'Medium severity', ''], low: [5, 'Low severity', ''] }
+const levelOfFinding = one => LEVELS[one.impact] ?? SEVERITIES[one.severity] ?? [7, 'No level recorded', '']
+const isSetAside = one => one.status === 'later' || one.status === 'dismissed'
+const isFixed = one => one.status === 'fixed' || one.status === 'verified'
+const isOpenFinding = one => !isFixed(one) && !isSetAside(one)
+const cameThrough = list => list.filter(one => one.status !== 'could-not-test')
+// Only testers of the run count; "Trial run" met something too, but was not one of the five.
+const metBy = (one, testers) => (one.testers ?? []).filter(name => testers.some(who => who.name === name))
+function seenBy(one, testers) {
+  if (one.source === 'requirements') return 'Found in Verification'
+  const names = one.testers ?? []
+  const known = one.of ? names : metBy(one, testers)
+  const total = one.of ?? cameThrough(testers).length
+  if (known.length && total >= known.length) return `${known.length} of ${total} AI tester${total === 1 ? '' : 's'}`
+  if (names.length) return `Reported by ${names.join(', ')}`
+  return one.seen > 1 ? `Observed ${one.seen} times` : ''
+}
+// The level decides. How many met it only orders findings of the same level.
+const byImpact = (list, testers) => list
+  .map((one, index) => [one, levelOfFinding(one)[0], (metBy(one, testers).length || (one.testers ?? []).length), index])
+  .sort((a, b) => a[1] - b[1] || b[2] - a[2] || a[3] - b[3])
+  .map(([one]) => one)
+
+// The runs a report holds. In one from before the kinds, a run in which every tester only asked the AI walked no page.
+const kindOfTester = (run, tester) => tester.kind ?? (tester.name === 'Noor' || (run.traces?.length && run.testers.every(one => run.traces.some(trace => trace.tester === one.name))) ? 'ai' : 'browser')
+const testersOf = (run, kind) => (run?.testers ?? []).filter(one => kindOfTester(run, one) === kind)
+const lastRun = (run, kind) => run?.runs?.find(one => one.kind === kind) ?? (!run?.runs && testersOf(run, kind).length ? { kind, target: run.target, did: '', at: run.ranAt, prs: {} } : null)
+const isTesting = (run, kind) => testersOf(run, kind).some(one => one.status === 'running' || one.status === 'waiting')
+// A moment is the day it was here, not in London; a plain date stays what it says.
+const localDate = at => {
+  const text = String(at ?? '')
+  const moment = /T\d/.test(text) ? new Date(text) : null
+  return moment && !Number.isNaN(moment.getTime()) ? [moment.getFullYear(), moment.getMonth() + 1, moment.getDate()].map(part => String(part).padStart(2, '0')).join('-') : text.slice(0, 10)
+}
+const dayOf = at => (at ? day(localDate(at)) : '')
+
+// What she looks at: which findings, and whether all of them. The first one is open until she closes it.
+const findings = { view: 'open', isAll: false, leadFor: null }
+const FEW_FINDINGS = 6
+
+// One press on this page. Sent, it rests until the finding or the run has moved on.
+function testButton(act, id, label, copy, look) {
+  const isSent = sent.has(id)
+  return `<button class="${look}"${off(isSent)} data-act="${act}" data-post="${esc(id)}" data-copy="${esc(copy)}">${isSent ? 'Sent' : esc(label)}</button>`
+}
+const pressNote = isSent => `<div class="copied${isSent ? ' on still' : ''}" role="status">${isSent ? SENT : ''}</div>`
+// When the answer to a request of this kind last came in.
+const latest = stamps => stamps.filter(Boolean).sort().at(-1)
+function answered(run, kind) {
+  if (kind === 'fixes') return latest((run?.failures ?? []).map(one => one.retest?.at))
+  if (kind === 'checks') return latest((run?.failures ?? []).map(one => one.proposal?.at))
+  if (kind === 'causes') return run?.analyzedAt
+  if (kind === 'extract' || kind === 'agreed') return latest((run?.criteria ?? []).filter(one => !one.isHers || one.result !== 'not-tested').map(one => one.at))
+  // A review and pictures show in the scan, not in the report: asking again is possible after a while.
+  if (kind === 'review' || kind === 'shots') return new Date(Date.now() - 10 * 60_000).toISOString()
+  return lastRun(run, kind === 'again' ? 'browser' : kind)?.at
+}
+function settleTests(run) {
+  for (const [id, at] of [...sent]) {
+    const [act, name] = String(id).split(/:(.*)/)
+    const one = (run?.failures ?? []).find(finding => finding.id === name)
+    const isNewer = stamp => stamp && Date.parse(stamp) > Number(at)
+    if (one && act === 'fix' && (one.status !== 'found' && one.status !== 'needs-you' || isNewer(one.retest?.at))) sent.delete(id)
+    if (one && act === 'retest' && (one.status === 'retesting' || isNewer(one.retest?.at))) sent.delete(id)
+    if (one && (act === 'guard' || act === 'rule') && one.guard) sent.delete(id)
+    if (one && act === 'propose' && isNewer(one.proposal?.at)) sent.delete(id)
+    if (one && act === 'steps' && (one.action || one.status !== 'needs-you')) sent.delete(id)
+    if (['investigate', 'gather', 'reanalyze'].includes(act) && (isNewer(run?.analyzedAt) || (run?.causes ?? []).some(cause => `cause.${idOfName(cause.name)}` === name && isNewer(cause.at)))) sent.delete(id)
+    if (act === 'assign' && !patternsOf(run, name.startsWith('cause.') ? 'cause' : 'page').find(group => group.id === name)?.list.some(finding => finding.status === 'found' || finding.status === 'needs-you')) sent.delete(id)
+    const inGroup = ['prevent', 'retest', 'guard'].includes(act) && name.startsWith('cause.') ? patternsOf(run, 'cause').find(group => group.id === name)?.list : null
+    if (inGroup && (act === 'retest' ? !inGroup.some(finding => finding.status === 'fixed') : inGroup.some(finding => (act === 'guard' ? finding.guard : isNewer(finding.proposal?.at))))) sent.delete(id)
+    if (act === 'agreed' && name && isNewer(run?.criteria?.find(held => held.id === name)?.at)) sent.delete(id)
+    if (act === 'extract' && isNewer(answered(run, 'extract'))) sent.delete(id)
+    if (act === 'with' && isNewer(lastRun(run, 'browser')?.at)) sent.delete(id)
+    // The name of a kind of test, or several with a dot between them.
+    if (name === undefined && String(id).split('.').some(kind => runCopy[kind] && isNewer(answered(run, kind)))) sent.delete(id)
+  }
+}
+
+function findingButtons(scan, one) {
+  // A name from an old report can hold signs a press may not carry: then there is no button, rather than one that does nothing.
+  if (!/^[A-Za-z0-9_.-]{1,60}$/.test(one.id ?? '')) return ''
+  const about = `the test finding "${one.title}"${one.where ? ` (${one.where})` : ''}`
+  const what = one.example ? ` What happened: ${one.example}` : ''
+  const make = (verb, label, copy, look) => testButton('finding', `${verb}:${one.id}`, label, `In ${scan.path}: ${copy}`, look)
+  const fix = look => make('fix', 'Ask for a fix', `fix ${about}, and only this.${what} Then do its steps again and write the result on the Tests page.`, look)
+  const retest = look => make('retest', 'Retest', `retest ${about}. Change no code.${what} Write the result on the Tests page.`, look)
+  const reopen = make('reopen', 'Open again', `set ${about} back to found on the Tests page.`, 'btn small')
+  if (isSetAside(one)) return reopen
+  if (one.status === 'verified') return `${retest('btn small')}`
+  if (one.status === 'fixed' || one.status === 'retesting') return `${retest('btn small')}${reopen}`
+  // What only she can do is never offered as a fix the chat could make. When it is not said who can, the chat is asked for the next step.
+  const steps = one.action?.steps?.length ? `<details class="did" ${keep(`fail-steps-${one.id}`)}><summary class="btn small">View instructions${chev}</summary><ol>${one.action.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol></details>` : ''
+  const first = one.action?.who === 'agent' || (one.status !== 'needs-you' && !one.action) ? fix('btn small')
+    : steps || make('steps', 'Get next steps', `write down the next step for ${about}: what I have to do, step by step, or what I have to decide.${what} Change no code.`, 'btn small')
+  return `${first}${retest('btn small')}
+    <span class="set-aside">${make('later', 'Later', `set ${about} to later on the Tests page.`, 'link')}${make('dismiss', 'Dismiss', `set ${about} to dismissed on the Tests page: I do not want it changed.`, 'link')}</span>`
+}
+
+// What the test saw, as a picture. A file that is gone is said (see the listener below), and stays said when the page is drawn again.
+const missingShots = new Set()
+const NO_SHOT = '<p class="soft no-file">Screenshot unavailable: its file is missing.</p>'
+function seenPicture(file, about) {
+  if (!/^tests\/(?!\.{1,2}\/)[\w. -]{1,60}\/[\w.-]{1,60}-\d{13}\.png$/.test(file ?? '')) return ''
+  const src = `shots/${file.split('/').map(encodeURIComponent).join('/')}`
+  if (missingShots.has(new URL(src, location.href).href)) return NO_SHOT
+  return `<a class="seen-shot" href="${esc(src)}" target="_blank" rel="noopener" title="Open full screenshot"><span class="bar" aria-hidden="true"><i></i><i></i><i></i></span><img src="${esc(src)}" alt="Screenshot: ${esc(about)}"><span class="open" aria-hidden="true">${icon('expand')}</span></a>`
+}
+document.addEventListener('error', event => {
+  const frame = event.target.closest?.('.seen-shot')
+  if (!frame) return
+  missingShots.add(event.target.src)
+  frame.outerHTML = NO_SHOT
+}, true)
+
+const LOOP = ['Found', 'Fixing', 'Retesting', 'Verified']
+function loopLine(one) {
+  if (isSetAside(one)) return `<p class="soft loop-word">${one.status === 'later' ? 'You postponed this finding.' : 'You dismissed this finding.'}</p>`
+  const at = { fixing: 1, retesting: 2, fixed: 1, verified: 3 }[one.status] ?? 0
+  const steps = LOOP.map((name, index) => {
+    const isPast = index < at || one.status === 'verified' || (one.status === 'fixed' && index === 1)
+    const word = one.status === 'fixed' && index === 1 ? 'Fixed' : isPast && index === 1 ? 'Fixed' : isPast && index === 2 ? 'Retested' : name
+    return `<li class="${isPast ? 'past' : index === at ? 'here' : ''}"${index === at ? ' aria-current="step"' : ''}><i>${isPast ? icon('check') : ''}</i>${word}</li>`
   })
+  // Who it waits for: a finding the chats go on with by themselves needs no word here.
+  const waits = one.status === 'needs-you' ? '<li class="waits"><span class="state needs">Needs you</span></li>' : ''
+  return `<ol class="loop" aria-label="How far this finding is">${steps.join('')}${waits}</ol>`
+}
+
+function findingRow(scan, one, testers, index) {
+  const key = keyOf('fail', one, index)
+  const [, level, look] = levelOfFinding(one)
+  const seen = seenBy(one, testers)
+  const word = { fixing: ['fixing', 'Fixing'], retesting: ['fixing', 'Retesting'], fixed: ['found', 'Fixed'], verified: ['fixed', 'Verified'], later: ['found', 'Later'], dismissed: ['found', 'Dismissed'] }[one.status]
+  const facts = [
+    one.steps?.length ? ['Steps', `<ol>${one.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>`] : null,
+    one.evidence ? ['Evidence', esc(one.evidence)] : null,
+    one.testers?.length ? ['Reported by', esc(one.testers.join(', '))] : null,
+    one.foundAt ? ['Found', esc(dayOf(one.foundAt))] : null,
+  ].filter(Boolean)
+  const row = ([name, html]) => `<div><dt>${name}</dt><dd>${html}</dd></div>`
+  // Said by the main agent, so it never carries the Consultant's name.
+  const advice = one.action && isOpenFinding(one) ? [one.action.title, one.action.why] : one.recommend ? ['Recommended fix', one.recommend] : null
+  const note = one.fix ? [isFixed(one) ? 'Fix' : 'Main agent', one.fix] : null
+  const said = [
+    one.expected ? ['Expected', esc(one.expected)] : null,
+    one.expected || one.effect || one.untested ? ['Actual', one.example ? esc(one.example) : 'Not recorded'] : null,
+    one.effect ? ['Impact', esc(one.effect)] : null,
+    one.untested ? ['Not tested', esc(one.untested)] : null,
+    note && isFixed(one) ? [note[0], esc(note[1])] : null,
+    one.retest ? [isOpenFinding(one) && one.retest.result === 'passed' ? 'Earlier retest' : 'Retest', `<b class="${one.retest.result === 'passed' ? 'good' : 'bad'}">${one.retest.result === 'passed' ? 'Passed' : 'Failed'}</b> ${esc([dayOf(one.retest.at), one.retest.by].filter(Boolean).join(' · '))}${one.retest.how ? `<br>${esc(one.retest.how)}` : ''}`] : null,
+  ].filter(Boolean)
+  const box = advice ?? (note && isOpenFinding(one) ? note : null)
+  const isSent = ['fix', 'retest', 'steps'].some(verb => sent.has(`${verb}:${one.id}`))
+  const buttons = findingButtons(scan, one)
   return `
-    <div class="cols f-grid meta"><span>Issue</span><span>Seen</span><span>Example</span><span>Status</span><span></span></div>
-    ${rows.join('')}`
+    <details class="finding${fresh(key)}" ${keep(key)}>
+      <summary>
+        <span class="f-head"><b>${esc(one.title)}</b>
+          <span class="soft">${look ? `<span class="state ${look}">${level}</span>` : `<span>${level}</span>`}${[one.where, seen].filter(Boolean).map(text => `<span>${esc(text)}</span>`).join('')}</span></span>
+        ${word ? `<span class="state ${word[0]}">${word[1]}</span>` : ''}${chev}
+      </summary>
+      <div class="f-body">
+        ${one.expected || one.effect || one.untested ? '' : one.example ? `<p>${esc(one.example)}</p>` : '<p class="soft">What happened wasn’t recorded.</p>'}
+        ${said.length ? `<dl>${said.map(row).join('')}</dl>` : ''}
+        ${seenPicture(one.picture, one.title)}
+        ${box ? `<div class="recommend"><svg class="icon"><use href="#i-bulb"/></svg><div><b>${box[0]}</b><span>${esc(box[1])}</span></div></div>` : ''}
+        ${loopLine(one)}
+        ${buttons ? `<div class="test-acts"><div class="choices">${buttons}</div>${pressNote(isSent)}</div>` : ''}
+        ${facts.length ? `<details class="tech" ${keep(`${key}-more`)}><summary>${one.steps?.length || one.evidence ? 'Evidence and steps' : 'Details'}${chev}</summary><dl>${facts.map(row).join('')}</dl></details>` : ''}
+      </div>
+    </details>`
 }
 
-function analysis(ai, traces) {
+function findingsBlock(scan, run) {
+  const all = run.failures ?? []
+  const testers = run.testers ?? []
+  if (!all.length) {
+    const isUntested = testers.length && !cameThrough(testers).length
+    const isGoing = testers.some(one => one.status === 'running' || one.status === 'waiting')
+    return `<h2>Findings</h2><p class="empty">${isUntested ? 'No tester could open the site, so there are no results.' : isGoing ? 'Testing in progress. Findings appear here.' : 'No findings in what was tested.'}</p>`
+  }
+  const groups = { open: all.filter(isOpenFinding), later: all.filter(one => one.status === 'later'), fixed: all.filter(isFixed), all }
+  const view = groups[findings.view]?.length || findings.view === 'open' ? findings.view : 'open'
+  const list = byImpact(groups[view], testers)
+  if (findings.leadFor !== scan.project && list.length) {
+    findings.leadFor = scan.project
+    findings.isAll = false
+    findings.view = 'open'
+    opened.add(keyOf('fail', list[0], 0))
+  }
+  const tab = (name, word) => `<button data-find="${name}" aria-pressed="${view === name}"${view === name ? ' class="on"' : ''}><b data-word="${word}">${word}</b> <span>${groups[name].length}</span></button>`
+  const few = findings.isAll ? list : list.slice(0, FEW_FINDINGS)
+  return `
+    <h2>Findings<span class="count">${all.length}</span></h2>
+    <div class="find-tabs">${tab('open', 'Open')}${groups.later.length ? tab('later', 'Later') : ''}${tab('fixed', 'Fixed')}${tab('all', 'All')}<span class="soft">Highest impact first</span></div>
+    ${few.length ? `<div class="tests-flow">${few.map((one, index) => findingRow(scan, one, testers, index)).join('')}</div>` : `<p class="empty">${view === 'open' ? 'No open findings.' : 'No findings.'}</p>`}
+    ${list.length > few.length ? `<button class="link go more-found" data-find-all>Show ${list.length - few.length} more</button>` : ''}`
+}
+
+// The five, whole: who each is, how they use the site, and what each found in the last run.
+function testerCards(run) {
+  const tried = testersOf(run, 'browser')
+  const words = { waiting: ['waiting', 'Waiting'], running: ['working', 'Testing'], 'could-not-test': ['needs', 'Couldn’t test'] }
+  const cards = (tried.length ? tried : CAST).map((tester, index) => {
+    const name = String(tester.name || `Tester ${index + 1}`)
+    const titles = byImpact((run?.failures ?? []).filter(one => (one.testers ?? []).includes(name)), run?.testers ?? [])
+    const state = words[tester.status]
+    return `
+      <li>${testerFace(name, index, tester.status === 'running')}
+        <div><div class="who-line"><b>${esc(name)}</b>${state ? `<span class="state ${state[0]}">${state[1]}</span>` : tester.status === 'done' ? `<span class="soft">${count(Number(tester.found) || 0, 'finding')}</span>` : ''}</div>
+          ${tester.persona ? `<p>${esc(tester.persona)}</p>` : ''}${tester.method ? `<p class="soft">${esc(tester.method)}</p>` : ''}
+          ${titles.length ? `<ul>${titles.map(one => `<li>${esc(one.title)}</li>`).join('')}</ul>` : ''}</div></li>`
+  })
+  return `<ul class="cast">${cards.join('')}</ul>`
+}
+
+// Which kinds of test fit this project. One that was run is always shown.
+const hasPages = (scan, run) => Boolean(lastRun(run, 'browser')) || (isSite(scan) || (scan.kind.kind === 'unknown' && !scan.structure?.isWriting) || /phaser|three|pixi|p5/i.test(scan.kind.madeWith ?? ''))
+const runCopy = {
+  browser: 'test the site in a browser with your test users', accessibility: 'test it with the keyboard only and a screen reader, and measure the contrast', ai: 'have Noor ask the AI the same things many ways',
+  manual: 'tell me in a few lines what to try myself, then write down what I saw', fixes: 'do the steps of the fixed findings again', again: 'run the last browser test again, with the same test users, on the newest version',
+  agreed: 'test each requirement on the Tests page by using the product, not by reading the code', extract: 'list what the plan, the README and the agreed tasks say this product must do, as requirements, and test nothing yet',
+  causes: 'read all findings for the causes several of them share, and name each pattern with its suspected cause and the fix', checks: 'ask the Consultant which check or rule would stop each fixed finding from coming back, and build nothing yet',
+  review: 'have the Checker review the open pull requests it has not read', shots: 'take before and after pictures of the open pull requests that have none',
+}
+const runButton = (scan, kinds, label, look) => testButton('test', kinds, label, `In ${scan.path}: ${kinds.split('.').map(kind => runCopy[kind]).join('; ')}. Write the result on the Tests page.`, look)
+
+const coverRow = (mark, name, says, act = '', more = '') => `
+    <li class="test-acts"><div class="cover">${icon(mark)}<div class="what"><b>${name}</b><span class="soft">${esc(says)}</span></div>${act}</div>${more}</li>`
+function coverage(scan, run, isFirst) {
+  const row = coverRow
+  const button = (kind, label) => (isFirst || isTesting(run, kind) ? '' : runButton(scan, kind, label, 'link go') )
+  const note = kind => pressNote(sent.has(kind))
+  const whenOf = (held, words) => [words, held.did, dayOf(held.at)].filter(Boolean).join(' · ')
+  const crew = kind => {
+    const list = testersOf(run, kind)
+    const over = list.filter(one => one.status === 'done').length
+    return isTesting(run, kind) ? `${over} of ${list.length} testers done` : list.length ? (cameThrough(list).length ? `${cameThrough(list).length} AI tester${cameThrough(list).length === 1 ? '' : 's'}` : 'Couldn’t test') : ''
+  }
+  const rows = []
+  if (hasPages(scan, run)) {
+    const walked = lastRun(run, 'browser')
+    const faces = testersOf(run, 'browser').length ? testersOf(run, 'browser') : CAST
+    rows.push(row('window', 'Browser journeys', walked ? whenOf(walked, crew('browser')) : 'Not run', '',
+      `<details class="meet" ${keep('testers')}><summary><span class="faces">${faces.map((one, index) => testerFace(String(one.name || 'T'), index, one.status === 'running')).join('')}</span><span class="soft">View testers</span>${chev}</summary>${testerCards(run)}</details>`))
+  }
+  if (hasPages(scan, run)) {
+    const held = lastRun(run, 'accessibility')
+    const keys = held ? null : testersOf(run, 'browser').find(one => one.status === 'done' && /keyboard|screen reader/i.test(`${one.persona} ${one.method}`))
+    rows.push(row('person', 'Accessibility', held ? whenOf(held, held.did ? '' : crew('accessibility')) : keys ? `Keyboard only, by ${keys.name} · ${dayOf(lastRun(run, 'browser').at)}` : 'Not run',
+      button('accessibility', held ? 'Rerun' : keys ? 'Run full test' : 'Run'), note('accessibility')))
+    rows.push(row('bolt', 'Performance', 'Not measured'))
+  }
+  const tried = lastRun(run, 'manual')
+  rows.push(row('clipboard', 'Manual review', tried ? whenOf(tried, 'Tested by you') : 'No results recorded', button('manual', 'Add results'), note('manual')))
+  return `<h2>Test coverage</h2><ul class="covers">${rows.join('')}</ul>`
+}
+
+// Up to three checks worth running, worked out from what is already read: the files of each open change, the kind of project, the last runs.
+const PAGE_FILE = /\.(tsx|jsx|vue|svelte|astro|html|css|scss)$/i
+const CONTROL_FILE = /\.(css|scss)$|(^|\/)(layout|template)\.|component|button|menu|nav|header|footer|form|dialog|modal/i
+const AI_FILE = /(^|[/_.-])(ai|llm|prompts?|openai|anthropic|claude|gemini|gpt)([/_.-]|$)/i
+function recommended(scan, run) {
+  const isCovered = (kind, pr) => {
+    const held = lastRun(run, kind)
+    if (!held) return false
+    // A report from before this was kept only names the change in its words, and the day.
+    return run.runs ? held.prs?.[pr.number] === pr.head : new RegExp(`#${pr.number}(?!\\d)`).test(held.target ?? '') && pr.updated <= String(held.at).slice(0, 10)
+  }
+  const touching = (kind, sign) => (scan.prs ?? []).filter(pr => !pr.isDraft && !isTesting(run, kind) && !isCovered(kind, pr) && (pr.paths ?? []).some(path => sign.test(path) && !/(^|[/.])(tests?|spec|docs)[/.]/i.test(path)))
+  const names = list => `"${headline(list[0].title)}"${list.length > 1 ? ` and ${count(list.length - 1, 'other pull request')}` : ''}`
+  const does = (list, one, many) => (list.length > 1 ? many : one)
+  const rows = []
+  const waiting = (run?.failures ?? []).filter(one => one.status === 'fixed')
+  if (waiting.length) rows.push(['fixes', `Retest ${count(waiting.length, 'fix').replace('fixs', 'fixes')}`, `Fixed, not retested.`])
+  const untested = agreedOn(scan, run).filter(one => one.look === 'not-tested')
+  if (untested.length) rows.push(['agreed', `Test ${count(untested.length, 'requirement')}`, `"${headline(untested[0].title)}"${untested.length > 1 ? ` and ${untested.length - 1} more` : ''}: built, but not tested against ${untested.length > 1 ? 'their' : 'its'} acceptance criteria.`])
+  if (hasPages(scan, run)) {
+    const pages = touching('browser', PAGE_FILE)
+    const left = run?.notChecked?.[0]
+    if (pages.length) rows.push(['browser', 'Test the changed pages', `${names(pages)} ${does(pages, 'modifies', 'modify')} visible pages and ${does(pages, 'has', 'have')} no user test at this commit.${left ? ` Not tested last time: ${left}.` : ''}`])
+  }
+  if (scan.ai?.has === true) {
+    const answers = touching('ai', AI_FILE)
+    if (answers.length) rows.push(['ai', 'Evaluate the AI again', `${names(answers)} ${does(answers, 'touches', 'touch')} AI code, so the answers may have changed.`])
+  }
+  if (hasPages(scan, run)) {
+    const controls = touching('accessibility', CONTROL_FILE)
+    if (controls.length) rows.push(['accessibility', 'Test keyboard access', `${names(controls)} ${does(controls, 'touches', 'touch')} styles or controls, with no accessibility test since.`])
+  }
+  return rows.slice(0, 3)
+}
+function recommendedBlock(scan, run) {
+  const rows = recommended(scan, run)
+  if (!rows.length) return ''
+  const kinds = rows.map(([kind]) => kind).join('.')
+  return `
+    <section class="worth test-acts">
+      <h2>${rows.some(([kind]) => !['fixes', 'agreed'].includes(kind)) ? 'Recommended before merging' : 'Recommended tests'}</h2>
+      <ul>${rows.map(([, name, why]) => `<li><b>${esc(name)}</b><span class="soft">${esc(why)}</span></li>`).join('')}</ul>
+      ${runButton(scan, kinds, rows.length === 1 ? 'Run this test' : `Run ${rows.length} tests`, 'btn small')}${pressNote(sent.has(kinds))}
+    </section>`
+}
+
+function analysis(ai, traces, scan, run) {
   const evidence = (ai.evidence ?? []).map(line => String(line).trim().replace(/\.$/, '')).filter(Boolean)
   const rows = traces.map((trace, index) => {
     const key = keyOf('trace', trace, index)
@@ -2797,40 +3068,587 @@ function analysis(ai, traces) {
       </details>`
   })
   return `
-    <h2 class="sub">Error analysis<span class="count">${traces.length || ''}</span></h2>
-    <p class="soft lede">This project uses AI${evidence.length ? `: ${esc(evidence.join(', '))}` : ''}.</p>
-    ${rows.length ? `<div class="cols t-grid meta"><span>Tester</span><span>Asked</span><span>Answered</span><span>Verdict</span><span>Note</span><span></span></div>${rows.join('')}` : '<p class="empty">No traces recorded yet.</p>'}`
+    <h2>AI evaluation</h2>
+    <p class="soft lede">This project uses AI${evidence.length ? `: ${esc(evidence.join(', '))}` : ''}.${traces.length ? ` ${count(traces.length, 'answer')} judged, ${traces.filter(one => one.verdict === 'bad').length || 'none'} bad.` : ''}</p>
+    <div class="test-acts">${isTesting(run, 'ai') ? '' : runButton(scan, 'ai', traces.length ? 'Rerun evaluation' : 'Evaluate the AI', 'btn small')}${pressNote(sent.has('ai'))}</div>
+    ${rows.length ? `<div class="cols t-grid meta"><span>Tester</span><span>Asked</span><span>Answered</span><span>Verdict</span><span>Note</span><span></span></div>${rows.join('')}` : '<p class="empty">No answers recorded.</p>'}`
 }
 
-function testsPage(run, ai) {
-  const hasAi = ai?.has === true
-  const tail = hasAi ? analysis(ai, run?.traces ?? []) : '<p class="meta tail">Error analysis appears here when a project has AI output.</p>'
-  if (!run) {
-    return `
-      <section class="tests">
-        <h2>Test users</h2>
-        <p class="empty">No test run yet. Ask the main agent to test the site and the test users will appear here.</p>
-        <p class="soft">${CAST.map(esc).join(' · ')}</p>
-        ${tail}
-      </section>`
+// The test that says most about this project: test users where there are pages, questions where there is only an AI, else her own try.
+const mainTest = (scan, run) => (hasPages(scan, run) ? 'browser' : scan.ai?.has === true ? 'ai' : 'manual')
+function firstTest(scan) {
+  const says = {
+    browser: 'Five AI testers use your site in a real browser and report what is broken, confusing or blocked. They submit no forms and change no code.',
+    ai: 'An AI tester, Noor, asks your AI the same questions in different ways and records wrong or inconsistent answers.',
+    manual: 'AI testers can’t open this project in a browser. The main agent suggests what to try, and records your results.',
+  }[mainTest(scan, null)]
+  return `<h2>No test results</h2><p class="first-says">${says}</p>`
+}
+
+// The four questions of this page, each a view of its own. They read the same report.
+const TEST_VIEWS = {
+  verification: ['Verification', 'Did we build what we agreed on?'],
+  users: ['User testing', 'Can people actually use it?'],
+  errors: ['Error analysis', 'Why are these problems happening?'],
+  prevention: ['Prevention', 'How do we prevent this from happening again?'],
+}
+const askedTestView = () => (location.hash.startsWith('#tests/') && Object.hasOwn(TEST_VIEWS, location.hash.slice(7)) ? location.hash.slice(7) : null)
+let testView = { project: null, name: 'verification' }
+// The address names the view too, so a reload and the back button find it again.
+const addressOf = name => (name === 'tests' && testView.project ? `tests/${testView.name}` : name)
+
+// What was agreed: what the chat read in the plan, and every "Done when" of a task. A closed task only means built; whether it does what was agreed has to be tried.
+const REQUIREMENTS = { failed: ['cross', 'Failed', 'bad'], 'not-tested': ['', 'Not tested', 'found'], passed: ['check', 'Verified', 'fixed'], open: ['', 'Not built', 'found'] }
+function agreedOn(scan, run) {
+  const held = run?.criteria ?? []
+  const tasks = (scan.tasks ?? []).filter(task => task.doneWhen)
+  const written = held.map(one => {
+    const task = tasks.find(task => task.number === one.task)
+    return { ...one, title: one.title || task?.title || `Task ${one.task}`, expected: one.expected || task?.doneWhen || '', look: REQUIREMENTS[one.result] ? one.result : 'not-tested' }
+  })
+  const silent = tasks.filter(task => !held.some(one => one.task === task.number))
+    .map(task => ({ id: `task-${task.number}`, title: task.title, expected: task.doneWhen, look: task.isDone ? 'not-tested' : 'open' }))
+  const order = Object.keys(REQUIREMENTS)
+  return [...written, ...silent].map((one, index) => [one, index]).sort((a, b) => order.indexOf(a[0].look) - order.indexOf(b[0].look) || a[1] - b[1]).map(([one]) => one)
+}
+const verified = { leadFor: null }
+
+// The one form open on this page, with what she typed so far: a requirement to add or change, or a new test.
+let form = null
+const formBox = (label, hint, sendLabel, more = '') => `
+    <div class="t-form test-acts"><label><b>${label}</b><input data-words maxlength="300" autocomplete="off" placeholder="${esc(hint)}" value="${esc(form.text)}"></label>${more}
+      <div class="choices"><button class="btn small main" data-form-send data-copy="-"${form.what === 'test' && !form.cast.length ? ' disabled' : ''}>${sendLabel}</button><button class="btn small ghost" data-form="">Cancel</button></div>${pressNote(false)}</div>`
+
+// Where the tested version ran, what it held and when: read from the report, or from its words when it is an older one.
+const PLACES = { local: 'Local copy', preview: 'Preview', live: 'Live site' }
+function scopeOf(held) {
+  if (!held) return ''
+  const target = String(held.target ?? '')
+  const place = held.place ?? (/\blocal(host)?\b/i.test(target) ? 'local' : /\bpreview\b/i.test(target) ? 'preview' : /\b(live|production)\b/i.test(target) ? 'live' : '')
+  const inWords = [...target.matchAll(/#(\d+)/g)].map(found => found[1])
+  const prs = [...new Set([...Object.keys(held.prs ?? {}), ...inWords])]
+  const known = [PLACES[place], prs.length ? `PR ${prs.map(number => `#${number}`).join(', ')}` : ''].filter(Boolean)
+  return [...(known.length ? known : [target.trim().replace(/\.$/, '')]), dayOf(held.at)].filter(Boolean).join(' · ')
+}
+
+function requirementRow(scan, one) {
+  const key = `agreed-${one.id}`
+  const [sign, word, look] = REQUIREMENTS[one.look]
+  const isOlder = one.look === 'passed' && one.on && scan.live?.sha && one.on !== scan.live.sha
+  const when = one.at && one.look !== 'not-tested' ? [one.by, dayOf(one.at), isOlder ? 'main has changed since' : ''].filter(Boolean).join(' · ') : ''
+  const id = `agreed:${one.id}`
+  const isPressable = /^[A-Za-z0-9_.-]{1,60}$/.test(one.id ?? '')
+  const test = (label, look) => (one.look === 'open' || !isPressable ? ''
+    : testButton('test', id, label, `In ${scan.path}: try this again on the running product, not by reading the code: "${one.title}".${one.expected ? ` Expected: ${one.expected}` : ''} Write the result on the Tests page.`, look))
+  const said = (name, text) => (text ? `<dt>${name}</dt><dd>${esc(text)}</dd>` : '')
+  const evidence = [one.steps?.length ? `<ol>${one.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>` : '', when ? `<p class="soft">${esc(when)}</p>` : ''].join('')
+  const proof = evidence && one.look !== 'not-tested' ? `<details class="did" ${keep(`${key}-steps`)}><summary class="link go">View evidence${chev}</summary>${evidence}</details>` : ''
+  // A "Done when" is changed on the task itself.
+  const edit = one.task || /^task-/.test(one.id) || !isPressable ? '' : `<span class="set-aside"><button class="link" data-form="${esc(one.id)}">Edit</button>${testButton('require', `remove:${one.id}`, 'Remove', `In ${scan.path}: remove the requirement "${one.title}" from the Tests page.`, 'link')}</span>`
+  const isUntested = one.look === 'not-tested'
+  return `
+    <details class="req is-${one.look}" ${keep(key)}>
+      <summary><span class="verdict-sign" aria-hidden="true">${sign ? icon(sign) : ''}</span><b>${esc(one.title)}</b><span class="state ${look}">${word}</span>${isUntested ? test('Run check', 'link go') : ''}${chev}</summary>
+      <div class="req-body">
+        <div>
+          ${one.expected || one.observed ? `<dl>${said('Expected', one.expected)}${said('Actual', one.observed)}</dl>` : `<p class="soft">${one.look === 'open' ? 'This task isn’t finished.' : 'No expected result recorded.'}</p>`}
+        </div>
+        ${seenPicture(one.picture, one.title)}
+      </div>
+      ${one.look === 'failed' && one.next ? `<div class="recommend"><svg class="icon"><use href="#i-bulb"/></svg><div><span>${esc(one.next)}</span></div></div>` : ''}
+      ${form?.what === one.id ? formBox('Requirement', 'Visitors can download the résumé', 'Save')
+        : `<div class="test-acts"><div class="choices">${isUntested ? '' : test('Retest', 'btn small')}${proof}${edit}</div>${pressNote(sent.has(id))}</div>`}
+    </details>`
+}
+
+// What was looked at besides the running product: the code, the automated checks and pictures of the open pull requests. What is missing says how to get it.
+function reviewBlock(scan, run) {
+  const prs = (scan.prs ?? []).filter(pr => !pr.isDraft)
+  if (!prs.length) return '<section><h2>Code review &amp; evidence</h2><p class="empty">No open pull requests.</p></section>'
+  const verdicts = lastState?.verdicts ?? {}
+  const tally = (list, words) => words.map(([look, word]) => [list.filter(one => one === look).length, word]).filter(([number]) => number).map(([number, word]) => (list.length === 1 || number === list.length ? word : `${number} ${word}`)).join(' · ')
+  const read = prs.map(pr => (verdicts[pr.number]?.agent && verdicts[pr.number].head === pr.head ? verdicts[pr.number].result : ''))
+  const checks = prs.map(pr => pr.checks)
+  const isPassed = checks.every(one => one === 'passed')
+  const bare = prs.filter(pr => pr.proof?.commit !== pr.head)
+  const row = (mark, name, status, act, isGood = false) => `<li class="test-acts"><div class="cover">${icon(mark)}<div class="what"><b>${name}</b><span class="soft">${isGood ? icon('done', 'good') : ''}${status}</span></div>${act}</div></li>`
+  const capital = text => text.charAt(0).toUpperCase() + text.slice(1)
+  return `
+    <section><h2>Code review &amp; evidence</h2>
+      <p class="soft lede">${prs.length > 3 ? count(prs.length, 'open pull request') : `PR ${prs.map(pr => `#${pr.number}`).join(', ')}`}</p>
+      <ul class="covers">
+        ${row('shield', 'Checker review', capital(tally(read, [['fix-first', 'needs fixes'], ['could-not-check', 'not verified'], ['', 'not reviewed'], ['safe', 'safe to merge']])), read.includes('') ? runButton(scan, 'review', 'Request review', 'link go') : '', read.every(one => one === 'safe'))}
+        ${row('code', 'Automated checks', capital(tally(checks, [['failed', 'failed'], ['running', 'running'], ['none', 'not set up'], ['passed', 'passed']])), checks.some(one => one !== 'none') ? '<a class="link go" href="#git">View results</a>' : '', isPassed)}
+        ${hasPages(scan, run) ? row('picture', 'Before and after', !bare.length ? 'Recorded' : bare.length === prs.length ? 'No screenshots' : `${bare.length} of ${prs.length} missing`, bare.length ? runButton(scan, 'shots', 'Capture', 'link go') : '', !bare.length) : ''}
+      </ul></section>`
+}
+
+// What a checklist can be drafted from: only files that are there. An older scan does not say, and then no source is named.
+const unticked = new Set()
+function sourcesOf(scan) {
+  const files = scan.planFiles ?? []
+  const plans = files.filter(file => file !== 'README.md')
+  return [files.includes('README.md') && ['readme', 'note-file', 'README.md'], plans.length && ['plan', 'note-file', plans.join(', ')], scan.tasks?.length && ['tasks', 'list', `Agreed tasks (${scan.tasks.length})`]].filter(Boolean)
+}
+const sourceRows = scan => `<ul class="plan-sources">${sourcesOf(scan).map(([id, mark, name]) => `<li><button data-source="${id}" role="checkbox" aria-checked="${!unticked.has(id)}"><i>${unticked.has(id) ? '' : icon('check')}</i>${icon(mark)}${esc(name)}</button></li>`).join('')}</ul>`
+function draftButton(scan, look) {
+  const all = sourcesOf(scan)
+  const chosen = all.filter(([id]) => !unticked.has(id))
+  if (all.length && !chosen.length) return `<button class="${look}" disabled>Draft checklist</button>`
+  return testButton('test', chosen.length ? `extract:${chosen.map(([id]) => id).join('.')}` : 'extract', 'Draft checklist', `In ${scan.path}: ${runCopy.extract}${chosen.length ? `. Read only: ${chosen.map(([, , name]) => name).join(', ')}` : ''}. Write the list on the Tests page.`, look)
+}
+
+function verificationView(scan, run, list) {
+  // The first one that failed is open until she closes it.
+  if (verified.leadFor !== scan.project && list.length) {
+    verified.leadFor = scan.project
+    if (list[0].look === 'failed') opened.add(`agreed-${list[0].id}`)
   }
-  const testers = run.testers ?? []
-  const able = testers.filter(one => one.status !== 'could-not-test')
+  const silent = (scan.tasks ?? []).filter(task => !task.doneWhen).length
+  const passed = list.filter(one => one.look === 'passed').length
+  const add = form?.what === 'add' ? formBox('New requirement', 'Visitors can download the résumé', 'Add requirement') : ''
+  const signs = [...list].sort((a, b) => ['passed', 'failed', 'not-tested', 'open'].indexOf(a.look) - ['passed', 'failed', 'not-tested', 'open'].indexOf(b.look))
+  const extracting = pressNote([...sent.keys()].some(id => String(id).startsWith('extract')))
+  const filled = !list.length ? `
+      <h2>Requirements</h2>
+      <section class="blank test-acts">
+        <div class="blank-top"><span class="blank-sign">${icon('clipboard')}</span><div><h2>Start with your project plan</h2>
+          <p>The main agent drafts a checklist of requirements. You review it before any test runs.</p></div></div>
+        ${sourceRows(scan)}
+        <div class="choices">${draftButton(scan, 'btn main')}<button class="btn" data-form="add">Add manually</button></div>${extracting}${add}</section>
+      <div class="example">${icon('star')}<div><span class="soft">Example requirement</span><b>${hasPages(scan, run) ? 'Visitors can open the site without signing in.' : 'Saved data is still there after a restart.'}</b><span class="soft">${hasPages(scan, run) ? 'Tested in a signed-out browser.' : 'Tested by closing and opening the app.'}</span></div></div>` : `
+      <h2>Requirements<span class="count">${passed} of ${list.length} verified</span></h2>
+      <div class="req-bar" aria-hidden="true">${signs.map(one => `<i class="is-${one.look}"></i>`).join('')}</div>
+      <div class="reqs tests-flow">${list.map(one => requirementRow(scan, one)).join('')}</div>
+      ${add || `<div class="req-more test-acts"><button class="link go" data-form="add">Add requirement</button>${(run?.criteria ?? []).some(one => !one.isHers) ? '' : draftButton(scan, 'link go')}${extracting}</div>`}
+      ${silent > 0 ? `<p class="soft unsaid">${count(silent, 'task')} ${silent === 1 ? 'has' : 'have'} no "Done when" and ${silent === 1 ? 'is' : 'are'} not listed here.</p>` : ''}`
+  return `<div class="tests-grid"><div>${filled}</div>${reviewBlock(scan, run)}</div>`
+}
+
+function usersView(scan, run) {
+  const testers = run?.testers ?? []
   const isOver = testers.length > 0 && testers.every(one => ['done', 'could-not-test'].includes(one.status))
-  const missed = run.notChecked?.length ? run.notChecked : ['Nobody wrote this down.']
-  const failures = run.failures ?? []
-  const when = [run.target, run.ranAt ? day(String(run.ranAt).slice(0, 10)) : ''].filter(Boolean).join(' · ')
+  const missed = run?.notChecked?.length ? run.notChecked : ['Test coverage wasn’t recorded.']
+  return `
+    <div class="tests-grid">
+      <div>${run && (run.failures?.length || testers.length) ? findingsBlock(scan, run) : firstTest(scan)}</div>
+      <div>
+        ${recommendedBlock(scan, run)}
+        ${coverage(scan, run, !run)}
+        ${isOver ? `<div class="proof"><dl><div><dt>Not tested</dt><dd>${missed.map(line => `<span>${esc(line)}</span>`).join('')}</dd></div></dl></div>` : ''}
+      </div>
+    </div>`
+}
+
+// Error analysis: the same mistake is one group, counted; what is worst among the open ones first, then the largest.
+// "cause": findings that carry the same pattern. "page": where they happened, which is known without any analysis.
+const idOfName = name => name.trim().toLowerCase().slice(0, 60).trim().replace(/[^a-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '')
+const pagesOf = one => String(one.where ?? '').split(',').map(name => name.trim()).filter(Boolean)
+function patternsOf(run, by) {
+  const groups = new Map()
+  for (const one of run?.failures ?? []) {
+    if (one.status === 'dismissed') continue
+    for (const name of by === 'cause' ? [one.pattern].filter(Boolean) : pagesOf(one)) {
+      const key = name.toLowerCase()
+      if (!groups.has(key)) groups.set(key, { id: idOfName(name) && `${by}.${idOfName(name)}`, name: name.charAt(0).toUpperCase() + name.slice(1), list: [], cause: by === 'cause' ? run.causes?.find(cause => cause.name.toLowerCase() === key) : undefined })
+      groups.get(key).list.push(one)
+    }
+  }
+  const worst = group => Math.min(8, ...group.list.filter(isOpenFinding).map(one => levelOfFinding(one)[0]))
+  // One finding can have a cause of its own; one finding on a page repeats nothing.
+  return [...groups.values()].filter(group => by === 'cause' || group.list.length > 1).map(group => ({ ...group, open: group.list.filter(isOpenFinding).length })).sort((a, b) => worst(a) - worst(b) || b.list.length - a.list.length)
+}
+let grouping = 'cause'
+let focusCause = ''
+const saidBy = by => (by === 'consultant' ? 'Consultant recommendation' : 'Recommended by the main agent')
+const adviceBox = (by, body) => `<div class="recommend"><svg class="icon"><use href="#i-${by === 'consultant' ? 'star' : 'bulb'}"/></svg><div>${body}</div></div>`
+const CAUSES = { confirmed: ['fixed', 'Confirmed cause'], 'ruled-out': ['found', 'Ruled out'], unclear: ['needs', 'Insufficient evidence'] }
+
+// What comes next for a cause: [verb, label] of its one main button, and the word for where it stands.
+// The open findings decide first; then what is fixed and not tried again; then what is verified and has no check yet.
+function nextFor(group) {
+  const { list, cause } = group
+  const has = status => list.filter(one => one.status === status)
+  if (has('found').length || has('needs-you').length) {
+    const status = cause?.status
+    return { pill: CAUSES[status] ?? ['guess', 'Suspected cause'], press: status === 'confirmed' ? ['assign', 'Assign fix'] : status === 'ruled-out' ? ['reanalyze', 'Reanalyze'] : status === 'unclear' ? ['gather', 'Gather more evidence'] : ['investigate', 'Investigate cause'] }
+  }
+  if (has('fixing').length) return { pill: ['fixing', 'Fixing'] }
+  if (has('retesting').length) return { pill: ['fixing', 'Retesting'] }
+  if (has('fixed').length) return { pill: ['found', 'Fixed, not retested'], press: ['retest', 'Retest affected findings'] }
+  const bare = has('verified').filter(one => !one.guard && !one.noGuard)
+  if (!has('verified').length) return { pill: ['found', 'Later'] }
+  if (!bare.length) return { pill: ['fixed', 'Verified'], isDone: true }
+  // What a check verifies is read before it is created.
+  return { pill: ['fixed', 'Verified'], press: bare.every(one => one.proposal?.kind === 'check') ? ['guard', 'Create prevention check'] : bare.some(one => one.proposal) ? null : ['prevent', 'Recommend a prevention check'], plan: [...new Set(bare.flatMap(one => (one.proposal ? [one.proposal.verifies] : [])))], isDone: true }
+}
+const PATTERN_COPY = {
+  investigate: name => `find out whether these findings really share one cause ("${name}"): try each by itself, and change no code.`,
+  gather: name => `get the evidence that is missing about the cause "${name}", and change no code.`,
+  reanalyze: name => `the cause "${name}" was ruled out. Look for other causes of these findings, and change no code.`,
+  assign: name => `fix the shared cause of these findings ("${name}") once, then do the steps of each again.`,
+  retest: name => `retest the findings that were fixed ("${name}"), and change no code.`,
+  prevent: name => `ask the Consultant which one check would stop "${name}" from coming back. Build nothing.`,
+  guard: name => `create the proposed check for "${name}", and run it on the original mistake and on the fix.`,
+}
+const isPossible = group => group.open > 0 && group.cause?.status !== 'ruled-out'
+// What to do first: one fix that helps several findings, or else the worst one. Said only as sure as it is.
+function firstFix(run, groups) {
+  const possible = groups.filter(isPossible)
+  if (!possible.length) return ''
+  const shared = possible.find(group => group.open > 1)
+  const open = shared?.list.filter(isOpenFinding) ?? []
+  const pages = new Set(open.flatMap(pagesOf)).size
+  const top = possible[0]
+  const levelOf = group => LEVELS[byImpact(group.list.filter(isOpenFinding), run.testers ?? [])[0]?.impact]?.[1]
+  const level = levelOf(shared ?? top)
+  return `<section class="first-fix"><h2>What to fix first</h2><b>${shared ? `${shared.cause?.status === 'confirmed' ? 'One' : 'If confirmed, one'} fix could resolve ${count(open.length, 'finding')}${pages > 1 ? ` across ${count(pages, 'page')}` : ''}.` : groups.some(group => !group.open && group.list.length > 1) ? 'No other shared cause found. Each open finding needs its own fix.' : 'No shared cause found. Each finding needs its own fix.'}</b>
+    <span>${shared && shared !== top ? `After “${esc(top.name)}”${levelOf(top) ? ` (${levelOf(top)})` : ''}, look at “${esc(shared.name)}”.` : `Start with “${esc((shared ?? top).name)}”${level ? ` (${level})` : ''}.`}</span></section>`
+}
+
+// She corrects what an analysis grouped: the name, and where each finding belongs.
+const groupForm = (run, group) => {
+  const others = patternsOf(run, 'cause').filter(one => one.id && one.id !== group.id)
+  return `
+    <div class="t-form test-acts"><label><b>Group name</b><input data-words maxlength="80" autocomplete="off" value="${esc(form.text)}"></label>
+      <ul class="moves">${group.list.map(one => `<li><label><span>${esc(one.title)}</span><select data-move="${esc(one.id)}"><option value="">Keep in this group</option>${others.map(to => `<option value="${esc(to.id)}"${form.moves[one.id] === to.id ? ' selected' : ''}>Move to: ${esc(to.name)}</option>`).join('')}<option value="none"${form.moves[one.id] === 'none' ? ' selected' : ''}>Remove from this group</option></select></label></li>`).join('')}</ul>
+      <div class="choices"><button class="btn small main" data-form-send data-copy="-">Save group</button><button class="btn small ghost" data-form="">Cancel</button></div>${pressNote(false)}</div>`
+}
+function patternRow(scan, run, group) {
+  const list = byImpact(group.list, run.testers ?? []).sort((a, b) => isOpenFinding(b) - isOpenFinding(a))
+  const { cause, open } = group
+  const pages = new Set(list.flatMap(pagesOf)).size
+  const isCause = group.id.startsWith('cause.')
+  const press = (verb, label, copy, look) => (group.id ? testButton('pattern', `${verb}:${group.id}`, label, `In ${scan.path}: ${copy} The findings: ${list.map(one => `"${one.title}"`).join(', ')}. Write the result on the Tests page.`, look) : '')
+  const next = nextFor(group)
+  const act = !isCause ? (open ? press('investigate', 'Investigate', `find out why these findings on "${group.name}" happen, and change no code.`, 'btn') : '')
+    : next.press ? press(next.press[0], next.press[1], PATTERN_COPY[next.press[0]](group.name), 'btn main') : next.isDone ? '<button class="link go" data-tests="prevention">View Prevention</button>' : ''
+  const [look, pill] = next.pill
+  const word = { fixing: 'Fixing', retesting: 'Retesting', fixed: 'Fixed', verified: 'Verified', later: 'Later' }
+  const key = `pattern-${group.id || group.name}`
+  const isEditing = form?.what === `group:${group.id}`
+  const triedOf = one => cause?.tried?.find(each => each.id === one.id)
+  // Before it is investigated: who met it. After: whether this one was tried, and whether the cause explains it.
+  const proofOf = one => {
+    const tried = triedOf(one)
+    return tried ? (tried.holds ? `<span class="tried">${icon('check')}Same cause</span>` : 'Another cause') : esc(one.source === 'requirements' ? 'Failed in Verification' : seenBy(one, run.testers ?? []) || 'Not recorded')
+  }
+  const title = one => `<b>${esc(one.title)}${word[one.status] ? ` <span class="soft">${word[one.status]}</span>` : ''}</b>`
+  const line = one => (isCause ? `${title(one)}<span class="soft">${esc(one.where || 'Page not recorded')}</span><span class="soft">${proofOf(one)}</span>` : `<span class="soft">${esc(levelOfFinding(one)[1])}</span>${title(one)}`)
+  const row = one => {
+    const more = [one.example && `<p>${esc(one.example)}</p>`, triedOf(one)?.how && `<p>Tried: ${esc(triedOf(one).how)}</p>`, one.evidence && `<p class="soft">Evidence: ${esc(one.evidence)}</p>`].filter(Boolean).join('')
+    return more ? `<li><details ${keep(`${key}-${one.id}`)}><summary>${line(one)}${chev}</summary><div>${more}</div></details></li>` : `<li><div>${line(one)}</div></li>`
+  }
+  const deep = [cause?.technical && ['In the code', cause.technical], cause?.proof && cause.status !== 'unclear' && [cause.status === 'confirmed' ? 'How it was confirmed' : 'How it was ruled out', cause.proof]].filter(Boolean)
+  const verbs = [...Object.keys(PATTERN_COPY)]
+  return `
+    <details class="finding pattern" ${keep(key)}>
+      <summary><span class="f-head"><b>${esc(group.name)}</b></span><span class="times">${open ? count(open, 'finding') : pill}</span>${chev}</summary>
+      <div class="f-body">
+        <p class="p-meta">${isCause ? `<span class="state ${look}">${pill}</span>` : ''}<span class="soft">${count(list.length, 'finding')}${open && open < list.length ? `, ${open} open` : ''}${isCause && pages ? ` · ${count(pages, 'page')} affected` : ''}</span></p>
+        ${isCause ? `<h4>${open ? 'What’s happening' : 'What happened'}</h4><p>${cause?.why ? esc(cause.why) : 'No explanation recorded.'}</p>` : ''}
+        ${cause?.status === 'unclear' ? `<h4>What’s missing</h4><p>${esc(cause.proof)}</p>` : ''}
+        ${cause?.status === 'ruled-out' && open ? '<p class="soft">This explanation was wrong. These findings need another one.</p>' : ''}
+        <ul class="proofs${isCause ? ' by-cause' : ''}">${isCause ? '<li class="heads" aria-hidden="true"><div><span>Affected finding</span><span>Page</span><span>Evidence</span></div></li>' : ''}${list.map(row).join('')}</ul>
+        ${cause?.status === 'confirmed' && cause.fix && open ? adviceBox(cause.by, `<b>${saidBy(cause.by)}</b><span>${esc(cause.fix)}</span>`) : ''}
+        ${next.plan?.length ? `<h4>Proposed check</h4><p>${esc(next.plan.join(' '))}</p>` : ''}
+        ${isEditing ? groupForm(run, group) : act || isCause ? `<div class="test-acts"><div class="choices">${act}${isCause ? `<button class="link" data-form="group:${esc(group.id)}">Edit group</button>` : ''}</div>${pressNote(verbs.some(verb => sent.has(`${verb}:${group.id}`)))}</div>` : ''}
+        ${deep.length ? `<details class="tech" ${keep(`${key}-tech`)}><summary>Technical details${chev}</summary><dl>${deep.map(([name, text]) => `<div><dt>${name}</dt><dd>${esc(text)}</dd></div>`).join('')}</dl></details>` : ''}
+      </div>
+    </details>`
+}
+const looseOf = run => (run?.failures ?? []).filter(one => isOpenFinding(one) && !one.pattern && !one.isGroupHers)
+function errorsView(scan, run) {
+  const groups = { cause: patternsOf(run, 'cause'), page: patternsOf(run, 'page') }
+  const by = groups.cause.length ? grouping : 'page'
+  const shown = groups[by]
+  // The first cause is open until she closes it.
+  if (by === 'cause' && focusCause === '' && shown[0]) opened.add(focusCause = `pattern-${shown[0].id || shown[0].name}`)
+  const focused = by === 'cause' ? shown.find(group => focusCause === `pattern-${group.id || group.name}` && opened.has(focusCause)) : null
+  const check = focused?.open && focused.cause && (!focused.cause.status || focused.cause.status === 'unclear') ? focused.cause.check : null
+  const tab = (name, word) => `<button data-group="${name}" aria-pressed="${by === name}"${by === name ? ' class="on"' : ''}><b data-word="${word}">${word}</b></button>`
+  const hasAi = scan.ai?.has === true || lastRun(run, 'ai')
+  const loose = groups.cause.length ? looseOf(run).length : 0
+  // The groups by page need not add up to the open findings: some are on several pages, some on a page of their own.
+  const open = (run?.failures ?? []).filter(isOpenFinding)
+  const onPages = one => shown.filter(group => group.list.includes(one)).length
+  const onTwo = by === 'page' && shown.length ? open.filter(one => onPages(one) > 1).length : 0
+  const alone = by === 'page' && shown.length ? open.filter(one => !onPages(one)).length : 0
+  const sums = [onTwo && `${onTwo} of the ${count(open.length, 'open finding')} ${onTwo === 1 ? 'is' : 'are'} on more than one page and counted on each.`, alone && `${alone} ${alone === 1 ? 'is' : 'are'} not listed, because no other finding is on the same page.`].filter(Boolean).join(' ')
+  const wrong = (run?.causes ?? []).filter(cause => cause.status === 'ruled-out' && !groups.cause.some(group => group.cause === cause))
+  const listed = shown.length ? `<div class="patterns tests-flow">${shown.map(group => patternRow(scan, run, group)).join('')}</div>`
+    : `<p class="empty">${run?.failures?.length ? 'No recurring findings.' : 'No findings yet. Run a user test to find recurring problems.'}</p>`
+  return `
+    <div class="tests-grid"><div>
+      <h2>${by === 'cause' || !shown.length ? 'Causes' : 'Pages'}${shown.length ? `<span class="count">${shown.length}</span>` : ''}</h2>
+      ${shown.length ? `<div class="find-tabs">${groups.cause.length ? tab('cause', 'By cause') : ''}${tab('page', 'By page')}<span class="soft">Highest impact first</span></div>` : ''}
+      ${listed}
+      ${sums ? `<p class="soft unsaid">${sums}</p>` : ''}
+    </div><div class="stack">${by === 'cause' ? firstFix(run, shown) : ''}${check ? `<section class="cause-advice"><h2>${icon(check.by === 'consultant' ? 'star' : 'bulb')}${check.by === 'consultant' ? 'Consultant' : 'Main agent'}</h2>
+      <div class="advice-box"><b>${esc(check.title)}</b><p>${esc(check.why)}</p>${check.detail ? `<details ${keep(`why-${focused.id}`)}><summary class="link go">How this will be tested${chev}</summary><p>${esc(check.detail)}</p></details>` : ''}</div></section>` : ''}
+      <section><h2>Analysis coverage</h2><ul class="covers">
+        ${coverRow('search', 'Last analysis', run?.analyzedAt || groups.cause.length ? [run?.analyzedAt && dayOf(run.analyzedAt), open.length && (loose ? `${count(loose, 'open finding')} ${loose === 1 ? 'belongs' : 'belong'} to no cause yet` : 'Every open finding has a cause')].filter(Boolean).join(' · ') : 'Not run yet')}
+        ${coverRow('cross', 'Ruled-out causes', wrong.length ? wrong.map(cause => `${cause.name}: ${cause.proof}`).join(' ') : 'None')}
+      </ul></section></div></div>
+    ${hasAi ? `<div class="answers">${analysis(scan.ai ?? {}, run?.traces ?? [], scan, run)}</div>` : ''}`
+}
+// One group is open at a time, and the advice beside the list is about that one.
+document.addEventListener('toggle', event => {
+  const row = event.target
+  if (!row.matches?.('.pattern') || !row.isConnected || !lastState) return
+  const key = row.dataset.keep
+  if (row.open === (focusCause === key)) return
+  if (row.open) { opened.delete(focusCause); focusCause = key } else focusCause = 'none'
+  if (form?.what.startsWith('group:')) form = null
+  setTimeout(() => draw(lastState))
+}, true)
+document.addEventListener('change', event => {
+  const id = event.target.dataset?.move
+  if (id && form?.moves) form.moves[id] = event.target.value
+})
+
+// Prevention: a fix is worth guarding once it was tried again and passed. Until then it is only said to be fixed.
+function preventing(run) {
+  const all = byImpact(run?.failures ?? [], run?.testers ?? [])
+  const free = all.filter(one => !one.guard && isFixed(one))
+  return {
+    awaiting: free.filter(one => one.status === 'verified' && !one.noGuard),
+    unproven: free.filter(one => one.status === 'fixed' && !one.noGuard),
+    declined: free.filter(one => one.noGuard),
+    guarded: all.filter(one => one.guard),
+  }
+}
+const isProven = guard => guard.kind === 'check' && Boolean(guard.failedOn && guard.passedOn)
+const GUARDS = { check: 'Automated check', rule: 'Written rule' }
+const prevention = { leadFor: null }
+function preventionView(scan, run) {
+  const { awaiting, unproven, declined, guarded } = preventing(run)
+  if (prevention.leadFor !== scan.project && awaiting.length) {
+    prevention.leadFor = scan.project
+    opened.add(`prevent-${awaiting[0].id}`)
+  }
+  const press = (one, verb, label, copy, look = 'btn small') => (/^[A-Za-z0-9_.-]{1,60}$/.test(one.id ?? '') ? testButton('finding', `${verb}:${one.id}`, label, `In ${scan.path}: ${copy} Write the result on the Tests page.`, look) : '')
+  // An older report wrote "Sam re-tested" in its note and no result: that is said once, above the list.
+  const saysRetested = one => /\bre-?tested\b/i.test(one.fix ?? '')
+  const prOf = one => /#\d+/.exec(one.fix ?? '')?.[0]
+  const row = one => {
+    const { proposal } = one
+    const isRule = proposal?.kind === 'rule'
+    const make = proposal ? `${press(one, 'guard', 'Create check', `create the check for "${one.title}": ${proposal.verifies} Run it on the original mistake and on the fix.`)}${press(one, 'rule', 'Save as rule', `write a rule that stops "${one.title}" from coming back.`)}`
+      : press(one, 'propose', 'Recommend a check', `ask the Consultant which check would stop "${one.title}" from coming back. Build nothing.`)
+    return `
+      <details class="finding" ${keep(`prevent-${one.id}`)}>
+        <summary><span class="f-head"><b>${esc(one.title)}</b><span class="soft"><span class="tried">${icon('check')}Fixed and retested</span>${[prOf(one) && `PR ${prOf(one)}`, one.retest?.by, dayOf(one.retest?.at)].filter(Boolean).map(text => `<span>${esc(text)}</span>`).join('')}</span></span>
+          <span class="state found">${proposal ? (isRule ? 'Rule proposed' : 'Check proposed') : 'No proposal'}</span>${chev}</summary>
+        <div class="f-body">
+          ${proposal ? `<div class="recommend"><svg class="icon"><use href="#i-${proposal.by === 'consultant' ? 'star' : 'bulb'}"/></svg><div><b>${saidBy(proposal.by)}</b><span>${esc(proposal.verifies)}</span></div></div>
+          ${proposal.why ? `<dl><div><dt>Why this ${isRule ? 'rule' : 'check'}</dt><dd>${esc(proposal.why)}</dd></div></dl>` : ''}` : '<p class="soft">You see what a check verifies before it is created.</p>'}
+          <div class="test-acts"><div class="choices">${make}<span class="set-aside">${press(one, 'noguard', 'Dismiss', `no check or rule is needed for "${one.title}".`, 'link')}</span></div>${pressNote(['guard', 'rule', 'propose'].some(verb => sent.has(`${verb}:${one.id}`)))}</div>
+        </div>
+      </details>`
+  }
+  const guardRow = one => {
+    const { guard } = one
+    const word = isOpenFinding(one) ? ['needs', 'Problem is back'] : isProven(guard) ? ['fixed', 'Proven check'] : guard.kind === 'check' ? ['found', 'Not proven'] : ['found', 'Written rule']
+    const line = (name, text) => `<div><dt>${name}</dt><dd>${esc(text)}</dd></div>`
+    return `
+      <details class="finding" ${keep(`guard-${one.id}`)}><summary><span class="f-head"><b>${esc(one.title)}</b><span class="soft"><span>${esc(guard.what)}</span></span></span><span class="state ${word[0]}">${word[1]}</span>${chev}</summary>
+        <div class="f-body"><dl>${guard.kind === 'check' ? `${line('Original mistake', guard.failedOn || 'No run recorded')}${line('Fixed version', guard.passedOn || 'No run recorded')}` : line('How it works', 'Agents read this rule. No automated check enforces it.')}</dl>
+          ${guard.kind === 'check' && !isProven(guard) ? `<div class="test-acts"><div class="choices">${press(one, 'guard', 'Prove this check', `prove the check for "${one.title}": run it on the original mistake, where it must fail, and on the fix, where it must pass.`)}</div>${pressNote(sent.has(`guard:${one.id}`))}</div>` : ''}</div></details>`
+  }
+  const known = lessonsOf(scan.project).length
+  const open = (run?.failures ?? []).filter(isOpenFinding).length
+  const checked = (scan.prs ?? []).filter(pr => pr.checks !== 'none')
+  const word = look => checked.filter(pr => pr.checks === look).length
+  const says = !checked.length ? 'No recent results'
+    : [['failed', 'failed'], ['running', 'running'], ['passed', 'passed']].filter(([look]) => word(look)).map(([look, said]) => `${word(look)} ${said}`).join(' · ') + ` · ${count(checked.length, 'pull request')}`
+  // How many of the fixes are protected, as Verification shows how many requirements are verified.
+  const fixes = [...guarded.map(one => isProven(one.guard) && !isOpenFinding(one)), ...awaiting.map(() => false), ...unproven.map(() => false)].sort((a, b) => b - a)
+  const bar = `<div class="req-bar" aria-hidden="true">${fixes.map(isDone => `<i class="${isDone ? 'is-passed' : ''}"></i>`).join('')}</div>`
+  let isFirst = true
+  const block = (title, list, body, lede = '') => {
+    if (!list.length) return ''
+    const top = isFirst && fixes.length ? bar : ''
+    isFirst = false
+    return `<section><h2>${title}<span class="count">${list.length}${top && fixes.length > list.length ? ` of ${fixes.length} fixes` : ''}</span></h2>${top}${lede ? `<p class="soft lede">${lede}</p>` : ''}<div class="tests-flow">${body}</div></section>`
+  }
+  const plainRow = (one, note, act) => `<li class="test-acts"><div class="what"><b>${esc(one.title)}</b>${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>${act}</li>`
+  return `
+    <div class="tests-grid">
+      <div class="stack">
+        ${block('Fixes awaiting prevention', awaiting, awaiting.map(row).join(''))}
+        ${block('Awaiting verification', unproven, `<ul class="agreed">${unproven.map(one => plainRow(one, saysRetested(one) ? prOf(one) && `PR ${prOf(one)}` : one.fix, press(one, 'retest', 'Retest', `retest "${one.title}". Change no code.`, 'link go'))).join('')}</ul>`, `${unproven.some(saysRetested) ? 'Earlier notes mention a retest, but its outcome was not recorded.' : 'No retest result is recorded.'} Once a retest passes, a check can be created.`)}
+        ${block('Checks and rules created', guarded, guarded.map(guardRow).join(''))}
+        ${block('Dismissed', declined, `<ul class="agreed">${declined.map(one => plainRow(one, '', press(one, 'reguard', 'Restore', `a check for "${one.title}" is wanted after all.`, 'link'))).join('')}</ul>`)}
+        ${awaiting.length + unproven.length + guarded.length + declined.length ? '' : `<section class="none-yet"><h2>No verified fixes yet</h2><p class="soft">${open ? `You have ${count(open, 'open finding')}. Fix and retest ${open === 1 ? 'it' : 'them'} to start building automated checks.` : 'Checks are created from findings that were fixed and retested. There are no open findings.'}</p>${open ? '<button class="link go" data-tests="users">View open findings</button>' : ''}</section>`}
+      </div>
+      <div><h2>Project safeguards</h2><ul class="covers">
+        ${coverRow('code', 'PR checks', says, checked.length ? '<a class="link go" href="#git">View Git</a>' : '')}
+        ${coverRow('bulb', 'Lessons', known ? `${count(known, 'lesson')} recorded` : 'None recorded yet', known ? '<a class="link go" href="#review">View Memory</a>' : '')}
+      </ul></div>
+    </div>`
+}
+
+// The line under each question, and what to press there: [kinds, label] of the main button.
+function headOf(name, scan, run, list) {
+  if (name === 'verification') {
+    const last = list.map(one => (one.look === 'passed' || one.look === 'failed' ? one.at : '')).filter(Boolean).sort().at(-1)
+    const held = lastRun(run, 'agreed')
+    return [held ? scopeOf(held) : last ? `Last checked ${dayOf(last)}` : list.length ? 'Review this checklist, then confirm it to run the checks.' : 'Choose what to verify before running checks.', list.some(one => one.look !== 'open') ? ['agreed', last ? 'Rerun checks' : 'Confirm and run checks'] : null]
+  }
+  if (name === 'users') {
+    const kind = mainTest(scan, run)
+    const held = lastRun(run, kind)
+    return [held ? scopeOf(held) : '', held && kind === 'browser' ? ['again', 'Rerun last test'] : [kind, held ? 'Rerun last test' : run ? 'Run user test' : 'Run the first test']]
+  }
+  if (name === 'errors') {
+    const possible = patternsOf(run, 'cause').filter(isPossible)
+    const sure = possible.filter(group => group.cause?.status === 'confirmed').length
+    const suspected = possible.length - sure
+    const open = (run?.failures ?? []).filter(isOpenFinding).length
+    const pages = patternsOf(run, 'page').length
+    const isAnalyzed = patternsOf(run, 'cause').length > 0
+    const says = isAnalyzed ? `${count(open, 'open finding')} · ${count(suspected, 'suspected cause')} · ${sure} confirmed`
+      : open > 1 ? `${pages ? `${count(pages, 'group')} identified by page. ` : ''}Analyze these findings to discover shared causes.` : ''
+    // Once there are causes, the main button is the next step of the open one.
+    return [says, isAnalyzed ? ['causes', 'Rerun analysis', 'btn'] : open > 1 ? ['causes', 'Analyze findings'] : null]
+  }
+  const { awaiting, unproven } = preventing(run)
+  const bare = awaiting.filter(one => !one.proposal).length
+  return ['Turn verified fixes into reusable checks.', bare ? ['checks', bare === 1 ? 'Recommend a check' : `Recommend ${bare} checks`] : !awaiting.length && unproven.length ? ['fixes', unproven.length === 1 ? 'Retest the fix' : `Retest ${unproven.length} fixes`] : null]
+}
+
+const picker = { isOpen: false }
+function testsPage(held, scan) {
+  // A report that only holds requirements has tested no users yet.
+  const run = held && (held.testers?.length || held.failures?.length || held.traces?.length || held.runs?.length) ? held : null
+  settleTests(held)
+  const list = agreedOn(scan, held)
+  const all = run?.failures ?? []
+  if (testView.project !== scan.project) {
+    // Only the first drawing follows the address: another project starts at its own first view.
+    const asked = testView.project ? null : askedTestView()
+    testView = { project: scan.project, name: asked ?? (list.some(one => one.look !== 'open') ? 'verification' : 'users') }
+    if (askedTestView()) history.replaceState(null, '', `#${addressOf('tests')}`)
+    form = null
+  }
+  const { awaiting, unproven } = preventing(run)
+  const counts = {
+    verification: list.filter(one => one.look === 'failed' || one.look === 'not-tested').length,
+    users: all.filter(isOpenFinding).length,
+    errors: patternsOf(run, 'cause').length ? patternsOf(run, 'cause').filter(isPossible).length : patternsOf(run, 'page').filter(group => group.open).length,
+    prevention: awaiting.length + unproven.length,
+  }
+  const units = { verification: 'not verified', users: 'open', errors: patternsOf(run, 'cause').length ? (counts.errors === 1 ? 'cause' : 'causes') : counts.errors === 1 ? 'page' : 'pages', prevention: 'to do' }
+  const { name } = testView
+  const [says, act] = headOf(name, scan, name === 'verification' ? held : run, list)
+  const [kind, label, look = 'btn main'] = act ?? []
+  const isNew = name === 'users' && hasPages(scan, run)
+  const press = !kind ? '' : isTesting(run, kind === 'again' ? 'browser' : kind) ? '<span class="state working">Testing</span>' : runButton(scan, kind, label, look)
+  const views = { verification: verificationView, users: usersView, errors: errorsView, prevention: preventionView }
+  const projects = lastState?.projects ?? []
+  const menu = projects.length < 2 ? '' : `
+      <div class="switcher"><button class="project-pick" data-pick aria-haspopup="true" aria-expanded="${picker.isOpen}" title="Switch project">${esc(scan.project)}${chev}</button>
+        ${picker.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${projects.map(one => `<button class="pop-row" data-watch="${esc(one)}"${one === scan.project ? ' aria-current="true"' : ''}><span><b>${esc(one)}</b></span>${one === scan.project ? icon('check', 'tick') : ''}</button>`).join('')}</div>` : ''}</div>`
+  const cast = `<div class="cast-pick" role="group" aria-label="Testers">${CAST.map((one, index) => {
+    const id = one.name.toLowerCase()
+    const isOn = form?.cast?.includes(id)
+    return `<button data-cast="${id}" aria-pressed="${Boolean(isOn)}"${isOn ? ' class="on"' : ''}>${testerFace(one.name, index, false)}<span><b>${one.name}</b>${esc(one.persona)}</span></button>`
+  }).join('')}</div>`
   return `
     <section class="tests">
-      <h2${when ? ' class="titled"' : ''}>Test users</h2>
-      ${when ? `<div class="meta lede">Tested ${esc(when)}</div>` : ''}
-      ${testerCards(testers)}
-      ${isOver ? `<div class="proof"><dl><div><dt>Not checked</dt><dd>${missed.map(line => `<span>${esc(line)}</span>`).join('')}</dd></div></dl></div>` : ''}
-      <h2 class="sub">Failure modes<span class="count">${failures.length || ''}</span></h2>
-      ${testers.length && !able.length && !failures.length ? '<p class="empty">Nobody could test, so this says nothing about the site.</p>' : failureRows(failures, able.length)}
-      ${tail}
+      <div class="tests-top"><h2 class="tests-title">Tests</h2>${menu}</div>
+      <nav class="test-views" aria-label="Tests">${Object.entries(TEST_VIEWS).map(([view, [word]]) => `<button data-tests="${view}"${name === view ? ' class="on" aria-current="true"' : ''}><b data-word="${word}">${word}</b>${counts[view] ? ` <span>${counts[view]} ${units[view]}</span>` : ''}</button>`).join('')}</nav>
+      <div class="asks test-acts"><div class="asks-line"><div><h3>${TEST_VIEWS[name][1]}</h3>${says ? `<p>${esc(says)}</p>` : ''}</div>
+        <div class="asks-end"><div class="choices">${isNew ? '<button class="btn" data-form="test">New test</button>' : ''}${press}</div></div></div>${kind ? pressNote(sent.has(kind) || (isNew && [...sent.keys()].some(id => String(id).startsWith('with:')))) : ''}</div>
+      ${isNew && form?.what === 'test' ? formBox('What should be tested?', 'Send the contact form on a phone', 'Start test', cast) : ''}
+      ${views[name](scan, name === 'verification' ? held : run, list)}
     </section>`
 }
+
+// Her words go with the press. An empty box is a test without a wish of hers; a requirement needs words.
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-form-send]')
+  if (!button || !form || !lastState) return
+  const { path } = lastState.scan
+  const words = form.text.replace(/\s+/g, ' ').trim()
+  const isTest = form.what === 'test'
+  if (words.length < 2 && !(isTest && !words)) {
+    event.stopImmediatePropagation()
+    return void button.closest('.t-form').querySelector('input').focus()
+  }
+  if (form.what.startsWith('group:')) {
+    const moves = Object.entries(form.moves).filter(([, to]) => to)
+    const titles = new Map((lastState.tests?.failures ?? []).map(one => [one.id, one.title]))
+    Object.assign(button.dataset, { act: 'regroup', post: form.what.slice(6), text: words, copy: `In ${path}: on the Tests page, name the group of findings "${form.what.slice(12)}" "${words}".${moves.map(([id, to]) => ` Move "${titles.get(id)}" ${to === 'none' ? 'out of this group' : `to the group "${to.slice(6)}"`}.`).join('')}` })
+    if (moves.length) button.dataset.moves = JSON.stringify(Object.fromEntries(moves))
+    return
+  }
+  const names = isTest ? CAST.filter(one => form.cast.includes(one.name.toLowerCase())).map(one => one.name) : []
+  Object.assign(button.dataset, isTest
+    ? { act: words ? 'trial' : 'test', post: `with:${names.join('.').toLowerCase()}`, copy: `In ${path}: test the site in a browser with ${names.join(', ')}.${words ? ` What I want tested: ${words}` : ''} Write the result on the Tests page.` }
+    : { act: 'require', post: form.what, copy: `In ${path}: ${form.what === 'add' ? 'add this requirement to' : `change the requirement "${form.what}" on`} the Tests page: ${words}` })
+  if (words) button.dataset.text = words
+  else delete button.dataset.text
+})
+document.addEventListener('input', event => { if (form && event.target.matches?.('[data-words]')) form.text = event.target.value })
+document.addEventListener('focusout', event => { if (event.target.matches?.('[data-words]')) lastUpdate = 0 })
+document.addEventListener('keydown', event => {
+  if (event.key === 'Escape' && picker.isOpen) { picker.isOpen = false; if (lastState) draw(lastState) }
+  if (!event.target.matches?.('[data-words]') || event.isComposing) return
+  if (event.key === 'Enter') event.target.closest('.t-form').querySelector('[data-form-send]').click()
+  if (event.key === 'Escape') { form = null; event.target.blur(); draw(lastState) }
+})
+document.addEventListener('click', event => {
+  if (!lastState) return
+  const pick = event.target.closest?.('[data-pick]')
+  if (pick || picker.isOpen) {
+    picker.isOpen = Boolean(pick) && !picker.isOpen
+    // The list itself still takes the press that chose a project.
+    setTimeout(() => draw(lastState))
+    if (pick) return
+  }
+  const button = event.target.closest?.('[data-form], [data-cast], [data-source]')
+  if (!button) return
+  // Inside the head of a row, the press is for the button, not for the row.
+  const { form: what, cast, source } = button.dataset
+  if (source) {
+    if (!unticked.delete(source)) unticked.add(source)
+    draw(lastState)
+    return void document.querySelector(`[data-source="${source}"]`)?.focus({ preventScroll: true })
+  }
+  document.activeElement?.blur()
+  if (cast) form.cast = form.cast.includes(cast) ? form.cast.filter(one => one !== cast) : [...form.cast, cast]
+  else if (what?.startsWith('group:')) form = { what, text: patternsOf(lastState.tests, 'cause').find(group => `group:${group.id}` === what)?.name ?? '', moves: {} }
+  else form = what ? { what, text: (lastState.tests?.criteria ?? []).find(one => one.id === what)?.title ?? '', cast: ['maya', 'sam'] } : null
+  draw(lastState)
+  document.querySelector(cast ? `[data-cast="${cast}"]` : form ? '[data-words]' : what === '' ? '[data-form]' : null)?.focus({ preventScroll: Boolean(cast) })
+})
+
+// A redraw puts the focus back on the tab. Pressed with the mouse, the underline is enough; with the keyboard the ring shows where she is.
+addEventListener('pointerdown', () => (document.documentElement.dataset.input = 'mouse'), true)
+addEventListener('keydown', () => (document.documentElement.dataset.input = 'keys'), true)
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-tests], [data-find], [data-find-all], [data-group]')
+  if (!button || !lastState) return
+  const { tests: view, find, group } = button.dataset
+  if (view) {
+    if (view !== testView.name || page() !== 'tests') {
+      history.replaceState(null, '', `#${addressOf('tests')}`)
+      testView.name = view
+      history.pushState(null, '', `#${addressOf('tests')}`)
+    }
+    form = null
+  }
+  else if (group) grouping = group
+  else findings.isAll = !find
+  if (find) findings.view = find
+  draw(lastState)
+  // Only what changed comes in softly; the title, the tabs and the two columns stay where they are.
+  if (!isCalm.matches) for (const part of document.querySelectorAll(view ? '.tests .asks, .tests-grid' : '.tests-grid > :first-child .patterns, .tests-grid > :first-child .finding')) part.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
+  if (view || find || group) document.querySelector(view ? `[data-tests="${view}"]` : find ? `[data-find="${find}"]` : `[data-group="${group}"]`)?.focus({ preventScroll: true })
+})
+window.addEventListener('hashchange', () => { if (askedTestView() && askedTestView() !== testView.name) { testView.name = askedTestView(); form = null } }, true)
 
 // Why I built this: her reasons and what she borrowed (why.md), then whether Vibe Team is worth it. About the tool, not about the project on show.
 let why = ''
@@ -2988,6 +3806,8 @@ function redrawTop(focus) {
 const filled = {}
 function fill(part, html) {
   if (filled[part] === html) return false
+  const box = document.activeElement
+  if (form && box?.matches('[data-words]') && document.getElementById(part).contains(box)) return false
   filled[part] = html
   document.getElementById(part).innerHTML = html
   return true
@@ -3071,7 +3891,7 @@ function draw(state) {
   const counts = {
     now: needsCount(openWork(state, posts)),
     git: 0,
-    tests: (state.tests?.failures ?? []).filter(failure => failure.status !== 'fixed').length,
+    tests: (state.tests?.failures ?? []).filter(isOpenFinding).length,
     review: 0,
   }
   // While she types a wish, Structure stays as it is: a redraw would break off the word she is writing.
@@ -3080,7 +3900,7 @@ function draw(state) {
     now: () => nowPage(state, posts),
     structure: () => (isTyping && filled[isSheets() ? 'sheet-structure' : 'body']) || structurePage(state),
     git: () => project(state) + checksBlock(state.checks),
-    tests: () => testsPage(state.tests ?? null, scan?.ai),
+    tests: () => testsPage(state.tests ?? null, scan),
     review: () => memoryBlock(state, posts),
     why: () => whyPage(reviews['vibe-team']),
   }
@@ -3203,8 +4023,10 @@ window.addEventListener('resize', () => markTab(true))
 document.fonts?.ready.then(() => markTab(true))
 window.addEventListener('hashchange', () => {
   if (!lastState) return
+  const isSamePart = isSheets() && page() === 'tests' && shown === 'tests'
   draw(lastState)
-  if (isSheets()) go(page(), false)
+  // From one view of Tests to another, by address or the back button, the page stays where it is.
+  if (isSheets()) { if (!isSamePart) go(page(), false) }
   // A page of its own starts at its top, not as far down as the long page was.
   else window.scrollTo({ top: 0, behavior: 'instant' })
 })
@@ -3216,6 +4038,8 @@ async function send(button) {
   const body = { kind: act }
   if (post) body.postId = post
   if (choice !== undefined) body.choice = Number(choice)
+  if (button.dataset.text) body.text = button.dataset.text
+  if (button.dataset.moves) body.moves = JSON.parse(button.dataset.moves)
   // Another chat can be switching project just now: the press is about what she sees.
   if (lastState) body.shown = lastState.scan.project
   try {
@@ -3278,7 +4102,7 @@ document.addEventListener('click', async event => {
   sending -= 1
   button.classList.remove('sending')
   const isCopied = !isSent && await copyText(WAKE + button.dataset.copy)
-  const box = button.closest('.need-in, .tip-body')
+  const box = button.closest('.need-in, .tip-body, .test-acts')
   const isChoice = box && button.classList.contains('btn') && !button.classList.contains('ghost')
   if (isChoice) {
     box.querySelectorAll('.btn').forEach(other => other.classList.remove('picked', 'main'))
@@ -3292,10 +4116,20 @@ document.addEventListener('click', async event => {
     if (act === 'choice') markSent(post, Number(button.dataset.choice))
     else if (act === 'do' || act === 'task' || act === 'part' || act === 'version' || act === 'undo' || act === 'shots' || act === 'compare') markSent(post, 'do')
     else if (act === 'sync' || act === 'tidy') markSent(act, true)
+    // Later and Dismiss show in the list at once; a fix, a retest or a run rests until it has moved on.
+    else if (['test', 'trial', 'pattern'].includes(act) || /^(fix|retest|guard|rule|propose|steps):/.test(post)) markSent(post, Date.now())
+    if (button.dataset.formSend !== undefined) {
+      // The box is gone with the words that were in it; only then is the page drawn anew.
+      form = null
+      document.activeElement?.blur()
+      if (lastState) draw(lastState)
+    }
   }
   const note = box?.querySelector('.copied')
   if (note) {
     note.textContent = !isSent ? (isCopied ? NO_CHAT : NOT_SENT) : act === 'explain' ? EXPLAINING : lastState?.isWorking ? SENT_BUSY : SENT
+    // Nothing went anywhere: the words themselves are the only way left.
+    if (!isSent && !isCopied) note.append(Object.assign(document.createElement('textarea'), { value: WAKE + button.dataset.copy, readOnly: true, rows: 4, ariaLabel: 'Request to copy' }))
     note.classList.remove('still')
     note.classList.add('on')
   } else if (isSent) {
@@ -3401,7 +4235,7 @@ function spy() {
   if (found === shown) return
   shown = found
   markTab(false)
-  history.replaceState(null, '', `#${found}`)
+  history.replaceState(null, '', `#${addressOf(found)}`)
 }
 let isSpyQueued = false
 window.addEventListener('scroll', () => {
@@ -3433,11 +4267,11 @@ document.addEventListener('click', event => {
   if (!PAGES.includes(name) || !lastState) return
   event.preventDefault()
   if (isSheets()) {
-    history.replaceState(null, '', `#${name}`)
+    history.replaceState(null, '', `#${addressOf(name)}`)
     return go(name, true)
   }
   // From a page of its own back into the long page.
-  history.pushState(null, '', `#${name}`)
+  history.pushState(null, '', `#${addressOf(name)}`)
   draw(lastState)
   go(name, false)
 })

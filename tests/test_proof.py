@@ -17,6 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'plugin', 'scripts'))
 sys.dont_write_bytecode = True
 import proof  # noqa: E402
+import evidence  # noqa: E402
 import shot  # noqa: E402
 
 CHROME = shot.CHROME if os.path.exists(shot.CHROME) else shutil.which('google-chrome') or shutil.which('chromium') or ''
@@ -73,7 +74,7 @@ class Made(unittest.TestCase):
                 return ''
             return real(argv, cwd, timeout)
 
-        def take(url, draft, size='desktop'):
+        def take(url, draft, size='desktop', is_evidence=False):
             self.taken.append((url, size))
             why = next((why for part, why in self.whys.items() if part in url), '')
             if not why:
@@ -102,6 +103,29 @@ class Made(unittest.TestCase):
             self.make(**other)
         self.assertEqual(self.taken, [])
         self.assertFalse(os.path.exists(self.shots))
+
+
+class Evidence(Made):
+    def test_keeps_the_last_picture_of_each_under_the_project(self):
+        first = evidence.make(self.shop, 'login', 'https://shop.example', '/tea')
+        self.assertRegex(first, r'^tests/shop/login-\d{13}\.png$')
+        other = evidence.make(self.shop, 'login-2', 'http://localhost:3000')
+        with mock.patch.object(evidence.time, 'time', lambda: 1900000000.0):
+            last = evidence.make(self.shop, 'login', 'https://shop.example')
+        self.assertCountEqual(os.listdir(os.path.join(self.shots, 'tests', 'shop')), [os.path.basename(last), os.path.basename(other)])
+        self.assertEqual(self.taken[0], ('https://shop.example/tea', 'desktop'))
+
+    def test_a_page_that_does_not_open_leaves_nothing(self):
+        self.whys = {'shop.example': 'it could not be opened'}
+        with self.assertRaisesRegex(proof.Refused, 'could not be opened'):
+            evidence.make(self.shop, 'login', 'https://shop.example')
+        self.assertEqual(os.listdir(os.path.join(self.shots, 'tests', 'shop')), [])
+
+    def test_refuses_a_name_or_an_address_that_leads_elsewhere(self):
+        for name, address in (('../x', 'https://shop.example'), ('a/b', 'https://shop.example'), ('x', 'file:///etc/passwd'), ('x', 'http://shop.example')):
+            with self.assertRaises(proof.Refused):
+                evidence.make(self.shop, name, address)
+        self.assertEqual(self.taken, [])
 
 
 class Saving(Made):

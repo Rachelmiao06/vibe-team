@@ -683,6 +683,8 @@ def main():
                     continue
                 styled += 1
                 colours += len(re.findall(r'#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b(?![0-9a-fA-F])|rgba?\(', text))
+    # What says what the project must do: the Tests page offers these to draft a checklist from.
+    result['planFiles'] = [name for name in ('README.md', *PLANS) if name != 'CLAUDE.md' and has(name)]
     result['hardCodedColours'] = colours
     result['hasStyles'] = styled > 0
 

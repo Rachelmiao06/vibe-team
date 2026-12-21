@@ -9,7 +9,8 @@ import { answer, ANSWER_MAX, askFrom, askWords, keepAsk, QUESTION_MAX } from './
 import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
-import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
+import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
+import { editGroup, editRequirements, findingPress, HER_WORD, isAsk, PATTERN_LABELS, patternPress, sayFinding, sayPattern, sayTests, takeReport } from './findings'
 import { keepChat, openChats } from './chats'
 import { newExplore, sayExplore, sceneOf, scenarioFrom, withExplore } from './explore'
 import { estimate, goId, newPreview, sayCheck, sayPreview, wishFrom } from './preview'
@@ -644,6 +645,39 @@ async function handleClick($: EngineInterface, line: string) {
     const step = click.step
     return handOver($, scan, { from: asked.id, step, label: STEPS[step].label, about: asked.text }, id =>
       handoffWords({ id, step, from: asked.id, path: scan.path, question: asked.text, recommendation: asked.answer ?? '', reasoning: asked.reason, files: asked.files ? [asked.files] : [], source: asked.source }))
+  }
+  if (click.kind === 'finding') {
+    const pressed = findingPress(click.postId, state.tests)
+    if (!pressed) return unlock()
+    const { verb, finding } = pressed
+    const asks = { fix: 'Ask for a fix', retest: 'Retest', guard: 'Create a check', rule: 'Save as a rule', propose: 'Recommend a check', steps: 'Get next steps' }
+    if (isAsk(verb)) return submitClick($, `${asks[verb]}: ${finding.title}`, sayFinding(scan, verb, finding))
+    // Later, Dismiss, Open again and Restore are her own word: written down here, no turn of the chat is spent on them.
+    await update($, panel, (was): PanelState => (was.tests ? { ...was, tests: { ...was.tests, failures: was.tests.failures.map(one => (one.id === finding.id ? { ...one, ...HER_WORD[verb] } : one)) } } : was))
+    await publish($)
+    return
+  }
+  if (click.kind === 'pattern') {
+    const pressed = patternPress(click.postId, state.tests)
+    // Renamed or settled since the page showed it: the button works again, instead of saying "sent" about nothing.
+    if (!pressed) return unlock()
+    await submitClick($, `${PATTERN_LABELS[pressed.verb]}: ${pressed.name}`, sayPattern(scan, pressed))
+    return
+  }
+  if (click.kind === 'regroup') {
+    await update($, panel, (was): PanelState => ({ ...was, tests: editGroup(was.tests, click.postId ?? '', typeof click.text === 'string' ? click.text : '', click.moves ?? {}) }))
+    await publish($)
+    return
+  }
+  if (click.kind === 'require') {
+    await update($, panel, (was): PanelState => ({ ...was, tests: editRequirements(was.tests, scan, click.postId ?? '', typeof click.text === 'string' ? click.text : '') }))
+    await publish($)
+    return
+  }
+  if (click.kind === 'test' || click.kind === 'trial') {
+    const asked = sayTests(scan, click.postId ?? '', state.tests, click.kind === 'trial' && typeof click.text === 'string' ? click.text : '')
+    if (asked !== '') await submitClick($, 'Run a test', asked)
+    return
   }
   if (click.kind === 'shots') {
     const pr = scan.prs.find(one => `shots-${one.number}` === click.postId && !one.isFork)
@@ -1470,20 +1504,21 @@ export const register: Register = on => {
     return { result: said.join(' ') || 'Nothing to show: the post had no text.' }
   })
 
-  // The Coordinator hands in the test report: it replaces the last one whole.
+  // The Coordinator hands in what a test found, or moves one finding on.
   on('tool.run', { tool: TEST_TOOL }, async ($, e) => {
     await catchUp($)
-    const tests = testsFrom(e as unknown as Record<string, unknown>)
+    // Which version was tried is known only for the project on show.
+    const shownScan = async () => ((await otherWork($, true)) === '' ? (await read($, panel)).scan : null)
+    const { tests, notes, isRun, isEmpty } = takeReport((await mine($)).tests, e as unknown as Record<string, unknown>, await shownScan(), undefined, (await read($, panel)).helpers.some(one => one.type === 'vibe-team:consultant' && one.isDone))
+    if (isEmpty) return { result: 'Nothing was changed: send a run (target, testers, failures), or update with the id of a finding.' }
     await changeMine($, was => ({ ...was, tests }))
-    const isOver = tests.testers.length > 0 && tests.testers.every(one => one.status === 'done' || one.status === 'could-not-test')
 
     await publish($)
 
     const away = await otherWork($, true)
+    const what = isRun ? `Test report: ${tests.testers.length} testers, ${tests.failures.length} findings, ${tests.traces.length} traces.` : 'Findings updated.'
 
-    return {
-      result: `${away === '' ? 'Test report shown on the Vibe Team page' : `${away} Test report kept with ${workOn}, not on the page now`}: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.${isOver && !tests.notChecked?.length ? ' The page says that nobody wrote down what was not checked: send the report again with notChecked.' : ''}`,
-    }
+    return { result: [away === '' ? 'Shown on the Vibe Team page.' : `${away} Kept with ${workOn}, not on the page now.`, what, ...notes].join(' ') }
   })
 
   // Something big she wants, or a change to it.
