@@ -680,7 +680,7 @@ function tipCard(one) {
         <details class="reason" ${keep(`why-${one.id}`)}><summary>Why?</summary><div>${one.more ? `<p>${esc(one.more)}</p>` : ''}${one.step && steps ? `<p>${esc(steps.STEPS[one.step].then)}</p>` : ''}
           <button class="link go"${explainOff(one, isSent)} data-act="explain" data-post="${esc(one.id)}" data-copy="${esc(one.explain)}">Explain with an example</button></div></details>
         <button class="link"${off(isSent)} data-act="skip" data-post="${esc(one.id)}" data-skip="${esc(one.id)}">Dismiss</button></div>
-      <span class="tip-from">${esc(one.source.replace(/^(Your library|Course path)(?= · )/, name => ({ 'Your library': 'From your library', 'Course path': 'From your course path' })[name]))}</span>
+      <span class="tip-from">${esc(one.source.replace(/^(Your library|Course path)(?= · )/, name => ({ 'Your library': 'From your library', 'Course path': 'Technique' })[name]))}</span>
       ${progress(one.id)}
       ${explained(one)}
     </li>`
@@ -1368,6 +1368,8 @@ function glide(box, was) {
   const rise = (at, delay = 0) => at?.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { ...MEM_EASE, delay, fill: 'backwards' })
   if (isNewView) {
     glideTint(box.querySelector(MEM_VIEW), was.tab)
+    // The old view already turns into this one: nothing comes in a second time.
+    if (turning) return
     rise(box.querySelector('.mem-line > div'))
     rise(box.querySelector('.mem-side'))
   }
@@ -1419,8 +1421,7 @@ document.addEventListener('change', event => {
 document.addEventListener('keydown', event => {
   if (event.key.toLowerCase() === 'k' && (isMac ? event.metaKey : event.ctrlKey) && !event.shiftKey && !event.altKey && isSheets()) {
     event.preventDefault()
-    go('review', 'top')
-    document.querySelector('[data-mem-search]')?.focus({ preventScroll: true })
+    go('review', 'top', () => document.querySelector('[data-mem-search]')?.focus({ preventScroll: true }))
   }
   if (event.key === 'Escape') {
     const menu = document.querySelector('.mem-more[open]')
@@ -1475,7 +1476,7 @@ document.addEventListener('click', async event => {
     event.stopPropagation()
     Object.assign(memory, { view: view.dataset.memView, id: '', isLong: false, note: null })
     history.replaceState(null, '', `#review/${memory.view}`)
-    return drawMemory(`.mem-view[data-mem-view="${memory.view}"]`)
+    return smooth(() => drawMemory(`.mem-view[data-mem-view="${memory.view}"]`))
   }
   if (at('filter')) {
     event.stopPropagation()
@@ -3005,9 +3006,11 @@ function clickExplore(target) {
     const { wishNow, fromScene } = wish.dataset
     const isThere = lastState?.preview?.wish === wishNow && lastState.preview.status === 'ready' && !isWaitingWish(lastState)
     Object.assign(preview, { typed: null, note: '', copy: '', isEditing: false })
-    setView('preview')
-    document.querySelector('.structure')?.scrollIntoView({ block: 'start', behavior: isCalm.matches ? 'instant' : 'smooth' })
-    if (!isThere) void askWish(wishNow, fromScene)
+    smooth(() => {
+      setView('preview')
+      document.querySelector('.structure')?.scrollIntoView({ block: 'start', behavior: 'instant' })
+      if (!isThere) void askWish(wishNow, fromScene)
+    })
     return true
   }
   const narrow = target.closest('[data-map-focus]')
@@ -3027,7 +3030,7 @@ function clickExplore(target) {
 
 function clickPreview(target) {
   const view = target.closest('[data-view]')
-  if (view) { setView(view.dataset.view); return true }
+  if (view) { smooth(() => setView(view.dataset.view)); return true }
   const kept = lastState?.preview
   const moment = target.closest('[data-moment]')
   const want = target.closest('[data-want]')
@@ -3972,11 +3975,13 @@ document.addEventListener('click', event => {
   // A shorter view must not pull the page up under the pointer: the page stays long enough for where it is scrolled to.
   const body = document.getElementById('body'), at = scrollY
   body.style.minHeight = at ? `${at + innerHeight - body.offsetTop}px` : ''
-  draw(lastState)
-  window.scrollTo({ top: at, behavior: 'instant' })
-  // Only what changed comes in softly; the title, the tabs and the two columns stay where they are.
-  if (!isCalm.matches) for (const part of document.querySelectorAll(view ? '.tests .asks, .tests-grid' : '.tests-grid > :first-child .patterns, .tests-grid > :first-child .finding')) part.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
-  if (view || find || group) document.querySelector(view ? `[data-tests="${view}"]` : find ? `[data-find="${find}"]` : `[data-group="${group}"]`)?.focus({ preventScroll: true })
+  const show = () => {
+    draw(lastState)
+    window.scrollTo({ top: at, behavior: 'instant' })
+    document.querySelector(view ? `[data-tests="${view}"]` : find ? `[data-find="${find}"]` : group ? `[data-group="${group}"]` : '[data-none]')?.focus({ preventScroll: true })
+  }
+  // What is the same in both stays where it is; what changed turns into the new.
+  smooth(show)
 })
 window.addEventListener('hashchange', () => { if (askedTestView() && askedTestView() !== testView.name) { testView.name = askedTestView(); form = null } }, true)
 
@@ -4119,7 +4124,12 @@ async function loadReviews() {
 function pick(id) {
   picked = id
   isPickedByHand = true
-  turnGit()
+  smooth(() => {
+    turnGit()
+    // The old card already turns into this one: it does not come in a second time.
+    const card = document.querySelector('.gcard.on')
+    if (card && turning) card.style.animation = 'none'
+  })
 }
 
 // Draws only the top again, so opening the project list does not restart the page below it.
@@ -4144,6 +4154,27 @@ function fill(part, html) {
 }
 
 const isCalm = matchMedia('(prefers-reduced-motion: reduce)')
+// After a press the old content turns into the new one, instead of leaving an empty page for a moment. The browser keeps a picture of the
+// old one and runs `change` just after, so nothing that follows a call may count on it. With `isInPlace` the blocks of Now also slide to
+// their new place. Without this in the browser, or with less motion asked for, the change is simply there.
+let turning = null
+function smooth(change, isInPlace = false) {
+  if (!document.startViewTransition || isCalm.matches || document.hidden) return void change()
+  document.documentElement.classList.toggle('in-place', isInPlace)
+  let isDone = false
+  const once = () => { if (!isDone) { isDone = true; change() } }
+  const turn = document.startViewTransition(once)
+  turning = turn
+  // A window that is not being painted would keep the change waiting: it then comes without the turn.
+  setTimeout(() => { if (!isDone) { once(); turn.skipTransition() } }, 150)
+  // A newer one takes over: the browser ends the older one, which is no mistake.
+  turn.ready.catch(() => {})
+  turn.finished.catch(() => {}).then(() => {
+    if (turning !== turn) return
+    turning = null
+    document.documentElement.classList.remove('in-place')
+  })
+}
 function rise(node) {
   if (!node || isCalm.matches) return
   node.animate([{ opacity: 0, transform: 'translateY(8px)' }, { opacity: 1, transform: 'none' }], { duration: 420, easing: 'cubic-bezier(.2, .7, .2, 1)' })
@@ -4248,6 +4279,7 @@ function draw(state) {
   const view = isSheets() ? 'sheets' : page()
   leave(isOther)
   drawnFor = scan.project
+  rowsDrawn = rowsOf(state)
   fill('top', pill(scan, state.projects ?? []))
   fill('bar', bar(scan))
   fill('foot', foot())
@@ -4370,6 +4402,15 @@ function drawStart() {
   fill('body', startPage())
 }
 
+// Which rows Now has, or which findings are open on Tests, without what they say. What was drawn is kept: an answer that is on its way still stands on the page.
+let rowsDrawn = ''
+function rowsOf(state) {
+  if (page() === 'tests') return JSON.stringify([state.scan.project, (state.tests?.failures ?? []).map(one => [one.id, isOpenFinding(one)])])
+  if (page() !== 'now') return ''
+  const posts = state.posts.filter(post => !skipped.has(post.id)), work = openWork(state, posts)
+  return JSON.stringify([state.scan.project, needsCount(work), work.decisions.map(post => post.id), work.notes.map(post => post.id), agentRows(state, work).map(row => row.tone === 'off')])
+}
+
 async function refresh() {
   if (switcher.want && Date.now() - switcher.since > SWITCH_WAIT_MS) stopSwitch('it took too long')
   else if (switcher.pending && Date.now() - switcher.sentAt > SWITCH_AGAIN_MS) void askSwitch(switcher.pending)
@@ -4388,7 +4429,9 @@ async function refresh() {
     if (switcher.want && (switcher.pending || Date.now() - switcher.since > 8000)) switcher.want = null
     lastUpdate = state.updatedAt
     lastState = withReadings(withNewNames(state))
-    draw(lastState)
+    // A row that comes or goes moves everything under it. A press that began meanwhile is let through first.
+    if (rowsDrawn && rowsDrawn !== rowsOf(lastState)) smooth(() => (isHeld() ? (lastUpdate = 0) : draw(lastState)), page() === 'now')
+    else draw(lastState)
   } catch {
     if (!lastState) fill('body', '<p class="empty">The project could not be read. Trying again.</p>')
   }
@@ -4410,7 +4453,8 @@ window.addEventListener('hashchange', () => {
   if (!lastState) return
   const view = location.hash.split('/')[1]
   if (page() === 'review') memory.view = VIEWS.includes(view) ? view : VIEWS[0]
-  draw(lastState)
+  if (shown !== place()) smooth(() => draw(lastState))
+  else draw(lastState)
 })
 
 // Tell the Coordinator which button was pressed. True only when a chat is there to take it.
@@ -4474,7 +4518,7 @@ document.addEventListener('click', async event => {
     send(button)
     skipped.add(button.dataset.skip)
     localStorage.setItem(`skipped:${scope}`, JSON.stringify([...skipped]))
-    if (lastState) draw(lastState)
+    if (lastState) smooth(() => draw(lastState), page() === 'now')
     return
   }
   if (!button.dataset.copy) return
@@ -4614,7 +4658,7 @@ function arriveAt() {
   const was = kept[place()]
   if (isTurned && !aim) window.scrollTo({ top: was?.y ?? 0, behavior: 'instant' })
   restAsk()
-  if (isTurned) rise(document.querySelector('#body > .sheet:not([hidden]) > *, #body > .review > section') ?? document.getElementById('body'))
+  if (isTurned && !turning) rise(document.querySelector('#body > .sheet:not([hidden]) > *, #body > .review > section') ?? document.getElementById('body'))
   shown = place()
   if (!aim) return
   const target = aim === 'top' ? null : document.querySelector(aim)
@@ -4623,10 +4667,11 @@ function arriveAt() {
   aim = ''
   restAsk()
 }
-function go(name, at = '') {
+function go(name, at = '', then = () => {}) {
   aim = at
   if (location.hash !== `#${addressOf(name)}`) history.pushState(null, '', `#${addressOf(name)}`)
-  if (lastState) draw(lastState)
+  // What needs the new page, like the focus, comes in `then`: the page is drawn a moment later.
+  if (lastState) smooth(() => { draw(lastState); then() })
 }
 window.addEventListener('pagehide', () => {
   hold()

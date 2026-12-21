@@ -102,6 +102,12 @@ class Panel(unittest.TestCase):
 
     # --- Where a project stands ---
 
+    def test_no_function_of_the_page_takes_the_name_of_another(self):
+        # The browser keeps the last one without a word: a second `standing` once answered for Git with what was meant for Now.
+        with open(os.path.join(ROOT, 'panel', 'app.js')) as page:
+            names = re.findall(r'^(?:async )?function (\w+)\(', page.read(), re.M)
+        self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [])
+
     def test_reads_where_the_project_stands(self):
         scan = self.script('scan.py', '~/dev/shop')
         self.assertEqual([(stage['name'], stage['isDone']) for stage in scan['stages']], [('Plan', True), ('Build', False), ('Online', False), ('Production ready', False)])
@@ -980,9 +986,9 @@ class Panel(unittest.TestCase):
         # The browser goes back a moment after it is asked: the last lines wait for it.
         self.after(server, """
             const was = [], note = () => was.push(location.hash + ' ' + document.querySelector('.test-views .on').dataset.tests)
-            const press = view => { document.querySelector(`[data-tests="${view}"]`).click(); note() }
-            press('errors'); press('prevention'); history.back()
-            setTimeout(() => { note(); document.querySelector('.tests').dataset.was = was.join(', ') }, 400)""")
+            const wait = () => new Promise(done => setTimeout(done, 400))
+            const press = async view => { document.querySelector(`[data-tests="${view}"]`).click(); await wait(); note() }
+            press('errors').then(() => press('prevention')).then(() => history.back()).then(wait).then(() => { note(); document.querySelector('.tests').dataset.was = was.join(', ') })""")
         self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), tests=None, projects=['shop', 'cafe']), 'tests/users')
         self.assertIn('data-was="#tests/errors errors, #tests/prevention prevention, #tests/errors errors"', self.html['tests/users'])
 
@@ -1112,6 +1118,27 @@ class Panel(unittest.TestCase):
         return out
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_search_shortcut_works_from_another_page(self):
+        out = self.play(self.serve(), self.logged(*self.LOG), """
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: isMac, ctrlKey: !isMac, bubbles: true, cancelable: true }))
+            await until(() => document.activeElement?.matches('[data-mem-search]')); out.at = location.hash; out.isFocused = Boolean(document.activeElement?.matches('[data-mem-search]'))""", 'git')
+        self.assertTrue(out['at'].startswith('#review'), out)
+        self.assertTrue(out['isFocused'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_smooth_change_always_happens_once_and_the_last_press_wins(self):
+        out = self.play(self.serve(), self.logged(*self.LOG), """
+            const start = document.startViewTransition, wait = ms => new Promise(done => setTimeout(done, ms))
+            const ran = []; smooth(() => ran.push('first')); smooth(() => ran.push('second')); await until(() => ran.length === 2 && !turning); out.both = ran.join(); out.isOver = turning === null
+            go('git'); go('structure'); await until(() => !document.querySelector('#sheet-structure').hidden); await wait(100)
+            out.open = [...document.querySelectorAll('.sheet')].filter(one => !one.hidden).map(one => one.dataset.sheet).join()
+            let times = 0, isCut = false, late; document.startViewTransition = change => { late = change; return { ready: Promise.resolve(), finished: Promise.resolve(), skipTransition: () => { isCut = true } } }
+            smooth(() => { times += 1 }); out.before = times; await wait(250); late(); out.after = times; out.isCut = isCut
+            let asked = 0; document.startViewTransition = () => { asked += 1 }; Object.defineProperty(isCalm, 'matches', { value: true, configurable: true })
+            smooth(() => { times += 1 }); out.calm = [times, asked].join(); document.startViewTransition = start""")
+        self.assertEqual(out, {'both': 'first,second', 'isOver': True, 'open': 'structure', 'before': 0, 'after': 1, 'isCut': True, 'calm': '2,0'})
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_memory_shows_decisions_newest_first_and_marks_the_replaced_one(self):
         page = self.look(self.serve(), self.logged(*self.LOG), 'review', 'review/history')
         words = page['review']
@@ -1142,7 +1169,7 @@ class Panel(unittest.TestCase):
             box.value = '你好'; box.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); out.value = $('[data-mem-search]').value; out.left = titles().length
             const next = $('[data-mem-search]'); const tab = $('[data-mem-view=history]'); next.focus(); next.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); next.value = ''
             tab.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); next.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); out.isTabKept = tab.isConnected
-            tab.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); tab.click(); out.view = $('.mem-view.on').dataset.memView; await until(() => !isPressing); out.isFree = !isHeld()""")
+            tab.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); tab.click(); await until(() => !isPressing && $('.mem-view.on').dataset.memView === 'history'); out.view = $('.mem-view.on').dataset.memView; out.isFree = !isHeld()""")
         self.assertEqual((out['isSame'], out['isWaiting'], out['value'], out['left']), (True, True, '你好', 0))
         self.assertEqual((out['isTabKept'], out['view'], out['isFree']), (True, 'history', True))
 
@@ -1161,7 +1188,7 @@ class Panel(unittest.TestCase):
             const before = widths(); moving().forEach(one => one.finish())
             document.querySelectorAll('[data-mem-pick]')[1].click(); out.isGliding = Boolean($('.mem-side .mem-tint')); out.first = moving().length
             for (const one of moving()) one.finish(); await new Promise(done => setTimeout(done, 50)); out.left = document.querySelectorAll('.mem-tint, .gliding').length
-            $('[data-mem-view=history]').click(); out.isTab = Boolean($('.mem-views .mem-tint')); out.isSteady = widths() === before
+            $('[data-mem-view=history]').click(); await until(() => $('.mem-view.on').dataset.memView === 'history'); out.isTab = Boolean($('.mem-views .mem-tint')); out.isSteady = widths() === before
             for (const one of moving()) one.finish(); await new Promise(done => setTimeout(done, 50)); out.tint = getComputedStyle($('.mem-view.on')).backgroundColor
             drawMemory(); out.again = moving().length""")
         self.assertTrue(out['isGliding'] and out['isTab'] and out['isSteady'], out)
@@ -1203,8 +1230,8 @@ class Panel(unittest.TestCase):
         out = self.play(self.serve(), self.logged(*self.LOG), """
             type('[data-mem-search]', 'reaches CITY', 'input'); out.found = titles()
             type('[data-mem-search]', 'skeleton', 'input'); out.none = titles(); out.elsewhere = $('.mem-side .empty').textContent
-            $('.mem-side .empty button').click(); out.there = titles()
-            type('[data-mem-search]', '', 'input'); $('.mem-view[data-mem-view=decisions]').click()
+            $('.mem-side .empty button').click(); await until(() => titles().length); out.there = titles()
+            type('[data-mem-search]', '', 'input'); $('.mem-view[data-mem-view=decisions]').click(); await until(() => $('[data-mem-filter]'))
             $('[data-mem-filter]').click(); type('[data-mem-choose=scope]', 'Reporting', 'change'); out.scope = titles()
             $('.mem-swap button').click(); out.old = $('.mem-detail').textContent""")
         self.assertEqual(out['found'], ['Use the city form'])
@@ -1262,12 +1289,12 @@ class Panel(unittest.TestCase):
             document.head.insertAdjacentHTML('beforeend', '<style>#body { min-height: 5000px !important }</style>')
             const seen = [], wait = ms => new Promise(done => setTimeout(done, ms))
             const open = () => [...document.querySelectorAll('.sheet')].filter(sheet => !sheet.hidden).map(sheet => sheet.dataset.sheet).join('+')
-            const press = async name => { document.querySelector(`.tabs a[href="#${name}"]`).click(); await wait(80) }
+            const press = async name => { document.querySelector(`.tabs a[href="#${name}"]`).click(); await wait(220) }
             ;(async () => {
                 scrollTo({ top: 99999, behavior: 'instant' }); await wait(80); seen.push('end ' + open())
                 scrollTo({ top: 700, behavior: 'instant' }); await wait(80)
                 await press('review'); seen.push(open() + ' ' + scrollY)
-                document.querySelector('[data-mem-view="lessons"]').click(); await wait(80)
+                document.querySelector('[data-mem-view="lessons"]').click(); await wait(220)
                 await press('now'); seen.push(open() + ' ' + scrollY)
                 await press('review'); seen.push(document.querySelector('.mem-view.on').dataset.memView + ' ' + location.hash)
                 document.body.dataset.seen = seen.join(', ')
@@ -1285,7 +1312,7 @@ class Panel(unittest.TestCase):
             document.head.insertAdjacentHTML('beforeend', '<style>html::-webkit-scrollbar { width: 15px }</style>')
             const seen = {}, wait = ms => new Promise(done => setTimeout(done, ms)), views = ['verification', 'users', 'errors', 'prevention']
             const at = node => { const box = node.getBoundingClientRect(); return [Math.round(box.left), Math.round(box.top)] }
-            const press = async view => { document.querySelector(`[data-tests="${view}"]`).click(); await wait(60) }
+            const press = async view => { document.querySelector(`[data-tests="${view}"]`).click(); await wait(156) }
             ;(async () => {
                 for (const view of views) {
                     await press(view)
@@ -1877,7 +1904,7 @@ print({json.dumps(answer)!r})
             self.assertIn('Behavior not tested', self.words(card(letter)))
         for letter in 'cd':
             self.assertNotIn('Preview revert', card(letter))
-        self.after(server, f"pick('main-{'b' * 40}'); document.querySelector('.gcard.on [data-git^=undo]').click(); pick('main-{'a' * 40}'); document.querySelector('.gcard.on [data-git^=undo]').click()")
+        self.after(server, f"const undo = () => document.querySelector('.gcard.on [data-git^=undo]').click(); pick('main-{'b' * 40}'); setTimeout(() => {{ undo(); pick('main-{'a' * 40}'); setTimeout(undo, 400) }}, 400)")
         page = look()['git']
         self.assertIn('Previewing a revert of #7 Nothing changes on main until you merge the revert.', page)
         self.assertIn('Proposed revert', page)
