@@ -9,10 +9,7 @@ Tiny PM brings planning, development, testing and project memory into one local 
 <!-- DEMO VIDEO: on GitHub, edit this file and drag the video in here. Then delete the line below. -->
 > 🎬 **Demo video coming soon**
 
-<!-- SCREENSHOT: save it as docs/images/screenshot.png, then replace the line below with:
-![The Tiny PM page](docs/images/screenshot.png)
--->
-> 🖼️ **Screenshot coming soon**
+![The Now page of Tiny PM: a decision waiting for you, what each agent is doing, and the Consultant’s advice](docs/images/now.png)
 
 ## How it works
 
@@ -75,6 +72,10 @@ Open [localhost:8770](http://localhost:8770). Repeat the phrase in each chat you
 - 🌿 **Git** — what changed, what conflicts and what you can undo.
 - 🧪 **Tests** — verify requirements, run AI usability tests, investigate failures and prevent recurring problems.
 - 📖 **Memory** — your decisions, lessons and completed work.
+
+| Explore how your app works | Verify what was agreed |
+|---|---|
+| ![Structure: a simulation shows that data is lost without a backup](docs/images/explore.png) | ![Tests: requirements that passed, failed or were not tested](docs/images/verification.png) |
 
 [See all features](docs/FEATURES.md)
 
