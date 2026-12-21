@@ -37,10 +37,10 @@ const STATUS = { type: 'string', enum: ['found', 'fixing', 'retesting', 'fixed',
 const PATTERN = { type: 'string', description: 'The cause it shares with other findings, in the same few words for each: "Things that look like buttons but are not". Left out when it stands alone' } as const
 const GUARD = {
   type: 'object',
-  description: 'What now stops it from coming back, once that exists',
+  description: 'What now stops it from coming back, once that exists and was seen failing on the old mistake',
   properties: {
     kind: { type: 'string', enum: ['check', 'rule'], description: 'check: the computer decides it by itself. rule: written down for a chat to follow' },
-    what: { type: 'string', description: 'One plain sentence: "A test opens the menu and presses Escape"' },
+    what: { type: 'string', description: 'One sentence: "A test opens the menu and presses Escape"' },
   },
   required: ['kind', 'what'],
 } as const
@@ -122,7 +122,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             type: 'object',
             properties: {
               id: { type: 'string', description: 'Short words and dashes, e.g. "login-screen". The same finding keeps its id in every call, also when a later run meets it again' },
-              title: { type: 'string', description: 'The problem in a few concrete words' },
+              title: { type: 'string', description: 'A short statement of the problem, with the component named: "Visitors hit a login screen"' },
               seen: { type: 'number', description: 'How many times it was seen across testers' },
               testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it' },
               example: { type: 'string', description: 'One concrete case: what a tester did and what happened' },

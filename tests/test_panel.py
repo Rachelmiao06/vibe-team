@@ -485,14 +485,16 @@ class Panel(unittest.TestCase):
         scan = self.script('scan.py', '~/dev/shop')
         testers = [{'id': name, 'name': name, 'persona': '', 'method': '', 'status': 'done', 'found': 1} for name in ('Maya', 'Sam', 'Lin', 'Omar')]
         make = lambda name, met, **more: {'id': name, 'title': f'Problem {name}', 'seen': met, 'testers': [one['name'] for one in testers][:met], 'example': 'It broke', 'where': 'Home', 'status': 'found', 'fix': '', **more}
-        failures = [make('overlap', 4, impact='minor'), make('taste', 4, impact='suggestion'), make('locked-out', 1, impact='blocker', expected='It opens', steps=['Open it'], picture='tests/shop/locked-out-1797817836340.png'),
-                    make('old', 3, severity='high'), make('trouble', 2, impact='major'), make('unknown', 4)]
+        failures = [make('overlap', 4, impact='minor'), make('taste', 4, impact='suggestion'), make('locked-out', 1, impact='blocker', where='Checkout', expected='It opens', steps=['Open it'], picture='tests/shop/locked-out-1797817836340.png'),
+                    make('old', 3, severity='high'), make('trouble', 2, impact='major', where='Checkout'), make('unknown', 4)]
         run = {'target': 'the preview', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'testers': testers, 'failures': failures}
         os.makedirs(os.path.join(server.HERE, 'shots', 'tests', 'shop'))
         with open(os.path.join(server.HERE, 'shots', 'tests', 'shop', 'locked-out-1797817836340.png'), 'wb') as out:
             out.write(base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='))
-        page = self.look(server, self.state_of(scan, tests=run), 'tests/users')['tests/users']
+        page = self.look(server, self.state_of(scan, tests=run), 'tests/users', 'tests/errors')['tests/users']
         self.assertEqual(re.findall(r'<b>Problem ([a-z-]+)</b>', self.html['tests/users']), ['locked-out', 'old', 'trouble', 'overlap', 'taste', 'unknown'])
+        # Error analysis: one serious group stands above a larger one that is not.
+        self.assertEqual(re.findall(r'<b>(Checkout|Home)</b>', self.html['tests/errors']), ['Checkout', 'Home'])
         # A report from before the levels says only what it said, and what nobody wrote down is not on the page.
         for words in ('Blocker', 'High severity', 'No level recorded', '4 of 4 AI testers'):
             self.assertIn(words, page)
@@ -534,6 +536,7 @@ class Panel(unittest.TestCase):
         self.assertIn('1 of 3 requirements verified', page)
         self.assertRegex(page, r'Failed\s+Expected\s+It opens without signing in\.\s+Observed\s+A login came up\.\s+Signed-out browser · Dec 19\s+View test steps')
         self.assertIn('data-post="agreed:opens"', self.html['tests'])
+        self.assertRegex(self.look(server, self.state_of({**scan, 'tasks': [], 'prs': []}, tests=run), 'tests/users')['tests/users'], r'Recommended tests\s+Test 1 requirement\s+.{0,12}Agreed waits')
         self.assertIn('data-keep="agreed-opens" open', self.html['tests'])
         # A picture that is not there takes its frame with it.
         self.assertNotIn('class="seen-shot"', self.html['tests'])

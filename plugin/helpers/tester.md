@@ -61,7 +61,8 @@ Start with one line:
 
 Then the findings, each one in this form:
 
-- What happened: one sentence, as this person would tell it.
+- Title: a short statement of the problem, with the component named ("Visitors hit a login screen").
+- What happened: one sentence, and what it means for this person. The persona shows in how you use the product, not in the wording of the report.
 - Expected: what this person thought would happen, one sentence.
 - Where: the page (its address or its name).
 - Steps: the exact steps, short, numbered, so someone else can see it again.

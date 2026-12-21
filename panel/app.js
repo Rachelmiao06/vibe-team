@@ -1367,7 +1367,7 @@ function coverage(scan, run, isFirst) {
     const walked = lastRun(run, 'browser')
     const faces = testersOf(run, 'browser').length ? testersOf(run, 'browser') : CAST
     rows.push(row('window', 'Browser journeys', walked ? whenOf(walked, crew('browser')) : 'Not run', '',
-      `<details class="meet" ${keep('testers')}><summary><span class="faces">${faces.map((one, index) => testerFace(String(one.name || 'T'), index, one.status === 'running')).join('')}</span><span class="soft">${walked ? 'View testers' : 'View testers'}</span>${chev}</summary>${testerCards(run)}</details>`))
+      `<details class="meet" ${keep('testers')}><summary><span class="faces">${faces.map((one, index) => testerFace(String(one.name || 'T'), index, one.status === 'running')).join('')}</span><span class="soft">View testers</span>${chev}</summary>${testerCards(run)}</details>`))
   }
   if (hasPages(scan, run)) {
     const held = lastRun(run, 'accessibility')
@@ -1399,6 +1399,8 @@ function recommended(scan, run) {
   const rows = []
   const waiting = (run?.failures ?? []).filter(one => one.status === 'fixed' && one.impact)
   if (waiting.length) rows.push(['fixes', `Retest ${count(waiting.length, 'fix').replace('fixs', 'fixes')}`, `Fixed, not retested.`])
+  const untested = agreedOn(scan, run).filter(one => one.look === 'not-tested')
+  if (untested.length) rows.push(['agreed', `Test ${count(untested.length, 'requirement')}`, `"${headline(untested[0].title)}"${untested.length > 1 ? ` and ${untested.length - 1} more` : ''}: built, but not tested against ${untested.length > 1 ? 'their' : 'its'} acceptance criteria.`])
   if (hasPages(scan, run)) {
     const pages = touching('browser', PAGE_FILE)
     const left = run?.notChecked?.[0]
@@ -1420,7 +1422,7 @@ function recommendedBlock(scan, run) {
   const kinds = rows.map(([kind]) => kind).join('.')
   return `
     <section class="worth test-acts">
-      <h2>${rows.some(([kind]) => kind !== 'fixes') ? 'Recommended before merging' : 'Recommended tests'}</h2>
+      <h2>${rows.some(([kind]) => !['fixes', 'agreed'].includes(kind)) ? 'Recommended before merging' : 'Recommended tests'}</h2>
       <ul>${rows.map(([, name, why]) => `<li><b>${esc(name)}</b><span class="soft">${esc(why)}</span></li>`).join('')}</ul>
       ${runButton(scan, kinds, rows.length === 1 ? 'Run this test' : `Run ${rows.length} tests`, 'btn small')}${pressNote(sent.has(kinds))}
     </section>`
@@ -1544,7 +1546,7 @@ function usersView(scan, run) {
     </div>`
 }
 
-// Findings that share a cause the chat named. Without one, only what is known: the page they happened on.
+// Error analysis: the same mistake is one group, counted; the worst group first, then the largest. Findings that share a cause the chat named. Without one, only what is known: the page they happened on.
 function patternsOf(run) {
   const groups = new Map()
   for (const one of run?.failures ?? []) {
@@ -1557,7 +1559,7 @@ function patternsOf(run) {
     }
   }
   const worst = group => Math.min(...group.list.map(one => levelOfFinding(one)[0]))
-  return [...groups.values()].filter(group => group.list.length > 1).sort((a, b) => b.list.length - a.list.length || worst(a) - worst(b))
+  return [...groups.values()].filter(group => group.list.length > 1).sort((a, b) => worst(a) - worst(b) || b.list.length - a.list.length)
 }
 function errorsView(scan, run) {
   const groups = patternsOf(run)
@@ -1622,9 +1624,9 @@ function headOf(name, scan, run, list) {
   }
   if (name === 'errors') {
     const isUnnamed = all.filter(isOpenFinding).length > 1 && !all.some(one => one.pattern)
-    return ['Findings grouped by cause, so one fix can resolve several · Method: Hamel Husain’s error analysis', isUnnamed ? 'causes' : '', 'Identify causes']
+    return ['Findings grouped by cause, so one fix can resolve several', isUnnamed ? 'causes' : '', 'Identify causes']
   }
-  return ['Turn repeated mistakes into automated checks · Method: Lauren Tan', '', '']
+  return ['An automated check that fails on the old mistake keeps a fixed finding from returning', '', '']
 }
 
 function testsPage(run, scan) {
