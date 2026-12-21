@@ -13,6 +13,8 @@ import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL 
 import { keepChat, openChats } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
+import { verdictFor, waitsFor, type Waits } from './ready.js'
+import { briefWithPanel, handedOver, ifStarted, NEW_CHAT_TOOL } from './handover'
 import type { AgentFacts, Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Request, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
@@ -280,6 +282,9 @@ async function submitClick($: EngineInterface, label: string, sentence: string, 
 
 // Which project each request belongs to, so its status is kept there also when another one is on show by then.
 const requestsIn = new Map<string, string>()
+// The last thing this chat posted: the result, when it reports how a request ended without saying it again.
+let lastSaid = ''
+
 async function changeRequests($: EngineInterface, change: (state: PanelState) => Request[]) {
   const state = await read($, panel)
   const shown = state.scan?.project ?? nameOf(await watchedProject($))
@@ -304,7 +309,7 @@ const withReport = (sentence: string) => (id: string) => `${sentence}\nRequest $
 // Taking over what another chat saved can bring another project: then what was pressed is no longer on show.
 const isStillOn = async ($: EngineInterface, scan: Scan | null) => nameOf(await watchedProject($)) === scan?.project
 
-async function markAnswered($: EngineInterface, post: Post, label: string) {
+async function markAnswered($: EngineInterface, post: Post, label: string, isPressed = false) {
   const { scan } = await read($, panel)
   await catchUp($)
   if (!(await isStillOn($, scan))) return
@@ -313,13 +318,13 @@ async function markAnswered($: EngineInterface, post: Post, label: string) {
     posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: label } : one)),
     answered: post.isFromRules ? { ...(was.answered ?? {}), [post.id]: label } : (was.answered ?? {}),
   }))
-  await goOnWith($, post.id)
+  await goOnWith($, post.id, label, isPressed)
 }
 
 // What waited for this answer goes on, in the chat that got it.
-async function goOnWith($: EngineInterface, postId: string) {
+async function goOnWith($: EngineInterface, postId: string, choice: string, isPressed = false) {
   const chat = chatName(await $.session.id())
-  await changeRequests($, was => goOnAfter(was.requests ?? [], postId, chat))
+  await changeRequests($, was => goOnAfter(was.requests ?? [], postId, chat, choice, isPressed))
 }
 
 // Rachel answered a decision in the chat: the Coordinator names it by id, or by words its headline holds.
@@ -436,7 +441,7 @@ async function closeAsk($: EngineInterface, text: string) {
   if (!open) return
   const label = open.options.find(option => option.toLowerCase() === text.trim().toLowerCase()) ?? 'Answered in the chat'
   await changeMine($, was => ({ ...was, posts: was.posts.map(post => (isOpen(post) ? { ...post, answered: label } : post)) }))
-  await goOnWith($, open.id)
+  await goOnWith($, open.id, label)
   void publish($)
 }
 
@@ -593,6 +598,27 @@ async function handleClick($: EngineInterface, line: string) {
     return handOver($, scan, { from: asked.id, step, label: STEPS[step].label, about: asked.text }, id =>
       handoffWords({ id, step, from: asked.id, path: scan.path, question: asked.text, recommendation: asked.answer ?? '', reasoning: asked.reason, files: asked.files ? [asked.files] : [], source: asked.source }))
   }
+  if (click.kind === 'shots') {
+    const pr = scan.prs.find(one => `shots-${one.number}` === click.postId && !one.isFork)
+    if (!pr) return
+    if (!scan.say?.shots) return unlock()
+    return handOver($, scan, { from: `shots-${pr.number}`, step: 'shots', label: 'Request screenshots', about: `Pull request #${pr.number}` }, withReport(say.shots(scan, pr)))
+  }
+  if (click.kind === 'compare') {
+    // "compare-29-28": two open changes that share files, as the page named them.
+    const pair = scan.collisions.find(one => `compare-${one.a}-${one.b}` === click.postId)
+    const [one, other] = [pair?.a, pair?.b].map(number => scan.prs.find(pr => pr.number === number))
+    if (!one || !other) return
+    if (!scan.say?.compare) return unlock()
+    return handOver($, scan, { from: `compare-${one.number}-${other.number}`, step: 'compare', label: 'Compare changes', about: `Pull requests #${one.number} and #${other.number}` }, withReport(say.compare(scan, one, other)))
+  }
+  if (click.kind === 'undo') {
+    // "undo-<commit>" is one version of main that the page showed. One that cannot be taken out has no button.
+    const point = scan.recentMerges.find(one => one.sha && `undo-${one.sha}` === click.postId && one.undo !== 'first' && one.undo !== 'gone')
+    if (!point) return
+    if (!scan.say?.undo) return unlock()
+    return handOver($, scan, { from: `undo-${point.sha}`, step: 'undo', label: 'Create revert pull request', about: point.pr ? `Pull request #${point.pr}` : (point.title ?? point.branch) }, withReport(say.undo(scan, point)))
+  }
   const tip = isTip(click.postId ?? '') ? (await tipsFor($, state, scan)).find(one => one.id === click.postId) : undefined
   const post = tip ? tipPost(tip) : allPosts(state, scan).find(one => one.id === click.postId)
   if (!post) return
@@ -627,11 +653,12 @@ async function handleClick($: EngineInterface, line: string) {
     if (option === undefined) return
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     // The answer to a question that something waited for belongs to that, and is not a second request.
-    const isWaitedFor = (state.requests ?? []).some(one => one.state === 'approval' && one.asks === post.id)
-    await markAnswered($, post, option)
+    const waiting = (state.requests ?? []).find(one => one.asks === post.id && (one.state === 'approval' || one.state === 'started'))
+    await markAnswered($, post, option, true)
     await publish($)
     const sentence = say.pick(scan, post, option) + keepReason(post, option)
-    if (isWaitedFor || !isWork(option)) return submitClick($, option, sentence)
+    if (waiting && isWork(option)) return submitClick($, option, withReport(sentence)(waiting.id))
+    if (!isWork(option)) return submitClick($, option, sentence)
     return handOver($, scan, { from: post.id, step: 'choice', label: option, about: post.text }, withReport(sentence))
   }
   if (click.kind === 'do') {
@@ -1051,8 +1078,8 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
 // --- The merge guard: a merge typed as a command follows the same rules as the Merge button on the page ---
 
 const PLAIN_SHAPE = 'Run the merge with Bash, as a command of its own, with the number written out: cd <project folder> && gh pr merge 12 --merge.'
-const MERGE_UNCHECKED = 'Vibe Team could not check this merge, so it did not run it. Tell Rachel.'
-const refuseMerge = (why: string) => ({ deny: `Vibe Team did not run this merge. ${why} Do not look for another way to merge it.` })
+const MERGE_UNCHECKED = 'Merge blocked: Vibe Team couldn\'t check this pull request. Report this in the chat.'
+const refuseMerge = (why: string) => ({ deny: `Merge blocked by Vibe Team. ${why} Do not merge it another way.` })
 // Pull request number -> the commit that was refused, and those she then let through.
 const refusedMerges = new Map<string, string>()
 const anyway = new Map<string, string>()
@@ -1061,6 +1088,17 @@ function hearAnyway(text: string) {
   const number = anywayNumber(text)
   const head = refusedMerges.get(number)
   if (head !== undefined) anyway.set(number, head)
+}
+
+// Why a merge waits, for each answer of the one test in ready.js.
+const MERGE_WAITS: Record<Waits, string> = {
+  '': '',
+  'checks-failed': 'Its automated checks failed. Fix the cause.',
+  'checks-running': 'Its automated checks are still running. Wait for them to finish.',
+  'checks-unread': 'Its automated checks could not be read. Check them on GitHub, then try again.',
+  'fix-first': 'The Checker requested changes. Fix its findings, then run another Checker review.',
+  'could-not-check': 'The Checker review could not be completed. Run it again.',
+  'not-reviewed': 'The Checker has not reviewed its latest commit. Run the vibe-team:checker agent on it; the result is recorded automatically.',
 }
 
 // What to do with a command: leave it alone, refuse it, or run it pinned to the commit that was checked.
@@ -1081,7 +1119,7 @@ async function guardMerge($: EngineInterface, typed: string, agent = MAIN): Prom
     pr = {}
   }
   const head = pr.head ?? ''
-  if (pr.ok !== true || !/^[0-9a-f]{7,40}$/.test(head)) return refuseMerge('GitHub could not be read, so nobody knows whether it is ready. Check the number and the folder, then try again.')
+  if (pr.ok !== true || !/^[0-9a-f]{7,40}$/.test(head)) return refuseMerge('The pull request could not be read from GitHub, so its status is unknown. Check the number and the folder, then try again.')
   // Already merged or closed: GitHub answers that itself. Still tied, in case the shell stands in another project.
   if (pr.state !== 'OPEN') return { command: pinned(typed, head) }
 
@@ -1090,25 +1128,12 @@ async function guardMerge($: EngineInterface, typed: string, agent = MAIN): Prom
     await catchUp($)
     const project = /\/dev\/([^/]+)/.exec(folder)?.[1] ?? ''
     const held = [(await read($, panel)).verdicts?.[number], project === '' ? undefined : (await loadMemory($, project)).verdicts[number]]
-    const verdict = held.find(one => one?.agent && one.head === head)?.result
-    const why =
-      pr.checks === 'failed'
-        ? 'its automated checks failed. Fix the cause.'
-        : pr.checks === 'running'
-          ? 'its automated checks are still running. Wait for them to finish.'
-          : pr.checks !== 'passed' && pr.checks !== 'none'
-            ? 'its automated checks could not be read.'
-            : verdict === 'fix-first'
-              ? 'the Checker asked for fixes.'
-              : verdict === 'could-not-check'
-                ? 'the Checker could not check it.'
-                : verdict !== 'safe'
-                  ? 'the Checker has not reviewed its newest version. Have the vibe-team:checker helper review it; its verdict is kept by itself.'
-                  : ''
+    const verdict = held.map(one => verdictFor(one, head)).find(one => one !== 'none') ?? 'none'
+    const why = MERGE_WAITS[waitsFor(pr.checks, verdict)]
     if (why !== '') {
       refusedMerges.set(number, head)
       noteWait(agent, `To merge #${number}: ${why.split('. ')[0]?.replace(/\.$/, '')}.`)
-      return refuseMerge(`#${number} is not ready: ${why} Tell Rachel why it waits. If she still wants it, she types "merge ${number} anyway".`)
+      return refuseMerge(`Pull request #${number} is not ready to merge. ${why} Explain this in the chat. Only the project owner can override it, by typing "merge ${number} anyway" as the whole message.`)
     }
   }
   return { command: pinned(typed, head) }
@@ -1159,7 +1184,7 @@ async function standing($: EngineInterface) {
   ].filter(line => line !== '').join('\n')
 }
 
-const rules = ($: EngineInterface) => COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`).replaceAll('SCRIPTS/', `${$.plugin.root}/scripts/`)
+const rules = ($: EngineInterface) => COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`).replaceAll('SCRIPTS/', `${$.plugin.root}/scripts/`).replaceAll('PANEL/', `${panelFolder($)}/`)
 
 // Opens Vibe Team in this chat: its tools, its helpers, and the project as the last chat left it.
 async function wake($: EngineInterface, isFirst: boolean) {
@@ -1288,7 +1313,7 @@ export const register: Register = on => {
 
   // A session speaks into the panel.
   on('tool.run', { tool: POST_TOOL }, async ($, e) => {
-    const input = e as unknown as {
+    const input = { ...e } as unknown as {
       role?: Role
       kind?: Post['kind']
       text?: string
@@ -1305,6 +1330,9 @@ export const register: Register = on => {
       verdict?: unknown
       tool_use_id: string
     }
+    // A call that was written wrongly can carry the next field inside this one, as markup. That is never words for her page.
+    for (const key of ['text', 'context', 'reason', 'source', 'detail', 'advice'] as const)
+      if (typeof input[key] === 'string') input[key] = input[key].replace(/<\/\w+>\s*<parameter name=[\s\S]*$/, '')
     // Read at a glance, or not read at all: refused before anything is kept, so the chat sends it once more.
     if (input.kind === 'decision' && input.replyTo === undefined && String(input.text ?? '').trim().length > QUESTION_MAX)
       return { result: `Not posted: the question has ${String(input.text).trim().length} letters, and ${QUESTION_MAX} is the most. Ask one direct question that names the thing and the action, such as "Approve the README demo video?", put the rest in context, and post it again.` }
@@ -1352,7 +1380,7 @@ export const register: Register = on => {
     }
     if (input.request && typeof input.request === 'object') {
       const id = String(input.request.id ?? '')
-      const result = reported(input.request.status, post.text)
+      const result = reported(input.request.status, post.text || lastSaid)
       const isKnown = [...(own.requests ?? []), ...((await read($, panel)).requests ?? [])].some(one => one.id === id)
       if (!isKnown || !result) said.push(isKnown ? 'The status of the request was not changed: it is completed, blocked or needs_approval.' : `No request has the id ${id}: use the one in the message.`)
       else {
@@ -1360,7 +1388,13 @@ export const register: Register = on => {
         await changeRequests($, was => changeRequest(was.requests ?? [], id, { ...result, asks }))
         said.push('The page shows what became of the request.')
       }
+    } else if (post.kind !== 'decision') {
+      // It can only be corrected while the turn is still going: afterwards the page says that no result was reported.
+      const chat = chatName(await $.session.id())
+      const open = (own.requests ?? []).find(one => one.chat === chat && one.state === 'started')
+      if (open) said.push(`Request ${open.id} (${open.label}) has no result yet. When it is over, call this tool again with only request {"id": "${open.id}", "status": "completed" or "blocked"}.`)
     }
+    if (post.text.trim() !== '') lastSaid = post.text
     // A call that only answers a decision may come without words of its own.
     if (post.text.trim() !== '') {
       await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, post]) }))
@@ -1543,9 +1577,41 @@ export const register: Register = on => {
   }
   on('tool.call', { tool: 'mcp__ccd_pr__set_auto_merge' }, async ($, e, next) =>
     (e as unknown as { enabled?: unknown }).enabled !== false && (await isAwake($))
-      ? refuseMerge('Auto-merge would land it without the Checker. If Rachel wants it, she turns it on in the app.')
+      ? refuseMerge('Auto-merge would skip the Checker review. Only the project owner can turn it on, in the app.')
       : next(e),
   ).catch(($, e, next) => (next.called || (e as unknown as { enabled?: unknown }).enabled === false ? next(e) : { deny: MERGE_UNCHECKED }))
+
+  // A new chat she asked for joins the page from its first message, and the chat that opened it lets the work go.
+  on('tool.call', { tool: NEW_CHAT_TOOL }, async ($, e, next) => {
+    const input = e as unknown as { prompt?: unknown; title?: unknown; initiation?: unknown; tool_use_id: string }
+    // A card picked up later by its proposal, or a start with no brief yet, has no first message to change.
+    if (e.agentId !== undefined || typeof input.prompt !== 'string' || input.prompt.trim() === '' || !(await isAwake($))) return next(e)
+    await catchUp($)
+    const own = await mine($)
+    const scan = own.scan
+    const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => isOpen(one) && keyOf(scan?.project ?? '', one) === onGoal)
+    // Just after the page opened, the project may not be read yet: the one it watches is named instead.
+    const watched = await watchedProject($)
+    const project = { name: scan?.project ?? nameOf(watched), path: scan?.path ?? watched }
+    const takeUp = goal ? `${goalLine(goal)} You take it over: before you start, take it up with ${GOAL_TOOL} (goal "${goal.id}", the part you start "doing").` : ''
+    const result = await next({ ...e, prompt: briefWithPanel(input.prompt, project, takeUp) } as typeof e)
+    if (result.deny !== undefined || result.isError === true) return result
+    const title = clip(String(input.title ?? '').trim() || 'the new chat', 60)
+    // A card she may start later, or never: nothing moves yet.
+    if (input.initiation === 'own_initiative') return result
+    if (input.initiation === 'offer') return { ...result, context: [...(result.context ?? []), ifStarted(title)] }
+    if (goal) onGoal = ''
+    const post: Post = {
+      id: `post-${input.tool_use_id}`, role: 'coordinator', kind: 'report', text: `Moved to a new chat: ${title}`.slice(0, 400), options: [], advice: '',
+      context: 'Talk to that chat about this work. Its reports appear here.', reason: '', source: '', detail: '', isFromRules: false,
+    }
+    await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, post]) }))
+    void publish($)
+    return { ...result, context: [...(result.context ?? []), handedOver(title)] }
+  }).catch(($, e, next) =>
+    // Once the chat is opened, a second try would open another one.
+    next.called ? { deny: 'Vibe Team could not finish handing this work over. Look in the sidebar for the new chat before starting another.' } : next(e),
+  )
 
   // Files being edited in the watched project: read it again once the editing pauses.
   for (const tool of ['Edit', 'Write'] as const) {

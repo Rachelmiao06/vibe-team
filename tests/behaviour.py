@@ -31,7 +31,7 @@ def helper(name):
 def coordinator():
     source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
     text = re.search(r'const COORDINATOR = `(.*?)`\n', source, re.S).group(1)
-    return text.replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
+    return text.replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('PANEL/', os.path.join(ROOT, 'panel') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
 
 
 def decided(file):
@@ -165,7 +165,8 @@ def play(name, case, plain=False):
             if case['who'] == 'checker':
                 argv += ['--allowedTools', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git log:*)', 'Bash(git show:*)']
         try:
-            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=420, stdin=subprocess.DEVNULL)
+            # Without the Vibe Team plugin: with it, a test chat could post to her real page.
+            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=420, stdin=subprocess.DEVNULL, env={**os.environ, 'CLAUDE_CODE_PLUGIN_DIRS': ''})
             said = json.loads(done.stdout)
         except (ValueError, subprocess.TimeoutExpired) as error:
             return {'case': name, 'error': str(error)[:300]}

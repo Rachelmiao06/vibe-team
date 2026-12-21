@@ -25,7 +25,7 @@ const line = (name, text) => (text ? `${name}: ${text}` : '')
 
 /** How the Main agent says what became of it. */
 export const reportWords = id =>
-  `When you stop, report it with mcp__vibe-team__post: request {"id": "${id}", "status": "completed", "blocked" or "needs_approval"}, and as text the result in one sentence. Say completed only for what you did and checked. When you post a decision for it, send the same request with it.`
+  `When you stop, report it with mcp__vibe-team__post: request {"id": "${id}", "status": "completed", "blocked" or "needs_approval"}, and as text the result in one sentence. Say completed only when the whole request is done and checked, with everything she approved for it: a step on the way is not the request. When something is left, say what, and use needs_approval or blocked. When you post a decision for it, send the same request with it.`
 
 /** The whole message for one step, with everything the advice came with, so nothing has to be typed again. */
 export function handoffWords({ id, step, from, path, question = '', recommendation, reasoning = '', files = [], source = '', ask = '' }) {

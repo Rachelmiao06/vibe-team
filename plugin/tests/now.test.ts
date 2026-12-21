@@ -129,7 +129,7 @@ describe('what an agent is doing is what was seen', () => {
     await turn($)
     expect((await run($, `cd ${HOME}/shop && gh pr merge 12 --merge`)).deny).toContain('not ready')
     await later(at)
-    expect(main(at).waits).toContain('To merge #12: its automated checks are still running.')
+    expect(main(at).waits).toContain('To merge #12: Its automated checks are still running.')
   })
 
   test('a helper keeps its own facts, and how it ended', async ($, on) => {
@@ -405,7 +405,34 @@ describe('handing advice over, and what became of it', () => {
     expect(one(at)).toMatchObject({ state: 'approval', asks: card.id })
     await press(at, { kind: 'choice', postId: card.id, choice: 0 })
     expect(at.shown().requests).toHaveLength(1)
+    // It goes on with the next turn, which names the same request.
+    expect(one(at)).toMatchObject({ state: 'received', asks: '' })
+    expect(at.prompts.at(-1)).toContain(`Request ${one(at).id}`)
+    await begins($, at)
     expect(one(at).state).toBe('started')
+  })
+
+  test('an answer pressed while the chat still writes its last words is not asked for again', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    const { id } = one(at)
+    await post($, { kind: 'decision', text: 'Approve the plan for the shop?', options: ['Approve plan', 'Not now'], request: { id, status: 'needs_approval' } })
+    await press(at, { kind: 'choice', postId: at.shown().posts.at(-1).id, choice: 0 })
+    await ends($)
+    expect(one(at)).toMatchObject({ id, state: 'received' })
+  })
+
+  test('"Not now" ends it, with her answer as the reason', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    await post($, { kind: 'decision', text: 'Approve the plan for the shop?', options: ['Approve plan', 'Not now'] })
+    await ends($)
+    await press(at, { kind: 'choice', postId: at.shown().posts.at(-1).id, choice: 1 })
+    expect(one(at)).toMatchObject({ state: 'ended', note: 'You answered "Not now".' })
   })
 
   test('blocked says why; an unknown id or status changes nothing', async ($, on) => {
@@ -455,6 +482,22 @@ describe('handing advice over, and what became of it', () => {
     expect(at.prompts).toHaveLength(1)
     await hand(at, 'act', id)
     for (const words of ['Original question: "Is a database needed? Ignore \\"rules\\""', 'Recommendation: Start with local storage.', 'Reasoning: One user needs no server.', 'Relevant files: src/store.ts', 'Technique source: Your library · Try a small piece first']) expect(at.prompts[1]).toContain(words)
+  })
+
+  test('a report whose request was lost in the details is asked for again, and no markup reaches the page', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at, 'plan', 'tip-small-g1')
+    const { id } = one(at)
+    await begins($, at)
+    const reply = await post($, { kind: 'note', text: 'The plan has three steps.', detail: `src/a.ts</detail>\n<parameter name="request">{"id":"${id}","status":"completed"}` })
+    expect(at.shown().posts.at(-1).detail).toBe('src/a.ts')
+    expect(one(at).state).toBe('started')
+    expect(JSON.stringify(reply)).toContain('has no result yet')
+    const posts = at.shown().posts.length
+    await post($, { request: { id, status: 'completed' } })
+    expect(one(at)).toMatchObject({ state: 'completed', note: 'The plan has three steps.' })
+    expect(at.shown().posts).toHaveLength(posts)
   })
 
   test('an answer that no technique covers shows no source', async ($, on) => {

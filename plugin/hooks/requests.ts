@@ -28,10 +28,16 @@ export function reported(status: unknown, text: string): Pick<Request, 'state' |
 export const settle = (state: PanelState, chat: string, asked: string): Request[] =>
   (state.requests ?? []).map(one => {
     if (one.chat !== chat || one.state !== 'started') return one
-    if (asked !== '') return { ...one, state: 'approval', asks: asked }
+    if (asked !== '' && !state.posts.some(post => post.id === asked && post.answered)) return { ...one, state: 'approval', asks: asked }
     return state.helpers.some(helper => !helper.isDone) ? one : { ...one, state: 'ended', endedAt: Date.now() }
   })
 
-/** She answered the question it waited for: it goes on. */
-export const goOnAfter = (all: Request[], postId: string, chat: string) =>
-  all.map(one => (one.state === 'approval' && one.asks === postId ? { ...one, state: 'started' as const, chat, asks: '', note: '' } : one))
+/**
+ * She answered the question it waited for. "Not now" ends it. Otherwise it goes on: at once when she answered in the chat, and with the
+ * next turn when she pressed, because the turn that asked can still be writing its last words and must not settle it a second time.
+ */
+export const goOnAfter = (all: Request[], postId: string, chat: string, choice: string, isPressed: boolean) =>
+  all.map(one =>
+    one.state !== 'approval' || one.asks !== postId ? one
+    : isWork(choice) ? { ...one, state: isPressed ? ('received' as const) : ('started' as const), chat, asks: '', note: '' }
+    : { ...one, state: 'ended' as const, asks: '', note: `You answered "${choice.trim().slice(0, 60)}".`, endedAt: Date.now() })

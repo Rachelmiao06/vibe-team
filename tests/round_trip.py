@@ -4,7 +4,9 @@
 It works on a copy with a name, folders, port and project of its own, so it never reads or writes the page in use, its inbox, what
 its chats remember, or a real project. It asks Claude for real and uses Rachel's plan, so it is not part of the ordinary tests.
 
-Usage: python3 tests/round_trip.py            (about two minutes; the parts run one after another in one session)
+Usage: python3 tests/round_trip.py [one|two] [--keep]      (about two minutes; without a name both parts run at the same time)
+  one: a recommendation, a question, a plan, her approval, the work, a restart, a pasted request
+  two: two chats on two projects
 """
 import glob
 import http.client
@@ -20,13 +22,16 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLAUDE = os.environ.get('CLAUDE_CODE_EXECPATH') or 'claude'
-NAME, PORT = 'vibe-trial', 8779
+# Each part has a name and a port of its own, so both run at the same time.
+PARTS = {'one': ('vibe-trial-one', 8779), 'two': ('vibe-trial-two', 8778)}
+PART = next((word for word in sys.argv[1:] if word in PARTS), '')
+NAME, PORT = PARTS.get(PART, ('', 0))
 STORE = os.path.expanduser(f'~/.claude/plugins/store/{NAME}_inline-*.json')
 BEGAN = time.time()
 
 
 def say(text):
-    print(f'{time.time() - BEGAN:5.0f} s  {text}', flush=True)
+    print(f'{PART:4}{time.time() - BEGAN:4.0f} s  {text}', flush=True)
 
 
 def make_copy(base):
@@ -86,7 +91,7 @@ class Session:
         skip = ('CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_HOST_SESSION_ID', 'CLAUDE_CODE_SIMPLE')
         env = {**{key: value for key, value in os.environ.items() if key not in skip}, 'PATH': tools + os.pathsep + os.environ['PATH']}
         argv = [CLAUDE, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', 'sonnet', '--setting-sources', '', '--strict-mcp-config', '--plugin-dir', os.path.join(copy, 'plugin'),
-                '--allowedTools', f'Read,Grep,Glob,Agent,mcp__{NAME}__post,mcp__{NAME}__goal,Bash(git:*)', *more]
+                '--allowedTools', f'Read,Edit,Write,Grep,Glob,Agent,mcp__{NAME}__post,mcp__{NAME}__goal,mcp__{NAME}__watch,Bash(git:*)', *more]
         self.log = open(os.path.join(os.path.dirname(copy), 'session.log'), 'a')
         self.process = subprocess.Popen(argv, cwd=shop, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True)
         self.rows, self.id = queue.Queue(), None
@@ -135,8 +140,8 @@ class Page:
         except (OSError, ValueError):
             return {}
 
-    def press(self, **body):
-        answer = self.ask('POST', '/act', {'shown': 'shop', **body})
+    def press(self, shown='shop', **body):
+        answer = self.ask('POST', '/act', {'shown': shown, **body})
         assert answer.get('ok'), f'the press was not taken: {answer}'
 
 
@@ -167,58 +172,121 @@ def follow(page, origin, ends, seconds=150):
     return until(f'{origin} ended as one of {ends}', look, seconds), seen
 
 
+def git_says(shop, *argv):
+    return subprocess.run(['git', *argv], cwd=shop, capture_output=True, text=True).stdout
+
+
+def opened(copy, folder, tools, page, *more):
+    session = Session(copy, folder, tools, *more)
+    session.tell('Vibe coding, open the panel. Only say that it is open, in one short sentence.')
+    until('the session is connected', lambda: page.ask('GET', '/alive')['hasChat'], 60)
+    session.rows.get(timeout=120)
+    return session
+
+
+def one_chat(copy, dev, shop, tools, page, sessions):
+    until('the page answers, and says that no chat is connected', lambda: page.ask('GET', '/alive')['hasChat'] is False, 10)
+    session = opened(copy, shop, tools, page)
+    sessions.append(session)
+
+    page.press(kind='handoff', postId='tip-files-12-13', step='investigate')
+    done, seen = follow(page, 'tip-files-12-13', ENDS)
+    # It may end with a question about the order: that is a result too, and it is shown as one.
+    assert 'started' in seen and done['state'] in ('completed', 'approval'), seen
+
+    before, main = git_says(shop, 'for-each-ref'), git_says(shop, 'rev-parse', 'main', 'origin/main')
+    page.press(kind='ask', text='People do not find how to get help. Should the menu have a Help link at the end, on its own branch, without waiting for the two open changes?', tab='now')
+    asked = until('the answer is where she asked', lambda: next((one for one in page.state().get('asks') or [] if one.get('answer')), None), 180)
+    say(f'  by {asked["by"]}: {asked["answer"][:160]} · source: {asked.get("source")} · next: {asked.get("next")}')
+    assert asked['by'] == 'consultant', f'the Consultant was asked, and {asked["by"]} answered'
+
+    page.press(kind='handoff', postId=asked['id'], step='plan')
+    plan, seen = follow(page, asked['id'], ENDS, 180)
+    assert plan['state'] == 'approval', f'a plan must wait for approval: {seen}'
+    assert git_says(shop, 'for-each-ref') == before and not git_says(shop, 'status', '--porcelain'), 'something changed before approval'
+    say('✓ no branch and no file changed before approval')
+
+    # She approves, also when the work comes back with one more question. The same request goes on to its end.
+    for _ in range(3):
+        card = until('its question is on the page', lambda: next((one for one in page.state()['posts'] if one['id'] == plan.get('asks')), None), 20)
+        say(f'  asks: {card["text"]} {[one["label"] for one in card["choices"]]}')
+        page.press(kind='choice', postId=card['id'], choice=0)
+        until('her answer lets the work go on', lambda: next(one for one in page.state()['requests'] if one['id'] == plan['id'])['state'] != 'approval', 30)
+        plan, seen = follow(page, asked['id'], ENDS, 300)
+        if plan['state'] != 'approval':
+            break
+    assert plan['state'] == 'completed', seen
+    built = [ref for ref in git_says(shop, 'for-each-ref', '--format=%(refname)').split() if 'Help' in git_says(shop, 'show', f'{ref}:src/menu.txt')]
+    assert built and git_says(shop, 'rev-parse', 'main', 'origin/main') == main, f'built on {built}; main must not move'
+    say(f'✓ it was built on {built[0]}, and nothing was merged into main')
+
+    # The app ends a chat's process while it rests, and starts it again later.
+    session.close()
+    until('the session closed, and the page says so', lambda: page.ask('GET', '/alive')['hasChat'] is False, 40)
+    session = Session(copy, shop, tools, '--resume', session.id)
+    sessions.append(session)
+    session.tell('Reply with the single word ready.')
+    until('the same conversation, started again, is connected without opening Vibe Team', lambda: page.ask('GET', '/alive')['hasChat'], 60)
+    assert next(one for one in page.state()['requests'] if one['id'] == plan['id'])['state'] == 'completed'
+    session.rows.get(timeout=120)
+
+    # With no chat connected the page copies the request. Pasted, it is followed like one that was pressed.
+    words = subprocess.run(['node', '--input-type=module', '-e', f'import {{ handoffWords }} from {json.dumps(os.path.join(copy, "panel", "handoff.js"))}; console.log(handoffWords({{ id: "h-{int(time.time() * 1000)}", step: "dependencies", from: "copied-1", path: {json.dumps(shop)}, recommendation: "Merge the cart link first", ask: "Only say which branch each change is built on." }}))'],
+                           capture_output=True, text=True, check=True).stdout
+    session.tell(words)
+    done, seen = follow(page, 'copied-1', ENDS)
+    assert 'started' in seen and done['state'] == 'completed', seen
+
+
+def two_chats(copy, dev, shop, tools, page, sessions):
+    """A press goes to the chat she spoke in last, and only for the project on her page."""
+    cafe = os.path.join(dev, 'cafe')
+    shutil.copytree(shop, cafe)
+    first = opened(copy, shop, tools, page)
+    sessions.append(first)
+    page.press(kind='handoff', postId='tip-files-12-13', step='investigate')
+    of_shop, _ = follow(page, 'tip-files-12-13', ENDS)
+    assert first.id.startswith(of_shop['chat'])
+
+    second = opened(copy, cafe, tools, page)
+    sessions.append(second)
+    until('the second chat put its own project on the page', lambda: page.state()['scan']['project'] == 'cafe', 60)
+    assert not page.state()['requests'], 'the cafe shows a request of the shop'
+    page.press(shown='cafe', kind='handoff', postId='tip-files-12-13', step='investigate')
+    done, _ = follow(page, 'tip-files-12-13', ENDS)
+    assert second.id.startswith(done['chat']) and done['id'] != of_shop['id'], f'taken by {done["chat"]}'
+    say('✓ the second chat took it, and the first did not')
+
+    # A page left open on the other project must not start work in this one.
+    page.press(shown='shop', kind='handoff', postId='tip-files-12-13', step='investigate')
+    time.sleep(8)
+    assert [one['id'] for one in page.state()['requests']] == [done['id']], 'a press for the shop was taken for the cafe'
+    say('✓ a press from a page of the other project started nothing')
+
+    assert page.ask('POST', '/act', {'kind': 'watch', 'project': 'shop'}).get('ok')
+    until('she switched the page back', lambda: page.state()['scan']['project'] == 'shop', 60)
+    assert [one['id'] for one in page.state()['requests']] == [of_shop['id']], 'requests of two projects were mixed'
+    say('✓ each project kept its own requests')
+
+
+ENDS = ('completed', 'blocked', 'ended', 'approval')
+
+
 def main():
     assert not glob.glob(STORE), f'left over from another run, look at it first: {glob.glob(STORE)}'
     base = os.path.realpath(tempfile.mkdtemp(prefix='round-trip-'))
-    page = session = None
+    page, sessions = None, []
     try:
         copy, dev = make_copy(base)
         shop, tools = make_project(base, dev)
-        before = subprocess.run(['git', 'for-each-ref'], cwd=shop, capture_output=True, text=True).stdout
         say(f'copy in {base}')
         page = Page(copy)
-        until('the page answers, and says that no chat is connected', lambda: page.ask('GET', '/alive')['hasChat'] is False, 10)
-        session = Session(copy, shop, tools)
-        session.tell('Vibe coding, open the panel. Only say that it is open, in one short sentence.')
-        until('the session is connected', lambda: page.ask('GET', '/alive')['hasChat'], 60)
-        session.rows.get(timeout=120)
-
-        page.press(kind='handoff', postId='tip-files-12-13', step='investigate')
-        done, seen = follow(page, 'tip-files-12-13', ('completed', 'blocked', 'ended', 'approval'))
-        # It may end with a question about the order: that is a result too, and it is shown as one.
-        assert 'started' in seen and done['state'] in ('completed', 'approval'), seen
-
-        page.press(kind='ask', text='Which of the two open changes should I merge first?', tab='now')
-        asked = until('the answer is where she asked', lambda: next((one for one in page.state().get('asks') or [] if one.get('answer')), None), 180)
-        say(f'  by {asked["by"]}: {asked["answer"][:160]} · source: {asked.get("source")} · next: {asked.get("next")}')
-        page.press(kind='handoff', postId=asked['id'], step='plan')
-        plan, seen = follow(page, asked['id'], ('completed', 'blocked', 'ended', 'approval'), 180)
-        assert plan['state'] == 'approval', f'a plan must wait for approval: {seen}'
-        card = until('its question is on the page', lambda: next((one for one in page.state()['posts'] if one['id'] == plan.get('asks')), None), 20)
-        say(f'  asks: {card["text"]} {[one["label"] for one in card["choices"]]}')
-        assert subprocess.run(['git', 'for-each-ref'], cwd=shop, capture_output=True, text=True).stdout == before, 'a branch changed before approval'
-        assert not subprocess.run(['git', 'status', '--porcelain'], cwd=shop, capture_output=True, text=True).stdout, 'a file changed before approval'
-        say('✓ no branch and no file changed before approval')
-
-        # The app ends a chat's process while it rests, and starts it again later.
-        session.close()
-        until('the session closed, and the page says so', lambda: page.ask('GET', '/alive')['hasChat'] is False, 40)
-        session = Session(copy, shop, tools, '--resume', session.id)
-        session.tell('Reply with the single word ready.')
-        until('the same conversation, started again, is connected without opening Vibe Team', lambda: page.ask('GET', '/alive')['hasChat'], 60)
-        assert next(one for one in page.state()['requests'] if one['id'] == plan['id'])['state'] == 'approval'
-        session.rows.get(timeout=120)
-
-        # With no chat connected the page copies the request. Pasted, it is followed like one that was pressed.
-        words = subprocess.run(['node', '--input-type=module', '-e', f'import {{ handoffWords }} from {json.dumps(os.path.join(copy, "panel", "handoff.js"))}; console.log(handoffWords({{ id: "h-{int(time.time() * 1000)}", step: "dependencies", from: "copied-1", path: {json.dumps(shop)}, recommendation: "Merge the cart link first", ask: "Only say which branch each change is built on." }}))'],
-                               capture_output=True, text=True, check=True).stdout
-        session.tell(words)
-        done, seen = follow(page, 'copied-1', ('completed', 'blocked', 'ended', 'approval'))
-        assert 'started' in seen and done['state'] == 'completed', seen
+        {'one': one_chat, 'two': two_chats}[PART](copy, dev, shop, tools, page, sessions)
         say('All of it worked.')
     finally:
-        if session and session.process.poll() is None:
-            session.close()
+        for session in sessions:
+            if session.process.poll() is None:
+                session.close()
         if page:
             page.process.terminate()
         if '--keep' in sys.argv:
@@ -230,4 +298,8 @@ def main():
 
 
 if __name__ == '__main__':
-    main()
+    if PART:
+        main()
+    else:
+        runs = [subprocess.Popen([sys.executable, '-B', os.path.abspath(__file__), part, *sys.argv[1:]]) for part in PARTS]
+        sys.exit(max([run.wait() for run in runs]))
