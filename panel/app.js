@@ -2699,10 +2699,12 @@ function draw(state) {
 }
 
 // A redraw replaces every button, so one that lands between press and release would lose the click.
-// While something is pressed or being sent, the page waits; it catches up right after.
+// While something is pressed or being sent, the page waits; it catches up right after. So it does while a Chinese character is being
+// put together in the search box: a new box would keep the letters typed so far.
 let isPressing = false
+let isComposing = false
 let sending = 0
-const isHeld = () => isPressing || sending > 0
+const isHeld = () => isPressing || isComposing || sending > 0
 
 function release() {
   if (!isPressing) return
@@ -2719,6 +2721,12 @@ window.addEventListener('pointercancel', release)
 document.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') press(event) })
 window.addEventListener('keyup', release)
 window.addEventListener('blur', release)
+document.addEventListener('compositionstart', () => { isComposing = true })
+document.addEventListener('compositionend', () => {
+  isComposing = false
+  // The box takes the finished character first.
+  setTimeout(refresh, 50)
+})
 
 async function refresh() {
   if (switcher.want && Date.now() - switcher.since > SWITCH_WAIT_MS) stopSwitch('it took too long')
@@ -2755,6 +2763,8 @@ window.addEventListener('hashchange', () => {
   if (!lastState) return
   draw(lastState)
   if (isSheets()) go(page(), false)
+  // A page of its own starts at its top, not as far down as the long page was.
+  else window.scrollTo({ top: 0, behavior: 'instant' })
 })
 
 // Tell the Coordinator which button was pressed. True only when a chat is there to take it.

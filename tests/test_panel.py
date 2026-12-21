@@ -420,7 +420,7 @@ class Panel(unittest.TestCase):
         self.assertNotIn('disabled', re.search(button, html)[0])
         self.assertIn('Which logo?', words)
 
-    def look(self, server, state, *names):
+    def look(self, server, state, *names, size='800,600'):
         """The words on each page of the panel, as a browser draws them from this state."""
         with open(server.STATE, 'w') as out:
             json.dump(state, out)
@@ -428,7 +428,7 @@ class Panel(unittest.TestCase):
         def draw(name):
             with tempfile.TemporaryDirectory() as profile:
                 done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
-                                       '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
+                                       f'--window-size={size}', '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
             return done.stdout
 
         names = names or ('now', 'structure', 'git', 'tests', 'review')
@@ -628,6 +628,28 @@ class Panel(unittest.TestCase):
             self.assertIn(words, page)
         self.assertLess(page.index('Use cards'), page.index('No accounts'))
         self.assertNotIn('<i>table', self.html['review'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_why_i_built_this_opens_at_its_top_and_covers_no_text(self):
+        server = self.serve()
+        # From far down the long page, the way the link in the tab list goes. The words are measured, not the boxes around them.
+        self.after(server, '''scrollTo({ top: 5000, behavior: 'instant' }); const down = scrollY; location.hash = 'why'; setTimeout(() => {
+            const range = document.createRange(); let right = 0
+            const words = document.createTreeWalker(document.querySelector('.review > :first-child'), NodeFilter.SHOW_TEXT)
+            while (words.nextNode()) if (words.currentNode.data.trim()) { range.selectNodeContents(words.currentNode); right = Math.max(right, range.getBoundingClientRect().right) }
+            document.body.dataset.seen = [down > 0, scrollY, right > 400, right <= document.querySelector('.notes').getBoundingClientRect().left].join() }, 400)''')
+        for size in ('1280,900', '1440,900', '1920,1000'):
+            self.look(server, self.state_of(self.script('scan.py', '~/dev/shop')), 'review', size=size)
+            self.assertIn('data-seen="true,0,true,true"', self.html['review'], (size, re.findall(r'data-seen="[^"]*"', self.html['review'])))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_page_waits_while_a_chinese_character_is_put_together(self):
+        server = self.serve()
+        self.after(server, '''const box = document.querySelector('[data-mem-search]'); box.focus()
+            const says = kind => box.dispatchEvent(new CompositionEvent(kind, { bubbles: true }))
+            says('compositionstart'); const held = isHeld(); says('compositionend'); document.body.dataset.seen = [held, isHeld()].join()''')
+        self.look(server, self.state_of(self.script('scan.py', '~/dev/shop')), 'review')
+        self.assertIn('data-seen="true,false"', self.html['review'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_memory_shows_what_was_learned_in_this_project_only(self):
