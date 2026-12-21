@@ -21,3 +21,6 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · Tests has four views: Verification, User testing, Error analysis and Prevention · "I'd make these four questions the core product framework for Tests" · not: findings beside a coverage list
 - 2026-12-20 · Findings are ranked by impact on one person; the number of testers is supporting evidence · reason not given · not: ranking by count
 - 2026-12-20 · A finding is Verified only after a passed retest · reason not given · not: accepting the main agent's report that it is fixed
+- 2026-12-20 · Requirements are drafted from the project plan, and you confirm the list before any test runs · Verification should answer at a glance whether the agent delivered what you asked for · not: testing the main agent's own list
+- 2026-12-20 · Findings are grouped by suspected cause only after an analysis; until then by page · "Findings grouped by cause" above "Grouped by page" contradicted itself · not: presenting a page as a cause
+- 2026-12-20 · A check can be created only for a fix that passed its retest, and shows what it verifies first · A fix that was not retested may not work · not: offering a check for every fixed finding

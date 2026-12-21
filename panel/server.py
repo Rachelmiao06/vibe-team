@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, '..', 'library', 'advice-log.md')
@@ -22,20 +23,45 @@ INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
 NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version')
 NO_POST = ('sync', 'tidy')
-# On the Tests page a press names what to do and the finding ("fix:login-screen"), the kinds of test to run ("browser.fixes"), or one thing that was agreed ("agreed:task-12").
+# On the Tests page a press names what to do and the finding ("fix:login-screen") or the group of findings ("assign:cause.dead-buttons"), the kinds of test to run ("browser.fixes"),
+# one requirement ("agreed:task-12"), or the test users for a new test ("with:maya.sam").
+CAST = r'with:(?:maya|sam|lin|omar|ivy)(?:\.(?:maya|sam|lin|omar|ivy)){0,4}'
 TESTS_POST = {
-    'finding': re.compile(r'(?:fix|retest|later|dismiss|reopen|guard):[A-Za-z0-9_.-]{1,60}'),
-    'test': re.compile(r'(?:{0})(?:\.(?:{0})){{0,2}}|agreed:[A-Za-z0-9_.-]{{1,60}}'.format('browser|accessibility|ai|manual|fixes|agreed|scenario|causes')),
+    'finding': re.compile(r'(?:fix|retest|later|dismiss|reopen|guard|rule|propose|noguard|reguard|steps):[A-Za-z0-9_.-]{1,60}'),
+    'test': re.compile(r'(?:{0})(?:\.(?:{0})){{0,2}}|agreed:[A-Za-z0-9_.-]{{1,60}}|extract:(?:readme|plan|tasks)(?:\.(?:readme|plan|tasks)){{0,2}}|'.format('browser|accessibility|ai|manual|fixes|agreed|again|extract|causes|checks|review|shots') + CAST),
+    'trial': re.compile(CAST),
+    'pattern': re.compile(r'(?:investigate|assign):(?:cause|page)\.[A-Za-z0-9_.-]{1,60}'),
+    'require': re.compile(r'(?:remove:)?[A-Za-z0-9_.-]{1,60}'),
 }
+# The presses that carry words she typed. Everything else is a button, and takes none.
+TYPED = ('trial', 'require')
+# Also the length of the box on the page.
+WISH_MAX = 300
 # A project's folder name inside ~/dev: what "watch" may carry. The mod checks that the folder exists.
 PROJECT = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')
 
 
+def wish(text):
+    """What she typed, on one line and without invisible characters. None when it is empty or too long: never cut, or half a sentence would be answered."""
+    if not isinstance(text, str) or len(text) > 4 * WISH_MAX:
+        return None
+    seen = ''.join(' ' if char.isspace() else char for char in text if char.isspace() or not unicodedata.category(char).startswith('C'))
+    said = ' '.join(seen.split())
+    return said if 2 <= len(said) <= WISH_MAX else None
+
+
 def action(body):
     """The one inbox line for a button press, or None if the body is not exactly a known action."""
-    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown'}:
+    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown', 'text'}:
         return None
     kind, post_id, choice = body.get('kind'), body.get('postId'), body.get('choice')
+    # Words are taken for these presses only. Taking a requirement out needs none.
+    typed = isinstance(kind, str) and kind in TYPED and not str(post_id).startswith('remove:')
+    if ('text' in body) != typed:
+        return None
+    said = wish(body['text']) if typed else None
+    if typed and said is None:
+        return None
     if kind == 'watch':
         # Switch the panel to another project: a folder name and nothing else.
         project = body.get('project')
@@ -64,7 +90,7 @@ def action(body):
             return None
     elif 'choice' in body:
         return None
-    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {})}
+    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {}), **({'text': said} if said else {})}
 
 
 SCRIPTS = os.path.join(HERE, '..', 'plugin', 'scripts')
@@ -322,7 +348,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def act(self):
         try:
-            line = action(json.loads(self.rfile.read(min(int(self.headers.get('Content-Length', 0)), 1000))))
+            # Room for a whole typed sentence, also in Chinese (three bytes a character).
+            line = action(json.loads(self.rfile.read(min(int(self.headers.get('Content-Length', 0)), 4000))))
         except ValueError:
             line = None
         if line is None:

@@ -473,11 +473,18 @@ class Panel(unittest.TestCase):
 
     def test_a_press_on_the_tests_page_names_what_to_do_and_with_what(self):
         server = self.serve()
-        for kind, post in (('finding', 'fix:login-screen'), ('finding', 'later:a.b_c'), ('test', 'browser'), ('test', 'browser.fixes.accessibility'), ('test', 'agreed:task-12')):
+        for kind, post in (('finding', 'fix:login-screen'), ('finding', 'later:a.b_c'), ('test', 'browser'), ('test', 'browser.fixes.accessibility'), ('test', 'agreed:task-12'),
+                           ('finding', 'propose:login'), ('finding', 'steps:login'), ('test', 'extract:readme.tasks'), ('test', 'with:maya.ivy'), ('pattern', 'assign:cause.dead-buttons'), ('require', 'remove:opens')):
             self.assertEqual(server.action({'kind': kind, 'postId': post})['postId'], post)
         for kind, post in (('finding', 'login-screen'), ('finding', 'delete:login'), ('finding', 'fix:a b'), ('finding', None), ('test', ''), ('test', 'rm'),
-                           ('test', 'browser.browser.ai.manual'), ('test', 'browser:x'), ('test', 'agreed:'), ('test', 'agreed:../x')):
+                           ('test', 'browser.browser.ai.manual'), ('test', 'browser:x'), ('test', 'agreed:'), ('test', 'agreed:../x'),
+                           ('test', 'extract:secrets'), ('test', 'with:noor'), ('pattern', 'delete:cause.x'), ('require', 'add'), ('trial', 'with:maya')):
             self.assertIsNone(server.action({'kind': kind, 'postId': post}), f'{kind} {post}')
+        # Her words go with a new requirement or a new test, and with nothing else.
+        self.assertEqual(server.action({'kind': 'require', 'postId': 'add', 'text': ' Anyone can\nopen it '})['text'], 'Anyone can open it')
+        self.assertEqual(server.action({'kind': 'trial', 'postId': 'with:maya', 'text': '发送联系表单'})['text'], '发送联系表单')
+        for body in ({'kind': 'require', 'postId': 'add', 'text': ' '}, {'kind': 'trial', 'postId': 'with:maya', 'text': 'x' * 301}, {'kind': 'test', 'postId': 'browser', 'text': 'go'}, {'kind': 'require', 'postId': 'remove:a', 'text': 'go'}):
+            self.assertIsNone(server.action(body), body)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_findings_stand_by_how_bad_they_are_not_by_how_many_met_them(self):
@@ -501,7 +508,7 @@ class Panel(unittest.TestCase):
         html = self.html['tests/users']
         self.assertEqual(html.count('<dt>Expected</dt>'), 1)
         self.assertIn('shots/tests/shop/locked-out-1797817836340.png', html)
-        for press in ('fix:locked-out', 'retest:old', 'later:trouble', 'dismiss:overlap', 'browser'):
+        for press in ('fix:locked-out', 'retest:old', 'later:trouble', 'dismiss:overlap', 'again'):
             self.assertIn(f'data-post="{press}"', html)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
@@ -514,14 +521,53 @@ class Panel(unittest.TestCase):
             run = {'target': 'x', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'testers': [], 'failures': [one, other]}
             self.look(server, self.state_of(scan, tests=run), 'tests/users', 'tests/prevention')
             return self.html
+        # Said to be fixed is not verified: first a retest, and no check yet.
         fixed = html('fixed')
-        self.assertIn('data-post="guard:f"', fixed['tests/prevention'])
+        self.assertIn('Fixed, not verified', fixed['tests/prevention'])
+        self.assertIn('data-post="retest:f"', fixed['tests/prevention'])
+        self.assertNotRegex(fixed['tests/prevention'], r'data-post="(guard|propose):f"')
         self.assertRegex(self.words(fixed['tests/users']), r'Retest 1 fix\b')
         # Fixed and not tried again is out of the open ones, and is never called verified.
         self.assertNotIn('A login comes up</b><span class="state fixed">Verified', fixed['tests/users'])
-        guarded = html('verified', retest={'result': 'passed', 'by': 'Maya', 'how': 'Again', 'at': '2026-12-20T00:00:00Z'}, guard={'kind': 'check', 'what': 'A test opens it'})
-        self.assertIn('A test opens it', guarded['tests/prevention'])
-        self.assertNotIn('data-post="guard:f"', guarded['tests/prevention'])
+        passed = {'result': 'passed', 'by': 'Maya', 'how': 'Again', 'at': '2026-12-20T00:00:00Z'}
+        # A check is offered only once it says what it verifies, and the Consultant is named only for the Consultant's advice.
+        bare = html('verified', retest=passed)['tests/prevention']
+        self.assertIn('data-post="propose:f"', bare)
+        self.assertNotIn('data-post="guard:f"', bare)
+        proposed = lambda by: html('verified', retest=passed, proposal={'kind': 'check', 'verifies': 'Opens it signed out', 'why': 'Settings change', 'by': by, 'at': passed['at']})['tests/prevention']
+        page = proposed('consultant')
+        for words in ('Consultant recommendation', 'Opens it signed out', 'Settings change', 'data-post="guard:f"', 'data-post="rule:f"', 'data-post="noguard:f"'):
+            self.assertIn(words, page)
+        self.assertNotIn('Consultant recommendation', proposed('coordinator'))
+        guard = {'kind': 'check', 'what': 'A test opens it'}
+        self.assertIn('Not proven', html('verified', retest=passed, guard=guard)['tests/prevention'])
+        guarded = html('verified', retest=passed, guard={**guard, 'failedOn': 'Failed: a login', 'passedOn': 'Passed'})['tests/prevention']
+        for words in ('A test opens it', 'Proven check', 'Failed: a login'):
+            self.assertIn(words, guarded)
+        self.assertNotIn('data-post="guard:f"', guarded)
+        # What only she can do has instructions, and no "Ask for a fix".
+        hers = html('needs-you', action={'who': 'you', 'title': 'Check your settings', 'why': 'x', 'steps': ['Open Vercel']})['tests/users']
+        self.assertIn('Open Vercel', hers)
+        self.assertNotIn('data-post="fix:f"', hers)
+        self.assertIn('data-post="steps:f"', html('needs-you')['tests/users'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_findings_are_grouped_by_cause_only_once_somebody_looked_for_causes(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        make = lambda name, **more: {'id': name, 'title': f'Problem {name}', 'seen': 1, 'testers': [], 'example': 'It broke', 'where': 'Home', 'impact': 'minor', 'status': 'found', 'fix': '', **more}
+        run = {'target': 'x', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'testers': [], 'failures': [make('a'), make('b', impact='major', status='verified'), make('c')]}
+        page = self.look(server, self.state_of(scan, tests=run), 'tests/errors')['tests/errors']
+        self.assertIn('1 group identified by page', page)
+        self.assertRegex(page, r'Minor\s+2 of 3 open')
+        self.assertNotIn('Assign fix', page)
+        for one in run['failures'][:2]:
+            one['pattern'] = 'Dead buttons'
+        run.update(causes=[{'name': 'Dead buttons', 'why': 'No handler', 'fix': 'One component', 'by': 'coordinator', 'at': 'x'}], analyzedAt='2026-12-20T00:00:00Z')
+        page = self.look(server, self.state_of(scan, tests=run), 'tests/errors')['tests/errors']
+        for words in ('1 failure pattern in 3 findings', 'No handler', 'One component', 'Assign fix', 'By page', '1 finding shares no pattern'):
+            self.assertIn(words, page)
+        self.assertNotIn('Analyze findings', page)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_what_was_agreed_stands_with_what_was_seen(self):
@@ -533,10 +579,10 @@ class Panel(unittest.TestCase):
         run = {'target': '', 'ranAt': '2026-12-19T12:00:00Z', 'traces': [], 'testers': [], 'failures': [], 'criteria': criteria}
         page = self.look(server, self.state_of({**scan, 'tasks': []}, tests=run), 'tests')['tests']
         self.assertEqual(re.findall(r'Agreed ([a-z]+)', page), ['opens', 'waits', 'works'])
-        self.assertIn('1 of 3 requirements verified', page)
-        self.assertRegex(page, r'Failed\s+Expected\s+It opens without signing in\.\s+Observed\s+A login came up\.\s+Signed-out browser · Dec 19\s+View test steps')
+        self.assertIn('1 of 3 verified', page)
+        self.assertRegex(page, r'Failed\s+Expected\s+It opens without signing in\.\s+Actual\s+A login came up\.\s+Retest\s+View evidence')
         self.assertIn('data-post="agreed:opens"', self.html['tests'])
-        self.assertRegex(self.look(server, self.state_of({**scan, 'tasks': [], 'prs': []}, tests=run), 'tests/users')['tests/users'], r'Recommended tests\s+Test 1 requirement\s+.{0,12}Agreed waits')
+        self.assertRegex(self.look(server, self.state_of({**scan, 'tasks': [], 'prs': []}, tests={**run, 'runs': [{'kind': 'browser', 'target': 'x', 'did': '', 'at': '2026-12-19T12:00:00Z', 'prs': {}}]}), 'tests/users')['tests/users'], r'Recommended tests\s+Test 1 requirement\s+.{0,12}Agreed waits')
         self.assertIn('data-keep="agreed-opens" open', self.html['tests'])
         # A picture that is not there takes its frame with it.
         self.assertNotIn('class="seen-shot"', self.html['tests'])
@@ -548,7 +594,11 @@ class Panel(unittest.TestCase):
         page = self.look(server, self.state_of({**scan, 'tasks': []}), 'tests', 'tests/verification', 'tests/errors')
         self.assertIn('No test results', page['tests'])
         self.assertRegex(self.html['tests'], r'data-act="test" data-post="(browser|ai|manual)"[^>]*>Run the first test<')
-        self.assertIn('No requirements recorded', page['tests/verification'])
+        self.assertIn('Start with your project plan', page['tests/verification'])
+        # Only sources that are there are offered.
+        self.assertNotIn('data-source="readme"', self.html['tests/verification'])
+        self.look(server, self.state_of({**scan, 'planFiles': ['README.md', 'docs/SPEC.md']}, tests=None), 'tests/verification')
+        self.assertIn('data-post="extract:readme.plan', self.html['tests/verification'])
         self.assertIn('This project uses AI', page['tests/errors'])
         self.assertNotIn('Run history', ' '.join(page.values()))
 

@@ -5,7 +5,7 @@ import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
-import { findingPress, HER_STATUS, sayFinding, sayTests, takeReport } from './findings'
+import { editRequirements, findingPress, HER_WORD, isAsk, patternPress, sayFinding, sayPattern, sayTests, takeReport } from './findings'
 import { keepChat, openChats } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
@@ -498,15 +498,25 @@ async function handleClick($: EngineInterface, line: string) {
     const pressed = findingPress(click.postId, state.tests)
     if (!pressed) return
     const { verb, finding } = pressed
-    const asks = { fix: 'Ask for a fix', retest: 'Retest', guard: 'Add a check' }
-    if (verb === 'fix' || verb === 'retest' || verb === 'guard') return submitClick($, `${asks[verb]}: ${finding.title}`, sayFinding(scan, verb, finding))
-    // Later, Dismiss and Open again are her own word: written down here, no turn of the chat is spent on them.
-    await update($, panel, (was): PanelState => (was.tests ? { ...was, tests: { ...was.tests, failures: was.tests.failures.map(one => (one.id === finding.id ? { ...one, status: HER_STATUS[verb] ?? one.status } : one)) } } : was))
+    const asks = { fix: 'Ask for a fix', retest: 'Retest', guard: 'Create a check', rule: 'Save as a rule', propose: 'Recommend a check', steps: 'Get next steps' }
+    if (isAsk(verb)) return submitClick($, `${asks[verb]}: ${finding.title}`, sayFinding(scan, verb, finding))
+    // Later, Dismiss, Open again and Restore are her own word: written down here, no turn of the chat is spent on them.
+    await update($, panel, (was): PanelState => (was.tests ? { ...was, tests: { ...was.tests, failures: was.tests.failures.map(one => (one.id === finding.id ? { ...one, ...HER_WORD[verb] } : one)) } } : was))
     await publish($)
     return
   }
-  if (click.kind === 'test') {
-    const asked = sayTests(scan, click.postId ?? '', state.tests)
+  if (click.kind === 'pattern') {
+    const pressed = patternPress(click.postId, state.tests)
+    if (pressed) await submitClick($, `${pressed.verb === 'assign' ? 'Assign fix' : 'Investigate'}: ${pressed.name}`, sayPattern(scan, pressed))
+    return
+  }
+  if (click.kind === 'require') {
+    await update($, panel, (was): PanelState => ({ ...was, tests: editRequirements(was.tests, scan, click.postId ?? '', typeof click.text === 'string' ? click.text : '') }))
+    await publish($)
+    return
+  }
+  if (click.kind === 'test' || click.kind === 'trial') {
+    const asked = sayTests(scan, click.postId ?? '', state.tests, click.kind === 'trial' && typeof click.text === 'string' ? click.text : '')
     if (asked !== '') await submitClick($, 'Run a test', asked)
     return
   }
@@ -1215,7 +1225,7 @@ export const register: Register = on => {
     await catchUp($)
     // Which version was tried is known only for the project on show.
     const shownScan = async () => ((await otherWork($, true)) === '' ? (await read($, panel)).scan : null)
-    const { tests, notes, isRun, isEmpty } = takeReport((await mine($)).tests, e as unknown as Record<string, unknown>, await shownScan())
+    const { tests, notes, isRun, isEmpty } = takeReport((await mine($)).tests, e as unknown as Record<string, unknown>, await shownScan(), undefined, (await read($, panel)).helpers.some(one => one.type === 'vibe-team:consultant' && one.isDone))
     if (isEmpty) return { result: 'Nothing was changed: send a run (target, testers, failures), or update with the id of a finding.' }
     await changeMine($, was => ({ ...was, tests }))
 

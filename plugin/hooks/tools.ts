@@ -34,15 +34,40 @@ const IMPACT = {
   description: 'blocker: someone cannot do what they came for. major: they can, but with real trouble, or are told something wrong. minor: a small annoyance. suggestion: nothing is broken, it could be better',
 } as const
 const STATUS = { type: 'string', enum: ['found', 'fixing', 'retesting', 'fixed', 'verified', 'needs-you', 'later', 'dismissed'], description: 'later and dismissed only when she said so' } as const
-const PATTERN = { type: 'string', description: 'The cause it shares with other findings, in the same few words for each: "Things that look like buttons but are not". Left out when it stands alone' } as const
+const PATTERN = { type: 'string', description: 'The name of the pattern it shares with other findings, in the same words for each: "Interactive elements do not respond". Left out when it stands alone' } as const
 const GUARD = {
   type: 'object',
   description: 'What now stops it from coming back, once that exists and was seen failing on the old mistake',
   properties: {
     kind: { type: 'string', enum: ['check', 'rule'], description: 'check: the computer decides it by itself. rule: written down for a chat to follow' },
     what: { type: 'string', description: 'One sentence: "A test opens the menu and presses Escape"' },
+    failedOn: { type: 'string', description: 'For a check: what it said when it ran on the original mistake, e.g. "Failed on 3f2a1c0: focus was on the page, not the button". Only from a real run' },
+    passedOn: { type: 'string', description: 'For a check: what it said on the fixed version. Only from a real run' },
   },
   required: ['kind', 'what'],
+} as const
+const BY = { type: 'string', enum: ['consultant', 'coordinator'], description: 'consultant only when vibe-team:consultant gave this advice; else coordinator (you)' } as const
+const PROPOSAL = {
+  type: 'object',
+  description: 'Advice for a fixed and retested finding that nothing guards yet. She decides whether it is made',
+  properties: {
+    kind: GUARD.properties.kind,
+    verifies: { type: 'string', description: 'Exactly what it would do and expect, one sentence: "Close the menu with Escape and expect the focus on the menu button"' },
+    why: { type: 'string', description: 'What could bring the problem back, one sentence' },
+    by: BY,
+  },
+  required: ['kind', 'verifies', 'why', 'by'],
+} as const
+const ACTION = {
+  type: 'object',
+  description: 'The next step. Needed with status "needs-you"',
+  properties: {
+    who: { type: 'string', enum: ['you', 'agent'], description: 'you: only Rachel can do it (an account, a setting, a fact). agent: a chat can' },
+    title: { type: 'string', description: 'The step as an action: "Check your deployment settings"' },
+    why: { type: 'string', description: 'What is wrong and what to find out first, one or two sentences' },
+    steps: { type: 'array', items: { type: 'string' }, description: 'For who "you": where to go and what to press, one action a step. Only what you looked up' },
+  },
+  required: ['who', 'title'],
 } as const
 const PICTURE = { type: 'string', description: 'What plugin/scripts/evidence.py printed as picture. Never another path' } as const
 const RETEST = {
@@ -99,6 +124,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
       properties: {
         kind: { type: 'string', enum: ['browser', 'accessibility', 'ai', 'manual', 'agreed'], description: 'The kind of test. agreed: what was agreed was tried, one thing at a time. browser: test users walked the pages. accessibility: keyboard, screen reader and contrast on purpose. ai: questions to the site\'s AI. manual: Rachel tried it herself and told you what she saw. Left out: browser' },
         target: { type: 'string', description: 'What was tested, in a few words: "a local copy with pull request 48", "the preview"' },
+        place: { type: 'string', enum: ['local', 'preview', 'live'], description: 'Where the tested version ran: a local copy, the preview of a pull request, or the live site' },
         did: { type: 'string', description: 'What was really done, one short line, e.g. "Keyboard only, on three pages"' },
         prs: { type: 'array', items: { type: 'number' }, description: 'Numbers of the pull requests the tested version holds; left out when it was only main' },
         testers: {
@@ -122,7 +148,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             type: 'object',
             properties: {
               id: { type: 'string', description: 'Short words and dashes, e.g. "login-screen". The same finding keeps its id in every call, also when a later run meets it again' },
-              title: { type: 'string', description: 'A short statement of the problem, with the component named: "Visitors hit a login screen"' },
+              title: { type: 'string', description: 'A short statement of the problem, with the component named: "Visitors hit a login screen", "Mobile tap targets are too small", "Invalid URLs show a blank page"' },
               seen: { type: 'number', description: 'How many times it was seen across testers' },
               testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it' },
               example: { type: 'string', description: 'One concrete case: what a tester did and what happened' },
@@ -132,6 +158,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
               steps: { type: 'array', items: { type: 'string' }, description: 'The exact steps to see it again' },
               evidence: { type: 'string', description: 'What a tester saw that proves it: the words on the page, an error, a size' },
               recommend: { type: 'string', description: 'The fix you recommend, one plain sentence' },
+              action: ACTION,
               picture: PICTURE,
               pattern: PATTERN,
               guard: GUARD,
@@ -147,10 +174,25 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           description: 'Findings that moved on. Only what changed; everything else stays',
           items: {
             type: 'object',
-            properties: { id: { type: 'string' }, status: STATUS, impact: IMPACT, recommend: { type: 'string' }, fix: { type: 'string' }, retest: RETEST, pattern: PATTERN, guard: GUARD },
+            properties: { id: { type: 'string' }, status: STATUS, impact: IMPACT, recommend: { type: 'string' }, fix: { type: 'string' }, retest: RETEST, pattern: PATTERN, action: ACTION, proposal: PROPOSAL, guard: GUARD },
             required: ['id'],
           },
         },
+        patterns: {
+          type: 'array',
+          description: 'Error analysis: what several findings have in common. Each of those findings carries the same name in pattern',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'What fails, in a few words, not a page: "Interactive elements do not respond"' },
+              why: { type: 'string', description: 'The suspected cause, and what points to it' },
+              fix: { type: 'string', description: 'The one fix you recommend for all of them' },
+              by: BY,
+            },
+            required: ['name', 'why', 'fix', 'by'],
+          },
+        },
+        analyzed: { type: 'boolean', description: 'true when all findings were read for shared causes, also when none was found' },
         criteria: {
           type: 'array',
           description: 'What was agreed, each tried on the running product. Send only those that are new or were tried again; the others stay',
@@ -165,6 +207,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
               result: { type: 'string', enum: ['passed', 'failed', 'not-tested'], description: 'not-tested: nobody could try it, or not yet' },
               steps: { type: 'array', items: { type: 'string' }, description: 'The exact steps that were done' },
               by: { type: 'string', description: 'Who or what tried it, not the one who built it: "Signed-out browser", "Ivy, by keyboard"' },
+              next: { type: 'string', description: 'For one that failed: the first thing to check or do, one short sentence: "Check the public link on GitHub first."' },
               picture: PICTURE,
             },
             required: ['result'],

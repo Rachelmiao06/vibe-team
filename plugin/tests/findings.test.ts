@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { findingPress, sayFinding, sayTests, takeReport } from '../hooks/findings'
+import { editRequirements, findingPress, patternPress, sayFinding, sayPattern, sayTests, takeReport } from '../hooks/findings'
 
 const scan = { path: '/p/shop', prs: [{ number: 12, title: 'Add the cart', head: 'b'.repeat(40), isDraft: false }], live: { sha: 'abc1234' }, tasks: [{ number: 5, title: 'Cart', doneWhen: 'A cup can be bought.', isDone: true }] } as any
 const maya = { id: 'm', name: 'Maya', status: 'done' }
@@ -107,5 +107,59 @@ describe('a press on the Tests page', () => {
   test('one thing that was agreed is tested alone, also a task nobody tried yet', () => {
     expect(sayTests(scan, 'agreed:task-5', undefined)).toMatch(/task 5[\s\S]*A cup can be bought/)
     expect(sayTests(scan, 'agreed:gone', undefined)).toBe('')
+  })
+})
+
+describe('what a press says when it needs more than one finding', () => {
+  const tests = first(finding('a', { pattern: 'Dead buttons', where: 'Home' }), finding('b', { pattern: 'Dead buttons', where: 'Home, About' }), finding('c', { where: 'About' }))
+  test('a group is found by its cause or its page, and a fix is asked for once', () => {
+    const group = patternPress('assign:cause.dead-buttons', tests)!
+    expect(group.list.map(one => one.id)).toEqual(['a', 'b'])
+    expect(sayPattern(scan, group)).toMatch(/shared cause[\s\S]*once[\s\S]*Problem a[\s\S]*Problem b/)
+    expect(patternPress('investigate:page.about', tests)!.list.map(one => one.id)).toEqual(['b', 'c'])
+    for (const id of ['assign:cause.gone', 'delete:cause.dead-buttons', '', null]) expect(patternPress(id, tests)).toBeNull()
+  })
+  test('a new test names the test users she picked and her words', () => {
+    const said = sayTests(scan, 'with:maya.ivy', tests, 'Send the form')
+    expect(said).toMatch(/Maya, Ivy[\s\S]*Send the form/)
+    expect(sayTests(scan, 'with:nobody', tests)).toBe('')
+  })
+  test('a checklist is only drafted, from the sources she ticked', () => {
+    const said = sayTests({ ...scan, planFiles: ['README.md', 'docs/SPEC.md'] }, 'extract:plan', undefined)
+    expect(said).toMatch(/test nothing yet[\s\S]*Read only: docs\/SPEC\.md\./)
+    expect(said).not.toContain('README.md.')
+  })
+})
+
+describe('advice carries the name of who gave it', () => {
+  const proposal = { kind: 'check', verifies: 'It opens', why: 'x', by: 'consultant' }
+  test('the Consultant is named only when that helper ran', () => {
+    const was = first(finding('a'))
+    const by = (hasConsulted: boolean) => takeReport(was, { update: [{ id: 'a', proposal }] }, scan, 'now', hasConsulted)
+    expect(by(true).tests.failures[0]!.proposal!.by).toBe('consultant')
+    expect(by(false).tests.failures[0]!.proposal!.by).toBe('coordinator')
+    expect(by(false).notes.join(' ')).toContain('did not run')
+  })
+  test('a check without both runs is told to prove itself', () => {
+    const was = first(finding('a'))
+    expect(take(was, { update: [{ id: 'a', guard: { kind: 'check', what: 'x' } }] }).notes.join(' ')).toContain('not proven')
+    expect(take(was, { update: [{ id: 'a', guard: { kind: 'check', what: 'x', failedOn: 'f', passedOn: 'p' } }] }).notes).toEqual([])
+  })
+})
+
+describe('her own requirements', () => {
+  test('are kept in her words, start again when changed, and stay out when she takes them out', () => {
+    const at = '2026-12-20T10:00:00Z'
+    const added = editRequirements(undefined, scan, 'add', 'Anyone can open it', at)!
+    const { id } = added.criteria![0]!
+    expect(added.criteria).toMatchObject([{ title: 'Anyone can open it', result: 'not-tested', isHers: true }])
+    const tested = take(added, { criteria: [{ id, title: 'Reworded', result: 'passed', observed: 'Opened.' }] }).tests
+    expect(tested.criteria).toMatchObject([{ title: 'Anyone can open it', result: 'passed', isHers: true }])
+    expect(editRequirements(tested, scan, id, 'Anyone can buy it', at)!.criteria).toMatchObject([{ id, title: 'Anyone can buy it', result: 'not-tested', observed: '' }])
+    const gone = editRequirements(tested, scan, `remove:${id}`, '', at)!
+    expect(gone.criteria).toEqual([])
+    const back = take(gone, { criteria: [{ id, title: 'x', result: 'not-tested' }] })
+    expect(back.tests.criteria).toEqual([])
+    expect(back.notes.join(' ')).toContain('she removed')
   })
 })

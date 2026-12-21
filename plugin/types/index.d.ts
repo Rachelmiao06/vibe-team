@@ -55,6 +55,8 @@ export type Scan = {
   shot?: { url: string; at: string; sha: string; file: string } | null
   /** Whether there were style files to count colours in. */
   hasStyles?: boolean
+  /** README and plan files that exist. Absent in a scan from before 2026-12-21. */
+  planFiles?: string[]
   cleanup: { laptopBranches: number; githubBranches: number; worktrees: number }
   hardCodedColours: number
   issues: { total: number; closed: number }
@@ -154,6 +156,10 @@ export type Criterion = {
   on: string
   task?: number
   picture?: string
+  /** For one that failed: what to look at or do first. */
+  next?: string
+  /** She wrote or changed it: a chat does not reword it. */
+  isHers?: boolean
 }
 
 /** The last time one kind of test was run. */
@@ -165,7 +171,14 @@ export type TestRun = {
   at: string
   /** The pull requests it tried, by number, with the commit each was at. */
   prs: Record<string, string>
+  /** Where the tested version ran. Absent when that was not said. */
+  place?: 'local' | 'preview' | 'live'
 }
+
+/** Why, who said so, and when. "consultant" only when that helper really ran. */
+export type Advice = { why: string; by: 'consultant' | 'coordinator'; at: string }
+/** What several findings have in common. `name` is the `pattern` those findings carry. */
+export type Cause = Advice & { name: string; fix: string }
 
 /** One problem the testers met, merged across testers. */
 export type TestFailure = {
@@ -191,7 +204,19 @@ export type TestFailure = {
   /** The cause it shares with other findings, in a few words. */
   pattern?: string
   /** What stops it from coming back: something the computer decides, or a written rule. */
-  guard?: { kind: 'check' | 'rule'; what: string }
+  guard?: {
+    kind: 'check' | 'rule'
+    what: string
+    /** The proof of a check: what it said on the original mistake, and on the fixed version. Without both it is shown as not proven. */
+    failedOn?: string
+    passedOn?: string
+  }
+  /** A check or rule somebody advises and nobody has made yet. */
+  proposal?: Advice & { kind: 'check' | 'rule'; verifies: string }
+  /** She wants no check or rule for this one. */
+  noGuard?: boolean
+  /** The next step, and who can take it: with "you" only she can, so the page offers no "Ask for a fix". */
+  action?: { who: 'you' | 'agent'; title: string; why: string; steps: string[] }
   /** A picture taken with plugin/scripts/evidence.py, inside panel/shots. */
   picture?: string
   retest?: Retest
@@ -222,6 +247,11 @@ export type Tests = {
   criteria?: Criterion[]
   /** The last run of each kind. Absent in reports from before 2026-12-20. */
   runs?: TestRun[]
+  /** The suspected causes, and when the findings were last read for them. */
+  causes?: Cause[]
+  analyzedAt?: string
+  /** Ids of requirements she took out: a chat does not bring them back. */
+  removed?: string[]
   /** ISO time of the last run. */
   ranAt: string
 }
@@ -323,7 +353,9 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'finding' | 'test' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'watch' | 'read'
+  /** For kinds "trial" and "require": what she typed. */
+  text?: string
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */
