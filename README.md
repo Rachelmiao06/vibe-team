@@ -4,15 +4,24 @@
 
 One chat built the cart. Another built checkout. Both say they're done. Can anyone actually place an order?
 
-Vibe Team is a tiny product manager for Claude Code. It brings your chats together on one page, shows where their changes overlap and lets you test the whole flow in a real browser. You can see what works, what's still untested and what needs your decision.
+Tiny PM is a tiny product manager for Claude Code. It brings your chats together on one page, shows where their changes overlap and sends AI testers through the whole flow in a real browser. You can see what works, what's still untested and what needs your decision.
 
 <!-- DEMO VIDEO: on GitHub, edit this file and drag the video in here. Then delete the line below. -->
 > 🎬 **Demo video coming soon**
 
 <!-- SCREENSHOT: save it as docs/images/screenshot.png, then replace the line below with:
-![The Vibe Team page](docs/images/screenshot.png)
+![The Tiny PM page](docs/images/screenshot.png)
 -->
 > 🖼️ **Screenshot coming soon**
+
+## How it works
+
+1. **Say your idea** in Claude Code.
+2. **Agree on the plan.** Tiny PM says it back, and you say yes or change it.
+3. **Let Claude build.** Follow along on the page, and answer when something needs you.
+4. **Look, then merge.** See what was checked and what wasn't before you decide whether to merge.
+
+**Who does what:** the main agent is the chat you talk to. The Consultant advises, the Checker reviews, and AI testers try your site.
 
 ## Features
 
@@ -25,36 +34,28 @@ Vibe Team is a tiny product manager for Claude Code. It brings your chats togeth
 ### Build safely
 
 - 🔍 **Independent review** — a separate Checker reviews the change without seeing how it was built.
-- 🧪 **Testing** — check whether you built what you agreed on and whether people can use it.
-  - **Verification** — turn your plan into a checklist, edit it and run the checks.
-  - **User testing** — send AI testers through your site in a real browser and see where they get stuck.
-  - **Error analysis** — find problems that may share a cause, so one fix could solve several.
-  - **Prevention** — once a fix passes its retest, add a check to catch the same mistake next time.
+- 🧪 **Testing** — checks your app against the plan, sends AI testers through it in a real browser, groups problems that may share a cause and helps stop fixed ones from coming back.
 - 🚦 **Merge guard** — stops the chat from merging if checks fail or the Checker hasn't cleared the latest version.
 - 🌙 **Work while you sleep** — runs up to two agreed tasks in the cloud and saves versions you can go back to.
 
 ### See everything
 
 - ⚡ **Now** — see what needs your decision, what each agent is working on and what's next.
-- 🗺️ **Structure** — see how your app works and try out an idea before you build it.
-  - **Map** — see how the parts connect and what's missing.
-  - **Explore** — change a condition in a simulation and see how the app responds.
-  - **Preview a change** — compare what happens today with what would likely happen under your proposal.
+- 🗺️ **Structure** — maps how the parts of your app connect, and lets you simulate a condition or preview a change before you build it.
 - 🌿 **Git** — see what changed, what might conflict and what you'd undo by reverting a change.
 - 📖 **Memory** — records what you chose and why, then brings it up when it matters again. You can also review completed work and save lessons for next time.
 
-## How it works
-
-1. **Say your idea** in Claude Code.
-2. **Agree on the plan.** Vibe Team says it back, and you say yes or change it.
-3. **Let Claude build.** Follow along on the page, and answer when something needs you.
-4. **Look, then merge.** See what was checked and what wasn't before you decide whether to merge.
-
 ## Quick start
 
-> **Early version.** Vibe Team is still set up for its author's Mac. Some folder locations are fixed in the code.
+> **Early version.** Built and used on one Mac so far. It isn't tested on other computers, and some messages still address the author by name. The code and folders use its first name, `vibe-team`.
 
-You need Python 3, [Claude Code](https://code.claude.com/docs) and the [GitHub CLI](https://cli.github.com). Sign in to both Claude Code and GitHub. Keep Vibe Team in `~/dev/vibe-team` and the projects you want to follow in `~/dev`.
+You need Python 3, [Claude Code](https://code.claude.com/docs) and the [GitHub CLI](https://cli.github.com). Sign in to both Claude Code and GitHub. Keep the projects you want to follow in `~/dev`.
+
+Download Tiny PM. The folder has to be this one.
+
+```bash
+git clone https://github.com/Rachelmiao06/vibe-team.git ~/dev/vibe-team
+```
 
 Start the page.
 
@@ -79,9 +80,10 @@ Open [localhost:8770](http://localhost:8770). Repeat the phrase in each chat you
 ## Good to know
 
 - **The page runs on your computer.** It has no accounts or database of its own.
+- **It uses your Claude plan.** Reviews, AI testers and previews count toward your usage.
 - **Copied doesn't mean sent.** If the page copies a request, paste it into Claude Code and send it.
 - **Previews are estimates.** Trying a change in Structure leaves your project untouched.
-- **The merge guard has limits.** It covers chats where you opened Vibe Team. It can't stop a merge made on GitHub's own page, and you can overrule it.
+- **The merge guard has limits.** It covers chats where you opened Tiny PM. It can't stop a merge made on GitHub's own page, and you can overrule it.
 - **"Safe" means the code was read.** The Checker doesn't open your app, so look at the preview before you merge.
 
 ## Why I built this
