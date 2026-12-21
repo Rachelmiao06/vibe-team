@@ -195,7 +195,8 @@ def one_chat(copy, dev, shop, tools, page, sessions):
     assert 'started' in seen and done['state'] in ('completed', 'approval'), seen
 
     before, main = git_says(shop, 'for-each-ref'), git_says(shop, 'rev-parse', 'main', 'origin/main')
-    page.press(kind='ask', text='People do not find how to get help. Should the menu have a Help link at the end, on its own branch, without waiting for the two open changes?', tab='now')
+    # The stand-in for GitHub cannot open a pull request, so she asks for a branch only.
+    page.press(kind='ask', text='People do not find how to get help. Should the menu have a Help link at the end, on its own branch, without waiting for the two open changes? A branch is enough, no pull request yet.', tab='now')
     asked = until('the answer is where she asked', lambda: next((one for one in page.state().get('asks') or [] if one.get('answer')), None), 180)
     say(f'  by {asked["by"]}: {asked["answer"][:160]} · source: {asked.get("source")} · next: {asked.get("next")}')
     assert asked['by'] == 'consultant', f'the Consultant was asked, and {asked["by"]} answered'

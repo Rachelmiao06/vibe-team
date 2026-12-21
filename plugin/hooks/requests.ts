@@ -3,8 +3,8 @@ import type { PanelState, Request } from '../types'
 
 const MOST = 12
 const NOTE = 300
-// She answered a question, and that asks for no work.
-const NO_WORK = /^(?:(?:later|not|no|nope|skip|cancel|don['’]t|do not|never ?mind)\b|不|暂|先不|先别|别|以后|跳过|取消|算了)/i
+// An option that only says no asks for no work. One that says what to do instead ("No sidebar", "别的方案") does.
+const NO_WORK = /^(?:(?:no|nope|not now|not yet|not today|later|maybe later|skip|cancel|never ?mind|do nothing|don['’]t)(?: (?:it|this|for now))?(?:,? (?:thanks|thank you))?|(?:no,? )?(?:keep|leave) (?:it|this)(?: as (?:it )?is)?|(?:不|不用|不要|不需要|暂不|暂时不用|先不|先不用|先不要|以后|以后再说|跳过|取消|算了)[了吧]?)[\s.!。！]*$/i
 export const isWork = (choice: string) => !NO_WORK.test(choice.trim())
 
 export const keepRequest = (all: Request[], one: Request) => [...all.filter(was => was.id !== one.id && !(was.from === one.from && was.step === one.step)), one].slice(-MOST)
@@ -22,14 +22,11 @@ export function reported(status: unknown, text: string): Pick<Request, 'state' |
 }
 
 /**
- * The chat asked something. The question belongs to the request its turn is about, or to the only one under way. With several under way
- * and none named, nobody knows, so it is given to none: an answer must never let the wrong one go on.
+ * The chat asked something. The question belongs to the request its turn is about, and to none when the turn names none: a guess could
+ * let the wrong one go on with her answer.
  */
-export function attach(all: Request[], chat: string, current: string, postId: string): Request[] {
-  const started = all.filter(one => one.chat === chat && one.state === 'started')
-  const mine = started.find(one => one.id === current) ?? (current === '' && started.length === 1 ? started[0] : undefined)
-  return mine ? changeRequest(all, mine.id, { asks: postId }) : all
-}
+export const attach = (all: Request[], chat: string, current: string, postId: string): Request[] =>
+  all.map(one => (one.id === current && one.chat === chat && one.state === 'started' ? { ...one, asks: postId } : one))
 
 /**
  * The turn is over. A request that was started and never reported did not succeed as far as anyone knows, and is not called completed.

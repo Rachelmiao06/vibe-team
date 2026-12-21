@@ -118,7 +118,7 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
           : verdict === 'safe' && pr.checks === 'running'
             ? // Nothing to press: the merge is offered when they are done.
               rule(`pr-${pr.number}${RUNNING}`, 'checker', 'note', `Automated checks are running on ${name}`, {
-                context: 'If they pass, you can merge it here.',
+                context: into === 'main' ? 'If they pass, you can merge it here.' : `If they pass, it waits for ${into}.`,
                 detail,
               })
           : place === 'merge'

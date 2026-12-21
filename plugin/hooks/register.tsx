@@ -284,8 +284,11 @@ async function submitClick($: EngineInterface, label: string, sentence: string, 
 const requestsIn = new Map<string, string>()
 // The last thing this chat posted: the result, when it reports how a request ended without saying it again.
 let lastSaid = ''
-// The request that this turn is about, when its first message names one.
+// The request that this turn is about, when that is known: its first message names it, or the helper that comes back was started for it,
+// or she answered its question in the chat.
 let atWork = ''
+let goesOn = ''
+const helperFor = new Map<string, string>()
 
 async function changeRequests($: EngineInterface, change: (state: PanelState) => Request[]) {
   const state = await read($, panel)
@@ -320,13 +323,18 @@ async function markAnswered($: EngineInterface, post: Post, label: string, isPre
     posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: label } : one)),
     answered: post.isFromRules ? { ...(was.answered ?? {}), [post.id]: label } : (was.answered ?? {}),
   }))
-  await goOnWith($, post.id, label, isPressed)
+  return goOnWith($, post.id, label, isPressed)
 }
 
 // What waited for this answer goes on, in the chat that got it.
 async function goOnWith($: EngineInterface, postId: string, choice: string, isPressed = false) {
   const chat = chatName(await $.session.id())
-  await changeRequests($, was => goOnAfter(was.requests ?? [], postId, chat, choice, isPressed))
+  let waited = ''
+  await changeRequests($, was => {
+    waited = (was.requests ?? []).find(one => waitsOn(one, postId))?.id ?? waited
+    return goOnAfter(was.requests ?? [], postId, chat, choice, isPressed)
+  })
+  return isWork(choice) ? waited : ''
 }
 
 // Rachel answered a decision in the chat: the Coordinator names it by id, or by words its headline holds.
@@ -353,9 +361,9 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
     await changeMine($, was => ({ ...was, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: choice } : one)) }))
     // Its request is kept with that project too, also when this chat did not take it itself.
     for (const one of own.requests ?? []) if (waitsOn(one, post.id)) requestsIn.set(one.id, workOn)
-    await goOnWith($, post.id, choice)
+    atWork = (await goOnWith($, post.id, choice)) || atWork
   }
-  else await markAnswered($, post, choice)
+  else atWork = (await markAnswered($, post, choice)) || atWork
   return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${keepReason(post, choice)}` }
 }
 
@@ -450,7 +458,7 @@ async function closeAsk($: EngineInterface, text: string) {
   if (!open) return
   const label = open.options.find(option => option.toLowerCase() === text.trim().toLowerCase()) ?? 'Answered in the chat'
   await changeMine($, was => ({ ...was, posts: was.posts.map(post => (isOpen(post) ? { ...post, answered: label } : post)) }))
-  await goOnWith($, open.id, label)
+  goesOn = await goOnWith($, open.id, label)
   void publish($)
 }
 
@@ -1521,10 +1529,10 @@ export const register: Register = on => {
       // A chat stays with its project, whatever is on show, until it says so itself with the watch tool: every guess marked work nobody did.
       if (workOn === '') workOn = nameOf(await watchedProject($))
       noteTurn()
-      atWork = ''
       const begun = /\bRequest (h-\d{10,16})\b/.exec(e.text)?.[1]
+      atWork = begun ?? (goesOn || ([...helperFor].find(([helper]) => e.text.includes(helper))?.[1] ?? ''))
+      goesOn = ''
       if (begun) {
-        atWork = begun
         const chat = chatName(await $.session.id())
         await changeRequests($, was => changeRequest(was.requests ?? [], begun, { state: 'started', startedAt: Date.now(), chat }))
       }
@@ -1540,6 +1548,7 @@ export const register: Register = on => {
       await catchUp($)
       const id = askedNow
       askedNow = ''
+      atWork = goesOn = ''
       if (id !== '') noteAsked(id)
       laidOutParts = hasParts(e.answer) && !(await mine($)).goals?.some(isOpen)
       await changeMine($, was => ({
@@ -1653,6 +1662,7 @@ export const register: Register = on => {
     if (!(await isAwake($))) return spawned
     await catchUp($)
     const id = spawned.agentId ?? e.tool_use_id
+    if (atWork !== '') helperFor.set(id, atWork)
     const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), isDone: false, project: workOn || nameOf(await watchedProject($)) }
     await update($, panel, (was): PanelState => ({ ...was, helpers: [...was.helpers, helper].slice(-12) }))
 

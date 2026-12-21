@@ -499,8 +499,41 @@ describe('handing advice over, and what became of it', () => {
     expect(one(at)).toMatchObject({ state: 'received', asks: '' })
   })
 
-  for (const [choice, does] of [['Cancel', false], ['No, keep it', false], ["Don't merge", false], ['暂不', false], ['Not yet', false], ['Notify her', true], ['Number the steps', true], ['Approve plan', true]] as const)
+  for (const [choice, does] of [['Cancel', false], ['No, keep it', false], ['Not now', false], ['Later', false], ['Skip for now', false], ['No thanks', false], ['暂不', false], ['先不要。', false],
+    ['No sidebar', true], ['Skip the login page', true], ['Cancel the old order flow', true], ["Don't show prices", true], ['No, use local storage', true], ['不同的布局', true], ['别的方案', true], ['Notify her', true], ['Approve plan', true]] as const)
     test(`"${choice}" ${does ? 'asks for work' : 'asks for none'}`, () => expect(isWork(choice)).toBe(does))
+
+  test('a question from other work never belongs to a request that is under way', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    await spawn($, 'vibe-team:checker')
+    await ends($)
+    expect(one(at).state).toBe('started')
+    await $.turn.start({ text: 'Start task 7, "Cart page".', turnId: 't3' } as any)
+    await post($, { kind: 'decision', text: 'Approve the plan for the cart page?', options: ['Approve plan', 'Not now'] })
+    await ends($)
+    expect(one(at)).toMatchObject({ state: 'started' })
+    expect(one(at).asks ?? '').toBe('')
+    const said = one(at).id
+    await press(at, { kind: 'choice', postId: at.shown().posts.at(-1).id, choice: 0 })
+    expect(at.prompts.at(-1)).not.toContain(said)
+  })
+
+  test('a helper that comes back belongs to the request it was started for, and so does the question then', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    await spawn($, 'vibe-team:checker')
+    await ends($)
+    await report($, 'helper-1', 'completed', 'vibe-team:checker')
+    await $.turn.start({ text: '<task-notification><task-id>helper-1</task-id></task-notification>', turnId: 't3' } as any)
+    await post($, { kind: 'decision', text: 'Fix what the Checker found?', options: ['Fix it', 'Not now'] })
+    await ends($)
+    expect(one(at)).toMatchObject({ state: 'approval', asks: at.shown().posts.at(-1).id })
+  })
 
   test('"Not now" ends it, with her answer as the reason', async ($, on) => {
     const at = world(on, small)

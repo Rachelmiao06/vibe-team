@@ -1312,7 +1312,7 @@ function nextStep(state, pr, now) {
   if (pr.isDraft) return 'This is a draft. No action is needed yet.'
   if (now.conflict === 'yes') return `Update this branch from ${target} and resolve the conflicts. They block the merge.`
   if (now.waits === 'checks-failed') return now.verdict === 'safe' ? 'Fix the failed checks before merging. A failure can mean a broken feature.' : 'Run a Checker review. The failed checks block the merge, and the review may find the cause.'
-  if (now.waits === 'checks-running') return now.verdict === 'safe' ? 'Wait for the automated checks. You can merge if they pass.' : 'Run a Checker review while the automated checks finish.'
+  if (now.waits === 'checks-running') return now.verdict === 'safe' ? (target === 'main' ? 'Wait for the automated checks. You can merge if they pass.' : `Wait for the automated checks. Then merge ${target} first.`) : 'Run a Checker review while the automated checks finish.'
   if (now.waits === 'checks-unread') return 'Open the pull request on GitHub to see its checks. They couldn\'t be read here.'
   if (now.waits === 'fix-first') return 'Fix the Checker\'s findings, then run another review.'
   if (now.waits === 'could-not-check') return 'Run the Checker review again before merging. The last one could not be completed.'
