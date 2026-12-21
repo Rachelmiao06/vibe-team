@@ -482,6 +482,21 @@ describe('handing advice over, and what became of it', () => {
     expect(at.shown().posts.find((one: any) => one.id === id).answered).toBe('The small one')
   })
 
+  test('a lesson suggested during a request holds nothing up: no work waits for it', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    const { id } = one(at)
+    await post($, { text: 'Lesson', lesson: { title: 'Try it offline', change: 'Try each action offline.', from: 'Your correction' } })
+    const card = at.shown().posts.at(-1).id
+    expect((await post($, { request: { id, status: 'needs_approval' } })).result).toContain('needs a question')
+    await ends($)
+    expect(one(at)).toMatchObject({ id, state: 'ended' })
+    await press(at, { kind: 'choice', postId: card, choice: 0 })
+    expect(one(at)).toMatchObject({ id, state: 'ended' })
+  })
+
   test('waiting for approval always has a question that can be answered', async ($, on) => {
     const at = world(on, small)
     await open($)

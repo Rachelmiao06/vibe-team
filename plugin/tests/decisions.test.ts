@@ -473,6 +473,17 @@ describe('a lesson is suggested, and saved only on her press', () => {
     expect(texts).toContain('The button is fixed')
     expect(texts).toContain('A lesson worth remembering: Test without a server')
   })
+  test('a report is kept when its lesson is refused, and a question is not lost behind one', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await suggest($)
+    const both = (kind: string, text: string) => $.tool.call({ tool: 'mcp__vibe-team__post', tool_use_id: `b-${kind}`, kind, text, options: ['Yes'], lesson: { title: 'Another one', change: 'Try it offline.', from: 'Your correction' } } as any)
+    const told = JSON.stringify(await both('report', 'The button is fixed'))
+    expect(told).toContain('The report is kept, the lesson is not. Another lesson waits')
+    expect(at.shown().posts.map((one: any) => one.text)).toContain('The button is fixed')
+    expect(JSON.stringify(await both('decision', 'Ship the button?'))).toContain('Not posted: a question and a lesson are two cards')
+    expect(at.shown().posts.map((one: any) => one.text)).not.toContain('Ship the button?')
+  })
   test('one at a time', async ($, on) => {
     world(on)
     await open($)
