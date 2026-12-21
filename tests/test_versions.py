@@ -84,11 +84,19 @@ class Versions(unittest.TestCase):
         with open(os.path.join(os.path.dirname(self.at), 'cart-work', 'new'), 'w') as out:
             out.write('x')
         self.assertEqual(scan.unsaved_of(self.at), [{'folder': 'cart-work', 'files': 1}])
+        # A folder git cannot read is not a folder with nothing in it.
+        os.remove(os.path.join(os.path.dirname(self.at), 'cart-work', '.git'))
+        self.assertEqual(scan.unsaved_of(self.at), [{'folder': 'cart-work', 'files': None}])
 
     def test_a_conflict_nobody_can_work_out_is_unknown(self):
         self.save('page', 'one', 'Start')
         self.assertEqual(scan.conflict_of(self.at, {'mergeable': 'UNKNOWN', 'headRefName': 'not-here'}), 'unknown')
         self.assertEqual(scan.conflict_of(self.at, {'mergeable': 'MERGEABLE', 'headRefName': 'x'}), 'no')
+        # Somebody else's branch called main is not this project's main.
+        self.git('update-ref', 'refs/remotes/origin/main', 'main')
+        self.assertEqual(scan.conflict_of(self.at, {'mergeable': 'UNKNOWN', 'headRefName': 'main'}), 'no')
+        self.assertEqual(scan.conflict_of(self.at, {'mergeable': 'UNKNOWN', 'headRefName': 'main', 'isCrossRepository': True}), 'unknown')
+        self.assertEqual(scan.clash_of(self.at, {'branch': 'main', 'isFork': True}, {'branch': 'main'}), ('unknown', []))
 
     def test_a_change_names_its_task_the_way_github_reads_it(self):
         for body, task in (('Closes #4', 4), ('This fixes: #12.', 12), ('see #4', None), ('Closes #4, closes #5', None), (None, None), ('prefixes #4', None), ('Say `Closes #4` in it', None), ('```\nCloses #4\n```\nCloses #5', 5)):
@@ -114,15 +122,19 @@ Before merging:
         # A line that only leads into a list says nothing by itself.
         self.assertEqual((scan.about_of('Work on two things:\n- The cart keeps its items\n- A new page'), scan.points_in('Work on two things:\n- The cart keeps its items\n- A new page')[0]), ('', ['The cart keeps its items', 'A new page']))
         self.assertEqual(scan.points_in('Before merging:\n- Pick a name for it'), ([], ['Pick a name for it']))
+        self.assertEqual(scan.points_in('Before merging:\n- [x] Restart it\n- [ ] Pick a name for it'), ([], ['Pick a name for it']))
+        self.assertEqual(scan.points_in('- fix a\n- fix b'), (['fix a', 'fix b'], []))
 
     def test_two_open_changes_conflict_only_on_the_same_lines(self):
         self.save('page', 'one\n', 'Start')
         for name, file, text in (('red', 'page', 'red\n'), ('blue', 'page', 'blue\n'), ('cart', 'cart', 'x\n')):
             self.git('checkout', '-qb', name, 'main')
+            if file == 'page':
+                self.save('说明.md', text, 'Notes')
             self.save(file, text, name)
             self.git('update-ref', f'refs/remotes/origin/{name}', name)
         clash = lambda one, other: scan.clash_of(self.at, {'branch': one}, {'branch': other})
-        self.assertEqual((clash('red', 'blue'), clash('red', 'cart'), clash('red', 'gone')), (('yes', ['page']), ('no', []), ('unknown', [])))
+        self.assertEqual((clash('red', 'blue'), clash('red', 'cart'), clash('red', 'gone')), (('yes', ['page', '说明.md']), ('no', []), ('unknown', [])))
 
 
 if __name__ == '__main__':

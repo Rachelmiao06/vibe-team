@@ -808,6 +808,29 @@ class Panel(unittest.TestCase):
             self.assertNotIn('undo-', card(letter))
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_fork_whose_branch_is_called_main_is_not_what_the_others_are_built_on(self):
+        listed = os.path.join(self.home, 'prs.json')
+        fork = {**PRS[0], 'number': 14, 'title': 'Something from outside', 'headRefName': 'main', 'isCrossRepository': True, 'headRepositoryOwner': {'login': 'someone'}, 'body': 'Fixes it'}
+        with open(listed, 'w') as out:
+            json.dump([*PRS, fork], out)
+        try:
+            scan = self.script('scan.py', '~/dev/shop')
+        finally:
+            with open(listed, 'w') as out:
+                json.dump(PRS, out)
+        self.assertEqual((scan['prs'][0]['branch'], scan['prs'][0]['isFork']), ('someone:main', True))
+        self.assertEqual({hit['clash'] for hit in scan['collisions'] if 14 in (hit['a'], hit['b'])}, {'unknown'})
+        # A branch may hold what looks like a page's own tags.
+        scan['prs'][2] = {**scan['prs'][2], 'into': 'a/<img/src=q>'}
+        held = {'12': {'result': 'safe', 'head': 'a' * 40, 'agent': 'checker-1'}}
+        page = self.look(self.serve(), self.state_of(scan, verdicts=held), 'git')['git']
+        self.assertNotIn('built on it', page)
+        self.assertNotIn('Merge #14 first', page)
+        self.assertIn('Its description has no summary to show here.', page)
+        self.assertNotIn('<img src="q"', self.html['git'].replace('/src', ' src'))
+        self.assertIn('Waiting for a/&lt;img/src=q&gt;', self.html['git'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_git_names_the_live_version_only_when_it_was_read(self):
         scan = self.script('scan.py', '~/dev/shop')
         # A website that is open to the world; nobody says which version it shows.

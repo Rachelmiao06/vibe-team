@@ -495,7 +495,7 @@ async function handleClick($: EngineInterface, line: string) {
     return
   }
   if (click.kind === 'shots') {
-    const pr = scan.prs.find(one => `shots-${one.number}` === click.postId)
+    const pr = scan.prs.find(one => `shots-${one.number}` === click.postId && !one.isFork)
     if (!pr) return
     if (!scan.say?.shots) return unlock()
     return submitClick($, `Request screenshots for #${pr.number}`, say.shots(scan, pr))

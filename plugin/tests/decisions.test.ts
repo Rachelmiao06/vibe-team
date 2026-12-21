@@ -235,9 +235,10 @@ describe('Start on the Structure page sends the one thing it names', () => {
       expect(at.prompts.length).toBe(0)
     })
   test('asking for screenshots names the pull request, and one that is not open sends nothing', async ($, on) => {
-    const at = world(on, { scan: scanOf({ prs: [pull()], say: { syncMain: 's', tidy: 't', doNote: 'n', shots: 'Add screenshots to {what}.' } }) })
+    const at = world(on, { scan: scanOf({ prs: [pull(), { ...pull(), number: 14, isFork: true }], say: { syncMain: 's', tidy: 't', doNote: 'n', shots: 'Add screenshots to {what}.' } }) })
     await open($)
     await press(at, { kind: 'shots', postId: 'shots-99' })
+    await press(at, { kind: 'shots', postId: 'shots-14' })
     expect(at.prompts.length).toBe(0)
     await press(at, { kind: 'shots', postId: 'shots-12' })
     expect(at.prompts.join()).toContain('Add screenshots to pull request #12, "Add the cart".')

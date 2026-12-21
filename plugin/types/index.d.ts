@@ -9,6 +9,8 @@ export type PullRequest = {
   hasConflict: boolean
   /** The same, with room for "nobody could tell". Absent, like the two below, in a scan kept from before this field. */
   conflict?: 'yes' | 'no' | 'unknown'
+  /** It comes from somebody else's copy of the project; its branch is then written "owner:branch". */
+  isFork?: boolean
   /** The branch it goes into: not main when it is built on another change. */
   into?: string
   /** Who wrote it, read from its versions. */
@@ -86,6 +88,8 @@ export type Scan = {
   online?: { sha: string; behind: number; newest: 'online' | 'going' | 'failed' | 'unknown' } | null
   /** The folders of this project on this Mac with files not saved as a version. */
   unsaved?: { folder: string; files: number }[]
+  /** Those of them git could not read, so nothing is known about their files. */
+  unread?: string[]
   /** How many more branches without a pull request there are than laptopOnly holds. */
   laptopOnlyMore?: number
   /** Where main is: a live website, GitHub only, or only this laptop. Absent in a scan kept from before this field. */

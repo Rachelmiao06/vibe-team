@@ -91,7 +91,9 @@ def points_in(body):
     lists, title, rows = [], '', []
     for line in re.sub(r'```.*?```', '', body or '', flags=re.S).splitlines() + ['## end']:
         if re.match(r'[-*] ', line):
-            rows.append(line[2:])
+            # A ticked box is done, so it is not left to do; the marks of an open one are not words.
+            if not (re.match(r'[-*] \[[xX]\] ', line) and title.lower().startswith('before merging')):
+                rows.append(re.sub(r'^\[[ xX]\] ', '', line[2:]))
         elif line.strip() and not re.match(r'\s', line):
             if rows:
                 lists.append((title, rows))
@@ -107,8 +109,9 @@ def points_in(body):
 
 
 def opens_a_list(body):
-    """A description that starts "Work on two things:" and then lists them: the list says it, the line above only leads in."""
-    return bool(re.match(r'\s*[^\n#*-][^\n]*:\s*\n+[-*] ', body or ''))
+    """A description that starts "Work on two things:" and then lists them: the list says it, the line above only leads in.
+    So does one that is nothing but its list."""
+    return bool(re.match(r'\s*(?:[^\n#*-][^\n]*:\s*\n+)?[-*] ', body or ''))
 
 
 def about_of(body):
@@ -225,14 +228,19 @@ def conflict_of(project, pr):
     GitHub has not worked it out yet and answers UNKNOWN, so git tries the merge here, without touching any file."""
     if pr.get('mergeable') in ('CONFLICTING', 'MERGEABLE'):
         return 'yes' if pr['mergeable'] == 'CONFLICTING' else 'no'
+    if pr.get('isCrossRepository'):
+        return 'unknown'
     code, tree = run(['git', 'merge-tree', '--write-tree', f"origin/{pr.get('baseRefName') or 'main'}", f"origin/{pr['headRefName']}"], project)
     # A command that could not run also ends with 1, but then there is no merged tree.
     return {0: 'no', 1: 'yes'}.get(code, 'unknown') if tree else 'unknown'
 
 
 def clash_of(project, one, other):
-    """Whether two open pull requests edit the same lines (yes, no or unknown), and in which files."""
-    code, out = run(['git', 'merge-tree', '--write-tree', '--name-only', '--no-messages', f"origin/{one['branch']}", f"origin/{other['branch']}"], project)
+    """Whether two open pull requests edit the same lines (yes, no or unknown), and in which files. A branch
+    of a fork is not here, and one with the same name here is another branch."""
+    if one.get('isFork') or other.get('isFork'):
+        return 'unknown', []
+    code, out = run(['git', '-c', 'core.quotePath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', f"origin/{one['branch']}", f"origin/{other['branch']}"], project)
     if not out or code not in (0, 1):
         return 'unknown', []
     return ('yes', sorted(set(out.splitlines()[1:]))) if code == 1 else ('no', [])
@@ -282,7 +290,7 @@ def undo_of(project, base, tree, sha):
 
 def effect_of(project, base, after):
     """What main would differ in after a revert: files that would be deleted, come back, or return to their earlier text."""
-    code, out = run(['git', 'diff', '--no-renames', '--raw', '--numstat', base, after], project)
+    code, out = run(['git', '-c', 'core.quotePath=false', 'diff', '--no-renames', '--raw', '--numstat', base, after], project)
     if code != 0:
         return None
     effect = {'deleted': [], 'back': [], 'edited': [], 'plus': 0, 'minus': 0}
@@ -327,12 +335,15 @@ def points_of(project, base, limit=16):
 
 
 def unsaved_of(project):
-    """Every folder of this project on this Mac with files that are not saved as a version yet."""
+    """Every folder of this project on this Mac with files that are not saved as a version yet. None for one git could not read."""
+    def count_of(folder):
+        code, out = run(['git', 'status', '--porcelain'], folder)
+        return len(out.splitlines()) if code == 0 else None
     folders = [line[len('worktree '):] for line in lines(['git', 'worktree', 'list', '--porcelain'], project) if line.startswith('worktree ')]
     with ThreadPoolExecutor(max_workers=8) as pool:
-        counts = list(pool.map(lambda folder: len(lines(['git', 'status', '--porcelain'], folder)) if os.path.isdir(folder) else 0, folders))
+        counts = list(pool.map(lambda folder: count_of(folder) if os.path.isdir(folder) else 0, folders))
     return [{'folder': 'main folder' if index == 0 else os.path.basename(folder), 'files': count}
-            for index, (folder, count) in enumerate(zip(folders, counts)) if count]
+            for index, (folder, count) in enumerate(zip(folders, counts)) if count != 0]
 
 
 def task_of(body):
@@ -457,7 +468,7 @@ def main():
             fetching = pool.submit(run, ['git', 'fetch', '--quiet', '--prune'], project)
             asking_prs = pool.submit(run, ['gh', 'pr', 'list', '--state', 'open', '--limit', '30', '--json',
                                            'number,title,headRefName,headRefOid,baseRefName,isDraft,updatedAt,mergeable,body,'
-                                           'statusCheckRollup,files,url,comments'], project, 60)
+                                           'statusCheckRollup,files,url,comments,isCrossRepository,headRepositoryOwner'], project, 60)
             asking_issues = pool.submit(run, ['gh', 'issue', 'list', '--state', 'all', '--limit', '200',
                                               '--json', 'state,number,title,body,closedAt'], project)
             asking_online = pool.submit(run, DEPLOYED, project)
@@ -532,7 +543,9 @@ def main():
     _, branch = run(['git', 'branch', '--show-current'], project)
     result['current'] = {'branch': branch,
                          'uncommitted': len(lines(['git', 'status', '--porcelain'], project))}
-    result['unsaved'] = unsaved_of(project)
+    unsaved = unsaved_of(project)
+    result['unsaved'] = [one for one in unsaved if one['files']]
+    result['unread'] = [one['folder'] for one in unsaved if one['files'] is None]
 
     # Open pull requests.
     code, raw = pr_code, pr_raw
@@ -549,14 +562,17 @@ def main():
                     break
             conflict = conflict_of(project, pr)
             new, before = points_in(pr.get('body'))
+            # Somebody else's copy can have a branch called main too. "owner:main", as GitHub writes it, can be no branch of this project.
+            is_fork = bool(pr.get('isCrossRepository'))
+            branch = f"{(pr.get('headRepositoryOwner') or {}).get('login') or 'fork'}:{pr['headRefName']}" if is_fork else pr['headRefName']
             prs.append({
-                'number': pr['number'], 'title': pr['title'], 'branch': pr['headRefName'],
+                'number': pr['number'], 'title': pr['title'], 'branch': branch, 'isFork': is_fork, 'hasText': bool((pr.get('body') or '').strip()),
                 'head': pr.get('headRefOid') or '',
                 'isDraft': bool(pr.get('isDraft')), 'updated': (pr.get('updatedAt') or '')[:10],
                 'hasConflict': conflict == 'yes', 'conflict': conflict,
                 # The branch it goes into: not main when it is built on another change.
                 'into': pr.get('baseRefName') or 'main',
-                'by': maker_of(project, base, pr['headRefName']),
+                'by': '' if is_fork else maker_of(project, base, branch),
                 'checks': check_word(pr.get('statusCheckRollup')),
                 'preview': preview, 'url': pr.get('url'), 'about': about_of(pr.get('body')), 'task': task_of(pr.get('body')),
                 'changes': new, 'before': before,
@@ -611,6 +627,7 @@ def main():
     for point in merges:
         point['about'] = about_of(said.get(point['pr']))
         point['changes'] = points_in(said.get(point['pr']))[0]
+        point['hasText'] = bool((said[point['pr']] or '').strip()) if point['pr'] in said else None
     result['recentMerges'] = merges
 
     # Where each open branch left main: how many of those merges happened after it.
@@ -622,7 +639,7 @@ def main():
         return sum(1 for merge in merges if merge['date'] > base_date)
 
     for pr in prs:
-        pr['mergesSince'] = merges_since('origin/' + pr['branch'])
+        pr['mergesSince'] = 0 if pr['isFork'] else merges_since('origin/' + pr['branch'])
     for item in result['laptopOnly']:
         item['mergesSince'] = merges_since(item['branch'])
     for merge in merges:
