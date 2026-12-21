@@ -11,6 +11,8 @@ Tiny PM brings planning, development, testing and project memory into one local 
 
 ![The Now page of Tiny PM: a decision waiting for you, what each agent is doing, and the Consultant’s advice](docs/images/now.png)
 
+*The screenshots show an invented project: an app a photographer uses to run a studio.*
+
 ## How it works
 
 **Claude Code is where you build. Tiny PM is how you manage, understand and verify what gets built.**
