@@ -1076,19 +1076,19 @@ async function scanNow($: EngineInterface): Promise<void> {
 // --- Asleep until she asks, and one panel shared by every chat that is awake ---
 
 // What opens Tiny PM in a chat. Her dictation writes "vibe coding" in several ways.
-const OPENS_PANEL = /(打开|开启|开一下|开)\s*(一下)?\s*(这个|那个)?\s*(tiny[\s-]*pm|vibe[\s-]*team|面板)|\bopen\s+(the\s+)?(panel|tiny[\s-]*pm|vibe[\s-]*team)\b(?!\/)|\bstart\s+(tiny[\s-]*pm|vibe[\s-]*(team|coding))\b/i
-const SAYS_VIBE = /\b(vibe|spy|wipe|vibes|five|bye)\s*-?\s*cod(e|ing)\b|\b(vibe\s*team|tiny\s*pm)\b/i
+const OPENS_PANEL = /(打开|开启|开一下|开)\s*(一下)?\s*(这个|那个)?\s*(tiny[\s-]*pm(?!\/)|面板)|\bopen\s+(the\s+)?(panel|tiny[\s-]*pm)\b(?!\/)|\bstart\s+(tiny[\s-]*pm|vibe[\s-]*coding)\b/i
+const SAYS_VIBE = /\b(vibe|spy|wipe|vibes|five|bye)\s*-?\s*cod(e|ing)\b|\btiny\s*pm\b/i
 const opensPanel = (text: string) => OPENS_PANEL.test(text) || (text.length <= 120 && SAYS_VIBE.test(text) && !/[?？]|什么是|what is/i.test(text))
 
 // Someone who has just installed it does not know those words. A clear wish to begin opens it as well, also as a question and in a longer message.
 // Not in a very long one: that is mostly pasted text, which can hold "how to use Tiny PM" without anyone asking.
-const NAME = String.raw`(?:the\s+)?\/?(?:tiny[\s-]*pm|vibe[\s-]*team)\b`
+const NAME = String.raw`(?:the\s+)?\/?tiny[\s-]*pm\b`
 // What follows the name says whether it is the plugin that is meant: "open the Tiny PM README" is about a file.
 const ITSELF = String.raw`(?=\s*(?:$|[.,;:!?，。！？\n)]|(?:and|for|on|in|with|to|so|here|now|from|page|panel|plugin)\b))`
 const HOW_TO = new RegExp(String.raw`\b(?:how\s+(?:do|can|should|would)\s+(?:i|we)|how\s+to|help\s+me(?:\s+to)?|(?:want|like|need)\s+to|let'?s|can\s+you|please)\s+(?:get\s+started\s+with|get\s+into|start(?:\s+using)?|begin(?:\s+with)?|use|using|try|open|launch|run|find|see|set\s+up|connect)\s+${NAME}${ITSELF}`, 'i')
 const INSTALLED = /\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|now\s+|newly\s+)?(?:installed|added|downloaded|got)\b|刚(?:刚)?(?:装|安装|下载)|(?:装|安装)(?:好)?了/i
 const WANTS_HELP = /\b(?:get(?:ting)?\s+started|help\s+me|where\s+do\s+i|how\s+(?:do|can)\s+(?:i|we)|what\s+(?:now|next|do\s+i\s+do)|(?:isn'?t|is)\s+there\s+a)\b|怎么|如何|帮我|开始/i
-const HOW_TO_ZH = /(?:怎么|如何|想|帮我)\s*(?:使用|用|打开|开始|启动)\s*(?:一下)?\s*(?:tiny[\s-]*pm|vibe[\s-]*team)/i
+const HOW_TO_ZH = /(?:怎么|如何|想|帮我)\s*(?:使用|用|打开|开始|启动)\s*(?:一下)?\s*tiny[\s-]*pm/i
 const NAMES_IT = new RegExp(NAME, 'i')
 // "Do not open Tiny PM" opened it, because it holds "open Tiny PM".
 const NOT_NOW = new RegExp(String.raw`\b(?:don['’]?t|do\s+not|never|without)\s+(?:\w+\s+)?(?:open|start|us|launch)(?:e|ing)?\s+${NAME}`, 'i')
@@ -1455,8 +1455,6 @@ export const register: Register = on => {
   // A chat starts with the command alone. Everything else waits until she opens Tiny PM.
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'tiny-pm', description: 'Open the Tiny PM panel in this chat' })
-    // The command under the product's first name, which she may still type.
-    await $.command.register({ name: 'vibe-team', description: 'The same as /tiny-pm, under its first name' })
     const state = await read($, panel)
     if (state.isAwake || state.scan !== null || (await read($, opened))) await wake($, false)
 
@@ -1508,13 +1506,11 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  for (const command of ['tiny-pm', 'vibe-team']) {
-    on('command.run', { command }, async $ => {
-      await wake($, true)
+  on('command.run', { command: 'tiny-pm' }, async $ => {
+    await wake($, true)
 
-      return { text: `Tiny PM is open in this chat: ${PAGE_URL}` }
-    })
-  }
+    return { text: `Tiny PM is open in this chat: ${PAGE_URL}` }
+  })
 
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
