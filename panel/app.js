@@ -153,6 +153,7 @@ function tabs(counts) {
 }
 
 // The line under the open tab slides to the next one, so it is moved, never drawn again.
+const isSide = () => getComputedStyle(document.querySelector('.tabs') ?? document.body).flexDirection === 'column'
 function markTab(isNew) {
   const line = document.querySelector('.tab-line')
   document.querySelectorAll('.tabs a').forEach(link => {
@@ -163,8 +164,16 @@ function markTab(isNew) {
     else link.removeAttribute('aria-current')
     if (!isOn || !line) return
     if (isNew) line.style.transition = 'none'
-    line.style.width = `${link.offsetWidth}px`
-    line.style.transform = `translateX(${link.offsetLeft}px)`
+    // A row across the top has a line under the open tab; a list down the left has the open row tinted.
+    if (isSide()) {
+      line.style.width = `${link.offsetWidth}px`
+      line.style.height = `${link.offsetHeight}px`
+      line.style.transform = `translateY(${link.offsetTop}px)`
+    } else {
+      line.style.width = `${link.offsetWidth}px`
+      line.style.height = ''
+      line.style.transform = `translateX(${link.offsetLeft}px)`
+    }
     if (isNew) requestAnimationFrame(() => (line.style.transition = ''))
   })
 }
@@ -1622,7 +1631,7 @@ function land() {
 
 function spy() {
   if (!isSheets() || performance.now() < isHeldSpy) return
-  const line = document.getElementById('tabs').getBoundingClientRect().bottom + 90
+  const line = (isSide() ? 0 : document.getElementById('tabs').getBoundingClientRect().bottom) + 120
   let found = PAGES[0]
   for (const name of PAGES) if ((document.getElementById(`sheet-${name}`)?.getBoundingClientRect().top ?? Infinity) <= line) found = name
   if (found === shown) return

@@ -428,6 +428,20 @@
   @keyframes wander { to { transform: translate(-22px, 26px) scale(1.06); } }
   @keyframes turn { to { transform: rotate(1turn); } }
   @keyframes breathe { 50% { opacity: .45; } }
+  /* on a wide screen the tabs are a list down the left, the parts scroll beside it */
+  @media (min-width: 1100px) {
+    .page { max-width: 1340px; display: grid; grid-template-columns: 172px minmax(0, 1fr); column-gap: 56px; }
+    .page > .sky { grid-column: 1 / -1; }
+    #tabs { grid-column: 1; grid-row: 2; align-self: start; top: 28px; margin: 30px 0 0; padding: 0; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+    #body { grid-column: 2; grid-row: 2; min-width: 0; margin-top: 30px; }
+    .tabs { flex-direction: column; gap: 2px; border: 0; isolation: isolate; }
+    .tabs a { justify-content: space-between; padding: 8px 12px; margin: 0; font-size: 14px; line-height: 20px; border-radius: 10px; }
+    .tabs a:hover:not(.on) { background: color-mix(in srgb, var(--quiet-fill) 60%, transparent); }
+    .tab-line { z-index: -1; bottom: auto; top: 0; height: 0; background: var(--quiet-fill); border-radius: 10px;
+                transition: transform .42s cubic-bezier(.2, .7, .2, 1), height .42s cubic-bezier(.2, .7, .2, 1); }
+    .sheet { scroll-margin-top: 28px; }
+    .sheet:last-child { min-height: calc(100vh - 120px); }
+  }
   @media (max-width: 900px) {
     .page { padding: 20px 18px 64px; overflow-x: clip; }
     .sky::before, .sky::after { left: 0; width: 88%; }
