@@ -3,7 +3,9 @@ import json
 import os
 import sys
 
-TARGET = os.path.expanduser('~/dev/vibe-team/panel/state.json')
+from home import here
+
+TARGET = here('panel', 'state.json')
 
 
 def main():

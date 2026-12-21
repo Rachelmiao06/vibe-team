@@ -20,6 +20,7 @@ function scopeTo(project) {
   scope = project
   skipped = new Set(list(localStorage.getItem(`skipped:${project}`)))
   sent = new Map(list(sessionStorage.getItem(`sent:${project}`)))
+  pressed = new Map(list(sessionStorage.getItem(`pressed:${project}`)))
 }
 // The project list under the top pill: open or not, the project being switched to, and a line to show under the pill.
 const switcher = { isOpen: false, pending: null, since: 0, sentAt: 0, want: null, note: '' }
@@ -33,8 +34,12 @@ const SENT = 'Sent to the main agent.'
 const SENT_BUSY = 'Queued. The main agent starts it after the current step.'
 // Whether a chat with Vibe Team is there. Unknown until the server has said so.
 let hasChat = null
+// The chats are connected to another copy of this page. And how many Claude sessions run in this project, connected or not.
+let isPreview = false
+let sessions = 0
 const COPIED = 'Copied. Paste it into your chat and send it.'
-const NO_CHAT = 'No chat is connected, so the request was copied. Paste it into a new chat and send it.'
+const NO_CHAT = 'Copied, not sent. No chat is connected: paste it into a chat and send it.'
+const NOT_SENT = 'Not sent. No chat is connected, and the browser refused the copy.'
 // Wakes Vibe Team in the chat it is pasted into.
 const WAKE = 'Vibe coding, open the panel. '
 const EXPLAINING = 'Preparing an explanation…'
@@ -246,7 +251,7 @@ function proofBlock(pr) {
 
 // Advice carries the name of a helper only when that helper really gave it. A card made by a rule says so itself.
 const speaker = post => (post.isFromRules ? (post.role === 'checker' && !/^rule-pr-/.test(post.id) ? 'coordinator' : post.role) : post.by ? post.role : 'coordinator')
-const adviser = post => post.adviceBy || (post.isFromRules && /^checker says/i.test(post.advice) ? 'checker' : speaker(post))
+const adviser = post => post.adviceBy || speaker(post)
 const SAYS = { coordinator: 'Main agent recommends', consultant: 'Consultant recommends', checker: 'Checker says' }
 // Who says it stands above the advice, so the advice does not repeat it.
 const bare = advice => {
@@ -266,10 +271,16 @@ function lookLink(post) {
   return found ? `<p class="look-at"><a class="link go" href="${esc(found)}" target="_blank" rel="noopener">Open ${esc(clip(found.replace(/^https:\/\//, '').replace(/\/$/, ''), 48))} ↗</a></p>` : ''
 }
 
+const plainWords = text => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+// Says nothing that the other does not say already.
+const same = (one, other) => !plainWords(other) || plainWords(one).includes(plainWords(other))
+
 function decision(post, isFirst) {
   const who = adviser(post)
-  const recommend = post.advice
-    ? `<div class="recommend by-${who}">${icon(roleIcon[who])}<div><small>${SAYS[who]}</small><b>${esc(bare(post.advice))}</b>${post.reason ? `<span>${esc(post.reason)}</span>` : ''}</div></div>`
+  // One explanation. A card made by a rule already says there what the advice would say again.
+  const why = same(post.text, post.context) ? post.reason : post.context
+  const recommend = post.advice && !post.isFromRules
+    ? `<div class="recommend by-${who}">${icon(roleIcon[who])}<div><small>${SAYS[who]}</small><b>${esc(bare(post.advice))}</b></div></div>`
     : ''
   const done = sent.get(post.id)
   const isSent = sent.has(post.id)
@@ -283,12 +294,14 @@ function decision(post, isFirst) {
   const changes = pr && /^https:\/\/github\.com\//.test(pr.url ?? '') ? `<a class="link" href="${esc(pr.url)}/files" target="_blank" rel="noopener">View changes ↗</a>` : ''
   const explain = `<button class="btn ghost"${explainOff(post, isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">${icon('help')}Explain</button>`
   const about = post.about || (pr ? `PR #${pr.number}` : '')
-  const more = [post.full && `<div class="full">${plain(post.full)}</div>`, post.detail && `<p>${esc(post.detail)}</p>`].filter(Boolean).join('')
+  // For a pull request the technical line repeats its name and its checks: only its size is new.
+  const technical = pr && post.isFromRules ? `${count(pr.fileCount, 'file')} changed` : post.detail
+  const more = [post.reason !== why && post.reason && `<p>${esc(post.reason)}</p>`, post.full && `<div class="full">${plain(post.full)}</div>`, technical && `<p>${esc(technical)}</p>`].filter(Boolean).join('')
   return `
     <details class="need" ${keepFirst(`need-${post.id}`, isFirst)}>
       <summary>${sign('you')}<span class="from">${roleName[speaker(post)]}${about ? ` · ${esc(about)}` : ''}</span><b class="q">${esc(post.text)}</b>${chev}</summary>
       <div class="need-in">
-        ${post.context ? `<div class="ctx">${esc(post.context)}</div>` : ''}
+        ${why ? `<div class="ctx">${esc(why)}</div>` : ''}
         ${!pr ? lookLink(post) : isMerge || pr.proof ? proofBlock(pr) : tryLink(pr) && `<p class="look-at">${tryLink(pr)}</p>`}
         ${recommend}
         <div class="choices">${choices}${changes}${changes && more ? '' : explain}
@@ -487,36 +500,45 @@ function agentRows(state, work) {
   return [...chats, ...work.night.away.map(one => agentRow('Cloud agent', 'cloud', one.title, ['Working', 'on', one.note ?? ''], {}, ''))]
 }
 
+// Why nobody is connected, as far as it can be read. A Claude session works without Vibe Team until it is opened there.
+const unconnected = () =>
+  isPreview ? 'This is a preview. Your sessions are connected to localhost:8770.'
+  : sessions ? `${count(sessions, 'Claude session')} running, none connected`
+  : 'No agents connected'
+
 // With nobody at work this is one quiet line; what was left unfinished opens under it.
-function doingBlock(state, rows) {
+function doingBlock(state, work, rows) {
   const list = `<ol class="rows list">${rows.map(row => row.html).join('')}</ol>`
   // A failure in a chat that is closed is history, not something at work.
   const isActive = row => row.tone !== 'off' && !(hasChat === false && row.tone === 'bad')
-  if (rows.some(isActive)) return `<section class="doing"><h2>Agents<span class="count">${rows.length}</span></h2>${list}</section>`
+  const requests = requestList(state, work)
+  if (rows.some(isActive)) return `<section class="doing"><h2>Agents<span class="count">${rows.length}</span></h2>${list}${requests}</section>`
   const seenAt = Math.max(0, ...chatsOf(state).flatMap(chat => [chat.main?.at ?? 0, ...(chat.helpers ?? []).map(one => one.endedAt ?? one.at ?? 0)]))
-  const connect = hasChat === false ? `<button class="link go" data-mem-copy="${esc(WAKE.trim())}">Copy connection prompt</button>` : ''
+  const connect = hasChat === false && !isPreview ? `<button class="link go" data-mem-copy="${esc(WAKE.trim())}">Copy connection prompt</button>` : ''
   return `
     <section class="doing rest" aria-label="Agents">
-      <p class="quiet-line"><i class="dot" aria-hidden="true"></i><span>${hasChat === false ? 'No agents connected' : `No active agents${seenAt ? ` · Last activity ${when(seenAt)}` : ''}`}</span>${connect}</p>
+      <p class="quiet-line"><i class="dot" aria-hidden="true"></i><span>${hasChat === false ? unconnected() : `No active agents${seenAt ? ` · Last activity ${when(seenAt)}` : ''}`}</span>${connect}</p>
       ${rows.length ? `<details class="more" ${keep('agents-stopped')}><summary>${chev}${count(rows.length, 'agent')} stopped before finishing</summary>${list}</details>` : ''}
+      ${requests}
     </section>`
 }
 
 // The advice that rules give, and whether a change is ready: one file for the page and the chats. Without it nothing is called ready.
 let advisor = null
-const isLoaded = import('./advice.js').then(found => { advisor = found }, () => null)
+// The steps a recommendation can offer, and the words that go with each.
+let steps = null
+const isLoaded = Promise.all([import('./advice.js').then(found => { advisor = found }, () => null), import('./handoff.js').then(found => { steps = found }, () => null)])
 const placeOf = (state, pr) => advisor?.placeOf(pr, state.verdicts ?? {}, state.scan.prs) ?? { place: 'unknown', why: 'Status could not be read' }
 
 // At most three pieces of advice, each once: not when the same is asked under "Needs you" or listed as a thing to do.
-const PLAN_FIRST = 'The Main agent proposes a plan and waits for your approval.'
 function tipsNow(state, work) {
   if (!advisor) return []
   const { scan } = state
-  const own = work.notes.filter(isAdvice).map(post => ({ id: post.id, isRule: post.isFromRules, source: post.source || 'No technique named', title: post.text, why: post.context, then: PLAN_FIRST, copy: post.doIt, explain: post.explain, explanation: post.explanation, explainPending: post.explainPending }))
+  const own = work.notes.filter(isAdvice).map(post => ({ id: post.id, isRule: post.isFromRules, source: post.source || 'No technique named', title: post.text, why: post.context, step: post.next || 'plan', more: post.reason, files: post.detail ? [post.detail] : [], explain: post.explain, explanation: post.explanation, explainPending: post.explainPending }))
   const known = state.tips ?? {}
   const rules = advisor.adviceFor({ scan, goals: state.goals ?? [], verdicts: state.verdicts ?? {}, chats: hasChat === false ? [] : chatsOf(state), learned: lessonsOf(scan.project).map(one => one.goal) })
     .filter(one => !(known.gone ?? []).includes(one.id) && !skipped.has(one.id))
-    .map(one => ({ ...one, copy: one.ask && `In ${scan.path}: ${one.ask}`, explain: `Explain this recommendation, with one example from my own project: ${one.title}. ${one.why}`, explanation: known.explained?.[one.id], explainPending: (known.explaining ?? []).includes(one.id) }))
+    .map(one => ({ ...one, explain: `Explain this recommendation, with one example from my own project: ${one.title}. ${one.why}`, explanation: known.explained?.[one.id], explainPending: (known.explaining ?? []).includes(one.id) }))
   const isStuck = one => one.id.startsWith('tip-stuck-')
   const asked = [...work.decisions, ...work.notes.filter(post => !isAdvice(post)), ...work.better.map(one => ({ id: one.key, text: one.name }))]
   const shown = []
@@ -525,21 +547,107 @@ function tipsNow(state, work) {
   return shown.slice(0, advisor.MOST)
 }
 
+// --- Handing a recommendation to the Main agent, and what became of it ---
+
+// What only this page knows: a request it copied or sent. The plugin's own word replaces it as soon as there is one.
+let pressed = new Map()
+const SURE_MS = 15_000
+const requestOf = from => {
+  const own = pressed.get(from)
+  const known = (lastState?.requests ?? []).findLast(one => one.from === from)
+  return own && !(known && (known.id === own.id || known.at >= own.at - 2000)) ? own : known
+}
+const isOpenChat = id => hasChat !== false && chatsOf(lastState).some(chat => chat.id === id)
+
+// A word, its colour and what it means. Nothing is called done before the Main agent reported it.
+function standing(one) {
+  const isGone = !isOpenChat(one.chat)
+  switch (one.state) {
+    case 'failed': return ['Not sent', 'bad', 'No session took it, and the browser refused the copy. Try again.']
+    case 'copied': return ['Copied', 'off', 'Not sent. Paste it into a Claude session.']
+    case 'sent': return Date.now() - one.at < SURE_MS ? ['Sent', 'on', 'Waiting for the Main agent to receive it.'] : ['Sent', 'wait', 'Not confirmed. The connected session may use an older version of Vibe Team. Check it there.']
+    case 'received': return isGone ? ['Interrupted', 'bad', 'The session closed before it started.'] : ['Received', 'on', 'The Main agent starts it after its current step.']
+    case 'started': return isGone ? ['Interrupted', 'bad', 'The session closed before it reported a result.'] : ['Started', 'on', '']
+    case 'completed': return ['Completed', 'done', one.note || 'Reported by the Main agent.']
+    case 'blocked': return ['Blocked', 'bad', one.note]
+    case 'approval': return ['Requires approval', 'wait', one.asks ? 'Answer the question under Needs you.' : one.note]
+    default: return ['No result reported', 'wait', 'The Main agent stopped without a report. Check the session.']
+  }
+}
+// One that nobody confirmed can be sent again: a chat that did take it acts on it once.
+const isUnderWay = one => one.state === 'approval' || (one.state === 'sent' && Date.now() - one.at < SURE_MS) || (['received', 'started'].includes(one.state) && isOpenChat(one.chat))
+
+function progress(from) {
+  const one = requestOf(from)
+  if (!one) return ''
+  const [word, tone, why] = standing(one)
+  return `<p class="progress" role="status"><span class="is ${tone}">${word}</span><span>${esc(one.label)} · ${when(one.endedAt ?? one.startedAt ?? one.at)}${why ? `<br>${esc(why)}` : ''}</span></p>`
+}
+
+const copyOf = (ask, step, id) => WAKE + steps.handoffWords({ ...ask, id, step, path: lastState.scan.path })
+const stepButton = (ask, step, look = ' go') => {
+  const had = requestOf(ask.from)
+  offers.set(ask.from, ask)
+  return had && (isUnderWay(had) || (had.state === 'completed' && had.step === step)) ? '' : `<button class="link${look}" data-step="${step}" data-from="${esc(ask.from)}">${steps.STEPS[step].label}${look ? ' →' : ''}</button>`
+}
+// What each button on show would hand over. Only the id and the step are sent: the plugin builds the words from what it kept.
+const offers = new Map()
+
+async function handOver(from, step) {
+  const ask = offers.get(from)
+  if (!ask || !steps || sending || switcher.pending) return
+  sending += 1
+  const at = Date.now()
+  const one = { id: `h-${at}`, at, from, step, label: steps.STEPS[step].label, about: ask.recommendation }
+  // Decided before the clipboard is touched: a browser takes a copy only right after the press.
+  let isSent = false
+  if (hasChat !== false) {
+    try {
+      const body = { kind: 'handoff', postId: from, step, shown: lastState.scan.project }
+      const answer = await fetch('act', { method: 'POST', body: JSON.stringify(body), signal: AbortSignal.timeout(9000) })
+      isSent = answer.ok && (await answer.json()).ok === true
+    } catch {
+      isSent = false
+    }
+  }
+  sending -= 1
+  const isCopied = !isSent && await copyText(copyOf(ask, step, one.id))
+  pressed.set(from, { ...one, state: isSent ? 'sent' : isCopied ? 'copied' : 'failed' })
+  sessionStorage.setItem(`pressed:${scope}`, JSON.stringify([...pressed]))
+  if (isSent) setTimeout(() => lastState && !isHeld() && draw(lastState), SURE_MS + 500)
+  draw(lastState)
+}
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-step]')
+  if (button) void handOver(button.dataset.from, button.dataset.step)
+})
+
+// What became of the presses that have no card of their own any more: an answered question, a version, advice that no longer holds.
+function requestList(state, work) {
+  const onShow = new Set([...tipsNow(state, work).map(one => one.id), ...(state.asks ?? []).map(one => one.id)])
+  const rows = (state.requests ?? []).filter(one => !onShow.has(one.from) && (isUnderWay(one) || Date.now() - (one.endedAt ?? one.at) < 24 * 3600_000)).toReversed().slice(0, 5)
+  if (!rows.length) return ''
+  return `<div class="group"><h3>Requests<span class="count">${rows.length}</span></h3><ol class="rows list">${rows.map(one => {
+    const [word, tone, why] = standing(one)
+    return `<li class="agent asked-for task"><i class="dot${tone === 'on' ? ' lit' : ''}" aria-hidden="true"></i><span class="what"><span class="line"><b>${esc(one.label)}</b></span><span class="soft">${esc(one.about)}${why ? `<br>${esc(why)}` : ''}</span></span><span class="is ${tone}">${word}</span></li>`
+  }).join('')}</ol></div>`
+}
+
 function tipCard(one) {
   const isSent = sent.has(one.id)
-  const action = one.go
-    ? `<a class="link go" href="#${one.go}"${one.prs?.length ? ` data-pick="pr-${one.prs[0]}"` : ''}>${esc(one.goLabel)} →</a>`
-    : one.copy ? `<button class="link go"${off(isSent)} data-act="do" data-post="${esc(one.id)}" data-copy="${esc(one.copy)}">Ask for a plan →</button>` : ''
+  const ask = steps && one.step ? { from: one.id, recommendation: one.title, reasoning: [one.why, one.more].filter(Boolean).join(' '), files: one.files, source: one.source, ask: one.ask } : null
+  const look = one.go ? `<a class="link${ask ? '' : ' go'}" href="#${one.go}"${one.prs?.length ? ` data-pick="pr-${one.prs[0]}"` : ''}>${esc(one.goLabel)}${ask ? '' : ' →'}</a>` : ''
+  const action = `${ask ? stepButton(ask, one.step) : ''}${look}`
   return `
     <li class="tip-body">
       <b>${esc(one.title)}</b>
       ${one.why ? `<p>${esc(one.why)}</p>` : ''}
       <div class="acts">${action}
-        <details class="reason" ${keep(`why-${one.id}`)}><summary>Why?</summary><div>${one.more ? `<p>${esc(one.more)}</p>` : ''}<p>${esc(one.then)}</p>
+        <details class="reason" ${keep(`why-${one.id}`)}><summary>Why?</summary><div>${one.more ? `<p>${esc(one.more)}</p>` : ''}${one.step && steps ? `<p>${esc(steps.STEPS[one.step].then)}</p>` : ''}
           <button class="link go"${explainOff(one, isSent)} data-act="explain" data-post="${esc(one.id)}" data-copy="${esc(one.explain)}">Explain with an example</button></div></details>
         <button class="link"${off(isSent)} data-act="skip" data-post="${esc(one.id)}" data-skip="${esc(one.id)}">Dismiss</button></div>
       <span class="tag">${esc(one.source.replace(/^(Your library|Course path)(?= · )/, name => ({ 'Your library': 'From your library', 'Course path': 'From your course path' })[name]))}</span>
-      ${hint(one.id)}
+      ${progress(one.id)}
       ${explained(one)}
     </li>`
 }
@@ -571,9 +679,12 @@ function askedRow(state, ask, place) {
   const age = Date.now() - ask.at
   const isBusy = hasChat !== false && (age < ANSWER_SOON_MS || (age < ANSWER_LATE_MS && (state.isWorking || (state.helpers ?? []).some(one => !one.isDone))))
   const answer = ask.answer
-    ? `<p>${esc(ask.answer)}</p><span class="meta">${ask.by === 'consultant' ? 'Consultant' : 'Main agent'} · ${when(ask.answeredAt)}</span>`
+    ? `<p>${esc(ask.answer)}</p>${ask.reason && !same(ask.answer, ask.reason) ? `<p>${esc(ask.reason)}</p>` : ''}${ask.source ? `<span class="tag">${esc(ask.source)}</span>` : ''}<span class="meta">${ask.by === 'consultant' ? 'Consultant' : 'Main agent'} · ${when(ask.answeredAt)}</span>`
     : isBusy ? '<span class="meta">Waiting for the answer…</span>' : '<span class="meta">No answer was recorded here. Check the chat.</span>'
-  return `<li><span class="meta">You asked${place === 'now' && ask.tab !== 'now' ? ` on ${TAB_NAME[ask.tab] ?? 'the page'}` : ''}</span><b>${esc(ask.text)}</b>${answer}</li>`
+  // Advice can be taken further from here, with the question and everything the answer came with.
+  const from = { from: ask.id, question: ask.text, recommendation: ask.answer, reasoning: ask.reason, files: ask.files ? [ask.files] : [], source: ask.source }
+  const further = ask.answer && steps ? `${progress(ask.id)}<div class="acts">${steps.stepsAfter(ask.next).map((step, index) => stepButton(from, step, index ? '' : ' go')).join('')}</div>` : ''
+  return `<li><span class="meta">You asked${place === 'now' && ask.tab !== 'now' ? ` on ${TAB_NAME[ask.tab] ?? 'the page'}` : ''}</span><b>${esc(ask.text)}</b>${answer}${further}</li>`
 }
 
 const askCopy = text => `${WAKE}Ask the Consultant about ${lastState?.scan.project ?? ''}: ${text}`
@@ -1061,7 +1172,7 @@ function nowPage(state, posts) {
   const { scan } = state
   const work = openWork(state, posts)
   const agents = agentRows(state, work)
-  return `<div class="now-grid">${yourTurn(scan, work)}${consultantBlock(state, work)}${doingBlock(state, agents)}${tasksBlock(state, work, agents)}${scan.stages?.length ? gateBlock(scan.gate) : ''}</div>`
+  return `<div class="now-grid">${yourTurn(scan, work)}${consultantBlock(state, work)}${doingBlock(state, work, agents)}${tasksBlock(state, work, agents)}${scan.stages?.length ? gateBlock(scan.gate) : ''}</div>`
 }
 
 // Each kind of helper has its own colour and mark, while it works and after.
@@ -1970,7 +2081,7 @@ document.addEventListener('click', async event => {
   const isSent = await send(button)
   sending -= 1
   button.classList.remove('sending')
-  if (!isSent) await navigator.clipboard.writeText(WAKE + button.dataset.copy).catch(() => null)
+  const isCopied = !isSent && await copyText(WAKE + button.dataset.copy)
   const box = button.closest('.need-in, .tip-body')
   const isChoice = box && button.classList.contains('btn') && !button.classList.contains('ghost')
   if (isChoice) {
@@ -1988,14 +2099,14 @@ document.addEventListener('click', async event => {
   }
   const note = box?.querySelector('.copied')
   if (note) {
-    note.textContent = !isSent ? NO_CHAT : act === 'explain' ? EXPLAINING : lastState?.isWorking ? SENT_BUSY : SENT
+    note.textContent = !isSent ? (isCopied ? NO_CHAT : NOT_SENT) : act === 'explain' ? EXPLAINING : lastState?.isWorking ? SENT_BUSY : SENT
     note.classList.remove('still')
     note.classList.add('on')
   } else if (isSent) {
     button.textContent = 'Sent'
   } else {
     const was = button.textContent
-    button.textContent = 'Copied'
+    button.textContent = isCopied ? 'Copied' : 'Not sent'
     setTimeout(() => (button.textContent = was), 1600)
   }
 })
@@ -2019,11 +2130,13 @@ function unlock(refused) {
 // Says whether anyone is there to take a press, before she makes one.
 async function checkChat() {
   try {
-    const { hasChat: found, refused } = await (await fetch(document.visibilityState === 'visible' ? 'alive?looking' : 'alive')).json()
+    const { hasChat: found, isElsewhere, running, refused } = await (await fetch(document.visibilityState === 'visible' ? 'alive?looking' : 'alive')).json()
     // A press that is still on its way is marked as sent only after this.
     if (refused?.length && !isHeld()) unlock(refused)
-    if (found === hasChat) return
+    if (found === hasChat && Boolean(isElsewhere) === isPreview && (running ?? 0) === sessions) return
     hasChat = found
+    isPreview = Boolean(isElsewhere)
+    sessions = running ?? 0
     if (lastState && !isHeld()) draw(lastState)
   } catch {
     // The server is restarting.
@@ -2045,7 +2158,7 @@ setInterval(loadLessons, 5000)
 let version = null
 async function checkVersion() {
   try {
-    const marks = await Promise.all(['app.js', 'index.html', 'advice.js', 'ready.js'].map(async file => (await fetch(file, { method: 'HEAD', cache: 'no-store' })).headers.get('last-modified')))
+    const marks = await Promise.all(['app.js', 'index.html', 'advice.js', 'ready.js', 'handoff.js'].map(async file => (await fetch(file, { method: 'HEAD', cache: 'no-store' })).headers.get('last-modified')))
     const found = marks.join('|')
     if (version !== null && found !== version && !isHeld() && !switcher.isOpen && !switcher.pending) return location.reload()
     version ??= found

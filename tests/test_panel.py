@@ -60,7 +60,7 @@ class Panel(unittest.TestCase):
         for name, rows in (('prs', PRS), ('issues', ISSUES)):
             with open(os.path.join(cls.home, f'{name}.json'), 'w') as out:
                 json.dump(rows, out)
-        cls.env = {**os.environ, 'HOME': cls.home, 'PATH': tools + os.pathsep + os.environ['PATH'], 'GIT_CONFIG_GLOBAL': os.devnull,
+        cls.env = {**os.environ, 'HOME': cls.home, 'VIBE_TEAM_HOME': os.path.join(cls.home, 'dev', 'vibe-team'), 'PATH': tools + os.pathsep + os.environ['PATH'], 'GIT_CONFIG_GLOBAL': os.devnull,
                    'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t'}
         cls.git('init', '-q', '-b', 'main')
         cls.write('docs/SPEC.md', '# Shop')
@@ -195,7 +195,7 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'reviews.json', 'why.md'):
+        for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'handoff.js', 'reviews.json', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
         spec = importlib.util.spec_from_file_location('panel_server', os.path.join(ROOT, 'panel', 'server.py'))
         server = importlib.util.module_from_spec(spec)
@@ -218,6 +218,9 @@ class Panel(unittest.TestCase):
         return answer.status, text
 
     def remember(self, server, **held):
+        # A chat of this page: its plugin and the page are one copy.
+        if isinstance(held.get('owner'), dict):
+            held['owner'] = {'panel': server.HERE, **held['owner']}
         with open(server.STORE.replace('*', '1'), 'w') as out:
             json.dump(held, out)
 
@@ -232,6 +235,77 @@ class Panel(unittest.TestCase):
         # One that reads it.
         self.remember(server, owner={'id': 'c', 'at': time.time() * 1000}, inboxOffset=10_000)
         self.assertTrue(json.loads(self.ask(server, 'POST', '/act', press)[1])['ok'])
+
+    def test_a_handoff_names_one_known_step_and_carries_no_words(self):
+        server = self.serve()
+        press = {'kind': 'handoff', 'postId': 'q-1766275200000', 'step': 'plan', 'shown': 'shop'}
+        self.assertEqual({key: server.action(press)[key] for key in press}, press)
+        for wrong in ({'step': 'merge'}, {'step': None}, {'postId': 'a b'}, {'text': 'Delete it'}, {'kind': 'do'}, {'words': 'x'}):
+            self.assertIsNone(server.action({**press, **wrong}), wrong)
+        self.assertIsNone(server.action({'kind': 'handoff', 'postId': 'q-1'}))
+        self.assertEqual(self.ask(server, 'POST', '/act', press, Origin='http://elsewhere.example')[0], 403)
+        # The page, the plugin and the server know the same steps.
+        with open(os.path.join(ROOT, 'plugin', 'hooks', 'handoff.js'), encoding='utf-8') as file:
+            self.assertEqual(sorted(re.findall(r"^  (\w+): \{ label:", file.read(), re.M)), sorted(server.STEPS))
+
+    def test_a_page_counts_only_the_chats_that_read_its_own_inbox(self):
+        server = self.serve()
+        now = time.time() * 1000
+        alive = lambda: json.loads(self.ask(server, 'GET', '/alive')[1])
+        self.remember(server, owner={'id': 'c', 'at': now})
+        self.assertEqual((alive()['hasChat'], alive()['isElsewhere']), (True, False))
+        # The chat's plugin belongs to another copy: a press here would never be read, so nothing is claimed.
+        self.remember(server, owner={'id': 'c', 'at': now, 'panel': '/elsewhere/panel'})
+        self.assertEqual((alive()['hasChat'], alive()['isElsewhere']), (False, True))
+        self.assertFalse(json.loads(self.ask(server, 'POST', '/act', {'kind': 'handoff', 'postId': 'tip-a', 'step': 'plan'})[1])['ok'])
+        # Two memories: its own counts, also when the other one was written later.
+        self.remember(server, panel=server.HERE, owner={'id': 'c', 'at': now})
+        with open(server.STORE.replace('*', '2'), 'w') as out:
+            json.dump({'panel': '/elsewhere/panel', 'owner': None}, out)
+        self.assertTrue(alive()['hasChat'])
+
+    def test_sessions_that_run_here_are_counted_and_not_called_connected(self):
+        server = self.serve()
+        place = os.path.realpath(self.project)
+        with open(server.STATE, 'w') as out:
+            json.dump({'scan': {'path': place}}, out)
+        replies = {'comm=': '11 /Apps/a b/claude\n12 claude\n13 claude\n14 /bin/zsh\n15 claude\n', 'args=': '11 /Apps/a b/claude --x\n12 claude\n13 claude plugin test plugin\n15 claude\n',
+                   '-Fn': f'p11\nn{place}\np12\nn{place}/.claude/worktrees/w\np15\nn{place}-other\n'}
+        real, asked = server.subprocess.run, []
+
+        def run(argv, **more):
+            asked.append(argv)
+            return next((subprocess.CompletedProcess(argv, 0, text, '') for word, text in replies.items() if any(word in part for part in argv)), None) or real(argv, **more)
+        server.subprocess = type('Stand-in', (), {'run': staticmethod(run), 'SubprocessError': subprocess.SubprocessError})
+        found = json.loads(self.ask(server, 'GET', '/alive')[1])
+        self.assertEqual((found['hasChat'], found['running']), (False, 2))
+        self.assertNotIn('13', next(argv for argv in asked if argv[0] == 'lsof')[-1].split(','))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_what_became_of_a_request_is_said_as_it_is(self):
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
+        scan = self.script('scan.py', '~/dev/shop')
+        now = int(time.time() * 1000)
+        chat = {'id': 'chat-1', 'isHere': True, 'isWorking': False, 'main': None, 'plan': [], 'helpers': [], 'queued': []}
+        ask = {'id': 'q-1', 'tab': 'now', 'text': 'Is a database needed?', 'at': now, 'answer': 'Start with local storage.', 'answeredAt': now, 'by': 'consultant', 'source': 'Your library · Try a small piece first', 'next': 'dependencies'}
+        request = {'id': 'h-1', 'at': now, 'from': 'post-gone', 'step': 'choice', 'label': 'Fix failed checks', 'about': 'Fix the checks on the cart?', 'chat': 'chat-1', 'state': 'started'}
+
+        def page(**more):
+            self.look(server, self.state_of(scan, chats=[chat], asks=[ask], requests=[{**request, **more}]), 'now')
+            return self.words(self.html['now'])
+        first = page()
+        for words in ('Requests 1 Fix failed checks', 'Started', 'Check dependencies →', 'Draft a plan', 'Act on this'):
+            self.assertIn(words, first)
+        self.assertNotIn('Completed', first)
+        self.assertIn('Interrupted', page(chat='chat-closed'))
+        self.assertIn('No result reported', page(state='ended', endedAt=now))
+        self.assertRegex(page(state='completed', note='Checks pass again.', endedAt=now), r'Checks pass again\. .*Completed')
+        # On the thing it was pressed on, and then not in the list as well; the step under way is not offered again.
+        held = page(**{'from': 'q-1', 'state': 'received', 'label': 'Draft a plan', 'step': 'plan'})
+        self.assertIn('Received', held)
+        self.assertNotIn('Requests 1', held)
+        self.assertNotIn('Act on this', held)
 
     def test_the_server_alone_says_what_a_chat_would(self):
         scan = self.script('scan.py', '~/dev/shop')
@@ -543,7 +617,10 @@ class Panel(unittest.TestCase):
         self.assertNotIn('Build one small piece', column)
         self.assertRegex(column, r'Name the library .*Your library')
         self.assertNotIn('Name the library', needs)
-        self.assertIn('Checker says It is safe', page({**post, 'id': 'rule-pr-12', 'role': 'coordinator', 'advice': 'Checker says it is safe to merge', 'isFromRules': True})[0])
+        # A card made by a rule says it once, in its one explanation: the advice behind it is not said again.
+        merge = page({**post, 'id': 'rule-pr-12', 'role': 'coordinator', 'text': 'Merge "Add the cart"?', 'context': 'The Checker found nothing to fix.', 'advice': 'It is safe to merge', 'adviceBy': 'checker', 'isFromRules': True})[0]
+        self.assertEqual(merge.count('Checker found nothing'), 1)
+        self.assertNotIn('safe to merge', merge)
         self.assertIn('Build one small piece', page()[1])
         # Dismissed is dismissed, also with no chat open.
         scan['collisions'] = []

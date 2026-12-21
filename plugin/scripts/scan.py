@@ -17,12 +17,13 @@ from datetime import datetime, timezone
 sys.dont_write_bytecode = True
 import command  # noqa: E402
 import proof  # noqa: E402
+from home import here  # noqa: E402
 from kinds import Saved, kind_of, parts_of, starts_as_website  # noqa: E402
 from structure import structure  # noqa: E402
 
 
 # What GitHub said last time, per project.
-LAST = os.path.expanduser('~/dev/vibe-team/panel/last')
+LAST = here('panel', 'last')
 
 
 def run(argv, cwd, timeout=40):
@@ -523,7 +524,7 @@ def main():
 
     # The newest picture of the live site, when shot.py has taken one.
     try:
-        result['shot'] = json.loads(read_text(os.path.expanduser(f'~/dev/vibe-team/panel/shots/{name}.json')) or 'null')
+        result['shot'] = json.loads(read_text(here('panel', 'shots', f'{name}.json')) or 'null')
     except ValueError:
         result['shot'] = None
 
@@ -532,7 +533,7 @@ def main():
         pr['proof'] = proof.read(name, pr['number'])
 
     # What the consultant can draw on: her techniques library.
-    library = os.path.expanduser('~/dev/vibe-team/library/techniques.md')
+    library = here('library', 'techniques.md')
     try:
         text = open(library, encoding='utf-8').read()
     except OSError:

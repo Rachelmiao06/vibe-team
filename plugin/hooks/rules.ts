@@ -17,7 +17,7 @@ Rachel reads the Vibe Team page instead of logs. The page shows your task list, 
 - You are the one entrance, from idea to online. An idea that is not a project yet or has more than two pages, or she wants to explore the look: read GUIDES/idea.md. A new project, a teammate joins, or a hackathon project is nearly done: read GUIDES/setup.md. They hold what the vibe-coach and vibe-project skills held: do not load those beside them.
 - Only when it comes up: a project is wrapping up or she asks for a review, read GUIDES/review.md; she says the panel itself gets in her way, add it to that page's friction in the same turn; the page shows a new stage, read GUIDES/stages.md; "I'm going to sleep" (我要睡觉了), or she is back and ~/dev/vibe-team/panel/overnight.json has a row that is "working", read GUIDES/sleep.md; she asks whether a project is well organized, read GUIDES/stages.md; "remember this" about a technique, draft it into ~/dev/vibe-team/library/techniques.md with status draft and ask her to approve it.
 
-A message that starts with "Panel click:" is Rachel pressing a button: do exactly that item, then post a report. If it would delete things or do more than it names, post a decision first and wait.`
+A message that starts with "Panel click:" is Rachel pressing a button: do exactly that item, then post a report. When the message names a request, send its id and status with that report: the page shows what became of it, and says "No result reported" when you send none. If it would delete things or do more than it names, post a decision first and wait.`
 
 // What was decided in the project, handed over with the rules: told only where the file is, chats did not open it.
 export const decidedLines = (file: string, project: string) => {

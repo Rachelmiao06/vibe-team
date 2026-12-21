@@ -1,4 +1,4 @@
-import type { AgentFacts, Goal, Helper, PullRequest, Scan, Verdict } from '../types'
+import type { AgentFacts, Goal, Helper, PullRequest, Scan, Step, Verdict } from '../types'
 
 export type Tip = {
   id: string
@@ -7,10 +7,11 @@ export type Tip = {
   why: string
   /** The reasoning behind it, shown when she asks why. */
   more?: string
-  /** What happens when she accepts it. */
-  then: string
-  /** What the chat is asked. Absent when accepting only opens another part of the page (`go`). */
+  /** The next step it offers (handoff.js). Absent when there is nothing for the Main agent to do: then only `go` opens another part of the page. */
+  step?: Step
+  /** What the step is about here, added to what the step always asks. */
   ask?: string
+  files?: string[]
   go?: string
   goLabel?: string
   prs?: number[]

@@ -88,12 +88,12 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
     posts.push(
       pr.hasConflict
         ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Update "${name}" first?`, {
-            context: 'It has a merge conflict with main.',
+            context: 'It has a merge conflict with main, so it cannot be merged yet.',
             options: ['Update branch', 'Later'],
             advice: 'Update the branch first',
             reason: clash
               ? `It and #${other} both change ${file}. Merge one, then update the other.`
-              : 'It cannot be merged until the conflict is resolved.',
+              : '',
             detail,
           })
         : verdict === 'fix-first'
@@ -104,10 +104,9 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
             })
           : verdict === 'safe' && pr.checks === 'failed'
             ? rule(`pr-${pr.number}-checks`, 'coordinator', 'decision', `Fix the failed checks on "${name}"?`, {
-                context: 'The Checker review found no problem, but its automated checks failed.',
+                context: 'The Checker found no problem, but the automated checks failed, so something may no longer work.',
                 options: ['Fix failed checks', 'Later'],
                 advice: 'Fix the checks before merging',
-                reason: 'A failed check often means that something no longer works.',
                 detail,
               })
           : verdict === 'safe' && pr.checks === 'running'
@@ -120,12 +119,12 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
             ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Merge "${name}"?`, {
                 context:
                   pr.checks === 'none'
-                    ? 'It has no automated checks. The Checker review is the only review it had.'
-                    : `Its automated checks passed${scan.lastSeen === undefined ? '' : ' when GitHub was last read'}${pr.preview ? ' and a preview is ready' : ''}.`,
+                    ? 'The Checker found nothing to fix. It has no automated checks, so that review is the only one it had.'
+                    : `The Checker found nothing to fix, and the automated checks passed${scan.lastSeen === undefined ? '' : ' when GitHub was last read'}${pr.preview ? ' and a preview is ready' : ''}.`,
                 options: [MERGE, 'Later'],
                 advice: 'It is safe to merge',
                 adviceBy: 'checker',
-                reason: 'The review found nothing to fix, and waiting makes a merge conflict more likely.',
+                reason: 'Waiting makes a merge conflict more likely.',
                 detail,
               })
             : rule(`pr-${pr.number}-review`, 'coordinator', 'decision', `Request a Checker review of "${name}"?`, {
@@ -231,7 +230,6 @@ export const say = {
     `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === MERGE ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}`,
   // These three are written once, in scripts/scan.py: the page's server says the same with no chat open.
   doNote: (scan: Scan, post: Post) => (scan.say?.doNote ?? '').replace('{advice}', () => whole(post)),
-  tip: (scan: Scan, tip: Tip) => `In ${scan.path}: ${tip.ask ?? ''}`,
   explain: (post: Post) =>
     `Explain: ${post.advice !== '' ? `${post.advice}. ${post.reason ?? ''}` : whole(post)} Explain the reason and the trade-off clearly, with one example from my project.`,
   branch: (scan: Scan, item: LaptopBranch) =>

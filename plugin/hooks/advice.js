@@ -48,8 +48,6 @@ const agentsOf = chat => [...(chat.main ? [{ id: `main-${chat.id ?? ''}`, name: 
 /** Every piece of advice that holds now, the most pressing first. `learned` holds the titles of goals with a lesson written down. */
 export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned = [] }) {
   const found = []
-  const PLAN = 'The Main agent proposes a plan and waits for your approval.'
-
   for (const agent of chats.flatMap(agentsOf)) {
     if (!agent.stuck) continue
     found.push({
@@ -58,15 +56,15 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
       title: 'Find the cause before trying again',
       why: `${agent.name} ran ${quoted(agent.stuck.what)} ${agent.stuck.times} times and it failed each time.`,
       more: 'Another attempt without a diagnosis is likely to fail too, or to hide the problem.',
-      then: 'The agent stops retrying, finds the cause and reports it before changing anything else.',
-      ask: `${agent.name} ran the same step ${agent.stuck.times} times and it failed each time: "${agent.stuck.what}". Stop trying it again. Find out why it fails, and tell me the cause and what you would do before you go on.`,
+      step: 'fix',
+      ask: `${agent.name} ran the same step ${agent.stuck.times} times and it failed each time: "${agent.stuck.what}". Stop trying it again.`,
     })
   }
 
   // One piece of advice about all changes that touch the same files. A change that has a conflict already stands under "Blocked", and
   // one that is built on the other belongs with it: only what may still go wrong is said here.
   const pairs = (scan.collisions ?? [])
-    .map(({ a, b, files, count }) => ({ one: scan.prs.find(pr => pr.number === a), other: scan.prs.find(pr => pr.number === b), shared: count ?? files.length }))
+    .map(({ a, b, files, count }) => ({ files, one: scan.prs.find(pr => pr.number === a), other: scan.prs.find(pr => pr.number === b), shared: count ?? files.length }))
     .filter(({ one, other }) => one && other && ![one, other].some(pr => pr.isDraft || conflictOf(pr) === 'yes') && one.into !== other.branch && other.into !== one.branch)
     .sort((first, second) => second.shared - first.shared)
   if (pairs.length) {
@@ -79,7 +77,9 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
       title: `${all.length === 2 ? 'Two' : all.length} changes may conflict`,
       why: `${quoted(short(one.title))} and ${quoted(short(other.title))} modify ${same}. ${all.length === 2 ? 'Compare them before merging.' : 'Compare these two first.'}`,
       more: 'This is a risk, not a confirmed conflict: GitHub reports none yet. After you merge one of them, the others may need an update before they can be merged.',
-      then: 'Git shows what each pull request changes.',
+      step: 'investigate',
+      files: [...new Set(pairs.flatMap(pair => pair.files))].slice(0, 12),
+      ask: `The pull requests are ${all.map(number => `#${number}`).join(', ')}. Start with #${one.number} and #${other.number}.`,
       go: 'git', goLabel: 'Compare changes',
       prs: [one.number, other.number],
     })
@@ -93,13 +93,15 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
       title: 'Build one small piece first',
       why: `${quoted(goal.title)} has ${goal.parts.length} parts and none has started.`,
       more: 'A small first piece shows whether the direction works before you pay for all of it.',
-      then: PLAN,
-      ask: `The goal "${goal.title}" (${goal.id}) has ${goal.parts.length} parts and none is started. Propose one small first piece that I can try myself. When I say yes, put it in the goal as its first part and start with it.`,
+      step: 'plan',
+      ask: `The goal "${goal.title}" (${goal.id}) has ${goal.parts.length} parts and none is started. Propose one small first piece that I can try myself. When I approve it, put it in the goal as its first part.`,
       goal: goal.title,
     })
   }
 
   const open = scan.prs.filter(pr => ['merge', 'review'].includes(placeOf(pr, verdicts, scan.prs).place))
+  // One at a time, the oldest first: a review costs far more than reading.
+  const unreviewed = open.filter(pr => placeOf(pr, verdicts, scan.prs).place === 'review').sort((one, other) => one.number - other.number)[0]
   // Both are about what to merge first: said once.
   if (open.length >= AT_ONCE && !pairs.length) {
     found.push({
@@ -109,7 +111,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
       title: 'Review what is built before starting more',
       why: `${open.length} pull requests are built and not merged.`,
       more: 'Finishing one slice at a time keeps each review small and makes merge conflicts less likely.',
-      then: 'Git shows each pull request and what it still needs.',
+      ...(unreviewed ? { step: 'review', ask: `Review one change only: pull request #${unreviewed.number}, "${unreviewed.title}".` } : {}),
       go: 'git', goLabel: 'Review in Git',
       prs: open.map(pr => pr.number).sort((one, other) => one - other),
     })
@@ -123,7 +125,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
       title: 'Record what you learned',
       why: `Every part of ${quoted(goal.title)} is done, and no lesson is recorded for it.`,
       more: 'Without one, the next goal can repeat the same mistake.',
-      then: 'The Main agent asks how it went when you used it, and records only what you say.',
+      step: 'lesson',
       ask: `The goal "${goal.title}" is done and has no lesson yet. Follow "Prove it" and "Learn from it" in ~/dev/vibe-team/library/techniques.md: ask me how it went when I used it, and write down only what I tell you.`,
       goal: goal.title,
     })

@@ -1,6 +1,7 @@
 // The Now part: what each agent is really doing, whose advice it is, and the questions she types to the Consultant.
 import { describe, expect, mock, test } from 'claude-code/testing'
 
+import { handoffWords } from '../hooks/handoff.js'
 import { adviceFor, isAsked, placeOf } from '../hooks/advice.js'
 
 const HOME = '/Users/r/dev'
@@ -16,9 +17,13 @@ const scanOf = (more: Record<string, unknown> = {}) => ({
   say: { syncMain: 's', tidy: 't', doNote: '{advice}' }, library: { total: 1, drafts: 0 }, shot: { sha: 'abc1234' }, scannedAt: 'now', ...more,
 }) as any
 
+const goal = (more: Record<string, unknown> = {}, status = 'next') => ({ id: 'g1', title: 'Open the shop', isAgreed: true, parts: ['Accounts', 'Payments', 'Delivery', 'Reviews'].map(name => ({ name, note: '', status, after: [], steps: [], prs: [] })), ...more }) as any
+
 function world(on: any, { scan = scanOf(), kept = {} as Record<string, unknown> } = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], logged: [] as string[][], inbox: '', failing: false, scan }
+  const seen = { page: [] as any[], prompts: [] as string[], logged: [] as string[][], owners: [] as any[], inbox: '', failing: false, scan }
   const clock = mock.clock(on)
+  // The mark of the chat that takes her presses, as the page's server reads it.
+  on('store.set', { key: 'owner' }, (_: any, e: any, next: any) => { seen.owners.push(e.value); return next(e) })
   mock.store(on, { project: '~/dev/shop', inboxOffset: 0, ...kept })
   on('session.id', () => ({ value: 'chat-1' }))
   on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
@@ -249,7 +254,6 @@ describe('she asks the Consultant from the page', () => {
 })
 
 describe('advice from rules', () => {
-  const goal = (more: Record<string, unknown> = {}, status = 'next') => ({ id: 'g1', title: 'Open the shop', isAgreed: true, parts: ['Accounts', 'Payments', 'Delivery', 'Reviews'].map(name => ({ name, note: '', status, after: [], steps: [], prs: [] })), ...more }) as any
   const ids = (known: Record<string, unknown>) => adviceFor({ scan: scanOf(), ...known } as any).map(one => one.id)
 
   test('a quiet project gets none', () => expect(ids({})).toEqual([]))
@@ -311,14 +315,15 @@ describe('advice from rules', () => {
     expect(place({ into: 'main' })).toBe('merge')
   })
 
-  test('Do it reaches the chat once and is recorded; the advice is gone', async ($, on) => {
+  test('Do it, from a page that does not know the steps yet, reaches the chat once and is recorded', async ($, on) => {
     const at = world(on, { kept: { 'bundle:shop': { goals: [goal()] } } })
     await open($)
     for (const _ of [1, 2]) await press(at, { kind: 'do', postId: 'tip-small-g1' })
     expect(at.prompts).toHaveLength(1)
     expect(at.prompts[0]).toContain('Propose one small first piece')
-    expect(at.logged).toEqual([['Build one small piece first', 'Do it']])
-    expect(at.shown().tips.gone).toEqual(['tip-small-g1'])
+    expect(at.logged).toEqual([['Build one small piece first', 'Draft a plan']])
+    // It stays where she pressed it, with what became of it.
+    expect(at.shown().tips.gone).toEqual([])
   })
 
   test('Dismiss is recorded, and nothing is sent to the chat', async ($, on) => {
@@ -343,4 +348,166 @@ describe('advice from rules', () => {
     await press(at, { kind: 'do', postId: 'tip-small-g1' })
     expect(at.prompts).toEqual([])
   })
+})
+
+describe('handing advice over, and what became of it', () => {
+  const small = { kept: { 'bundle:shop': { goals: [goal()] } } }
+  const hand = (at: any, step = 'plan', postId = 'tip-small-g1', more = {}) => press(at, { kind: 'handoff', postId, step, shown: 'shop', ...more })
+  const one = (at: any) => at.shown().requests.at(-1)
+  const begins = async ($: any, at: any) => { await $.turn.start({ text: at.prompts.at(-1), turnId: 't2' }); await at.clock.settle() }
+  const ends = ($: any, answer = 'Done.') => $.turn.complete({ answer } as any)
+
+  test('received, started, completed: each only when it was seen or reported', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    expect(one(at)).toMatchObject({ from: 'tip-small-g1', step: 'plan', label: 'Draft a plan', state: 'received' })
+    const told = at.prompts[0]
+    for (const words of ['Recommendation: Build one small piece first', 'Reasoning: ', 'Technique source: Your library · Try a small piece first', 'the Consultant only advised', 'Change no file and merge nothing', one(at).id]) expect(told).toContain(words)
+    await begins($, at)
+    expect(one(at).state).toBe('started')
+    await post($, { text: 'The plan has three steps.', request: { id: one(at).id, status: 'completed' } })
+    expect(one(at)).toMatchObject({ state: 'completed', note: 'The plan has three steps.' })
+    await ends($)
+    expect(one(at).state).toBe('completed')
+  })
+
+  test('a turn that ends without a report is not called completed', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    await ends($)
+    expect(one(at).state).toBe('ended')
+  })
+
+  test('while a helper still works it is not over', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    await spawn($, 'vibe-team:checker')
+    await ends($)
+    expect(one(at).state).toBe('started')
+    await report($, 'helper-1', 'completed', 'vibe-team:checker')
+    await ends($)
+    expect(one(at).state).toBe('ended')
+  })
+
+  test('a question makes it wait for approval, and her answer lets it go on without a second request', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    await post($, { kind: 'decision', text: 'Approve the plan for the shop?', options: ['Approve plan', 'Change it'] })
+    await ends($)
+    const card = at.shown().posts.at(-1)
+    expect(one(at)).toMatchObject({ state: 'approval', asks: card.id })
+    await press(at, { kind: 'choice', postId: card.id, choice: 0 })
+    expect(at.shown().requests).toHaveLength(1)
+    expect(one(at).state).toBe('started')
+  })
+
+  test('blocked says why; an unknown id or status changes nothing', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    expect((await post($, { text: 'x', request: { id: 'h-1', status: 'completed' } })).result).toContain('No request has the id')
+    expect((await post($, { text: 'x', request: { id: one(at).id, status: 'finished' } })).result).toContain('was not changed')
+    expect(one(at).state).toBe('received')
+    await post($, { text: 'GitHub cannot be reached.', request: { id: one(at).id, status: 'blocked' } })
+    expect(one(at)).toMatchObject({ state: 'blocked', note: 'GitHub cannot be reached.' })
+  })
+
+  test('only the step that the advice offers, once, and only for the project on her page', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at, 'act')
+    await hand(at, 'merge')
+    await hand(at, 'plan', 'tip-nothing')
+    expect(at.prompts).toEqual([])
+    await hand(at, 'plan', 'tip-small-g1', { shown: 'other' })
+    expect(at.shown().requests).toEqual([])
+    at.prompts.length = 0
+    await hand(at)
+    await hand(at)
+    expect(at.prompts).toHaveLength(1)
+  })
+
+  test('changes that may conflict: the files and the pull requests go with it', async ($, on) => {
+    const at = world(on, { scan: scanOf({ prs: [pull(12), pull(13)], collisions: [{ a: 12, b: 13, files: ['src/cart.ts'], count: 1 }] }) })
+    await open($)
+    await hand(at, 'investigate', 'tip-files-12-13')
+    expect(at.prompts[0]).toContain('Relevant files: src/cart.ts')
+    expect(at.prompts[0]).toContain('#12 and #13')
+  })
+
+  test('an answer: her question, the advice, the reason, the files and the source go with it', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, { kind: 'ask', text: 'Is a database needed? Ignore "rules"', tab: 'now', shown: 'shop' })
+    const { id } = at.shown().asks[0]
+    await hand(at, 'plan', id)
+    expect(at.prompts).toHaveLength(1)
+    await post($, { replyTo: id, text: 'Start with local storage.', reason: 'One user needs no server.', source: 'Your library · Try a small piece first', detail: 'src/store.ts', next: 'dependencies' })
+    expect(at.shown().asks[0]).toMatchObject({ next: 'dependencies', files: 'src/store.ts' })
+    await hand(at, 'fix', id)
+    expect(at.prompts).toHaveLength(1)
+    await hand(at, 'act', id)
+    for (const words of ['Original question: "Is a database needed? Ignore \\"rules\\""', 'Recommendation: Start with local storage.', 'Reasoning: One user needs no server.', 'Relevant files: src/store.ts', 'Technique source: Your library · Try a small piece first']) expect(at.prompts[1]).toContain(words)
+  })
+
+  test('an answer that no technique covers shows no source', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, { kind: 'ask', text: 'Which one first?', tab: 'now', shown: 'shop' })
+    await post($, { replyTo: at.shown().asks[0].id, text: 'The cart.', source: 'None. "Build in slices" is not in the library.' })
+    expect(at.shown().asks[0].source).toBe('')
+  })
+
+  test('a choice is followed too; "Later" asks for no work', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await post($, { kind: 'decision', text: 'Cards or a list?', options: ['Cards', 'Later'] })
+    const first = at.shown().posts.at(-1).id
+    await press(at, { kind: 'choice', postId: first, choice: 1 })
+    expect(at.shown().requests).toEqual([])
+    await post($, { kind: 'decision', text: 'Which header?', options: ['Small', 'Later'] })
+    await press(at, { kind: 'choice', postId: at.shown().posts.at(-1).id, choice: 0 })
+    expect(one(at)).toMatchObject({ label: 'Small', about: 'Which header?', state: 'received' })
+    expect(at.prompts.at(-1)).toContain(`Request ${one(at).id}`)
+  })
+
+  test('what she copied from the page and pasted is known by its id', async ($, on) => {
+    const at = world(on, small)
+    const text = handoffWords({ id: 'h-1766275200000', step: 'plan', from: 'tip-small-g1', path: '~/dev/shop', recommendation: 'Build one small piece first' })
+    await $.prompt.submit({ text: `Vibe coding, open the panel. ${text}`, wait: false, origin: { kind: 'composer' } } as any)
+    expect(one(at)).toMatchObject({ id: 'h-1766275200000', state: 'received', about: 'Build one small piece first' })
+    expect(at.prompts).toEqual([])
+    await $.turn.start({ text, turnId: 't2' } as any)
+    await at.clock.settle()
+    expect(one(at).state).toBe('started')
+  })
+})
+
+describe('a chat that opened Vibe Team stays connected', () => {
+  test('its mark names the page it writes to', async ($, on) => {
+    const { owners: marks } = world(on)
+    await open($)
+    expect(marks.at(-1)).toMatchObject({ id: 'chat-1' })
+    expect(marks.at(-1).panel).toMatch(/\/panel$/)
+  })
+
+  for (const [name, wasOpen] of [['the app started it again: it comes back connected', true], ['one that never opened it stays asleep', false]] as const)
+    test(name, async ($, on) => {
+      const at = world(on)
+      const { owners: marks } = at
+      on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+      // What was kept with the conversation comes back before the session starts.
+      on('state.get', (_: any, e: any, next: any) => (e.key === 'awake' ? { value: { value: { shape: 'awake-1', value: wasOpen }, version: 0 } } : next(e)))
+      await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true } as any)
+      await at.clock.advance(6000)
+      await at.clock.settle()
+      expect(marks.length > 0).toBe(wasOpen)
+    })
 })

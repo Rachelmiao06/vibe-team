@@ -1,0 +1,233 @@
+#!/usr/bin/env python3
+"""The whole way of a press, for real: page server, inbox, plugin, a Claude session, and the status back on the page.
+
+It works on a copy with a name, folders, port and project of its own, so it never reads or writes the page in use, its inbox, what
+its chats remember, or a real project. It asks Claude for real and uses Rachel's plan, so it is not part of the ordinary tests.
+
+Usage: python3 tests/round_trip.py            (about two minutes; the parts run one after another in one session)
+"""
+import glob
+import http.client
+import json
+import os
+import queue
+import shutil
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+CLAUDE = os.environ.get('CLAUDE_CODE_EXECPATH') or 'claude'
+NAME, PORT = 'vibe-trial', 8779
+STORE = os.path.expanduser(f'~/.claude/plugins/store/{NAME}_inline-*.json')
+BEGAN = time.time()
+
+
+def say(text):
+    print(f'{time.time() - BEGAN:5.0f} s  {text}', flush=True)
+
+
+def make_copy(base):
+    """The plugin and its page under another name: the app then keeps their memory in another file, and their tools have other names."""
+    copy, dev = os.path.join(base, NAME), os.path.join(base, 'dev')
+    for part in ('plugin', 'panel', 'library'):
+        shutil.copytree(os.path.join(ROOT, part), os.path.join(copy, part), symlinks=True, ignore=shutil.ignore_patterns('state.json', 'inbox.jsonl', 'overnight.json', 'lessons.json', 'last', 'shots', 'tests', '__pycache__'))
+    for folder, _, names in os.walk(copy):
+        for name in names:
+            path = os.path.join(folder, name)
+            if os.path.islink(path) or not name.endswith(('.ts', '.tsx', '.js', '.json', '.py', '.md', '.html')):
+                continue
+            with open(path, encoding='utf-8') as file:
+                text = file.read()
+            with open(path, 'w', encoding='utf-8') as file:
+                file.write(text.replace('~/dev/vibe-team', copy).replace('~/dev', dev).replace('vibe-team', NAME).replace('8770', str(PORT)))
+    return copy, dev
+
+
+def make_project(base, dev):
+    shop, tools = os.path.join(dev, 'shop'), os.path.join(base, 'bin')
+    os.makedirs(os.path.join(shop, 'src'))
+    os.makedirs(tools)
+    who = {'GIT_AUTHOR_NAME': 't', 'GIT_AUTHOR_EMAIL': 't@t', 'GIT_COMMITTER_NAME': 't', 'GIT_COMMITTER_EMAIL': 't@t'}
+    env = {**os.environ, **who}
+    git = lambda *argv, cwd=shop: subprocess.run(['git', *argv], cwd=cwd, env=env, check=True, capture_output=True, text=True).stdout.strip()
+
+    def write(text):
+        with open(os.path.join(shop, 'src', 'menu.txt'), 'w') as out:
+            out.write(text)
+    git('init', '-q', '-b', 'main')
+    write('Home\nAbout\nContact\n')
+    git('add', '.'), git('commit', '-qm', 'A menu')
+    git('init', '-q', '--bare', os.path.join(base, 'origin.git'), cwd=base)
+    git('remote', 'add', 'origin', os.path.join(base, 'origin.git'))
+    git('push', '-qu', 'origin', 'main')
+    prs = []
+    for number, branch, title, text in ((12, 'cart', 'Add the cart link', 'Home\nCart\nContact\n'), (13, 'search', 'Add the search link', 'Home\nSearch\nContact\n')):
+        git('checkout', '-qb', branch, 'main')
+        write(text)
+        git('commit', '-qam', title), git('push', '-qu', 'origin', branch)
+        prs.append({'number': number, 'title': title, 'headRefName': branch, 'headRefOid': git('rev-parse', 'HEAD'), 'isDraft': False, 'updatedAt': '2026-12-19T00:00:00Z', 'mergeable': 'MERGEABLE',
+                    'statusCheckRollup': [{'conclusion': 'SUCCESS'}], 'files': [{'path': 'src/menu.txt'}], 'url': 'u', 'comments': []})
+    git('checkout', '-q', 'main')
+    # A stand-in for GitHub: it only answers the two lists the scan reads, and can change nothing.
+    with open(os.path.join(tools, 'gh'), 'w') as fake:
+        fake.write(f'#!{sys.executable}\nimport json, sys\nif sys.argv[1:3] == ["api", "graphql"]: print(0); sys.exit()\n'
+                   f'if sys.argv[1:3] == ["pr", "list"]: print({json.dumps(json.dumps(prs))}); sys.exit()\nif sys.argv[1:3] == ["issue", "list"]: print("[]"); sys.exit()\nsys.exit(1)\n')
+    os.chmod(fake.name, 0o755)
+    return shop, tools
+
+
+class Session:
+    """One Claude session with the copy of the plugin and nothing else of hers: no settings, no other plugin, no connector."""
+
+    def __init__(self, copy, shop, tools, *more):
+        skip = ('CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_HOST_SESSION_ID', 'CLAUDE_CODE_SIMPLE')
+        env = {**{key: value for key, value in os.environ.items() if key not in skip}, 'PATH': tools + os.pathsep + os.environ['PATH']}
+        argv = [CLAUDE, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', 'sonnet', '--setting-sources', '', '--strict-mcp-config', '--plugin-dir', os.path.join(copy, 'plugin'),
+                '--allowedTools', f'Read,Grep,Glob,Agent,mcp__{NAME}__post,mcp__{NAME}__goal,Bash(git:*)', *more]
+        self.log = open(os.path.join(os.path.dirname(copy), 'session.log'), 'a')
+        self.process = subprocess.Popen(argv, cwd=shop, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True)
+        self.rows, self.id = queue.Queue(), None
+        threading.Thread(target=self.read, daemon=True).start()
+
+    def read(self):
+        for line in self.process.stdout:
+            self.log.write(line)
+            self.log.flush()
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            self.id = row.get('session_id') or self.id
+            if row.get('type') == 'result':
+                self.rows.put(row)
+
+    def tell(self, text):
+        self.process.stdin.write(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': text}}) + '\n')
+        self.process.stdin.flush()
+
+    def close(self):
+        self.process.stdin.close()
+        try:
+            self.process.wait(20)
+        except subprocess.TimeoutExpired:
+            self.process.terminate()
+
+
+class Page:
+    def __init__(self, copy):
+        self.state_file = os.path.join(copy, 'panel', 'state.json')
+        self.process = subprocess.Popen([sys.executable, '-B', os.path.join(copy, 'panel', 'server.py')], env={**os.environ, 'PORT': str(PORT)})
+
+    def ask(self, method, path, body=None):
+        link = http.client.HTTPConnection('127.0.0.1', PORT, timeout=12)
+        link.request(method, path, json.dumps(body) if body else None, {'Origin': f'http://127.0.0.1:{PORT}'})
+        text = link.getresponse().read()
+        link.close()
+        return json.loads(text)
+
+    def state(self):
+        try:
+            with open(self.state_file, encoding='utf-8') as file:
+                return json.load(file)
+        except (OSError, ValueError):
+            return {}
+
+    def press(self, **body):
+        answer = self.ask('POST', '/act', {'shown': 'shop', **body})
+        assert answer.get('ok'), f'the press was not taken: {answer}'
+
+
+def until(what, find, seconds):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            found = find()
+        except (OSError, ValueError):
+            found = None
+        if found:
+            say(f'✓ {what}')
+            return found
+        time.sleep(0.2)
+    raise AssertionError(f'did not happen in {seconds} s: {what}')
+
+
+def follow(page, origin, ends, seconds=150):
+    """Every state one request went through, until it is one of `ends`."""
+    seen = []
+
+    def look():
+        one = next((one for one in page.state().get('requests') or [] if one['from'] == origin), None)
+        if one and (not seen or seen[-1] != one['state']):
+            seen.append(one['state'])
+            say(f'  {one["label"]}: {one["state"]}{" · " + one["note"] if one.get("note") else ""}')
+        return one if one and one['state'] in ends else None
+    return until(f'{origin} ended as one of {ends}', look, seconds), seen
+
+
+def main():
+    assert not glob.glob(STORE), f'left over from another run, look at it first: {glob.glob(STORE)}'
+    base = os.path.realpath(tempfile.mkdtemp(prefix='round-trip-'))
+    page = session = None
+    try:
+        copy, dev = make_copy(base)
+        shop, tools = make_project(base, dev)
+        before = subprocess.run(['git', 'for-each-ref'], cwd=shop, capture_output=True, text=True).stdout
+        say(f'copy in {base}')
+        page = Page(copy)
+        until('the page answers, and says that no chat is connected', lambda: page.ask('GET', '/alive')['hasChat'] is False, 10)
+        session = Session(copy, shop, tools)
+        session.tell('Vibe coding, open the panel. Only say that it is open, in one short sentence.')
+        until('the session is connected', lambda: page.ask('GET', '/alive')['hasChat'], 60)
+        session.rows.get(timeout=120)
+
+        page.press(kind='handoff', postId='tip-files-12-13', step='investigate')
+        done, seen = follow(page, 'tip-files-12-13', ('completed', 'blocked', 'ended', 'approval'))
+        # It may end with a question about the order: that is a result too, and it is shown as one.
+        assert 'started' in seen and done['state'] in ('completed', 'approval'), seen
+
+        page.press(kind='ask', text='Which of the two open changes should I merge first?', tab='now')
+        asked = until('the answer is where she asked', lambda: next((one for one in page.state().get('asks') or [] if one.get('answer')), None), 180)
+        say(f'  by {asked["by"]}: {asked["answer"][:160]} · source: {asked.get("source")} · next: {asked.get("next")}')
+        page.press(kind='handoff', postId=asked['id'], step='plan')
+        plan, seen = follow(page, asked['id'], ('completed', 'blocked', 'ended', 'approval'), 180)
+        assert plan['state'] == 'approval', f'a plan must wait for approval: {seen}'
+        card = until('its question is on the page', lambda: next((one for one in page.state()['posts'] if one['id'] == plan.get('asks')), None), 20)
+        say(f'  asks: {card["text"]} {[one["label"] for one in card["choices"]]}')
+        assert subprocess.run(['git', 'for-each-ref'], cwd=shop, capture_output=True, text=True).stdout == before, 'a branch changed before approval'
+        assert not subprocess.run(['git', 'status', '--porcelain'], cwd=shop, capture_output=True, text=True).stdout, 'a file changed before approval'
+        say('✓ no branch and no file changed before approval')
+
+        # The app ends a chat's process while it rests, and starts it again later.
+        session.close()
+        until('the session closed, and the page says so', lambda: page.ask('GET', '/alive')['hasChat'] is False, 40)
+        session = Session(copy, shop, tools, '--resume', session.id)
+        session.tell('Reply with the single word ready.')
+        until('the same conversation, started again, is connected without opening Vibe Team', lambda: page.ask('GET', '/alive')['hasChat'], 60)
+        assert next(one for one in page.state()['requests'] if one['id'] == plan['id'])['state'] == 'approval'
+        session.rows.get(timeout=120)
+
+        # With no chat connected the page copies the request. Pasted, it is followed like one that was pressed.
+        words = subprocess.run(['node', '--input-type=module', '-e', f'import {{ handoffWords }} from {json.dumps(os.path.join(copy, "panel", "handoff.js"))}; console.log(handoffWords({{ id: "h-{int(time.time() * 1000)}", step: "dependencies", from: "copied-1", path: {json.dumps(shop)}, recommendation: "Merge the cart link first", ask: "Only say which branch each change is built on." }}))'],
+                               capture_output=True, text=True, check=True).stdout
+        session.tell(words)
+        done, seen = follow(page, 'copied-1', ('completed', 'blocked', 'ended', 'approval'))
+        assert 'started' in seen and done['state'] == 'completed', seen
+        say('All of it worked.')
+    finally:
+        if session and session.process.poll() is None:
+            session.close()
+        if page:
+            page.process.terminate()
+        if '--keep' in sys.argv:
+            say(f'kept: {base} and {glob.glob(STORE)}')
+        else:
+            shutil.rmtree(base, ignore_errors=True)
+            for path in glob.glob(STORE):
+                os.remove(path)
+
+
+if __name__ == '__main__':
+    main()

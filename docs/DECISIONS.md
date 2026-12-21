@@ -27,3 +27,6 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · Blocked comes first in Project tasks · Blocked tasks prevent progress · not: Ready to merge first
 - 2026-12-20 · The Consultant shows one recommendation, with its reasoning behind "Why?" · Several recommendations competed with the decisions · not: up to three side by side
 - 2026-12-20 · A question on the page has at most 80 letters, checked when it is posted · "Take the stage line (Plan, Build, …) off the top of every page?" was hard to read · not: an instruction alone
+- 2026-12-20 · The Consultant stays read-only, and its advice is handed to the Main agent with one button · Advice had to be copied and retyped to be used · not: letting the Consultant make changes
+- 2026-12-20 · The page shows what became of every request, and says "Copied, not sent" when it was only copied · An action must never look executed when it was only copied · not: one "Sent" message for everything
+- 2026-12-20 · A decision card has one question and one explanation · The same status was said several times on one card · not: a separate advice box on cards the rules made

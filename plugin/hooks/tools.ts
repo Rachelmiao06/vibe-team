@@ -1,6 +1,7 @@
 // The tools and helpers a chat gets, and how a test report is read. Words only: nothing here runs or asks anything.
 import type { EngineInterface } from 'claude-code'
 
+import { STEPS } from './handoff.js'
 import type { TestFailure, TestTester, TestTrace, Tests } from '../types'
 
 export const POST_TOOL = 'mcp__vibe-team__post'
@@ -90,6 +91,16 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         reason: { type: 'string', description: 'For a decision: the trade-off, in one or two sentences' },
         source: { type: 'string', description: 'For consultant advice: where it comes from, e.g. "Your library · Name the library"' },
         detail: { type: 'string', description: 'Engineering details (PR numbers, file names, branch names). Hidden until she opens them: anything she would lose or that stops working goes in context, never only here' },
+        next: { type: 'string', enum: Object.keys(STEPS), description: 'For the consultant\'s advice, as a note or with replyTo: the one step that would follow, which becomes a button. investigate: compare changes that may conflict; review: an independent review by the Checker; plan; dependencies; test; fix: find the cause and propose a fix. Leave it out when there is nothing to do' },
+        request: {
+          type: 'object',
+          description: 'What became of something she asked for on the page. Its id is in the message that starts with "Panel click:". text is the result in one sentence',
+          properties: {
+            id: { type: 'string', description: 'The id in that message, e.g. h-…' },
+            status: { type: 'string', enum: ['completed', 'blocked', 'needs_approval'], description: 'completed: done and checked by you. blocked: it cannot go on, and text says why. needs_approval: it waits for her answer; send it with the decision' },
+          },
+          required: ['id', 'status'],
+        },
         replyTo: { type: 'string', description: 'The id of a question she typed on the page, e.g. "q-…": text is the answer, shown where she asked. Nothing else is posted' },
         answers: {
           type: 'object',
