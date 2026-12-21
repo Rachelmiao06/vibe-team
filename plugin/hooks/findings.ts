@@ -262,7 +262,10 @@ export function takeReport(was: Tests | undefined, input: Record<string, unknown
       return []
     }
     // Not tried this time says nothing against what was seen before.
-    if (result === 'not-tested' && held && held.result !== 'not-tested') return [held]
+    if (result === 'not-tested' && held && held.result !== 'not-tested') {
+      notes.push(`"${id}" keeps its earlier result (${held.result}), because it was not tried this time. Tell her, with what would settle it.`)
+      return [held]
+    }
     const observed = result === 'not-tested' ? '' : brief(row.observed, 400)
     if (result !== 'not-tested' && observed === '') {
       notes.push(`"${id}" was left out: say in "observed" what was seen when it was tried.`)

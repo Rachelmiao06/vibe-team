@@ -219,6 +219,7 @@ describe('what the first run with a real chat showed', () => {
   test('a requirement nobody could try this time keeps what was seen before', () => {
     const seen = take(undefined, { criteria: [{ id: 'saves', title: 'Saves', result: 'failed', observed: 'Nothing happened.' }] }).tests
     expect(take(seen, { criteria: [{ id: 'saves', title: 'Saves', result: 'not-tested' }] }).tests.criteria).toEqual(seen.criteria)
+    expect(take(seen, { criteria: [{ id: 'saves', title: 'Saves', result: 'not-tested' }] }).notes.join(' ')).toContain('keeps its earlier result (failed)')
     // A result under a new id would leave the old one standing as failed.
     const other = take(seen, { criteria: [{ id: 'save-again', title: 'Saves', result: 'passed', observed: 'Saved.' }] })
     expect(other.tests.criteria).toEqual(seen.criteria)
