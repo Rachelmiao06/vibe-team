@@ -29,7 +29,7 @@ OLD = {
 }
 # Old wording still in the code, one number per rule above: the pages are rewritten on their own branches. A number only goes
 # down; when the branches are joined, all are 0.
-LEFT = dict(zip(OLD, (5, 0, 0, 0, 0, 0, 2, 1, 2, 1, 1, 1, 0, 0)))
+LEFT = dict(zip(OLD, (5, 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 1, 0, 0)))
 
 
 def lines_of(path):
@@ -37,6 +37,8 @@ def lines_of(path):
     text = open(os.path.join(ROOT, path), encoding='utf-8').read()
     if path.endswith('.py'):
         text = re.sub(r'"""(?:.|\n)*?"""', lambda found: '\n' * found[0].count('\n'), text)
+    # The names an older scan still brings are listed there to be replaced, never shown.
+    text = re.sub(r'const OLD_FACTS = \{(?:.|\n)*?\n\}', lambda found: '\n' * found[0].count('\n'), text)
     for number, line in enumerate(text.split('\n'), 1):
         if not re.match(r'\s*(//|#|\*|/\*)', line):
             yield number, re.sub(r'\s(//|#) .*$', '', line)

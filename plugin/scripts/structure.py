@@ -138,8 +138,8 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
 
     count = lambda number, word: f'{number} {word}{"" if number == 1 else "s"}'
     add('screens', 'User interface', f'Pages and controls people use. {count(len(pages), "page")}.', [
-        fact('A page of its own when something crashes', any(ERROR_PAGE.search(f) for f in files), waiting(ERROR_PAGE)),
-        fact('A page of its own for a wrong address', any(LOST_PAGE.search(f) for f in files), waiting(LOST_PAGE)),
+        fact('Crashes show an error page', any(ERROR_PAGE.search(f) for f in files), waiting(ERROR_PAGE)),
+        fact('Unknown addresses show a not-found page', any(LOST_PAGE.search(f) for f in files), waiting(LOST_PAGE)),
     ], 1, ['src/app', 'src/features', 'src/components', 'app', 'components', 'public'])
 
     if server:
@@ -152,31 +152,31 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
     except ValueError:
         repo = {}
     scanning = ((repo.get('security_and_analysis') or {}).get('secret_scanning') or {}).get('status')
-    safety = [fact('Browser protections sent with every page', bool(got['headers']))]
+    safety = [fact('Browser security headers are sent with every page', bool(got['headers']))]
     if server:
         safety.insert(0, fact('Secret keys stay on the server', not got['loose']))
-        safety.append(fact('A limit on how often one person can ask', bool(got['limits'] or uses['limits'])))
-    safety.append(fact('GitHub warns if a key is saved by mistake', None if scanning is None else scanning == 'enabled',
+        safety.append(fact('Requests are rate limited', bool(got['limits'] or uses['limits'])))
+    safety.append(fact('GitHub scans for committed secret keys', None if scanning is None else scanning == 'enabled',
                        'GitHub does not say for this project.' if scanning is None else ''))
     add('safety', 'Security', 'Protects the app and its secret keys from misuse.' if server else 'Protects the people who open a page.', safety, 0, ['middleware.ts', 'proxy.ts', 'next.config.ts'],
         got['headers'] + got['limits'] + users('limits'))
 
     if server and uses['data']:
         add('data', 'Saved data', 'The database: records that are kept between visits.',
-            [fact('A backup that has been tried once', None, 'Only the database account can show this.')], 1,
+            [fact('A database backup has been restored as a test', None, 'Only the database account can show this.')], 1,
             [f for f in files if re.search(r'schema|migrations|(^|/)db\.[jt]s$', f)][:6], users('data'))
     if ai and server:
         add('ai', 'AI', 'The AI model that the backend calls. AI evaluation shows how good its answers are.', None,
             where=grep(r'''['"](openai|@anthropic-ai/sdk|@google/genai|@google/generative-ai|ai|@ai-sdk/[a-z-]+)['"]|^(import|from) (openai|anthropic)'''))
     if uses['login'] or got['signin']:
         add('login', 'Authentication', 'Sign-in and identity.',
-            [fact('Each person sees only their own things', None, 'Needs a test with two accounts.')], where=users('login') + got['signin'])
+            [fact('Each account can open only its own data', None, 'Needs a test with two accounts.')], where=users('login') + got['signin'])
     if uses['payments']:
         add('payments', 'Payments', 'Takes payments through a payment company, which keeps the card numbers.',
-            [fact('The app checks that a payment message is real', bool(got['webhook']))], where=users('payments') + got['webhook'])
+            [fact('Payment messages are verified', bool(got['webhook']))], where=users('payments') + got['webhook'])
     if uses['email']:
         add('email', 'Email', 'Emails the app sends automatically, such as a password reset.',
-            [fact('Letters arrive, and not as spam', None, 'Needs a real email to a real inbox.')], where=users('email'))
+            [fact('Emails arrive in the inbox, not in spam', None, 'Needs a real email to a real inbox.')], where=users('email'))
     if uses['files'] or got['uploads']:
         add('files', 'File storage', 'Uploaded photos, videos and documents. Saved data only records where each one is.',
             [fact('Private files open only for their owner', None, 'Needs a test with two accounts.')], where=users('files') + got['uploads'])
@@ -196,28 +196,28 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
         # A step that ends in "|| echo" is marked as fine even when it failed.
         hides = any(re.search(r'\|\|\s*(echo|true)\b', text) for text in timed.values())
         add('jobs', 'Background jobs', 'Tasks that run on a schedule, without anyone using the app.',
-            [fact('A run that failed says so', False if hides else None, 'It reports success even when the site is down.' if hides else 'The code does not show this.')], 1, list(timed))
+            [fact('Failed background jobs are reported', False if hides else None, 'It reports success even when the site is down.' if hides else 'The code does not show it.')], 1, list(timed))
 
     # Vercel marks each version of main that it put live. When GitHub cannot be asked, nobody knows.
     released = got['released'][0] == 0 and got['released'][1] not in ('', '0')
     is_unknown = got['released'][0] != 0 and base == 'origin/main'
     if is_live or released:
         add('hosting', 'Hosting', 'Serves the app at a public address. If it stops, the whole app is offline.',
-            [fact('It is publicly accessible', True), fact('A saved change goes live by itself', released or None, '' if released else 'GitHub does not show this.')], 1, ['vercel.json'])
+            [fact('It is publicly accessible', True), fact('Merged changes are deployed automatically', released or None, '' if released else 'GitHub does not show this.')], 1, ['vercel.json'])
     elif is_unknown:
-        add('hosting', 'Hosting', 'Serves the app at a public address.', [fact('It is publicly accessible', None, 'GitHub could not be asked.')], 1)
+        add('hosting', 'Hosting', 'Serves the app at a public address.', [fact('It is publicly accessible', None, 'GitHub could not be reached.')], 1)
     else:
         add('hosting', 'Hosting', 'Serves the app at a public address.', [fact('It is publicly accessible', False, 'No public address was found.')], 0)
 
     main_code, main = got['main']
     rules_code, rules = got['rules']
     guarded = None if main_code != 0 else main == 'true' or (rules_code == 0 and rules not in ('', '0'))
-    add('checks', 'Automated checks', 'Automated checks that run before a change is merged.', [
-        fact('Every change is built and checked by itself', bool(re.search(r'\bbuild\b', on_change))),
+    add('checks', 'Automated checks', 'Tests and other checks that run before a change is merged.', [
+        fact('Every change is built automatically', bool(re.search(r'\bbuild\b', on_change))),
         fact('Tests run on every change', bool(tests) and bool(re.search(r'\b(test|vitest|jest|playwright|pytest)\b', on_change)),
              waiting(TEST) if not tests else f'{count(len(tests), "test file")} exist, but they do not run automatically.' if not re.search(r'\b(test|vitest|jest|playwright|pytest)\b', on_change) else ''),
-        fact('A change that fails cannot go live', guarded,
-             'GitHub could not be asked.' if guarded is None else 'GitHub offers this for private projects only on a paid plan.' if not guarded and repo.get('private') and rules_code != 0 else ''),
+        fact('Failed checks block merging', guarded,
+             'GitHub could not be reached.' if guarded is None else 'GitHub offers this for private projects only on a paid plan.' if not guarded and repo.get('private') and rules_code != 0 else ''),
     ], 0, ['.github', 'vitest.config.mts', 'tests', 'e2e'])
     for one, word in zip(parts[-1]['facts'], (r'\bbuild\b', r'\b(test|vitest|jest|playwright|pytest)\b')):
         if one['is'] and (path := next((f for f, text in workflows.items() if text in on_change and re.search(word, text)), None)) and address:
@@ -225,11 +225,11 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
     if ai:
         evals = [f for f in files if re.search(r'(^|/)evals?(/|\.)', f)]
         add('quality', 'AI evaluation', 'Real AI answers are reviewed, and the mistakes are grouped and counted (error analysis).', [
-            fact('Answers read and sorted into good and bad', is_read),
-            fact('The common mistakes are checked by themselves', bool(evals)),
+            fact('AI answers have been reviewed', is_read),
+            fact('Common AI mistakes are tested automatically', bool(evals)),
         ], 1, ['evals'])
     add('watching', 'Monitoring', 'Error alerts and usage numbers for the live app.', [
-        fact('You are told when it breaks', bool(uses['alerts'])),
+        fact('Errors send an alert', bool(uses['alerts'])),
         fact('Usage is measured', bool(uses['visitors'] or got['visitors'])),
     ], 0, where=users('alerts') + users('visitors') + got['visitors'])
 

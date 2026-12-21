@@ -80,7 +80,7 @@ class Stages(unittest.TestCase):
         self.assertEqual(found['steps'], found['stages'])
         # Only questions that code cannot answer are left; what is missing is in the list on the Now page.
         self.assertEqual({item['isDone'] for item in found['gate']['items']}, {None})
-        self.assertIn('Looked at on a phone', [item['text'] for item in found['gate']['items']])
+        self.assertIn('Checked on a phone', [item['text'] for item in found['gate']['items']])
 
     def test_a_tool_has_stages_and_no_steps(self):
         found = self.read({'tool.py': 'print(1)'})
@@ -107,7 +107,7 @@ class Stages(unittest.TestCase):
         found = self.read({name: text for name, text in self.SITE.items() if name != 'CLAUDE.md'})
         self.assertEqual(here(found['stages']), 'Online')
         missing = [item['text'] for item in found['gate']['items'] if item['isDone'] is False]
-        self.assertEqual(missing, ['A written plan', 'Rules written down'])
+        self.assertEqual(missing, ['Written plan', 'Project rules in CLAUDE.md'])
 
     def test_answers_judged_on_the_tests_page_count_everywhere(self):
         ai = {**self.SITE, 'package.json': '{"dependencies": {"next": "1", "openai": "1"}}', 'src/app/api/ask/route.ts': 'import OpenAI from "openai"'}

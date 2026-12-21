@@ -232,7 +232,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'impact',
     description:
-      'Show on the map of the Structure page what a change would touch, before anybody builds it. Call it when a press on the page asks for it (give its id), or when she asks in the chat what a change would affect (give wish, her words). It is your estimate from reading the code, and the page says so: name only what the code gives you a reason for. English, plain words. It replaces the estimate that is there.',
+      'Show on the map of the Structure page what a change would touch, before anybody builds it. Call it when a press on the page asks for it (give its id), or when she asks in the chat what a change would affect (give wish, her words). It is your estimate from reading the code, and the page says so: name only what the code gives you a reason for. English, by ~/dev/vibe-team/plugin/guides/writing.md: read it first, use the names in its glossary, and address the reader as "you". It replaces the estimate that is there.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -246,7 +246,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             type: 'object',
             properties: {
               part: { type: 'string', description: 'Its id on the map, e.g. "server"' },
-              note: { type: 'string', description: 'What is done to it, two or three everyday words that begin with a verb, at most 24 letters: "Add sync", "Keep local copy". Never a riddle such as "No longer the only home"' },
+              note: { type: 'string', description: 'What is done to it, two or three words that begin with a verb, at most 24 letters: "Add sync", "Keep local copy". No metaphor' },
               why: { type: 'string', description: 'One sentence of at most 180 letters for someone who does not read code, so no file or code names: how it works after the change, and what stays. Say something the note does not: "Projects stay on your Mac. A copy of each project you select is also kept in the cloud."' },
               where: { type: 'string', description: 'The one file you read that shows this, e.g. "panel/server.py". Leave it out when you infer it: the page then says so' },
               isGone: { type: 'boolean', description: 'true when the part would be taken out' },
@@ -260,7 +260,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           items: {
             type: 'object',
             properties: {
-              name: { type: 'string', description: 'What people call it, at most 22 letters: "Sign-in", "Cloud storage"' },
+              name: { type: 'string', description: 'The component name, from the glossary where it has one, at most 22 letters: "Authentication", "Cloud storage"' },
               note: { type: 'string', description: 'What it does, begins with a verb, at most 28 letters: "Store synced copies"' },
               why: { type: 'string', description: 'One sentence of at most 180 letters, without file or code names: why the change needs it' },
               from: { type: 'string', description: 'The id of the part on the map that would use it' },
@@ -276,7 +276,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             type: 'object',
             properties: {
               part: { type: 'string', description: 'Its id on the map' },
-              why: { type: 'string', description: 'One plain sentence: what is not known, and what would settle it' },
+              why: { type: 'string', description: 'One sentence: what is unknown, and what would settle it' },
             },
             required: ['part', 'why'],
           },
@@ -287,7 +287,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           description: 'The one choice of hers that would change this map most, if there is one',
           properties: {
             text: { type: 'string', description: 'e.g. "Which projects should sync?"' },
-            advice: { type: 'string', description: 'What you would do, one short sentence: "Start with one project to test sync."' },
+            advice: { type: 'string', description: 'The action, then a brief reason that fits this project, one or two short sentences: "Start with one project. It tests sync without risking the rest."' },
             source: { type: 'string', description: 'The technique the advice comes from, by its name in ~/dev/vibe-team/library/techniques.md: "Your library · Try a small piece first". Add " (draft)" when its status there is draft. Leave it out when you did not read it there or none fits' },
             options: { type: 'array', items: { type: 'string' }, description: '2 or 3 answers of one to three words, the one you recommend first' },
           },

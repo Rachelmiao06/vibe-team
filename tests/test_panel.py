@@ -106,7 +106,7 @@ class Panel(unittest.TestCase):
         self.assertEqual(scan['steps'], scan['stages'])
         self.assertEqual(scan['gate']['stage'], 'Build')
         asked = [item['text'] for item in scan['gate']['items']]
-        for text in ('Rules written down', 'Automatic checks on every change', 'A look picked from two or three directions', 'Tasks written as a list', 'Which tasks can run at the same time'):
+        for text in ('Project rules in CLAUDE.md', 'Automated checks on every pull request', 'Visual direction chosen from two or three options', 'Tasks listed as GitHub issues', 'Tasks that can run in parallel'):
             self.assertIn(text, asked)
         self.assertNotIn('Vercel connected', asked)
         self.assertEqual(scan['hardCodedColours'], 14)
@@ -461,7 +461,7 @@ class Panel(unittest.TestCase):
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
         for words in ('How should the cart be built?', 'Try a small piece first', 'A wrong direction costs one page.', 'Pick a name',
-                      'Add up the total', 'Which technique fits?', 'To finish Build', 'Rules written down', 'Put it online with Vercel'):
+                      'Add up the total', 'Which technique fits?', 'To finish Build', 'Project rules in CLAUDE.md', 'Put it online with Vercel'):
             self.assertIn(words, now)
         # What waits for her is in the whole picture too, in one line, and who works on what stands there.
         self.assertNotIn('Who is doing what', now)
@@ -634,14 +634,14 @@ class Panel(unittest.TestCase):
         parts = scan['structure']['parts']
         next(one for one in parts if one['id'] == 'hosting')['facts'][0]['is'] = True
         scan['stages'] = scan['steps'] = [{'name': name, 'isDone': name in ('Plan', 'Build')} for name in ('Plan', 'Build', 'Online', 'Production ready')]
-        scan['gate'] = {'stage': 'Online', 'items': [{'text': 'Looked at on a phone', 'isDone': None}]}
+        scan['gate'] = {'stage': 'Online', 'items': [{'text': 'Checked on a phone', 'isDone': None}]}
         scan['prs'], scan['collisions'], scan['tasks'], scan['issues'] = [], [], [], {'total': 0, 'closed': 0}
         return scan
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_what_would_improve_an_online_site_is_started_on_now_and_judged_on_structure(self):
         page = self.look(self.serve(), self.state_of(self.online()), 'now', 'structure')
-        first = 'Add browser protections to every page'
+        first = 'Add browser security headers'
         left = page['now'].split('The whole picture', 1)[1]
         self.assertNotIn('Nothing', left)
         shown, folded = self.html['now'].split('<details class="more"', 1)
@@ -657,7 +657,7 @@ class Panel(unittest.TestCase):
             self.assertNotIn(one, page['structure'])
         self.assertRegex(page['structure'], r'Project readiness \d+ configured \d+ need attention')
         body = self.html['structure'].split('id="body"', 1)[1]
-        self.assertIn('data-wish-for="Add browser protections to every page"', body)
+        self.assertIn('data-wish-for="Add browser security headers"', body)
         for press in re.findall(r'<button[^>]*data-act=[^>]*>.*?</button>', body, re.S):
             self.assertIn('Run check', press)
         top = self.words(self.html['now'].split('id="top"', 1)[1].split('id="body"', 1)[0])
@@ -683,7 +683,7 @@ class Panel(unittest.TestCase):
         scan['prs'] = [{**self.script('scan.py', '~/dev/shop')['prs'][1], 'title': 'A crash page'}]
         page = self.look(self.serve(), self.state_of(scan), 'now', 'structure')
         self.assertIn('A crash page', page['now'])
-        self.assertNotIn('Add a page for when something crashes', page['now'])
+        self.assertNotIn('Add an error page', page['now'])
         self.assertRegex(page['now'], r'(\d+) things not finished · \d+ to make it ready for many people')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
@@ -713,7 +713,7 @@ class Panel(unittest.TestCase):
         turn = "setView('preview')"
         # Nothing asked: the box and the map, and no mark on it.
         words, html = self.structure(self.state_of(scan), turn)
-        self.assertIn('It is an estimate, and nothing is built.', words)
+        self.assertIn('This is an estimate, and nothing is built.', words)
         self.assertIn('data-wish-form', html)
         kept = {'id': 'p1', 'wish': 'Let <b>people</b> sign in', 'at': 1, 'sha': scan['live']['sha'], 'status': 'asked', 'changed': [], 'added': [], 'unsure': '', 'question': None, 'answers': []}
         waiting, waiting_html = self.structure(self.state_of(scan, preview=kept), turn)
@@ -738,7 +738,7 @@ class Panel(unittest.TestCase):
         self.assertIn('Accounts New View all changes To tell them apart.', words)
         self.assertNotIn('They need a door.', words)
         words, _ = self.structure(self.state_of(scan, preview=ready), f"{turn}; document.querySelector('[data-all-changes]').click()")
-        for one in ('They need a door. Inferred.', 'To tell them apart.', 'Automated checks Unknown Nobody wrote it down.', 'Not known yet Which phones they use.', 'Unchanged or not assessed Hosting, AI evaluation and Monitoring'):
+        for one in ('They need a door. Inferred.', 'To tell them apart.', 'Automated checks Unknown Nobody wrote it down.', 'Unknown Which phones they use.', 'Unchanged or not assessed Hosting, AI evaluation and Monitoring'):
             self.assertIn(one, words)
         self.assertNotIn('Plan this change', words)
         self.assertNotIn('The project has changed since', words)
@@ -762,8 +762,8 @@ class Panel(unittest.TestCase):
         scan['kind'] = {'kind': 'plugin', 'name': 'a Claude Code plugin', 'madeWith': '', 'sign': ''}
         fact = lambda text, found: {'text': text, 'is': found, 'note': ''}
         part = lambda key, name, facts: {'id': key, 'name': name, 'about': 'x', 'facts': facts, 'from': 0, 'paths': [], 'where': ['plugin/a.ts']}
-        scan['structure'] = {'isForOthers': False, 'links': [], 'parts': [part('screens', 'Commands', [fact('How to start it is written down', False)]), part('server', 'Plugin logic', None),
-                                                                         part('hosting', 'Your Mac', [fact('A version others can get', False)]), part('checks', 'Checks', [fact('There are tests', True)])]}
+        scan['structure'] = {'isForOthers': False, 'links': [], 'parts': [part('screens', 'Commands', [fact('Setup instructions are written', False)]), part('server', 'Plugin logic', None),
+                                                                         part('hosting', 'Your Mac', [fact('A public version is available', False)]), part('checks', 'Checks', [fact('Automated tests exist', True)])]}
         words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
         self.assertIn('Claude Code plugin Runs on your Mac', words)
         self.assertRegex(words, r'Setup instructions Missing .* Add instructions')
@@ -778,18 +778,31 @@ class Panel(unittest.TestCase):
         sys.path.insert(0, os.path.join(ROOT, 'plugin', 'scripts'))
         from structure import with_checks
         lines = ['# Checks', '- 2026-12-20 · Saved data is preserved after updates · passed · opened version 5 with the data of version 4', '- 2026-12-20 · Private files open only for their owner · failed · opened it from another account',
-                 '- soon · Letters arrive, and not as spam · passed · x', '- 2026-12-20 · Letters arrive, and not as spam · perhaps · x', '- 2026-12-20 · Tests run on every change · passed · x']
+                 '- soon · Emails arrive in the inbox, not in spam · passed · x', '- 2026-12-20 · Emails arrive in the inbox, not in spam · perhaps · x', '- 2026-12-20 · Tests run on every change · passed · x']
         with tempfile.TemporaryDirectory() as folder:
             os.makedirs(os.path.join(folder, 'docs'))
             with open(os.path.join(folder, 'docs', 'CHECKS.md'), 'w', encoding='utf-8') as out:
                 out.write('\n'.join(lines))
             for argv in (('init', '-q', '-b', 'main'), ('add', '.'), ('-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x')):
                 subprocess.run(['git', *argv], cwd=folder, check=True, capture_output=True)
-            facts = [{'text': text, 'is': found, 'note': ''} for text, found in (('Saved data is preserved after updates', None), ('Private files open only for their owner', None), ('Letters arrive, and not as spam', None), ('Tests run on every change', False))]
+            facts = [{'text': text, 'is': found, 'note': ''} for text, found in (('Saved data is preserved after updates', None), ('Private files open only for their owner', None), ('Emails arrive in the inbox, not in spam', None), ('Tests run on every change', False))]
             with_checks([{'facts': facts}, {'facts': None}], folder, 'main')
         # What the code already shows is never overruled by a line somebody wrote.
         self.assertEqual([fact['is'] for fact in facts], [True, False, None, False])
         self.assertEqual((facts[0]['verified'], facts[0]['note']), ('2026-12-20', 'Passed on 2026-12-20: opened version 5 with the data of version 4'))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_scan_with_the_old_wording_still_reads_well(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        scan['kind'] = {'kind': 'plugin', 'name': 'a Claude Code plugin', 'madeWith': '', 'sign': ''}
+        old = ('How to start it is written down', 'It survives an update', 'There are tests', 'A version others can get')
+        scan['structure'] = {'isForOthers': False, 'links': [], 'parts': [{'id': key, 'name': 'The work', 'about': 'x', 'facts': [{'text': text, 'is': None, 'note': ''}], 'from': 0, 'paths': []}
+                                                                         for key, text in zip(('screens', 'data', 'checks', 'hosting'), old)]}
+        words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
+        self.assertIn('Saved data after an update Unverified', words)
+        self.assertIn('Setup instructions Unverified', words)
+        for one in old:
+            self.assertNotIn(one, words)
 
     def test_every_fact_says_why_when_and_how(self):
         with open(os.path.join(ROOT, 'panel', 'app.js'), encoding='utf-8') as file:
@@ -800,6 +813,7 @@ class Panel(unittest.TestCase):
                 texts = re.findall(r"fact\('([^']+)'", file.read())
             self.assertGreater(len(texts), 4)
             for text in texts:
+                self.assertNotIn(f"\n  '{text}': '", page.split('const OLD_FACTS = {', 1)[1].split('\n}', 1)[0], f'{name}: "{text}" is an old name')
                 self.assertIn(f"\n  '{text}': [", gaps, f'{name}: the page cannot explain "{text}"')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
@@ -852,7 +866,7 @@ class Panel(unittest.TestCase):
             json.dump({'updatedAt': 1, 'scan': scan, 'posts': [], 'tests': None, 'projects': ['star-game'], 'isWorking': False, 'queued': [], 'checks': [], 'stepNote': '',
                        'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}}, out)
         for name, phrases in {'structure': ('Game, made with Pygame', 'Not published yet', 'Setup instructions Missing', 'Game logic', 'Assets', 'Distribution Not published'),
-                              'now': ('Write down how to start this project', 'Add a first automatic test', 'Make a version other people can download', 'To finish Build')}.items():
+                              'now': ('Write setup instructions', 'Add the first automated test', 'Publish a version others can install', 'To finish Build')}.items():
             with tempfile.TemporaryDirectory() as profile:
                 done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
                                        '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)

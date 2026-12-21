@@ -208,7 +208,7 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
 
     readme = next((f for f in saved.files if re.fullmatch(r'readme(\.\w+)?', f, re.I)), None)
     tells = bool(readme) and bool(re.search(r'^#+ .*(start|install|setup|set up|use|usage|run|play|how to)\b|```', saved.show(readme), re.M | re.I))
-    add('screens', *words['in'], [fact('How to start it is written down', tells)], where=[found.get('sign', '')])
+    add('screens', *words['in'], [fact('Setup instructions are written', tells)], where=[found.get('sign', '')])
     # What is typed to start a plugin: a command it registers itself, or its first command file.
     if kind == 'plugin':
         named = next((name for f in saved.grep(r'command[.]register[(]', *saved.code[:400]) for name in re.findall(r"command\.register\(\{ *name: *['\"]([\w-]+)", saved.show(f))), None)
@@ -230,21 +230,21 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
     released = is_released(saved, readme, kind, is_live)
     is_for_others = kind in FOR_OTHERS or released
     add('hosting', *(words['out'] if is_for_others else ('Your Mac', 'Where the project runs.')),
-        [fact('A version others can get', True if released else None if kind == 'phone' else False, 'A link to the store in the README would show it.' if kind == 'phone' and not released else '')], 0)
+        [fact('A public version is available', True if released else None if kind == 'phone' else False, 'A link to the store in the README would show it.' if kind == 'phone' and not released else '')], 0)
 
     address = web_address(saved.project)
     tests = [f for f in saved.files if TEST.search(f)]
     on_change = {f: saved.show(f) for f in saved.files if re.match(r'\.github/workflows/.+\.ya?ml$', f)}
     runs = next((f for f, text in on_change.items() if re.search(r'\b(push|pull_request)\b', text) and re.search(r'\b(test|unittest|pytest|vitest|jest|xcodebuild)\b', text)), None)
     waiting = next((pr['number'] for pr in prs if any(TEST.search(f) for f in pr.get('files') or [])), None)
-    add('checks', 'Automated checks', 'Automated checks that run before a change is merged.', [
-        fact('There are tests', bool(tests), f'Written already, waiting in pull request #{waiting}.' if waiting and not tests else ''),
+    add('checks', 'Automated checks', 'Tests and other checks that run before a change is merged.', [
+        fact('Automated tests exist', bool(tests), f'Written already, waiting in pull request #{waiting}.' if waiting and not tests else ''),
         {**fact('Tests run on every change', bool(tests) and runs is not None), **({'url': address + runs} if tests and runs and address else {})},
     ], 0, ['tests', 'test', '.github'])
     if ai:
         add('quality', 'AI evaluation', 'Real AI answers are reviewed, and the mistakes are grouped and counted (error analysis).', [
-            fact('Answers read and sorted into good and bad', is_read),
-            fact('The common mistakes are checked by themselves', any(re.search(r'(^|/)evals?(/|\.)', f) for f in saved.files)),
+            fact('AI answers have been reviewed', is_read),
+            fact('Common AI mistakes are tested automatically', any(re.search(r'(^|/)evals?(/|\.)', f) for f in saved.files)),
         ], 1, ['evals'])
 
     have = {one['id'] for one in parts}

@@ -8,7 +8,7 @@ const scanOf = (project: string) => ({
   project, path: `/Users/r/dev/${project}`, ok: true, problems: [], where: 'github', versions: 4, live: { sha: 'abc1234', date: '2026-12-19', subject: 'x', pr: 3 },
   laptopMain: { ahead: 0, behind: 0 }, current: { branch: 'main', uncommitted: 0 }, prs: [], collisions: [], laptopOnly: [], recentMerges: [],
   cleanup: { laptopBranches: 0, githubBranches: 0, worktrees: 0 }, hardCodedColours: 0, hasStyles: true, issues: { total: 1, closed: 0 }, tasks: [], steps: [],
-  structure: { parts: PARTS.map(one => ({ ...one, about: '', from: 1, paths: [], facts: one.id === 'data' ? [{ text: 'Saved data is preserved after updates', is: null, note: '' }] : one.id === 'server' ? [{ text: 'There are tests', is: true, note: '' }] : null })), links: [] },
+  structure: { parts: PARTS.map(one => ({ ...one, about: '', from: 1, paths: [], facts: one.id === 'data' ? [{ text: 'Saved data is preserved after updates', is: null, note: '' }] : one.id === 'server' ? [{ text: 'Automated tests exist', is: true, note: '' }] : null })), links: [] },
   library: { total: 1, drafts: 0 }, shot: { sha: 'abc1234' }, scannedAt: 'now',
 })
 const WISH = 'I want my projects on another device'
@@ -110,6 +110,7 @@ describe('preview a change', () => {
     expect(at.seen.prompts[0]).toContain('"Saved data is preserved after updates" (Saved data) is unverified')
     expect(at.seen.prompts[0]).toContain('Start when she says yes')
     expect(at.seen.prompts[0]).toContain('docs/CHECKS.md')
+    expect(at.seen.prompts[0]).toContain('guides/writing.md')
     // What is already known has nothing to run.
     await press(at, { kind: 'part', postId: 'part-server:0' })
     expect(at.seen.prompts).toHaveLength(1)

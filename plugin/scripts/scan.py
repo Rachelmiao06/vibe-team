@@ -242,29 +242,29 @@ def gate_items(stage, has, scan, colours):
     found = scan.get('structure')
     is_site = scan['kind']['kind'] == 'website'
     if stage == 'Plan':
-        return [('Write the plan', False), ('Who it is for, and the one thing they come to do', None),
-                ('Does it save anything, or need accounts?', None), ('What you will look at to know it is done', None)]
+        return [('Write the plan', False), ('Target user and their main task', None),
+                ('Whether it needs saved data or accounts', None), ('How you will confirm it is finished', None)]
     if stage == 'Build':
         left = [task for task in scan['tasks'] if not task['isDone']]
-        tasks = [('Tasks written as a list', scan['issues']['total'] > 0),
+        tasks = [('Tasks listed as GitHub issues', scan['issues']['total'] > 0),
                  # Tasks that all name their files are sorted by the page itself.
-                 *([] if left and all(task['touches'] for task in left) else [('Which tasks can run at the same time', None)])]
+                 *([] if left and all(task['touches'] for task in left) else [('Tasks that can run in parallel', None)])]
         if not is_site:
-            return [('Rules written down', has('CLAUDE.md')), *([('A look picked from two or three directions', None)] if scan['kind']['kind'] in ('game', 'phone') else []), *tasks]
+            return [('Project rules in CLAUDE.md', has('CLAUDE.md')), *([('Visual direction chosen from two or three options', None)] if scan['kind']['kind'] in ('game', 'phone') else []), *tasks]
         is_offered = scan['where'] == 'live' and bool(found)
-        return [*([] if is_offered else [('Vercel connected', has('.vercel')), ('One change already seen live', None)]),
-                ('Rules written down', has('CLAUDE.md')), ('Automatic checks on every change', has('.github/workflows')),
-                ('A look picked from two or three directions', None),
-                ('Colours set once, not typed by hand' + (f' ({colours} still are)' if colours > 10 else ''), colours <= 10),
+        return [*([] if is_offered else [('Vercel connected', has('.vercel')), ('One change confirmed in production', None)]),
+                ('Project rules in CLAUDE.md', has('CLAUDE.md')), ('Automated checks on every pull request', has('.github/workflows')),
+                ('Visual direction chosen from two or three options', None),
+                ('Colors defined as design tokens' + (f' ({colours} hard-coded)' if colours > 10 else ''), colours <= 10),
                 *tasks]
     if stage == 'Shared':
-        return [('Tried by someone who has never seen it', None), *((fact['text'], None) for part in found['parts'] for fact in part['facts'] or [] if fact['is'] is None)]
+        return [('Tested by a first-time user', None), *((fact['text'], None) for part in found['parts'] for fact in part['facts'] or [] if fact['is'] is None)]
     if stage == 'Online':
         goes_live = [fact['is'] for fact in part_facts(found, 'hosting')[1:2]] == [True]
         # What code cannot show keeps a site at Online too, so it is asked here: otherwise nothing would say why.
         unknown = [fact['text'] for part in found['parts'] if part['id'] != 'hosting' for fact in part['facts'] or [] if fact['is'] is None]
-        return [*([] if has(*PLANS) else [('A written plan', False)]), *([] if has('CLAUDE.md') else [('Rules written down', False)]),
-                *([] if goes_live else [('One change already seen live', None)]), ('Looked at on a phone', None), *((text, None) for text in unknown)]
+        return [*([] if has(*PLANS) else [('Written plan', False)]), *([] if has('CLAUDE.md') else [('Project rules in CLAUDE.md', False)]),
+                *([] if goes_live else [('One change confirmed in production', None)]), ('Checked on a phone', None), *((text, None) for text in unknown)]
     return []
 
 

@@ -298,7 +298,7 @@ function tip(post) {
 function gateBlock(gate) {
   if (!gate?.items?.length) return ''
   const marks = gate.items.map(item => `<li class="${item.isDone ? 'ok' : ''}">${icon(item.isDone ? 'check' : 'ring')}<span>${esc(item.text)}</span></li>`).join('')
-  const title = ['Online', 'Shared'].includes(gate.stage) ? 'Before many people use it' : `To finish ${esc(gate.stage)}`
+  const title = ['Online', 'Shared'].includes(gate.stage) ? 'Before public use' : `To finish ${esc(gate.stage)}`
   return `<section class="gate"><h2>${title}</h2><ul class="marks">${marks}</ul></section>`
 }
 
@@ -890,7 +890,7 @@ const PARTS = {
   arts: ['Assets', 'Images, sounds and fonts.', ''],
   data: ['Saved data', 'The database: records that are kept between visits.', 'when data has to be kept between visits, or shared with someone else'],
   hosting: ['Hosting', 'Serves the app at a public address.', ''],
-  checks: ['Automated checks', 'Automated checks that run before a change is merged.', ''],
+  checks: ['Automated checks', 'Tests and other checks that run before a change is merged.', ''],
   quality: ['AI evaluation', 'Real AI answers are reviewed, and the mistakes are grouped and counted (error analysis).', 'as soon as the app uses AI'],
   watching: ['Monitoring', 'Error alerts and usage numbers for the live app.', ''],
 }
@@ -929,31 +929,60 @@ const GONE = {
 // Every fact the look at the code can bring: its short name, why it matters, when it is needed and how to get it.
 // The last mark: only needed once other people use the project.
 const GAPS = {
-  'A page of its own when something crashes': ['Error page', 'Without one, a crash shows a blank or technical page, and visitors leave.', 'Before you share the link', 'Add one page with a short apology and a link back.', true],
-  'A page of its own for a wrong address': ['“Page not found” page', 'An old or mistyped link opens a page that does not look like yours.', 'Before you share the link', 'Add one page with a link home.', true],
+  'Crashes show an error page': ['Error page', 'Without one, a crash shows a blank or technical page, and visitors leave.', 'Before you share the link', 'Add one page with a short apology and a link back.', true],
+  'Unknown addresses show a not-found page': ['“Page not found” page', 'An old or mistyped link opens a page that does not look like yours.', 'Before you share the link', 'Add one page with a link home.', true],
   'Secret keys stay on the server': ['Secret keys kept on the server', 'A key that reaches the browser can be copied, and you pay for how others use it.', 'Now', 'Move the key to the backend and replace it, because the old one may already be known.'],
-  'Browser protections sent with every page': ['Browser security headers', 'They stop another site from embedding yours or running its own code in it.', 'Before public use', 'Add a few lines of configuration. The design does not change.', true],
-  'A limit on how often one person can ask': ['Rate limiting', 'One person or a bot could use up the services you pay for.', 'Before strangers can reach it', 'Count requests in the backend and refuse them above a limit.', true],
-  'GitHub warns if a key is saved by mistake': ['Secret scanning on GitHub', 'A key committed by mistake stays in the history, where others can find it.', 'As soon as the project uses a secret key', 'Turn on secret scanning in the project settings on GitHub.'],
-  'A backup that has been tried once': ['Tested backup', 'Saved data cannot be recreated if it is lost.', 'Before it holds data you would miss', 'Turn on database backups, then restore one to confirm that it works.'],
-  'Each person sees only their own things': ['Access limited to each account', 'A mistake here shows one person another person’s data.', 'Before a second person signs in', 'Sign in with two accounts, and try to open the other account’s data.', true],
-  'The app checks that a payment message is real': ['Payment verification', 'Without it, anyone could send a false “paid” message.', 'Before the first real payment', 'Verify the payment company’s signature on each message in the backend.'],
-  'Letters arrive, and not as spam': ['Email delivery', 'An email that lands in spam looks like a broken app.', 'Before anyone depends on an email', 'Send one to two real inboxes and check where it arrives.'],
+  'Browser security headers are sent with every page': ['Browser security headers', 'They stop another site from embedding yours or running its own code in it.', 'Before public use', 'Add a few lines of configuration. The design does not change.', true],
+  'Requests are rate limited': ['Rate limiting', 'One person or a bot could use up the services you pay for.', 'Before strangers can reach it', 'Count requests in the backend and refuse them above a limit.', true],
+  'GitHub scans for committed secret keys': ['Secret scanning on GitHub', 'A key committed by mistake stays in the history, where others can find it.', 'As soon as the project uses a secret key', 'Turn on secret scanning in the project settings on GitHub.'],
+  'A database backup has been restored as a test': ['Tested backup', 'Saved data cannot be recreated if it is lost.', 'Before it holds data you would miss', 'Turn on database backups, then restore one to confirm that it works.'],
+  'Each account can open only its own data': ['Access limited to each account', 'A mistake here shows one person another person’s data.', 'Before a second person signs in', 'Sign in with two accounts, and try to open the other account’s data.', true],
+  'Payment messages are verified': ['Payment verification', 'Without it, anyone could send a false “paid” message.', 'Before the first real payment', 'Verify the payment company’s signature on each message in the backend.'],
+  'Emails arrive in the inbox, not in spam': ['Email delivery', 'An email that lands in spam looks like a broken app.', 'Before anyone depends on an email', 'Send one to two real inboxes and check where it arrives.'],
   'Private files open only for their owner': ['Private file access', 'Otherwise a link may be enough to open someone else’s file.', 'Before people upload private files', 'Try to open one account’s file from another account.', true],
-  'A run that failed says so': ['Failed background jobs are reported', 'Without a report, old data looks up to date.', 'As soon as you rely on the data it brings', 'Let the job end as failed, so GitHub emails you.'],
+  'Failed background jobs are reported': ['Failed background jobs are reported', 'Without a report, old data looks up to date.', 'As soon as you rely on the data it brings', 'Let the job end as failed, so GitHub emails you.'],
   'It is publicly accessible': ['Public deployment', 'Without one, only you can open it.', 'When you want to share it', 'Connect it to a hosting service such as Vercel.', true],
-  'A saved change goes live by itself': ['Automatic deployment', 'Without it, visitors may see an older version than the one in main.', 'Once it is online', 'Connect the hosting service to GitHub.', true],
-  'Every change is built and checked by itself': ['Automated build', 'A change can look correct and still stop the project from starting.', 'Once you make more than one change at a time', 'Add a GitHub workflow that builds every pull request.'],
+  'Merged changes are deployed automatically': ['Automatic deployment', 'Without it, visitors may see an older version than the one in main.', 'Once it is online', 'Connect the hosting service to GitHub.', true],
+  'Every change is built automatically': ['Automated build', 'A change can look correct and still stop the project from starting.', 'Once you make more than one change at a time', 'Add a GitHub workflow that builds every pull request.'],
   'Tests run on every change': ['Continuous integration', 'A test that does not run finds no problems.', 'Once there are tests', 'Add a GitHub workflow that runs them on every pull request.'],
-  'A change that fails cannot go live': ['Failed changes blocked from merging', 'A failed check is easy to miss, and the change can still be merged.', 'Before people depend on it', 'Protect main on GitHub, so a failed check blocks the merge.', true],
-  'Answers read and sorted into good and bad': ['Reviewed AI answers', 'AI can be wrong and still sound certain. Reading real answers shows how often.', 'As soon as there are real answers', 'Read them one by one, and record what is wrong with each.'],
-  'The common mistakes are checked by themselves': ['Tests for common AI mistakes', 'A fix for one answer can break another.', 'After the answers were reviewed', 'Turn each repeated mistake into a test with a correct answer.'],
-  'You are told when it breaks': ['Error alerts', 'Without them, you learn about a problem from the people it affected.', 'Before others depend on it', 'Add a service that emails you when an error happens.', true],
+  'Failed checks block merging': ['Failed changes blocked from merging', 'A failed check is easy to miss, and the change can still be merged.', 'Before people depend on it', 'Protect main on GitHub, so a failed check blocks the merge.', true],
+  'AI answers have been reviewed': ['Reviewed AI answers', 'AI can be wrong and still sound certain. Reading real answers shows how often.', 'As soon as there are real answers', 'Read them one by one, and record what is wrong with each.'],
+  'Common AI mistakes are tested automatically': ['Tests for common AI mistakes', 'A fix for one answer can break another.', 'After the answers were reviewed', 'Turn each repeated mistake into a test with a correct answer.'],
+  'Errors send an alert': ['Error alerts', 'Without them, you learn about a problem from the people it affected.', 'Before others depend on it', 'Add a service that emails you when an error happens.', true],
   'Usage is measured': ['Usage analytics', 'Without them, you do not know whether people come back.', 'Once you share it', 'Add a small counter that stores no names.', true],
-  'How to start it is written down': ['Setup instructions', 'Without them, you or a new chat must work out how to start it again.', 'Now: it takes a few lines', 'Add a short “How to start” section to the README.'],
+  'Setup instructions are written': ['Setup instructions', 'Without them, you or a new chat must work out how to start it again.', 'Now: it takes a few lines', 'Add a short “How to start” section to the README.'],
   'Saved data is preserved after updates': ['Saved data after an update', 'A new version may fail to read data that an older one saved.', 'Before the format of the saved data changes', 'Open the new version with data saved by the old one.'],
-  'A version others can get': ['Public distribution', 'Other people cannot use what they cannot download.', 'When someone else wants it', 'Publish a numbered version on GitHub or in a store.', true],
-  'There are tests': ['Automated tests', 'Without them, each change is tested by hand or not at all.', 'When a change breaks something that worked', 'Start with one test for the most important feature.'],
+  'A public version is available': ['Public distribution', 'Other people cannot use what they cannot download.', 'When someone else wants it', 'Publish a numbered version on GitHub or in a store.', true],
+  'Automated tests exist': ['Automated tests', 'Without them, each change is tested by hand or not at all.', 'When a change breaks something that worked', 'Start with one test for the most important feature.'],
+}
+// Facts are matched by their text. A scan saved before the wording changed still brings the old one, until the next scan replaces it.
+const OLD_FACTS = {
+  'A page of its own when something crashes': 'Crashes show an error page',
+  'A page of its own for a wrong address': 'Unknown addresses show a not-found page',
+  'Browser protections sent with every page': 'Browser security headers are sent with every page',
+  'A limit on how often one person can ask': 'Requests are rate limited',
+  'GitHub warns if a key is saved by mistake': 'GitHub scans for committed secret keys',
+  'A backup that has been tried once': 'A database backup has been restored as a test',
+  'Each person sees only their own things': 'Each account can open only its own data',
+  'The app checks that a payment message is real': 'Payment messages are verified',
+  'Letters arrive, and not as spam': 'Emails arrive in the inbox, not in spam',
+  'A run that failed says so': 'Failed background jobs are reported',
+  'A saved change goes live by itself': 'Merged changes are deployed automatically',
+  'Every change is built and checked by itself': 'Every change is built automatically',
+  'A change that fails cannot go live': 'Failed checks block merging',
+  'Answers read and sorted into good and bad': 'AI answers have been reviewed',
+  'The common mistakes are checked by themselves': 'Common AI mistakes are tested automatically',
+  'You are told when it breaks': 'Errors send an alert',
+  'How to start it is written down': 'Setup instructions are written',
+  'A version others can get': 'A public version is available',
+  'There are tests': 'Automated tests exist',
+  'It is open to the world': 'It is publicly accessible',
+  'It survives an update': 'Saved data is preserved after updates',
+  'You can see how many people use it': 'Usage is measured',
+}
+function withNewNames(state) {
+  for (const one of state?.scan?.structure?.parts ?? []) for (const fact of one.facts ?? []) fact.text = OLD_FACTS[fact.text] ?? fact.text
+  return state
 }
 const isFull = () => location.hash === '#structure/full'
 let part = null
@@ -968,14 +997,14 @@ function levelOf(one) {
 }
 // What to do about each thing a part does not have yet.
 const TODO = {
-  'A page of its own when something crashes': 'Add a page for when something crashes', 'A page of its own for a wrong address': 'Add a page for a wrong address',
-  'Secret keys stay on the server': 'Move the secret keys to the server', 'Browser protections sent with every page': 'Add browser protections to every page',
-  'A limit on how often one person can ask': 'Limit how often one person can ask', 'GitHub warns if a key is saved by mistake': 'Let GitHub warn you when a key is saved by mistake',
-  'The app checks that a payment message is real': 'Check that payment messages are real', 'A run that failed says so': 'Let a failed background job say so',
-  'Every change is built and checked by itself': 'Build and check every change automatically', 'Tests run on every change': 'Run tests on every change', 'A change that fails cannot go live': 'Stop a failed change from going live',
-  'Answers read and sorted into good and bad': 'Read the AI’s answers and sort good from bad', 'The common mistakes are checked by themselves': 'Check the AI’s common mistakes automatically',
-  'How to start it is written down': 'Write down how to start this project', 'A version others can get': 'Make a version other people can download', 'There are tests': 'Add a first automatic test',
-  'You are told when it breaks': 'Get told when the app breaks', 'Usage is measured': 'Add usage analytics',
+  'Crashes show an error page': 'Add an error page', 'Unknown addresses show a not-found page': 'Add a not-found page',
+  'Secret keys stay on the server': 'Move the secret keys to the backend', 'Browser security headers are sent with every page': 'Add browser security headers',
+  'Requests are rate limited': 'Add rate limiting', 'GitHub scans for committed secret keys': 'Turn on secret scanning on GitHub',
+  'Payment messages are verified': 'Verify payment messages', 'Failed background jobs are reported': 'Report failed background jobs',
+  'Every change is built automatically': 'Build every pull request automatically', 'Tests run on every change': 'Run tests on every pull request', 'Failed checks block merging': 'Block merging when checks fail',
+  'AI answers have been reviewed': 'Review real AI answers', 'Common AI mistakes are tested automatically': 'Add tests for common AI mistakes',
+  'Setup instructions are written': 'Write setup instructions', 'A public version is available': 'Publish a version others can install', 'Automated tests exist': 'Add the first automated test',
+  'Errors send an alert': 'Add error alerts', 'Usage is measured': 'Add usage analytics',
 }
 // What a component is called at each stand. Only what the scan saw: "configured" is in the code, "unverified" has not been checked.
 function standWord(scan, stand, one) {
@@ -1132,11 +1161,11 @@ function partCard(scan, real, id) {
 
 // What to press for a fact that is missing. It opens Preview change with the wish filled in: the effect first, then the work.
 const ADD = {
-  'How to start it is written down': 'Add instructions', 'There are tests': 'Add a test', 'Tests run on every change': 'Add workflow', 'Every change is built and checked by itself': 'Add workflow',
-  'A change that fails cannot go live': 'Protect main', 'You are told when it breaks': 'Add alerts', 'Usage is measured': 'Add analytics', 'A page of its own when something crashes': 'Add page', 'A page of its own for a wrong address': 'Add page',
-  'Secret keys stay on the server': 'Move keys', 'Browser protections sent with every page': 'Add headers', 'A limit on how often one person can ask': 'Add limit', 'GitHub warns if a key is saved by mistake': 'Turn on scanning',
-  'It is publicly accessible': 'Deploy', 'A saved change goes live by itself': 'Connect GitHub', 'A version others can get': 'Publish version', 'The app checks that a payment message is real': 'Add verification',
-  'Answers read and sorted into good and bad': 'Review answers', 'The common mistakes are checked by themselves': 'Add tests', 'A run that failed says so': 'Report failures',
+  'Setup instructions are written': 'Add instructions', 'Automated tests exist': 'Add a test', 'Tests run on every change': 'Add workflow', 'Every change is built automatically': 'Add workflow',
+  'Failed checks block merging': 'Protect main', 'Errors send an alert': 'Add alerts', 'Usage is measured': 'Add analytics', 'Crashes show an error page': 'Add page', 'Unknown addresses show a not-found page': 'Add page',
+  'Secret keys stay on the server': 'Move keys', 'Browser security headers are sent with every page': 'Add headers', 'Requests are rate limited': 'Add limit', 'GitHub scans for committed secret keys': 'Turn on scanning',
+  'It is publicly accessible': 'Deploy', 'Merged changes are deployed automatically': 'Connect GitHub', 'A public version is available': 'Publish version', 'Payment messages are verified': 'Add verification',
+  'AI answers have been reviewed': 'Review answers', 'Common AI mistakes are tested automatically': 'Add tests', 'Failed background jobs are reported': 'Report failures',
 }
 // One list of what this kind of project needs: missing first, then unverified, then what the scan found. A row opens to why, when and how.
 function missingBlock(scan, real) {
@@ -1154,7 +1183,7 @@ function missingBlock(scan, real) {
   const act = ({ fact, key, id, name }) => {
     if (fact.is === false) return wishLink(TODO[fact.text] ?? `Add: ${name}`, `${ADD[fact.text] ?? 'Preview adding it'}${arrow}`)
     if (fact.is === null) return `<button class="link go"${off(sent.has(key))} data-act="part" data-post="${esc(key)}" data-copy="${esc(`In ${scan.path}: check whether this is true: "${fact.text}". Tell me how you would test it. Start when I say yes.`)}">${sent.has(key) ? 'Sent' : `Run check${arrow}`}</button>`
-    if (fact.text === 'There are tests') return `<a class="link go" href="#tests">View tests${arrow}</a>`
+    if (fact.text === 'Automated tests exist') return `<a class="link go" href="#tests">View tests${arrow}</a>`
     if (/^https:\/\/github\.com\//.test(fact.url ?? '')) return `<a class="link go" href="${esc(fact.url)}" target="_blank" rel="noreferrer">View workflow${arrow}</a>`
     return `<button class="link go" data-part="${esc(id)}">View component${arrow}</button>`
   }
@@ -1373,12 +1402,12 @@ function effectBlock(state, real, map, open) {
   const line = (words, end = '') => `<p class="wait-line">${words} ${end}</p>`
   if (isAsked && Date.now() - preview.asked.at > TAKEN_MS) return line('The open chat did not take this up. It may have been opened before previews were added. Open a new chat, say “vibe coding, open the panel”, and ask again.', again) + map
   if (isAsked) return line('Sent. The chat reads the code first, so this can take a minute.') + map
-  if (!kept) return `<p class="soft wish-note">A chat reads the code and marks on this map what would change and what would be new. It is an estimate, and nothing is built.</p>${map}`
+  if (!kept) return `<p class="soft wish-note">A chat reads the code and marks on this map what would change and what would be added. This is an estimate, and nothing is built.</p>${map}`
   const { changed, added } = planned(state)
   const unknown = (kept.unknown ?? []).filter(one => !changed.some(other => other.part === one.part))
   const isWaiting = kept.status === 'asked'
   const status = !isWaiting ? '' : hasChat === false ? line('The chat that was reading the code is closed.', again)
-    : line(`${kept.answers.length ? `You chose “${esc(kept.answers.at(-1).choice)}”. The chat is working out what that changes.` : 'The chat is reading the code. The marks show here when it is done.'} Asked at ${clock(kept.at)}.`, again)
+    : line(`${kept.answers.length ? `You chose “${esc(kept.answers.at(-1).choice)}”. The chat is working out what that changes.` : 'The chat is reading the code. The affected components appear here when it finishes.'} Asked at ${clock(kept.at)}.`, again)
   if (isWaiting && !changed.length && !added.length) return status + map
   const [gone, stays] = [changed.filter(one => one.isGone), changed.filter(one => !one.isGone)]
   // Something unsure that belongs to no part is counted too: it must not be found only by opening the list.
@@ -1395,7 +1424,7 @@ function effectBlock(state, real, map, open) {
   const tag = one => (one.tag ? `<span class="tag ${one.tag.toLowerCase()}">${one.tag}</span>` : '')
   const more = rows.length ? `<button class="link" data-all-changes aria-expanded="${isAll}">${isAll ? 'Show one component' : 'View all changes'}${icon('chev')}</button>` : ''
   const all = `<ul class="effects">${rows.map(one => `<li><b>${esc(one.name)}</b>${tag(one)}<span class="why">${esc(one.why)}</span>${one.basis ? `<span class="soft basis">${esc(one.basis)}</span>` : ''}</li>`).join('')}
-    ${kept.unsure ? `<li><b>Not known yet</b><span class="why">${esc(kept.unsure)}</span></li>` : ''}${rows.length && same.length ? `<li><b>Unchanged or not assessed</b><span class="why">${esc(joined(same))}</span></li>` : ''}</ul>`
+    ${kept.unsure ? `<li><b>Unknown</b><span class="why">${esc(kept.unsure)}</span></li>` : ''}${rows.length && same.length ? `<li><b>Unchanged or not assessed</b><span class="why">${esc(joined(same))}</span></li>` : ''}</ul>`
   const body = isAll ? card(rows.length ? 'All changes' : 'No component is affected', '', picked ? more : '', all, askBlock(scan, kept)) : card(picked.name, tag(picked), more, `<p>${esc(picked.why)}</p>${picked.basis ? `<p class="soft basis">${esc(picked.basis)}</p>` : ''}`, askBlock(scan, kept))
   return `${status}
     <div class="effect"><p>${said.map(words => `<span>${words}</span>`).join('<i></i>')}</p>${legend}</div>
@@ -1417,7 +1446,7 @@ function askBlock(scan, kept) {
   }
   if (!kept.changed.length && !kept.added.length) return ''
   const id = `preview-${kept.id}:go`
-  return row('Do you want this change?', 'You hear the plan first. Nothing starts before you say yes.', 'Your library · Restate before starting',
+  return row('Plan this change?', 'You review the plan first. Nothing is built until you approve it.', 'Your library · Restate before starting',
     `<button class="btn main"${off(sent.has(id))} data-act="do" data-post="${esc(id)}" data-copy="${esc(`${about}: I want it. Say back what you would do and in which parts. Start when I say yes.`)}">Plan this change</button>`, id)
 }
 
@@ -1924,7 +1953,7 @@ async function refresh() {
     // Going back leaves a short while in which the project she left can still arrive.
     if (switcher.want && (switcher.pending || Date.now() - switcher.since > 8000)) switcher.want = null
     lastUpdate = state.updatedAt
-    lastState = state
+    lastState = withNewNames(state)
     draw(state)
   } catch {
     if (!lastState) fill('body', '<p class="empty">No project connected. In a chat, say “vibe coding, open the panel” to connect one.</p>')
