@@ -155,16 +155,30 @@ def check_word(checks):
     return 'running' if any(s in unfinished for s in states) else 'passed' if states else 'none'
 
 
+def decided(line):
+    """One line of the log, "- date · what · why · not: what was rejected", or None when it is not one."""
+    parts = [part.strip() for part in line[2:].split(' · ')]
+    if len(parts) < 2 or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', parts[0]) or not parts[1]:
+        return None
+    rest = parts[2:]
+    rejected = [part[4:].strip() for part in rest if part.lower().startswith('not:')]
+    return {'date': parts[0], 'what': parts[1][:200], 'why': ' · '.join(part for part in rest if not part.lower().startswith('not:'))[:400],
+            'not': (rejected[0] if rejected else '')[:200]}
+
+
 def decisions(project, base, on_github):
-    """The project's decision log: how many lines main holds and where to read it. None when there is none."""
+    """The project's decision log: how many lines main holds, where to read it, and its lines (newest first, up to 40).
+    None when there is none."""
     for path in ('docs/DECISIONS.md', 'DECISIONS.md'):
         code, text = run(['git', 'show', f'{base}:{path}'], project)
         if code != 0:
             continue
         origin = run(['git', 'remote', 'get-url', 'origin'], project)[1].strip()
         repo = re.search(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$', origin)
+        entries = [one for one in (decided(line) for line in text.splitlines() if line.startswith('- ')) if one]
         return {'count': len(re.findall(r'^- ', text, re.M)), 'path': path,
-                'url': f'https://github.com/{repo.group(1)}/blob/main/{path}' if on_github and repo else ''}
+                'url': f'https://github.com/{repo.group(1)}/blob/main/{path}' if on_github and repo else '',
+                'entries': sorted(entries, key=lambda one: one['date'], reverse=True)[:40]}
     return None
 
 
@@ -284,7 +298,7 @@ def main():
                                            'number,title,headRefName,headRefOid,isDraft,updatedAt,mergeable,body,'
                                            'statusCheckRollup,files,url,comments'], project, 60)
             asking_issues = pool.submit(run, ['gh', 'issue', 'list', '--state', 'all', '--limit', '200',
-                                              '--json', 'state,number,title,body'], project)
+                                              '--json', 'state,number,title,body,closedAt'], project)
             fetched, _ = fetching.result()
             pr_code, pr_raw = asking_prs.result()
             issue_code, issue_raw = asking_issues.result()
@@ -480,6 +494,8 @@ def main():
             found = re.search(rf'^{label}:[ \t]*(.+)$', issue.get('body') or '', re.M | re.I)
             return found.group(1).strip() if found else ''
         tasks.append({'number': issue['number'], 'title': (issue.get('title') or '')[:120], 'isDone': issue.get('state') == 'CLOSED',
+                      # The day it was finished, when GitHub says it.
+                      'doneOn': (issue.get('closedAt') or '')[:10] if issue.get('state') == 'CLOSED' else '',
                       'doneWhen': says('Done when')[:200],
                       # Folders or files it changes, as "project/path"; a path without a project is in this one.
                       'touches': [part.strip().strip('/') for part in says('Touches').split(',') if part.strip()][:12],

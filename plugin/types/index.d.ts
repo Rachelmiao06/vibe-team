@@ -59,7 +59,7 @@ export type Scan = {
   hardCodedColours: number
   issues: { total: number; closed: number }
   /** The project's task list (its GitHub issues), in order. Absent in a scan kept from before this field. */
-  tasks?: { number: number; title: string; isDone: boolean; doneWhen: string; touches?: string[]; after?: number[]; needsYou?: boolean }[]
+  tasks?: { number: number; title: string; isDone: boolean; doneWhen: string; doneOn?: string; touches?: string[]; after?: number[]; needsYou?: boolean }[]
   /** The one path of the project, for websites and tools; the first that is not done is where she is. Empty when it
    * could not be worked out. Absent in a scan kept from before this field. */
   stages?: { name: string; isDone: boolean }[]
@@ -67,7 +67,7 @@ export type Scan = {
   steps: { name: string; isDone: boolean }[]
   library: { total: number; drafts: number }
   /** The project's decision log as main holds it; url is empty when it is not on GitHub, null when there is no log. Absent in a scan kept from before this field. */
-  decisions?: { count: number; path: string; url: string } | null
+  decisions?: { count: number; path: string; url: string; entries?: { date: string; what: string; why: string; not: string }[] } | null
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
   /** The parts of the project and how they connect; null for a website with no pages. isForOthers is set only when it is not a website: whether others are meant to have it. Absent in a scan kept from before this field. */

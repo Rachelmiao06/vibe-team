@@ -58,7 +58,7 @@ const icon = (name, extra = '') => `<svg class="icon ${extra}"><use href="#i-${n
 const chev = `<svg class="chev"><use href="#i-chev"/></svg>`
 const page = () => {
   const name = location.hash.slice(1).split('/')[0]
-  return PAGES.includes(name) || name === 'why' ? name : name === 'project' ? 'git' : 'now'
+  return PAGES.includes(name) || name === 'why' ? name : name === 'project' ? 'git' : name === 'memory' ? 'review' : 'now'
 }
 // One long page: each part is a section under the last, and the tabs follow where she is.
 // Why I built this and the full map stay pages of their own.
@@ -148,8 +148,10 @@ function strip(scan, stepNote, projects) {
 }
 
 function tabs(counts) {
-  const label = { now: 'Now', structure: 'Structure', git: 'Git', tests: 'Tests', review: 'Review' }
-  return `<nav class="tabs">${PAGES.map(name => `<a href="#${name}">${label[name]}${counts[name] ? `<span>${counts[name]}</span>` : ''}</a>`).join('')}<i class="tab-line" aria-hidden="true"></i></nav>`
+  const label = { now: 'Now', structure: 'Structure', git: 'Git', tests: 'Tests', review: 'Memory' }
+  const mark = { now: 'bolt', structure: 'layers', git: 'branch', tests: 'flask', review: 'book' }
+  return `<nav class="tabs">${PAGES.map(name => `<a href="#${name}">${icon(mark[name], 'tab-icon')}<b>${label[name]}</b>${counts[name] ? `<span>${counts[name]}</span>` : ''}</a>`).join('')}<i class="tab-line" aria-hidden="true"></i></nav>
+    <a class="link side-about" href="#why">Why I built Vibe Team</a>`
 }
 
 // The line under the open tab slides to the next one, so it is moved, never drawn again.
@@ -583,12 +585,8 @@ function decisionLog(log) {
 
 // What was learned when a big goal ended, from her own record of trying it. The chat writes it on her yes; the page only shows it.
 let lessons = {}
-function lessonRows(project) {
-  const rows = (Array.isArray(lessons[project]) ? lessons[project] : []).filter(one => one && typeof one.goal === 'string')
-  const said = [['record', 'You tried'], ['worked', 'What worked'], ['wrong', 'What went wrong'], ['change', 'Next time']]
-  return rows.map(one => `<div class="lesson"><b>${esc(one.goal)}</b>${one.at ? ` <span class="soft">${esc(day(one.at))}</span>` : ''}
-    <dl>${said.filter(([key]) => one[key]).map(([key, label]) => `<dt>${label}</dt><dd>${esc(one[key])}</dd>`).join('')}</dl></div>`)
-}
+const LESSON_SAID = [['record', 'You tried'], ['worked', 'What worked'], ['wrong', 'What went wrong'], ['change', 'Next time']]
+const lessonsOf = project => (Array.isArray(lessons[project]) ? lessons[project] : []).filter(one => one && typeof one.goal === 'string')
 async function loadLessons() {
   try {
     const reply = await fetch('lessons.json')
@@ -601,19 +599,126 @@ async function loadLessons() {
   }
 }
 
-// The Review page: what is over in this project, so the Now page holds only what is open.
-function historyBlock(state, posts) {
+// Memory: what this project chose and why, what it learned, and what it finished, newest first, so a week away
+// costs one look. Each entry opens to its reasons and can be handed to a new chat.
+const memory = { kind: 'all', words: '', typed: '' }
+const MEMORY_KINDS = [['all', 'All'], ['decision', 'Decisions'], ['lesson', 'Lessons'], ['done', 'Completed']]
+const KIND_WORD = { decision: 'Decision', lesson: 'Lesson', done: 'Completed' }
+const KIND_ICON = { decision: 'branch', lesson: 'bulb', done: 'done' }
+const UNDATED = 'Date not recorded'
+
+function dayLabel(date) {
+  if (!date) return UNDATED
+  const at = new Date(`${date}T12:00:00`)
+  const days = Math.round((new Date(new Date().toDateString()) - new Date(at.toDateString())) / 86_400_000)
+  if (days === 0) return 'Today'
+  if (days === 1) return 'Yesterday'
+  return at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })
+}
+
+function memoryEntries(state, posts) {
   const { scan } = state
-  const line = text => `<div class="answered">${text}</div>`
-  const part = (title, rows) => (rows.length ? `<h2 class="sub">${title}</h2>${rows.join('')}` : '')
-  return `<section class="over narrow">
-    ${part('What you learned', lessonRows(scan.project))}
-    ${part('Finished goals', (state.goals ?? []).filter(goal => !isOpenGoal(goal)).map(goal => line(`✓ ${esc(goal.title)}: ${goal.parts.map(one => esc(one.name)).join(', ')}`)))}
-    ${part('Finished tasks', (scan.tasks ?? []).filter(task => task.isDone).map(task => line(`✓ ${esc(task.title)}`)))}
-    ${part('What you decided', [...posts.filter(post => post.kind === 'decision' && post.answered).map(post => line(`✓ ${esc(post.text)} — ${esc(post.answered)}`)), ...decisionLog(scan.decisions)])}
+  const name = scan.project
+  const facts = rows => rows.filter(([, value]) => value).map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`).join('')
+  const entries = []
+  for (const one of scan.decisions?.entries ?? []) {
+    entries.push({ kind: 'decision', date: one.date, title: one.what, body: facts([['Why', one.why], ['Not chosen', one.not]]),
+      copy: `Context from ${name}'s memory: on ${one.date} we decided "${one.what}". Why: ${one.why || 'not written down'}.${one.not ? ` Not chosen: ${one.not}.` : ''} Keep to it unless I say otherwise.` })
+  }
+  for (const post of posts.filter(one => one.kind === 'decision' && one.answered)) {
+    entries.push({ kind: 'decision', date: '', title: post.answered, ask: post.text,
+      body: facts([['The question', post.text], ['What was going on', post.context], ['Recommended', [post.advice, post.reason].filter(Boolean).join(': ')]]),
+      copy: `Context from ${name}'s memory: to "${post.text}" I answered "${post.answered}".${post.context ? ` ${post.context}` : ''} Keep to it unless I say otherwise.` })
+  }
+  for (const one of lessonsOf(name)) {
+    const said = LESSON_SAID.filter(([key]) => one[key]).map(([key, label]) => `${label}: ${one[key]}`).join('. ')
+    entries.push({ kind: 'lesson', date: String(one.at ?? '').slice(0, 10), title: one.goal, body: facts(LESSON_SAID.map(([key, label]) => [label, one[key]])),
+      copy: `Context from ${name}'s memory, a lesson from "${one.goal}". ${said}. Keep it in mind.`,
+      rule: one.change ? `In ${scan.path}: make this lesson permanent, so it is not learned twice: "${one.change}". Tell me whether it should be a line in the project's rules or an automatic check, then do it when I say yes.` : '' })
+  }
+  for (const goal of (state.goals ?? []).filter(goal => !isOpenGoal(goal))) {
+    entries.push({ kind: 'done', date: '', title: goal.title, body: facts([['Its parts', goal.parts.map(part => part.name).join(', ')]]),
+      copy: `Context from ${name}'s memory: the goal "${goal.title}" is finished (${goal.parts.map(part => part.name).join(', ')}). Build on it rather than doing it again.` })
+  }
+  for (const task of (scan.tasks ?? []).filter(task => task.isDone)) {
+    entries.push({ kind: 'done', date: task.doneOn ?? '', title: task.title, body: facts([['Done when', task.doneWhen], ['Task', `#${task.number} on GitHub`]]),
+      copy: `Context from ${name}'s memory: task #${task.number} "${task.title}" is finished.${task.doneWhen ? ` It was done when: ${task.doneWhen}` : ''} Build on it rather than doing it again.` })
+  }
+  // Newest first; what has no date comes last, and says so.
+  return entries.sort((one, other) => (other.date || '0').localeCompare(one.date || '0'))
+}
+
+const isShown = entry => (memory.kind === 'all' || memory.kind === entry.kind) && (!memory.words || entry.find.includes(memory.words))
+
+function memoryBlock(state, posts) {
+  const { scan } = state
+  const entries = memoryEntries(state, posts).map((entry, index) => ({ ...entry, key: `mem-${entry.kind}-${index}-${entry.title.slice(0, 40)}`,
+    find: `${entry.title} ${entry.ask ?? ''} ${entry.body.replace(/<[^>]+>/g, ' ')}`.toLowerCase() }))
+  const count = kind => entries.filter(entry => kind === 'all' || entry.kind === kind).length
+  const filters = MEMORY_KINDS.map(([kind, label]) => `<button class="mem-filter${memory.kind === kind ? ' on' : ''}" data-mem-kind="${kind}" aria-pressed="${memory.kind === kind}">${label}<span>${count(kind)}</span></button>`).join('')
+  const row = entry => `
+    <details class="mem-row" data-mem="${entry.kind}" data-find="${esc(entry.find)}" ${keep(entry.key)}${isShown(entry) ? '' : ' hidden'}>
+      <summary><i class="mem-mark ${entry.kind}">${icon(KIND_ICON[entry.kind])}</i><span class="mem-title"><b>${esc(entry.title)}</b>${entry.ask ? `<span class="soft">${esc(entry.ask)}</span>` : ''}</span><span class="mem-kind">${KIND_WORD[entry.kind]}</span>${chev}</summary>
+      <div class="mem-body">
+        ${entry.body ? `<dl>${entry.body}</dl>` : ''}
+        <div class="mem-acts"><button class="btn small mem-copy" data-mem-copy="${esc(entry.copy)}">${icon('copy')}Copy for Claude</button>${entry.rule ? `<button class="btn small ghost" data-mem-copy="${esc(entry.rule)}">${icon('shield')}Copy: make it a rule or check</button>` : ''}</div>
+      </div>
+    </details>`
+  const days = []
+  for (const entry of entries) {
+    const label = dayLabel(entry.date)
+    if (days.at(-1)?.label !== label) days.push({ label, rows: [] })
+    days.at(-1).rows.push(entry)
+  }
+  const list = days.map(day => `<div class="mem-day"${day.rows.some(isShown) ? '' : ' hidden'}><h3>${esc(day.label)}</h3>${day.rows.map(row).join('')}</div>`).join('')
+  const none = entries.length ? `<p class="empty mem-none"${entries.some(isShown) ? ' hidden' : ''}>Nothing in memory matches.</p>` : '<p class="empty">Nothing yet. Decisions, lessons and finished work collect here as the project goes on.</p>'
+  return `<section class="memory">
+    <div class="mem-head"><h2>Project memory</h2><label class="mem-search">${icon('search')}<input type="search" data-mem-search placeholder="Search memory" value="${esc(memory.typed)}" aria-label="Search memory"></label></div>
+    ${entries.length ? `<div class="mem-filters" role="group" aria-label="Show">${filters}</div>` : ''}
+    <div class="mem-list">${list}</div>${none}
+    ${decisionLog(scan.decisions).join('')}
     <p class="about"><a class="link" href="#why">Why I built Vibe Team</a></p>
   </section>`
 }
+
+// Filtering and searching act on what is drawn, so typing never redraws the page under her.
+function applyMemory() {
+  document.querySelectorAll('.mem-filter').forEach(one => {
+    const isOn = one.dataset.memKind === memory.kind
+    one.classList.toggle('on', isOn)
+    one.setAttribute('aria-pressed', isOn)
+  })
+  const fits = row => (memory.kind === 'all' || row.dataset.mem === memory.kind) && (!memory.words || row.dataset.find.includes(memory.words))
+  document.querySelectorAll('.mem-row').forEach(row => (row.hidden = !fits(row)))
+  document.querySelectorAll('.mem-day').forEach(day => (day.hidden = !day.querySelector('.mem-row:not([hidden])')))
+  const none = document.querySelector('.mem-none')
+  if (none) none.hidden = Boolean(document.querySelector('.mem-row:not([hidden])'))
+}
+document.addEventListener('input', event => {
+  if (!event.target.matches?.('[data-mem-search]')) return
+  memory.typed = event.target.value
+  memory.words = event.target.value.trim().toLowerCase()
+  applyMemory()
+})
+document.addEventListener('click', async event => {
+  const filter = event.target.closest?.('[data-mem-kind]')
+  if (filter) {
+    event.stopPropagation()
+    memory.kind = filter.dataset.memKind
+    return applyMemory()
+  }
+  const button = event.target.closest?.('[data-mem-copy]')
+  if (!button) return
+  event.stopPropagation()
+  const isCopied = await navigator.clipboard.writeText(button.dataset.memCopy).then(() => true, () => false)
+  const was = button.innerHTML
+  button.textContent = isCopied ? 'Copied. Paste it into a chat' : 'Could not copy'
+  button.classList.add('done-copy')
+  setTimeout(() => {
+    button.innerHTML = was
+    button.classList.remove('done-copy')
+  }, 1800)
+}, true)
 
 function nowPage(state, posts) {
   const { scan } = state
@@ -1341,7 +1446,7 @@ function draw(state) {
     structure: () => structurePage(state, posts),
     git: () => shotBlock(scan.shot, scan.live) + project(scan, state.copy, focusPr) + checksBlock(state.checks),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
-    review: () => historyBlock(state, posts),
+    review: () => memoryBlock(state, posts),
     why: () => whyPage(reviews['vibe-team']),
   }
   // A redraw while she is looking at older history must not throw her back to the newest end.
@@ -1359,11 +1464,18 @@ function draw(state) {
   let isDrawn = false
   let isGitDrawn = false
   if (isSheets()) {
+    // Typing in Memory's search box survives a redraw of the page around it.
+    const typing = document.activeElement?.matches?.('[data-mem-search]') ? document.activeElement.selectionStart : null
     const isLaid = fill('body', SHEETS)
     if (isLaid) PAGES.forEach(name => delete filled[`sheet-${name}`])
     const drawn = Object.fromEntries(PAGES.map(name => [name, fill(`sheet-${name}`, views[name]())]))
     isDrawn = drawn.structure
     isGitDrawn = drawn.git
+    if (typing !== null && drawn.review) {
+      const box = document.querySelector('[data-mem-search]')
+      box?.focus({ preventScroll: true })
+      box?.setSelectionRange(typing, typing)
+    }
     if (isLaid) land()
   } else {
     isDrawn = fill('body', views[page()]())

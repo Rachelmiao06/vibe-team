@@ -428,6 +428,55 @@
   @keyframes wander { to { transform: translate(-22px, 26px) scale(1.06); } }
   @keyframes turn { to { transform: rotate(1turn); } }
   @keyframes breathe { 50% { opacity: .45; } }
+
+  /* the tabs carry their mark only in the list down the left */
+  .tabs a b { font-weight: inherit; } .tabs .tab-icon { display: none; width: 18px; height: 18px; }
+  .side-about { display: none; }
+
+  /* Memory: one timeline, newest first; each entry opens to its reasons */
+  .memory { max-width: 860px; }
+  .mem-head { display: flex; align-items: center; justify-content: space-between; gap: 20px; flex-wrap: wrap; margin-bottom: 18px; }
+  .mem-head h2 { margin: 0; font-size: 24px; line-height: 30px; letter-spacing: -0.03em; }
+  .mem-search { display: flex; align-items: center; gap: 8px; flex: 0 1 300px; min-width: 0; height: 38px; padding: 0 12px; background: var(--white); border: 1px solid var(--line);
+                border-radius: var(--radius-full); color: var(--ink-faint); transition: border-color .2s var(--ease), box-shadow .2s var(--ease); }
+  .mem-search:focus-within { border-color: var(--accent); box-shadow: 0 0 0 4px var(--accent-soft); }
+  .mem-search .icon { width: 16px; height: 16px; }
+  .mem-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--ink); }
+  .mem-search input::placeholder { color: var(--ink-faint); }
+  .mem-filters { display: flex; gap: 4px; flex-wrap: wrap; padding-bottom: 14px; border-bottom: 1px solid var(--line); }
+  .mem-filter { display: inline-flex; align-items: center; gap: 7px; border: 0; background: none; padding: 6px 12px; border-radius: var(--radius-full); color: var(--ink-soft);
+                transition: background .2s var(--ease), color .2s var(--ease); }
+  .mem-filter span { font-size: 12px; color: var(--ink-faint); font-variant-numeric: tabular-nums; }
+  .mem-filter:hover { color: var(--ink); background: var(--quiet-fill); }
+  .mem-filter.on { color: var(--white); background: var(--ink); font-weight: 600; } .mem-filter.on span { color: var(--main-line); }
+  .mem-filter:focus-visible, .mem-search input:focus-visible { outline: none; }
+  .mem-filter:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+  .mem-day h3 { margin: 30px 0 6px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink-faint); letter-spacing: 0; }
+  .mem-row { border-bottom: 1px solid var(--line); }
+  .mem-row > summary { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto 14px; align-items: center; gap: 14px; padding: 14px 8px; margin: 0 -8px; border-radius: 10px;
+                       transition: background .2s var(--ease); }
+  .mem-row > summary:hover { background: var(--quiet-fill); }
+  .mem-row { transition: background .25s var(--ease), box-shadow .25s var(--ease), margin .3s var(--ease-out); }
+  /* the open entry is lifted off the list */
+  .mem-row[open] { margin: 10px -16px; padding: 4px 16px 2px; background: var(--white); border-color: transparent; border-radius: var(--radius-box); box-shadow: var(--shadow-float); }
+  .mem-row[open] > summary { padding-bottom: 6px; } .mem-row[open] > summary:hover { background: none; }
+  .mem-mark { display: grid; place-items: center; } .mem-mark .icon { width: 20px; height: 20px; }
+  .mem-mark.decision { color: var(--accent); } .mem-mark.lesson { color: var(--role-checker); } .mem-mark.done { color: var(--done); }
+  .mem-title { min-width: 0; display: flex; align-items: baseline; gap: 10px; }
+  .mem-title b { font-size: 15px; line-height: 22px; font-weight: 600; color: var(--ink); letter-spacing: -0.01em; flex: none; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mem-title .soft { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mem-row[open] .mem-title { flex-wrap: wrap; } .mem-row[open] .mem-title :is(b, .soft) { white-space: normal; }
+  .mem-kind { font-size: 13px; color: var(--ink-faint); }
+  .mem-body { padding: 4px 0 18px 36px; }
+  .mem-body dl { display: grid; grid-template-columns: 130px minmax(0, 1fr); gap: 8px 16px; margin: 6px 0 0; max-width: 680px; }
+  .mem-body dt { color: var(--ink-faint); } .mem-body dd { margin: 0; color: var(--ink-body); overflow-wrap: anywhere; }
+  .mem-acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; }
+  .mem-acts .btn { display: inline-flex; align-items: center; gap: 7px; } .mem-acts .icon { width: 15px; height: 15px; }
+  .mem-copy { background: var(--accent-soft); border-color: transparent; color: var(--accent); font-weight: 600; }
+  .mem-copy:hover:not(:disabled) { background: var(--accent-soft); border-color: var(--accent); }
+  .done-copy { color: var(--done) !important; }
+  .memory .log-link, .memory .about { margin-top: 28px; } .memory .empty { margin-top: 26px; }
+  @media (max-width: 720px) { .mem-row[open] { margin-inline: -8px; padding-inline: 8px; } .mem-search { flex-basis: 100%; } .mem-body { padding-left: 0; } .mem-body dl { grid-template-columns: 1fr; gap: 2px; } .mem-body dd { margin-bottom: 8px; } .mem-kind { display: none; } .mem-title .soft { display: none; } }
   /* on a wide screen the tabs are a list down the left, the parts scroll beside it */
   @media (min-width: 1100px) {
     .page { max-width: 1340px; display: grid; grid-template-columns: 172px minmax(0, 1fr); column-gap: 56px; }
@@ -439,6 +488,10 @@
     .tabs a:hover:not(.on) { background: color-mix(in srgb, var(--quiet-fill) 60%, transparent); }
     .tab-line { z-index: -1; bottom: auto; top: 0; height: 0; background: var(--quiet-fill); border-radius: 10px;
                 transition: transform .42s cubic-bezier(.2, .7, .2, 1), height .42s cubic-bezier(.2, .7, .2, 1); }
+    .tabs .tab-icon { display: block; color: var(--ink-faint); } .tabs a.on .tab-icon { color: var(--ink); }
+    .tabs a { justify-content: flex-start; gap: 12px; } .tabs a span { margin-left: auto; }
+    .side-about { display: inline-block; margin: 22px 0 0 4px; }
+    .memory .about { display: none; }
     .sheet { scroll-margin-top: 28px; }
     .sheet:last-child { min-height: calc(100vh - 120px); }
   }
@@ -459,6 +512,7 @@
   }
   /* on a phone all five tabs fit on one line */
   @media (max-width: 520px) {
+    .mem-filters { gap: 0; } .mem-filter { padding: 6px 9px; gap: 5px; }
     .tabs { gap: 0; } .tabs a { padding-left: 8px; padding-right: 8px; font-size: 14px; } .tabs a:first-child { padding-left: 0; }
     .f-grid, .t-grid { grid-template-columns: minmax(0, 1fr) auto; }
   }
@@ -479,6 +533,13 @@
   <symbol id="i-check" viewBox="0 0 16 16"><path d="m3 8.500 3.200 3.200L13 4.500" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-cross" viewBox="0 0 16 16"><path d="m4 4 8 8m0-8-8 8" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></symbol>
   <symbol id="i-ring" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.800" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 20 20"><path d="M11 2.5 4.5 11h5l-1 6.5L15.5 9h-5l.5-6.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 20 20"><path d="m10 3 7 3.8-7 3.8-7-3.8L10 3Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/><path d="m3 10.2 7 3.8 7-3.8M3 13.6l7 3.8 7-3.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
+  <symbol id="i-flask" viewBox="0 0 20 20"><path d="M8 2.8h4M8.6 2.8v5L4.2 15.3c-.6 1 .1 2 1.2 2h9.2c1.1 0 1.8-1 1.2-2L11.4 7.8v-5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-bulb" viewBox="0 0 20 20"><path d="M7.6 14.2c0-1.700-2.600-3-2.600-6a5 5 0 0 1 10 0c0 3-2.600 4.300-2.600 6v.6H7.600v-.6ZM8 17.200h4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-done" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.200" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m7 10.200 2 2 4-4.400" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="9.500" height="9.500" rx="2.200" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M13 4.800V4.500c0-.900-.7-1.600-1.600-1.600H5.100c-.9 0-1.600.7-1.600 1.600v6.300c0 .9.7 1.600 1.600 1.600h.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.200" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m13 13 3.800 3.800" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
   <symbol id="i-branch" viewBox="0 0 20 20"><circle cx="6" cy="4.500" r="1.800" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6" cy="15.500" r="1.800" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="14" cy="6.500" r="1.800" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 6.300v7.400m8-5.400c0 3-8 2-8 5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
 </svg>
 

@@ -429,7 +429,7 @@ class Panel(unittest.TestCase):
                                             'Browser protections sent with every page not yet', 'saved by mistake cannot tell from here'),
                               'git': ('Add the cart', 'Add the search · conflict, checks failed', 'only-here · laptop only', 'Touches the same files as "Add the search"'),
                               'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
-                              'review': ('✓ Skeleton', '✓ Which look? — Warm', 'Why I built Vibe Team')}.items():
+                              'review': ('Project memory', 'Skeleton Completed', 'Warm Which look? Decision', 'Copy for Claude', 'Why I built Vibe Team')}.items():
             for words in phrases:
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
@@ -551,25 +551,37 @@ class Panel(unittest.TestCase):
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_review_is_about_the_project_and_why_is_about_the_tool(self):
         page = self.look(self.serve(), self.state_of(self.script('scan.py', '~/dev/shop')), 'review', 'why')
-        self.assertIn('✓ Skeleton', page['review'])
+        self.assertIn('Skeleton Completed', page['review'])
         for words in ('The problems you started with', 'Is it working?', 'Friction'):
             self.assertNotIn(words, page['review'])
             self.assertIn(words, page['why'])
         for words in ('Hamel Husain', 'Andrej Karpathy', 'Where it shows up'):
             self.assertIn(words, page['why'])
-        # It has no tab of its own: Review stays marked.
+        # It has no tab of its own: Memory stays marked.
         self.assertRegex(self.html['why'], r'href="#review" class="on"')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
-    def test_review_shows_what_was_learned_in_this_project_only(self):
+    def test_memory_keeps_each_decision_with_its_reason_newest_first(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        scan['decisions'] = {'count': 2, 'path': 'docs/DECISIONS.md', 'url': '', 'entries': [
+            {'date': '2020-01-02', 'what': 'Use cards', 'why': 'easier to scan', 'not': 'a <i>table</i>'},
+            {'date': '2020-01-01', 'what': 'No accounts', 'why': 'a login lost buyers', 'not': ''}]}
+        page = self.look(self.serve(), self.state_of(scan), 'review')['review']
+        for words in ('Decisions 2', 'Thu, Jan 2, 2020 Use cards Decision', 'Why easier to scan', 'Why a login lost buyers', 'Date not recorded'):
+            self.assertIn(words, page)
+        self.assertLess(page.index('Use cards'), page.index('No accounts'))
+        self.assertNotIn('<i>table', self.html['review'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_memory_shows_what_was_learned_in_this_project_only(self):
         server = self.serve()
         state = self.state_of(self.script('scan.py', '~/dev/shop'))
-        self.assertNotIn('What you learned', self.look(server, state, 'review')['review'])
+        self.assertIn('Lessons 0', self.look(server, state, 'review')['review'])
         with open(os.path.join(server.HERE, 'lessons.json'), 'w') as out:
             json.dump({'shop': [{'at': '2026-12-20', 'goal': 'Make the cart work', 'record': 'I bought <b>two</b> hats.', 'wrong': 'The total was late.', 'change': 'Check the total on a phone.'}],
                        'blog': [{'goal': 'Another project', 'worked': 'Not here'}]}, out)
         page = self.look(server, state, 'review')['review']
-        for words in ('What you learned', 'Make the cart work', 'You tried I bought', 'What went wrong The total was late.', 'Next time Check the total on a phone.'):
+        for words in ('Lessons 1', 'Make the cart work Lesson', 'Copy: make it a rule or check', 'You tried I bought', 'What went wrong The total was late.', 'Next time Check the total on a phone.'):
             self.assertIn(words, page)
         for words in ('Another project', 'What worked'):
             self.assertNotIn(words, page)
@@ -586,8 +598,8 @@ class Panel(unittest.TestCase):
             page_file.write(text.replace('</body>', '<script src="redraw.js"></script></body>'))
         page = self.look(server, state, 'review')['review']
         self.assertIn('data-redrawn="yes"', self.html['review'])
-        self.assertIn('What you decided', page)
-        self.assertNotIn('What you learned', page)
+        self.assertIn('Skeleton Completed', page)
+        self.assertIn('Lessons 0', page)
 
     def online(self):
         """The made-up shop after it went online: no components.json, and some parts are not ready."""
