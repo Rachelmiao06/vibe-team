@@ -303,6 +303,17 @@ class Panel(unittest.TestCase):
         found = json.loads(self.ask(server, 'GET', '/alive')[1])
         self.assertEqual((found['hasChat'], found['running']), (False, 2))
         self.assertNotIn('13', next(argv for argv in asked if argv[0] == 'lsof')[-1].split(','))
+        # Only a test run is left: none is a session, and lsof is not asked about every program there is.
+        asked.clear()
+        replies.update({'comm=': '13 claude\n', 'args=': '13 claude plugin test plugin\n'})
+        self.assertEqual(server.sessions_in(place), 0)
+        self.assertNotIn('lsof', [argv[0] for argv in asked])
+
+    def test_no_function_of_the_server_is_written_twice(self):
+        for name in ('server.py', 'reader.py'):
+            with open(os.path.join(ROOT, 'panel', name), encoding='utf-8') as code:
+                names = re.findall(r'^def (\w+)', code.read(), re.M)
+            self.assertEqual(sorted({one for one in names if names.count(one) > 1}), [], name)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_what_became_of_a_request_is_said_as_it_is(self):

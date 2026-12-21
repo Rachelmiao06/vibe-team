@@ -64,15 +64,6 @@ def wish(text):
     return said if 2 <= len(said) <= WISH_MAX else None
 
 
-def wish(text):
-    """What she typed, on one line and without invisible characters. None when it is empty or too long: never cut, or half a sentence would be answered."""
-    if not isinstance(text, str) or len(text) > 4 * WISH_MAX:
-        return None
-    seen = ''.join(' ' if char.isspace() else char for char in text if char.isspace() or not unicodedata.category(char).startswith('C'))
-    said = ' '.join(seen.split())
-    return said if 2 <= len(said) <= WISH_MAX else None
-
-
 def action(body):
     """The one inbox line for a button press, or None if the body is not exactly a known action."""
     if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown', 'text', 'tab', 'step', 'moves'}:
@@ -241,6 +232,9 @@ def sessions_in(project):
         # A test run or another command of the same program is no session.
         told = subprocess.run(['ps', '-o', 'pid=,args=', '-p', ','.join(pids)], capture_output=True, text=True, timeout=5).stdout
         pids = [row.split(None, 1)[0] for row in told.splitlines() if not re.search(r'claude (plugin|mcp|update|doctor|install)\b', row)]
+        # Without a number lsof answers for every program on this computer.
+        if not pids:
+            return 0
         folders = subprocess.run(['lsof', '-a', '-d', 'cwd', '-Fn', '-p', ','.join(pids)], capture_output=True, text=True, timeout=5).stdout
     except (OSError, subprocess.SubprocessError):
         return None

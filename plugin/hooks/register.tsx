@@ -1503,6 +1503,9 @@ export const register: Register = on => {
     // Read at a glance, or not read at all: refused before anything is kept, so the chat sends it once more.
     if (input.kind === 'decision' && input.replyTo === undefined && String(input.text ?? '').trim().length > QUESTION_MAX)
       return { result: `Not posted: the question has ${String(input.text).trim().length} letters, and ${QUESTION_MAX} is the most. Ask one direct question that names the thing and the action, such as "Approve the README demo video?", put the rest in context, and post it again.` }
+    // One call makes one card she answers. With both, one of the two questions would be gone.
+    if (input.kind === 'decision' && input.lesson !== undefined && input.replyTo === undefined)
+      return { result: 'Not posted: a question and a lesson are two cards. Post the question without the lesson, and suggest the lesson in a call of its own, without kind.' }
     await catchUp($)
     const said: string[] = []
     if (input.answers && typeof input.answers === 'object') {
@@ -1550,7 +1553,7 @@ export const register: Register = on => {
       const result = reported(input.request.status, post.text || lastSaid)
       const isKnown = [...(own.requests ?? []), ...((await read($, panel)).requests ?? [])].some(one => one.id === id)
       // What she has to answer: this decision, or the one the request already asked. Without a question nothing could ever let it go on.
-      const isOpenPost = (postId: string) => own.posts.some(one => one.id === postId && !one.answered)
+      const isOpenPost = (postId: string) => own.posts.some(one => one.id === postId && !one.answered && !one.lesson)
       const asks = result?.state !== 'approval' ? '' : post.kind === 'decision' ? post.id : ([own.requests?.find(one => one.id === id)?.asks ?? '', askedNow].find(isOpenPost) ?? '')
       if (isKnown && result?.state === 'approval' && asks === '') said.push('The status of the request was not changed: needs_approval needs a question she can answer. Post the decision, with this request in the same call.')
       else if (!isKnown || !result) said.push(isKnown ? 'The status of the request was not changed: it is completed, blocked or needs_approval.' : `No request has the id ${id}: use the one in the message.`)
@@ -1568,13 +1571,17 @@ export const register: Register = on => {
     if (input.lesson !== undefined) {
       const state = await mine($)
       const lesson = lessonFrom(input.lesson, state.posts, (await lessonsOf($, state.scan?.project ?? '')).map(one => String((one as { title?: unknown } | null)?.title ?? '')))
-      if (typeof lesson === 'string') return { result: [...said, lesson].join(' ') }
-      // A report sent in the same call stays a report of its own.
-      if (input.kind === 'report' && post.text.trim() !== '') {
+      // A report sent in the same call stays a report of its own, also when the lesson is refused.
+      if (input.kind !== undefined && post.text.trim() !== '') {
         const report = { ...post }
         await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, report]) }))
         post.id += '-lesson'
+        if (typeof lesson === 'string') {
+          await publish($)
+          said.push('The report is kept, the lesson is not.')
+        }
       }
+      if (typeof lesson === 'string') return { result: [...said, lesson].join(' ') }
       Object.assign(post, { role: 'coordinator', kind: 'decision', text: `A lesson worth remembering: ${lesson.title}`, options: LESSON_CHOICES, advice: '', reason: '', context: [lesson.wrong || lesson.worked, `Next time: ${lesson.change}`].filter(Boolean).join(' '), detail: '', source: '', lesson })
     }
     // A call that only answers a decision may come without words of its own.
@@ -1583,7 +1590,8 @@ export const register: Register = on => {
       if (post.kind === 'decision') {
         askedNow = post.id
         const chat = chatName(await $.session.id())
-        if (!input.request) await changeRequests($, was => attach(was.requests ?? [], chat, atWork, post.id))
+        // No work waits for a lesson: her answer to it lets nothing go on.
+        if (!input.request && !post.lesson) await changeRequests($, was => attach(was.requests ?? [], chat, atWork, post.id))
       }
       const away = await otherWork($, true)
       if (away !== '') said.push(`Kept with ${workOn}, so she does not see it on the page now${post.kind === 'decision' ? `: ask her in the chat too. This decision's id is ${post.id}` : ''}. ${away}`)
