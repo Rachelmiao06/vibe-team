@@ -116,6 +116,14 @@ describe('the first time: she does not know the words yet', () => {
     '我刚安装了 Vibe Team，怎么开始？',
     '怎么用 Vibe Team？',
     'Don’t worry about the tests, open Vibe Team',
+    'Use Vibe Team to make me a small website for my weekend pottery class. It needs the three dates and the price.',
+    'I want a small website for my weekend pottery class, with three dates and a price. Please make it with Vibe Team.',
+    'I\'d like Vibe Team to build a website for my pottery class',
+    'Build my pottery website using Vibe Team and put it online',
+    'I want a small website for my class, with three dates and prices. I just installed Vibe Team - please use it to make this.',
+    'Hi, I just installed Tiny PM. I want to make a small website for my weekend pottery class: what the class is, three dates with prices, and how people can contact me. I want a link to send to my friends.',
+    'I have installed Tiny PM and need a landing page for my shop.',
+    '用 Vibe Team 帮我做一个网站',
   ])) {
     test(`"${text.slice(0, 60)}" opens it`, async ($, on) => {
       const at = world(on)
@@ -126,6 +134,9 @@ describe('the first time: she does not know the words yet', () => {
 
   for (const text of byBothNames([
     'Is the Vibe Team server still running?',
+    'Don\'t use Vibe Team to build this, I only want a quick page.',
+    'I have Vibe Team here. Please don\'t use it for this small page.',
+    'Which files did the chat change when it made the page with Vibe Team yesterday?',
     'How do I run the Vibe Team tests on a machine that has no browser, and which of the two commands in the instructions comes first?',
     'Please do not open Vibe Team in this chat, I only want to know which files the last pull request changed, and whether its checks passed or not.',
     `Read this text and shorten it: ${'word '.repeat(220)} How do I use Vibe Team?`,

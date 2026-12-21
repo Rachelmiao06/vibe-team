@@ -60,6 +60,7 @@ One name per concept. The right column is what not to write for it.
 | Open items | A count that mixes kinds | things not finished |
 | Decision | A question waiting for you | |
 | Recommendation | What the Consultant suggests | tip, note |
+| Not part of this goal | What is recommended or optional once a goal is complete | remaining work, still to do |
 | Main agent | The chat that coordinates. In the code: coordinator | |
 | Builder, Checker, Tester, Consultant | The other agents | helper |
 | Chat | A Claude Code session | |
@@ -89,6 +90,7 @@ One name per concept. The right column is what not to write for it.
 | Ready for review | Finished by the Builder, not yet reviewed |
 | Ready to merge | Reviewed as safe at this commit, automated checks passed |
 | Merged, Live | In main; on the production site |
+| Goal complete | Every agreed result was seen after the last change. Never because of a deployment alone |
 | Proposed | Suggested and not approved |
 | Not verified | It may be true, but nobody has checked |
 | Unknown | It could not be read. Say why when that is known |

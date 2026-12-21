@@ -142,6 +142,8 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           required: ['id', 'status'],
         },
         replyTo: { type: 'string', description: 'The id of a question she typed on the page, e.g. "q-…": text is the answer, shown where she asked. Nothing else is posted' },
+        needed: { type: 'string', enum: ['goal', 'recommended', 'optional'], description: 'For a decision or a note: does what she asked for wait for it? goal: it cannot be finished without her, or something she gave may be wrong on it, such as a date that does not match its weekday. recommended: finished without it, and worth doing, such as a backup. optional: an improvement. Only goal stands under "Needs you". Left out: goal' },
+        settles: { type: 'array', items: { type: 'string' }, description: 'The ids of earlier decisions and notes that are over: solved, overtaken by what happened, or no longer true. They leave the page, with text as the reason. Send it as soon as you know' },
         lesson: {
           type: 'object',
           description:
@@ -323,7 +325,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'goal',
     description:
-      'Keep a big goal on the Tiny PM page: something Rachel wants that takes several parts (layers, rounds, phases). It stays there until every part is done, so it is not lost among small tasks. Call it in the turn she agrees to it: title and parts. When she only mentions something big, or the consultant suggests it, write it down with agreed: false: it is listed as an idea she can start with one press. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Without goal, the one being worked on is meant; to take up a part of another goal, send that goal with the part set to "doing" first. Not for the steps of one request: those are your task list.',
+      'Keep a goal on the Tiny PM page: what Rachel wants in the end, from a one-page site with one part up to work in several (layers, rounds, phases). Without it the page cannot say what is finished. It stays there until the results she agreed to were seen, so it is not lost among small tasks. Call it in the turn she agrees to it: title, parts and done_when. When every part is done, open the result as she will, check each result, and send verified: only then does the page call it complete. Deployed is not verified. When she only mentions something big, or the consultant suggests it, write it down with agreed: false: it is listed as an idea she can start with one press. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Without goal, the one being worked on is meant; to take up a part of another goal, send that goal with the part set to "doing" first. Not for the steps of one request: those are your task list.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -356,6 +358,36 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             },
             required: ['part'],
           },
+        },
+        done_when: {
+          type: 'array',
+          items: { type: 'string' },
+          description: 'One to five results that make the goal reached, from what she asked, each something a person can see: "The page lists three class dates, each with its price". Include how she gets to it, such as a link that opens for other people. Not tasks, not "deployed", and nothing she did not ask for: that is a suggestion. They stay as agreed; changing one needs her yes, with agreed: true',
+        },
+        verified: {
+          type: 'object',
+          description: 'The goal is reached: every part is done and each result was seen in the real thing, at the place she will use it, after the last change. Send it again after a later change',
+          properties: {
+            summary: { type: 'string', description: 'What was accomplished, in one or two sentences: "Your pottery class website is online. It shows the class, three dates with prices, and an email address."' },
+            link: { type: 'string', description: 'The web address where she sees or uses it. The one other people open, not localhost, when others should see it' },
+            see: { type: 'string', description: 'Without a link: where to find it and how to start it' },
+            checks: {
+              type: 'array',
+              description: 'One for every result',
+              items: {
+                type: 'object',
+                properties: {
+                  result: { type: 'number', description: 'Its number in done_when, counted from 1' },
+                  passed: { type: 'boolean', description: 'false when it did not hold: the goal stays open' },
+                  how: { type: 'string', description: 'What you did and what you saw, in one sentence, with words or numbers from the result itself: "Opened the page: it lists March 7, 14 and 21, with $45, $45 and $60." Also when the result is that a link opens: "Opened the link signed out: it shows the heading Saturday Clay and the three dates." Only "it loads" or "it is deployed" is refused' },
+                  by: { type: 'string', enum: ['agent', 'you'], description: 'you: she said in the chat that she saw it herself. Left out: agent' },
+                },
+                required: ['result', 'passed', 'how'],
+              },
+            },
+            next: { type: 'string', description: 'An example of a change she could ask for later, in her words: "Change the price of the March 7 class."' },
+          },
+          required: ['summary', 'checks'],
         },
         drop: { type: 'boolean', description: 'true only when she said she does not want it any more' },
       },

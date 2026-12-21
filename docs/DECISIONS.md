@@ -115,3 +115,28 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Product name
   - Source: conversation
   - Details: "Vibe coding, open the panel", "Vibe Team" and `/vibe-team` still open it, beside "Tiny PM" and `/tiny-pm`.
+- 2026-12-21 · Call a goal complete only when its agreed results were seen
+  - Decision: A goal carries the results that were agreed, and it is complete when each one was seen to be true after the last change.
+  - Why: "Do not treat deployment alone as proof that the goal has been achieved."
+  - Not: Complete when all parts are done, or when the site is online
+  - Scope: Goals, Now
+  - Source: conversation
+  - Details: `plugin/hooks/outcome.js` is read by the page and by the chats; `plugin/hooks/proof.ts` measures that the result was opened.
+- 2026-12-21 · Keep what a goal does not need apart from the goal
+  - Decision: Once a goal is complete, recommendations, optional improvements and production readiness are folded under "Not part of this goal".
+  - Why: "A project can be complete for its intended purpose while still having optional engineering improvements."
+  - Not: Suggestions among the open tasks of a finished project
+  - Scope: Now
+  - Source: conversation
+- 2026-12-21 · Close cards that are no longer true, and keep the reason
+  - Decision: Questions and notes close by themselves when the goal, the request or the project shows that they are settled, and each says why.
+  - Why: In a usability study, cards such as "sign in to Vercel" stayed under Needs you after the site was online.
+  - Not: Closing a question only because a part of the goal is done
+  - Scope: Now
+  - Source: conversation
+- 2026-12-21 · Let a chat that publishes a change join the page by itself
+  - Decision: A chat that was not connected, and that publishes a change to the project on the page, connects itself and verifies the goal again.
+  - Why: "The dashboard and chat should share a consistent understanding of project state." In a usability study the page kept the old price until the user typed /tiny-pm.
+  - Not: Connecting every chat in a followed project, which costs tokens in chats that change nothing visitors see
+  - Scope: Now, chats
+  - Source: conversation
