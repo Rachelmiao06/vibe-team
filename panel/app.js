@@ -1416,7 +1416,7 @@ async function askWish(typed) {
     setTimeout(() => lastState && !isHeld() && draw(lastState), TAKEN_MS + 500)
   } else {
     preview.copy = WAKE + wishCopy(scan, wish)
-    const isCopied = await navigator.clipboard.writeText(preview.copy).then(() => true, () => false)
+    const isCopied = await copyText(preview.copy)
     preview.note = `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'These words are copied: paste them' : 'Copy these words and paste them'} into a new chat and press send.`
     preview.typed = wish
     preview.isEditing = true
