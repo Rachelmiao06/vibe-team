@@ -16,12 +16,13 @@ Tiny PM brings your chats together in a local dashboard. It helps you plan featu
 
 ## How it works
 
-1. **Say your idea** in Claude Code.
-2. **Agree on the plan.** Tiny PM says it back, and you say yes or change it.
-3. **Let Claude build.** Follow along on the page, and answer when something needs you.
-4. **Look, then merge.** See what was checked and what wasn't before you decide whether to merge.
+You keep talking to Claude Code as usual. Tiny PM adds a dashboard in your browser, where you follow the work and make decisions. For example, to add a cart to your shop:
 
-**Who does what:** the main agent is the chat you talk to. The Consultant advises, the Checker reviews, and AI testers try your site.
+1. **Say what you want.** Type "Add a cart to my shop" in Claude Code. Claude tells you what it plans to build and how you'll know it's done. It starts when you say yes.
+2. **Watch it get built.** The dashboard shows each task, which agent is on it and what comes next. Before a large feature, the **Consultant** recommends an approach.
+3. **Answer questions.** When Claude needs a decision, it appears under **Needs you**: "Keep the cart after the customer leaves?" Pick an option, and Claude continues.
+4. **Get it checked.** The **Checker**, a separate agent that didn't build the cart, reviews the code. Ask for a test, and **AI testers** try to place an order in a real browser.
+5. **Decide whether to merge.** The dashboard shows what passed, what failed and what nobody tested. Merging adds the cart to the main version of your project, and that's always your call.
 
 ## Features
 
@@ -29,7 +30,7 @@ Tiny PM brings your chats together in a local dashboard. It helps you plan featu
 
 - 💬 **Clear before code** — Claude says your idea back in a sentence or two and starts when you say yes.
 - 🧩 **Project planning** — breaks a big goal into tasks, shows which can start together and spells out how you'll know each one is done.
-- 💡 **Consultant** — recommends an approach and explains the trade-offs. You can hand the next step to the main agent.
+- 💡 **Consultant** — recommends an approach and explains the trade-offs. You can hand the next step to the main agent, the chat you talk to.
 
 ### Build safely
 
@@ -57,7 +58,7 @@ Download Tiny PM. The folder has to be this one.
 git clone https://github.com/Rachelmiao06/vibe-team.git ~/dev/vibe-team
 ```
 
-Start the page.
+Start the dashboard.
 
 ```bash
 python3 ~/dev/vibe-team/panel/server.py
@@ -79,9 +80,9 @@ Open [localhost:8770](http://localhost:8770). Repeat the phrase in each chat you
 
 ## Good to know
 
-- **The page runs on your computer.** It has no accounts or database of its own.
+- **The dashboard runs on your computer.** It has no accounts or database of its own.
 - **It uses your Claude plan.** Reviews, AI testers and previews count toward your usage.
-- **Copied doesn't mean sent.** If the page copies a request, paste it into Claude Code and send it.
+- **Copied doesn't mean sent.** If the dashboard copies a request, paste it into Claude Code and send it.
 - **Previews are estimates.** Trying a change in Structure leaves your project untouched.
 - **The merge guard has limits.** It covers chats where you opened Tiny PM. It can't stop a merge made on GitHub's own page, and you can overrule it.
 - **"Safe" means the code was read.** The Checker doesn't open your app, so look at the preview before you merge.
