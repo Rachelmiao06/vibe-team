@@ -7,6 +7,12 @@ export type PullRequest = {
   isDraft: boolean
   updated: string
   hasConflict: boolean
+  /** The same, with room for "nobody could tell". Absent, like the two below, in a scan kept from before this field. */
+  conflict?: 'yes' | 'no' | 'unknown'
+  /** The branch it goes into: not main when it is built on another change. */
+  into?: string
+  /** Who wrote it, read from its versions. */
+  by?: string
   checks: 'passed' | 'failed' | 'running' | 'none'
   preview: string | null
   url: string
@@ -26,6 +32,25 @@ export type LaptopBranch = {
   isOnGitHub: boolean
   subject: string
   mergesSince: number
+  /** It was on GitHub, and its copy there was deleted. */
+  isGone?: boolean
+}
+
+/** One version of main: a merge, or something saved straight onto it (isCommit). Those kept from before 20 December evening have no sha. */
+export type Point = {
+  date: string
+  pr: number | null
+  /** The branch it came from; the message when there was none. */
+  branch: string
+  isCommit?: boolean
+  sha?: string
+  title?: string
+  fileCount?: number
+  /** Taking only this version out of main today: clean; clash (later work changed the same lines); gone (nothing of it is left);
+   * first (nothing before it); unknown. */
+  undo?: 'clean' | 'clash' | 'gone' | 'first' | 'unknown'
+  /** For a clash: the later versions that changed the same files, newest first. */
+  laterSame?: string[]
 }
 
 export type Scan = {
@@ -34,15 +59,23 @@ export type Scan = {
   ok: boolean
   problems: string[]
   live: { sha: string; date: string; subject: string; pr: number | null }
-  /** What three buttons say, written once for the chat and the page's server. Absent in a scan kept from before this field. */
-  say?: { syncMain: string; tidy: string; doNote: string }
+  /** What four buttons say, written once for the chat and the page's server. Absent in a scan kept from before this field. */
+  say?: { syncMain: string; tidy: string; doNote: string; undo?: string }
   laptopMain: { ahead: number; behind: number }
   current: { branch: string; uncommitted: number }
   prs: PullRequest[]
   collisions: { a: number; b: number; files: string[]; count: number }[]
   laptopOnly: LaptopBranch[]
-  /** The last merges into main; for a project with no merges, its last saved versions (isCommit, branch is the message). */
-  recentMerges: { date: string; pr: number | null; branch: string; isCommit?: boolean }[]
+  /** The last versions of main, newest first. */
+  recentMerges: Point[]
+  /** The project's page on GitHub, '' when there is none. Absent, like the four below, in a scan kept from before this field. */
+  repo?: string
+  /** A website's version that visitors see, how many newer ones main holds, and what became of the newest. Null when nobody says. */
+  online?: { sha: string; behind: number; newest: 'online' | 'going' | 'failed' | 'unknown' } | null
+  /** The folders of this project on this Mac with files not saved as a version. */
+  unsaved?: { folder: string; files: number }[]
+  /** How many more branches without a pull request there are than laptopOnly holds. */
+  laptopOnlyMore?: number
   /** Where main is: a live website, GitHub only, or only this laptop. Absent in a scan kept from before this field. */
   where?: 'live' | 'github' | 'laptop'
   /** What kind of project this is; name is empty when it cannot be told. Absent in a scan kept from before this field. */
@@ -258,7 +291,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'watch' | 'read'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */

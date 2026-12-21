@@ -8,6 +8,7 @@ import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL 
 import { keepChat, openChats } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
+import { verdictFor, waitsFor, type Waits } from './ready.js'
 import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
@@ -493,6 +494,13 @@ async function handleClick($: EngineInterface, line: string) {
     if (pr && version) await submitClick($, `Go back to version ${version}`, say.version(scan, Number(pr), Number(version)))
     return
   }
+  if (click.kind === 'undo') {
+    // "undo-<commit>" is one version of main that the page showed. One that cannot be taken out has no button.
+    const point = scan.recentMerges.find(one => one.sha && `undo-${one.sha}` === click.postId && one.undo !== 'first' && one.undo !== 'gone')
+    if (!point) return
+    if (!scan.say?.undo) return unlock()
+    return submitClick($, `Undo ${point.pr ? `#${point.pr}` : point.title ?? point.branch}`, say.undo(scan, point))
+  }
   const post = allPosts(state, scan).find(one => one.id === click.postId)
   if (!post) return
   if (click.kind === 'explain') {
@@ -925,6 +933,17 @@ function hearAnyway(text: string) {
   if (head !== undefined) anyway.set(number, head)
 }
 
+// Why a merge waits, for each answer of the one test in ready.js.
+const MERGE_WAITS: Record<Waits, string> = {
+  '': '',
+  'checks-failed': 'its automatic checks failed. Fix the cause.',
+  'checks-running': 'its automatic checks are still running. Wait for them to finish.',
+  'checks-unread': 'its automatic checks could not be read.',
+  'fix-first': 'the Checker asked for fixes.',
+  'could-not-check': 'the Checker could not check it.',
+  'not-reviewed': 'the Checker has not reviewed its newest version. Have the vibe-team:checker helper review it; its verdict is kept by itself.',
+}
+
 // What to do with a command: leave it alone, refuse it, or run it pinned to the commit that was checked.
 async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: string; command?: string }> {
   if (!isMerge(typed) || !(await isAwake($))) return {}
@@ -952,21 +971,8 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
     await catchUp($)
     const project = /\/dev\/([^/]+)/.exec(folder)?.[1] ?? ''
     const held = [(await read($, panel)).verdicts?.[number], project === '' ? undefined : (await loadMemory($, project)).verdicts[number]]
-    const verdict = held.find(one => one?.agent && one.head === head)?.result
-    const why =
-      pr.checks === 'failed'
-        ? 'its automatic checks failed. Fix the cause.'
-        : pr.checks === 'running'
-          ? 'its automatic checks are still running. Wait for them to finish.'
-          : pr.checks !== 'passed' && pr.checks !== 'none'
-            ? 'its automatic checks could not be read.'
-            : verdict === 'fix-first'
-              ? 'the Checker asked for fixes.'
-              : verdict === 'could-not-check'
-                ? 'the Checker could not check it.'
-                : verdict !== 'safe'
-                  ? 'the Checker has not reviewed its newest version. Have the vibe-team:checker helper review it; its verdict is kept by itself.'
-                  : ''
+    const verdict = held.map(one => verdictFor(one, head)).find(one => one !== 'none') ?? 'none'
+    const why = MERGE_WAITS[waitsFor(pr.checks, verdict)]
     if (why !== '') {
       refusedMerges.set(number, head)
       return refuseMerge(`#${number} is not ready: ${why} Tell Rachel why it waits. If she still wants it, she types "merge ${number} anyway".`)

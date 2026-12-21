@@ -280,16 +280,23 @@
   .check.ok .icon { color: var(--done); } .check.bad .icon { color: var(--blocked); }
 
   /* GitHub and Vercel */
-  .git-head { display: flex; align-items: center; justify-content: space-between; position: relative; }
-  .git h2 { display: flex; align-items: center; gap: 10px; margin: 0; }
+  .gtop { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; } .gtop h2 { margin: 0; font-size: 24px; line-height: 30px; letter-spacing: -0.03em; } .gtop > span { color: var(--ink-soft); font-size: 15px; } .gtop .link { margin-left: auto; }
+  a.link { text-decoration: none; }
+  .where { display: flex; flex-wrap: wrap; gap: 8px 0; list-style: none; margin: 16px 0 0; padding: 0 0 16px; border-bottom: 1px solid var(--line); }
+  .where li { display: flex; align-items: center; gap: 9px; padding-right: 20px; } .where li + li { padding-left: 20px; border-left: 1px solid var(--line); } .where b { font-weight: 600; color: var(--ink); } .where span { color: var(--ink-soft); }
+  .where a { color: inherit; text-decoration: none; } .where a:hover { color: var(--accent); }
+  .live-mark { width: 9px; height: 9px; margin: 0 3px; border-radius: 50%; background: var(--done); box-shadow: 0 0 0 4px var(--halo); } .live-mark.late { background: var(--role-checker); } .live-mark.off { background: none; border: 1.5px solid var(--ink-faint); box-shadow: none; }
+  .gopen { display: flex; flex-wrap: wrap; gap: 0 14px; align-items: baseline; margin: 16px 0 0; }
   .pop { position: absolute; right: 0; top: 40px; z-index: 2; width: 340px; background: var(--white); border-radius: var(--radius-box); box-shadow: var(--shadow-float); padding: 8px; }
   .pop-title { font-size: 13px; font-weight: 600; color: var(--ink); padding: 8px 10px 10px; }
   .pop-row { display: flex; width: 100%; align-items: center; justify-content: space-between; gap: 12px; text-align: left; background: none; border: 0;
              border-top: 1px solid var(--line); padding: 10px; }
   .pop-row b { display: block; font-weight: 500; color: var(--ink); }
-  .stage { margin: 18px 0 6px; overflow-x: auto; overflow-y: hidden; padding: 4px 0 14px; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
+  .stage { margin: 4px 0 6px; overflow-x: auto; overflow-y: hidden; padding: 4px 0 14px; scrollbar-width: thin; scrollbar-color: var(--line) transparent;
            -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, transparent, #000 56px, #000 calc(100% - 40px), transparent); }
   .stage.at-start { -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); mask-image: linear-gradient(90deg, #000 calc(100% - 40px), transparent); }
+  /* the newest end is not faded once it is in view: the names stand there */
+  .stage.at-end { -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px); mask-image: linear-gradient(90deg, transparent, #000 56px); } .stage.at-start.at-end { -webkit-mask-image: none; mask-image: none; }
   .stage::-webkit-scrollbar { height: 6px; } .stage::-webkit-scrollbar-thumb { background: var(--line); border-radius: 3px; }
   .git svg.graph { display: block; max-width: none; font-family: var(--font); }
   .graph .main { fill: none; stroke: var(--ink-soft); stroke-width: 1.5; }
@@ -297,31 +304,41 @@
   .graph .arch { fill: none; stroke: var(--main-line); stroke-width: 1.25; }
   .graph .node { fill: var(--canvas); stroke: var(--ink-soft); stroke-width: 1.5; }
   .graph .halo { fill: var(--done); opacity: .16; animation: breathe var(--t-breathe) ease-in-out infinite; } .graph .core { fill: var(--done); }
-  .graph .t { font-size: 12.5px; fill: var(--ink-soft); } .graph .t.name { fill: var(--ink); font-weight: 500; } .graph .t.live { fill: var(--done); font-weight: 600; }
+  .graph .t { font-size: 12.5px; fill: var(--ink-soft); } .graph .t.name { fill: var(--ink-body); font-weight: 500; } .graph .t.live { fill: var(--done); font-weight: 600; }
   .graph .t.mid { text-anchor: middle; } .graph .t.faint { font-size: 11px; fill: var(--ink-soft); }
   .graph tspan.soft { fill: var(--ink-soft); font-weight: 400; } .graph tspan.bad { fill: var(--blocked); font-weight: 400; }
   .graph .draw { stroke-dasharray: 1; stroke-dashoffset: 1; animation: trace 1.1s var(--ease) forwards; }
   .br .draw { animation-delay: var(--wait); }
   .br .late { opacity: 0; animation: fade .7s var(--ease) forwards; animation-delay: calc(var(--wait) + .8s); }
-  .br { cursor: pointer; opacity: .3; transition: opacity .45s var(--ease); }
-  .br:hover { opacity: .65; } .br.on { opacity: 1; }
-  .bcard.on { animation: settle .45s var(--ease); }
-  .br .hit { fill: none; stroke: transparent; stroke-width: 26; }
-  .br .l { fill: none; stroke: var(--ink-soft); stroke-width: 1.5; stroke-linecap: round; } .br .l.dash { stroke-dasharray: 4 5; stroke-dashoffset: 0; }
-  .br .dot { fill: var(--ink-soft); } .br .dot.bad { fill: var(--blocked); }
-  .br.focus .l { stroke: var(--accent); stroke-width: 2; } .br.focus .dot:not(.bad) { fill: var(--accent); }
-  .br.draft .l, .br.local .l { stroke: var(--main-line); } .br.draft .dot, .br.local .dot { fill: var(--canvas); stroke: var(--main-line); stroke-width: 1.5; }
-  .bcard { display: none; max-width: 720px; background: linear-gradient(var(--white), var(--white-low)); border-radius: var(--radius-card); box-shadow: var(--shadow-bevel); padding: 20px var(--pad-card); margin: 14px 8px 34px; }
-  .bcard.on { display: block; }
-  .bhead { display: flex; align-items: center; gap: 12px; } .bhead b { font-size: 17px; line-height: 24px; font-weight: 550; color: var(--ink); letter-spacing: -0.02em; }
-  .bhead a { margin-left: auto; color: var(--accent); font-weight: 600; text-decoration: none; font-size: 13px; }
+  .stage.drawn .draw, .stage.drawn .late { animation: none; stroke-dashoffset: 0; opacity: 1; }
+  .br, .pt { cursor: pointer; outline: none; }
+  .br .hit { fill: none; stroke: transparent; stroke-width: 26; } .pt .hit { fill: transparent; }
+  .br .l { fill: none; stroke: var(--main-line); stroke-width: 1.5; stroke-linecap: round; transition: stroke .3s var(--ease); } .br:hover .l { stroke: var(--ink-soft); }
+  .br .dot { fill: var(--ink-faint); } .br .dot.draft { fill: var(--canvas); stroke: var(--ink-faint); stroke-width: 1.5; } .br .dot.bad { fill: var(--blocked); stroke: none; }
+  .br .lab, .br .glow { fill: transparent; } .br .lab { transition: fill .3s var(--ease); }
+  .br.on .l { stroke: var(--accent); stroke-width: 2; } .br.on .dot:not(.bad) { fill: var(--accent); stroke: none; } .br.on .lab, .br.on .glow { fill: var(--accent-soft); } .br.on .t.name { fill: var(--ink); font-weight: 600; }
+  .br:focus-visible .lab { stroke: var(--accent); stroke-width: 1.5; }
+  .pt .ring { fill: none; stroke: transparent; stroke-width: 1.5; transition: stroke .3s var(--ease); } .pt:hover .ring { stroke: var(--main-line); } .pt.on .ring, .pt:focus-visible .ring { stroke: var(--accent); }
+  .pt.on .t.name { fill: var(--accent); font-weight: 600; }
+  /* the picked change, or the picked version of main */
+  .card.gcard { display: none; margin: 14px 8px 0; } .card.gcard.on { display: block; animation: settle .45s var(--ease); } .gcards { padding-bottom: 34px; }
+  .ghead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 4px; } .ghead h3 { margin: 0; font-size: 20px; line-height: 27px; font-weight: 600; color: var(--ink); letter-spacing: -0.025em; overflow-wrap: anywhere; min-width: 0; } .ghead h3 span { color: var(--accent); font-weight: 500; margin-right: 4px; } .ghead .link { margin-left: auto; }
+  .gcols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 28px; margin-top: 16px; padding: 18px 0 20px; border: solid var(--line); border-width: 1px 0; } .gcols > div + div { padding-left: 28px; border-left: 1px solid var(--line); }
+  .gcols h4 { margin: 0 0 8px; font-size: 15px; line-height: 21px; font-weight: 600; color: var(--ink); letter-spacing: -0.015em; } .gcols p { margin: 0 0 8px; } .gcols .proof { margin-top: 12px; } .gcols .pair:not(.phone) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
+  .gcols .shot { margin: 4px 0 0; border-radius: var(--radius-box); }
+  .lines { list-style: none; margin: 0; padding: 0; display: grid; gap: 11px; } .lines li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 11px; align-items: start; }
+  .lines i { width: 17px; height: 17px; margin-top: 2px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-faint); } .lines .icon { width: 11px; height: 11px; }
+  .lines .ok i { background: var(--done); color: var(--white); } .lines .bad i { background: var(--blocked); color: var(--white); } .lines .wait i { border: 1.5px solid var(--role-checker); } .lines .overlap i { color: var(--role-checker); } :is(.lines .overlap, .lines .info) .icon { width: 17px; height: 17px; }
+  .gfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 16px; } .gfoot .who { display: inline-flex; align-items: center; gap: 8px; color: var(--role-consultant); font-weight: 600; } .gfoot .says { flex: 1 1 240px; font-size: 14px; line-height: 21px; padding-left: 14px; border-left: 1px solid var(--line); } .gacts { display: flex; align-items: center; gap: 22px; margin-left: auto; }
+  .sure { margin-top: 16px; padding: 14px 16px; border-radius: var(--radius-box); background: var(--accent-soft); } .sure p { margin: 0 0 12px; } .sure b { font-weight: 600; color: var(--ink); } .sure .ghost { margin-left: 8px; }
   .state.bad { background: var(--blocked-soft); color: var(--blocked); }
-  .bsum { margin: var(--gap-title) 0 10px; color: var(--ink-body); } .bcard .warn { margin-top: 4px; color: var(--blocked); } .bcard .meta { margin-top: 12px; }
+  /* what can be tidied: one row until it is opened */
+  .care > summary { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 12px; padding: 10px 0; } .care > summary b { font-weight: 600; font-size: 15px; color: var(--ink); } .care > summary .chev { align-self: center; transform: rotate(-90deg); } .care[open] > summary .chev { transform: none; }
   .facts { margin-top: 8px; }
   .fact { display: flex; align-items: baseline; gap: 12px; padding: 9px 0; }
   .fact + .fact { border-top: 1px solid var(--line); }
   .fact .k { width: 132px; flex: none; font-weight: 600; color: var(--ink); }
-  .fact .v { flex: 1; color: var(--ink-body); }
+  .fact .v { flex: 1; min-width: 0; color: var(--ink-body); display: grid; gap: 7px; overflow-wrap: anywhere; } .fact .v b { font-weight: 550; color: var(--ink); }
   .fact a { color: var(--ink-body); text-decoration: none; margin-right: 16px; }
   .fact a:hover { color: var(--accent); }
 
@@ -495,6 +512,12 @@
     .sheet { scroll-margin-top: 28px; }
     .sheet:last-child { min-height: calc(100vh - 120px); }
   }
+  @media (max-width: 720px) {
+    .where { flex-direction: column; } .where li + li { padding-left: 0; border-left: 0; }
+    .gcols { grid-template-columns: minmax(0, 1fr); gap: 20px; } .gcols > div + div { padding: 18px 0 0; border-left: 0; border-top: 1px solid var(--line); }
+    .card.gcard { padding: 18px; } .gfoot .says { flex-basis: 100%; padding-left: 0; border-left: 0; } .ghead .link { margin-left: -10px; }
+    .fact { flex-wrap: wrap; gap: 4px 12px; } .fact .k { width: 100%; }
+  }
   @media (max-width: 900px) {
     .page { padding: 20px 18px 64px; overflow-x: clip; }
     .sky::before, .sky::after { left: 0; width: 88%; }
@@ -540,6 +563,7 @@
   <symbol id="i-done" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.200" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m7 10.200 2 2 4-4.400" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="9.500" height="9.500" rx="2.200" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M13 4.800V4.500c0-.900-.7-1.600-1.600-1.600H5.100c-.9 0-1.600.7-1.600 1.600v6.300c0 .9.7 1.600 1.600 1.600h.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
   <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.200" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m13 13 3.800 3.800" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-laptop" viewBox="0 0 20 20"><rect x="4" y="4.200" width="12" height="8.600" rx="1.600" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M2.400 15.600h15.200" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
   <symbol id="i-branch" viewBox="0 0 20 20"><circle cx="6" cy="4.500" r="1.800" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="6" cy="15.500" r="1.800" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="14" cy="6.500" r="1.800" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M6 6.300v7.400m8-5.400c0 3-8 2-8 5" fill="none" stroke="currentColor" stroke-width="1.4"/></symbol>
 </svg>
 

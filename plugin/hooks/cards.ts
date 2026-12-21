@@ -1,5 +1,6 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
-import type { Goal, LaptopBranch, PanelState, PlanStep, Post, PullRequest, Scan, Verdict } from '../types'
+import { verdictFor, waitsFor } from './ready.js'
+import type { Goal, LaptopBranch, PanelState, PlanStep, Point, Post, PullRequest, Scan, Verdict } from '../types'
 
 export const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
 // Cut at a word, never inside one, and show that it was cut. Text without spaces is cut where it must be.
@@ -112,7 +113,7 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
                 context: 'The merge button appears here if they pass.',
                 detail,
               })
-          : verdict === 'safe'
+          : waitsFor(pr.checks, verdict) === ''
             ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Merge "${name}"?`, {
                 context:
                   pr.checks === 'none'
@@ -187,9 +188,7 @@ export function pr_name(pr: PullRequest) {
 // The Checker's verdict that still counts for a pull request. One given before its newest commit does not:
 // what would be merged is no longer what was reviewed.
 export function verdictOn(verdicts: Record<string, Verdict>, pr: PullRequest): Verdict['result'] | 'none' {
-  const held = verdicts[String(pr.number)]
-  // Without the Checker's run it was typed by a chat, as verdicts were before 2026-12-20.
-  return held?.agent && held.head !== '' && held.head === pr.head ? held.result : 'none'
+  return verdictFor(verdicts[String(pr.number)], pr.head)
 }
 
 // The ids of the rule posts one pull request can have, whatever the verdict.
@@ -242,6 +241,8 @@ export const say = {
       : `In ${scan.path}: on the Structure page, "${name}" does not have this yet: "${missing}". I want to do this next, and only this. Tell me in plain words what you would do. Start when I say yes.`,
   version: (scan: Scan, pr: number, version: number) =>
     `In ${scan.path}: go back to version ${version} of pull request #${pr}. Follow "Going back" in ~/dev/vibe-team/plugin/guides/sleep.md: keep every other version, and do not merge.`,
+  // Taking one version back out of main. The words are written once, in scripts/scan.py, like the three above.
+  undo: (scan: Scan, point: Point) => (scan.say?.undo ?? '').replace('{what}', () => pointName(point)),
   syncMain: (scan: Scan) => scan.say?.syncMain ?? '',
   tidy: (scan: Scan) => scan.say?.tidy ?? '',
 }
@@ -257,6 +258,9 @@ export const keepReason = (post: Post, choice: string) => {
     'Her own words come first; if she gave no reason, write "reason not given", not "she preferred it".',
   ].filter(part => part !== '').join(' ')
 }
+
+// One version of main, so that a chat finds exactly that one.
+export const pointName = (point: Point) => `${point.pr ? `#${point.pr} ` : ''}"${point.title ?? point.branch}" (commit ${point.sha})`
 
 // The web page (~/dev/vibe-team/panel) reads this: everything it shows, and the sentence each button copies.
 export const isOpenDecision = (post: Post) => post.kind === 'decision' && !post.answered

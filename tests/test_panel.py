@@ -195,7 +195,7 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'reviews.json', 'why.md'):
+        for name in ('index.html', 'app.js', 'ready.js', 'reviews.json', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
         spec = importlib.util.spec_from_file_location('panel_server', os.path.join(ROOT, 'panel', 'server.py'))
         server = importlib.util.module_from_spec(spec)
@@ -338,6 +338,8 @@ class Panel(unittest.TestCase):
 
     def test_only_the_page_itself_may_press(self):
         server = self.serve()
+        self.assertEqual(server.action({'kind': 'undo', 'postId': 'undo-' + 'a' * 40})['postId'], 'undo-' + 'a' * 40)
+        self.assertIsNone(server.action({'kind': 'undo'}))
         self.assertEqual(self.ask(server, 'POST', '/act', {'kind': 'tidy'}, Origin='https://evil.example')[0], 403)
         self.assertEqual(self.ask(server, 'GET', '/', Host='evil.example')[0], 403)
         for body in ({'kind': 'delete'}, {'kind': 'watch', 'project': '../x'}, {'kind': 'choice', 'postId': 'a', 'choice': 9}, {'kind': 'tidy', 'shown': '../x'}, {'kind': 'tidy', 'shown': None}):
@@ -427,7 +429,8 @@ class Panel(unittest.TestCase):
         page = self.look(server, state)
         for name, phrases in {'structure': ('Build You are here', '1 of 6 tasks is done.', 'Next How should the cart be built? Open it on Now', 'how to read the map',
                                             'Browser protections sent with every page not yet', 'saved by mistake cannot tell from here'),
-                              'git': ('Add the cart', 'Add the search · conflict, checks failed', 'only-here · laptop only', 'Touches the same files as "Add the search"'),
+                              'git': ('#12 Add the cart Ready for review', '#13 Add the search Needs fixes', 'Conflicts with main: both changed the same lines', 'Automatic checks failed',
+                                      '1 file also changed in #13: possible overlap', 'Only on this Mac only-here An idea'),
                               'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
                               'review': ('Project memory', 'Skeleton Completed', 'Warm Which look? Decision', 'Copy for Claude', 'Why I built Vibe Team')}.items():
             for words in phrases:
@@ -677,13 +680,64 @@ class Panel(unittest.TestCase):
         checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hand-typed colours', 'tone': 'bad'}]
         page = self.look(self.serve(), self.state_of(scan, checks=checks), 'git')['git']
         drawing, rest = self.html['git'].split('<svg class="graph"', 1)[1].split('</svg>', 1)
-        self.assertIn('Old search · conflict, checks failed', self.words(drawing))
+        self.assertIn('Old search Needs fixes', self.words(drawing))
         rest = self.words(rest.split('<script', 1)[0])
-        self.assertEqual((rest.count('conflict'), rest.count('checks failed')), (1, 1))
-        self.assertIn('Old search conflict, checks failed', rest)
+        self.assertEqual((rest.count('Conflicts with main:'), rest.count('Automatic checks failed')), (1, 1))
+        self.assertEqual(rest.count('Merge review'), 8)
         self.assertNotIn('Branches that need attention', page)
         self.assertNotIn('#30 checks passed', rest)
         self.assertIn('Checks 14 hand-typed colours', rest)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_git_calls_ready_only_what_the_merge_guard_would_let_through(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        fine, head = scan['prs'][1], 'c' * 40
+        safe = {'result': 'safe', 'head': head, 'agent': 'checker-1'}
+        cases = [({}, safe, 'Ready to merge'), ({'checks': 'none'}, safe, 'Ready to merge'), ({}, None, 'Ready for review'),
+                 ({}, {**safe, 'head': 'd' * 40}, 'Ready for review'), ({}, {**safe, 'agent': ''}, 'Ready for review'), ({'checks': 'running'}, safe, 'Checks running'),
+                 ({'checks': 'failed'}, safe, 'Needs fixes'), ({}, {**safe, 'result': 'fix-first'}, 'Needs fixes'), ({'checks': 'odd'}, safe, 'Not known yet'),
+                 ({'hasConflict': True, 'conflict': 'yes'}, safe, 'Needs fixes'), ({'conflict': 'unknown'}, safe, 'Not known yet'), ({'isDraft': True}, safe, 'In progress')]
+        scan['prs'] = [{**fine, 'number': 40 + n, 'title': 'Change', 'head': head, **more} for n, (more, _, _) in enumerate(cases)]
+        scan['collisions'] = []
+        verdicts = {str(40 + n): held for n, (_, held, _) in enumerate(cases) if held}
+        merge = [{'id': f'rule-pr-{40 + n}', 'role': 'coordinator', 'kind': 'decision', 'text': 'Merge "Change"?', 'choices': [{'label': 'Merge', 'copy': 'x'}], 'isFromRules': True, 'explain': 'x'}
+                 for n in range(len(cases))]
+        self.look(self.serve(), self.state_of(scan, verdicts=verdicts, posts=merge), 'git')
+        for n, (more, held, word) in enumerate(cases):
+            card = self.html['git'].split(f'data-for="pr-{40 + n}"', 1)[1].split('data-for=', 1)[0]
+            self.assertIn(f'Change {word} ', self.words(card).replace('Open preview ↗', ''), (more, held))
+            self.assertEqual('Merge it' in card, word == 'Ready to merge', (more, held))
+        self.assertIn('Changed after the Checker looked', self.words(self.html['git']))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_an_older_version_is_undone_only_after_asking(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        point = {'date': '2026-12-18T00:00:00Z', 'pr': 7, 'branch': 'cart', 'title': 'Add the cart', 'fileCount': 2, 'laterSame': []}
+        scan['recentMerges'] = [{**point, 'sha': letter * 40, 'undo': undo, 'laterSame': ['#9'] if undo == 'clash' else []} for letter, undo in zip('abcd', ('clean', 'clash', 'gone', 'first'))]
+        self.look(self.serve(), self.state_of(scan), 'git')
+        card = lambda letter: self.html['git'].split(f'data-for="main-{letter * 40}"', 1)[1].split('data-for=', 1)[0]
+        for letter in 'ab':
+            self.assertRegex(card(letter), r'<div class="sure" hidden')
+            send = re.search(r'<button[^>]*data-act="undo"[^>]*>', card(letter))[0]
+            self.assertIn(f'data-post="undo-{letter * 40}"', send)
+            self.assertIn(letter * 40, re.search(r'data-copy="([^"]*)', send)[1])
+        self.assertIn('Later work changed the same lines: see #9', self.words(card('b')))
+        for letter in 'cd':
+            self.assertNotIn('undo-', card(letter))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_git_names_the_live_version_only_when_it_was_read(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        # A website that is open to the world; nobody says which version it shows.
+        hosting = next(part for part in scan['structure']['parts'] if part['id'] == 'hosting')
+        hosting['facts'][0]['is'] = True
+        sha = scan['recentMerges'][0]['sha']
+        for more, words in (({'where': 'live', 'online': None}, 'Live cannot tell which version'), ({'where': 'live', 'online': {'sha': sha, 'behind': 0, 'newest': 'online'}}, 'the latest version'),
+                            ({'where': 'live', 'online': {'sha': sha, 'behind': 2, 'newest': 'failed'}}, '2 versions behind, the latest did not go online')):
+            self.assertIn(words, self.look(self.serve(), self.state_of({**scan, **more}), 'git')['git'])
+        tool = {**scan, 'kind': {**scan['kind'], 'kind': 'tool'}, 'where': 'github', 'online': None}
+        self.look(self.serve(), self.state_of(tool), 'git')
+        self.assertNotIn('class="live-mark', self.html['git'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_scan_from_before_the_stages_draws_without_a_path(self):

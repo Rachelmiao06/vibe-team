@@ -1,0 +1,90 @@
+"""What the Git part is told about versions: can one be undone, which one is live, what is not saved. Made-up projects in throwaway folders."""
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'plugin', 'scripts'))
+sys.dont_write_bytecode = True
+import scan  # noqa: E402
+
+
+class Versions(unittest.TestCase):
+    def setUp(self):
+        held = tempfile.TemporaryDirectory()
+        self.addCleanup(held.cleanup)
+        self.at = os.path.join(held.name, 'shop')
+        os.makedirs(self.at)
+        self.git('init', '-q', '-b', 'main')
+
+    def git(self, *argv):
+        done = subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *argv], cwd=self.at, check=True, capture_output=True, text=True)
+        return done.stdout.strip()
+
+    def save(self, name, text, message):
+        with open(os.path.join(self.at, name), 'w', encoding='utf-8') as out:
+            out.write(text)
+        self.git('add', '-A')
+        self.git('commit', '-qm', message)
+        return self.git('rev-parse', 'HEAD')
+
+    def test_what_undoing_each_version_would_do(self):
+        self.save('page', 'one', 'Start')
+        self.save('cart', 'cart', 'Add the cart (#4)')
+        self.save('page', 'two', 'Change the page (#5)')
+        self.save('page', 'three', 'Change it again (#6)')
+        self.save('banner', 'sale', 'Add a banner (#7)')
+        self.git('rm', '-q', 'banner')
+        self.git('commit', '-qm', 'Take the banner away (#8)')
+        points = {point['title']: point for point in scan.points_of(self.at, 'main')}
+        self.assertEqual({title: point['undo'] for title, point in points.items()},
+                         {'Take the banner away': 'clean', 'Add a banner': 'gone', 'Change it again': 'clean', 'Change the page': 'clash', 'Add the cart': 'clean', 'Start': 'first'})
+        self.assertEqual(points['Change the page']['laterSame'], ['#6'])
+        self.assertEqual((points['Add the cart']['pr'], points['Add the cart']['fileCount']), (4, 1))
+
+    def test_a_merge_is_one_version_with_the_title_of_its_pull_request(self):
+        self.save('page', 'one', 'Start')
+        self.git('checkout', '-qb', 'cart')
+        self.save('cart', 'a', 'first step')
+        self.save('cart', 'b', 'second step')
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', '--no-ff', 'cart', '-m', 'Merge pull request #4 from someone/cart', '-m', 'Add the cart')
+        newest, start = scan.points_of(self.at, 'main')
+        self.assertEqual((newest['title'], newest['pr'], newest['branch'], newest['undo'], newest['fileCount']), ('Add the cart', 4, 'cart', 'clean', 1))
+        self.assertTrue(start['isCommit'])
+
+    def test_looking_leaves_no_branch_file_or_history_behind(self):
+        self.save('page', 'one', 'Start')
+        self.save('page', 'two', 'Change')
+        look = lambda: (self.git('status', '--porcelain'), self.git('for-each-ref'), self.git('log', '--all', '--format=%H'))
+        before = look()
+        scan.points_of(self.at, 'main')
+        self.assertEqual(look(), before)
+
+    def test_the_live_version_is_the_newest_one_that_went_online(self):
+        first, second, third = (self.save('page', text, text) for text in ('one', 'two', 'three'))
+        online = lambda said: scan.online_of(self.at, 'main', said)
+        self.assertEqual(online(f'{third} SUCCESS'), {'sha': third, 'behind': 0, 'newest': 'online'})
+        self.assertEqual(online(f'{third} FAILURE\n{second} SUCCESS'), {'sha': second, 'behind': 1, 'newest': 'failed'})
+        self.assertEqual(online(f'{third} PENDING\n{first} SUCCESS'), {'sha': first, 'behind': 2, 'newest': 'going'})
+        # One site of two went online: not the version visitors see everywhere.
+        self.assertEqual(online(f'{third} SUCCESS,FAILURE\n{second} SUCCESS')['sha'], second)
+        self.assertIsNone(online(''))
+
+    def test_unsaved_work_is_found_in_every_folder(self):
+        self.save('page', 'one', 'Start')
+        self.assertEqual(scan.unsaved_of(self.at), [])
+        self.git('worktree', 'add', '-q', '-b', 'cart', os.path.join(os.path.dirname(self.at), 'cart-work'))
+        with open(os.path.join(os.path.dirname(self.at), 'cart-work', 'new'), 'w') as out:
+            out.write('x')
+        self.assertEqual(scan.unsaved_of(self.at), [{'folder': 'cart-work', 'files': 1}])
+
+    def test_a_conflict_nobody_can_work_out_is_unknown(self):
+        self.save('page', 'one', 'Start')
+        self.assertEqual(scan.conflict_of(self.at, {'mergeable': 'UNKNOWN', 'headRefName': 'not-here'}), 'unknown')
+        self.assertEqual(scan.conflict_of(self.at, {'mergeable': 'MERGEABLE', 'headRefName': 'x'}), 'no')
+
+
+if __name__ == '__main__':
+    unittest.main()

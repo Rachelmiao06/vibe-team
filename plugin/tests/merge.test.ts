@@ -2,6 +2,7 @@
 // Nothing here touches a real project or GitHub: both are stand-ins.
 import { describe, expect, mock, test } from 'claude-code/testing'
 import { anywayNumber, isMerge } from '../hooks/merge'
+import { verdictFor, waitsFor } from '../hooks/ready.js'
 import { verdictIn } from '../hooks/verdict'
 
 const SHOP = '/Users/mac/dev/shop'
@@ -89,6 +90,26 @@ describe('a merge that is ready', () => {
     await why($, at, `gh pr merge 12 --merge --match-head-commit ${NEWER}`)
     expect(at.bash[0]).not.toContain(NEWER)
     expect(at.bash[0]).toContain(HEAD)
+  })
+})
+
+// The page draws "Ready to merge" from this same test, so the two must never answer differently.
+describe('the one test for ready', () => {
+  for (const checks of ['passed', 'none', 'failed', 'running', 'odd'])
+    for (const result of ['safe', 'fix-first', 'could-not-check', ''])
+      test(`the guard and the page agree: checks ${checks}, Checker ${result || 'silent'}`, async ($, on) => {
+        const at = world(on, { checks })
+        await open($)
+        if (result) await verdict($, result)
+        const held = result ? { result, head: HEAD, agent: 'checker-1' } : undefined
+        expect((await why($, at)) === '').toBe(waitsFor(checks, verdictFor(held as any, HEAD)) === '')
+      })
+  test('a verdict counts only for its own version, and only from a Checker', () => {
+    const held = { result: 'safe', head: HEAD, agent: 'checker-1' } as any
+    expect(verdictFor(held, HEAD)).toBe('safe')
+    expect(verdictFor(held, NEWER)).toBe('none')
+    expect(verdictFor({ ...held, agent: undefined }, HEAD)).toBe('none')
+    expect(verdictFor({ ...held, head: '' }, '')).toBe('none')
   })
 })
 
