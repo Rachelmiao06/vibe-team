@@ -17,7 +17,7 @@ Work she agreed to goes on in the cloud with her laptop closed, and is finished 
 
 Finish the task. When there is a choice Rachel might have made differently, do not stop: take the one that fits the project's rules and is easiest to undo, and go on.
 - Version 1 is the simplest whole result that meets "done when". After it, each such choice is its own version, five at most. Small things are not versions.
-- Every version works by itself: test it, then commit it as "Version 2: <the choice in plain words>" and push it before starting the next, so it gets its own preview. Never rewrite or force-push a version.
+- Every version works by itself: test it, then commit it as "Version 2: <the choice, stated precisely>" and push it before starting the next, so it gets its own preview. Never rewrite or force-push a version.
 - The pull request lists them: number, what was chosen, what else it could have been, the commit. The last one is your recommendation.
 - Never do these, whatever the choice: merge, go live, spend money, delete data, send something to people, use or ask for a key, write her personal words. Finish everything around it, leave the plainest placeholder, and say so at the top of the pull request.
 - Stop only when nothing at all can be built, for example the repository cannot be opened.
@@ -33,7 +33,7 @@ She says good morning, asks how it went, or a row is still "working" when you wa
 
 ## Going back
 
-She presses "Go back to this", or says "go back to version 2".
+She presses "Restore this version", or says "go back to version 2".
 
 1. On the pull request's branch, make the files the same as that version's commit and commit that as "Back to version 2: <name>". Never reset or force-push: the later versions stay, so she can go forward again.
 2. Already merged: do the same on a new branch from the newest main, undoing only what the later versions changed, with its own pull request.

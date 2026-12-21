@@ -159,7 +159,7 @@ def card(post, scan):
         'explainPending': False,
         'choices': [{'label': one, 'copy': f'In {path}. About "{whole}": I choose "{one}".'} for one in options or []],
         'doIt': scan['say']['doNote'].replace('{advice}', whole) if keep['kind'] == 'note' else '',
-        'explain': f'Explain: {whole} Explain the reason in plain words, with one example from my own project.',
+        'explain': f'Explain: {whole} Explain the reason and the trade-off clearly, with one example from my project.',
     }
 
 
@@ -188,7 +188,7 @@ def show(name):
         kept = kept if isinstance(kept, dict) else {}
         dismissed = kept.get('dismissed') or []
         posts = [card(post, scan) for post in kept.get('posts') or [] if post.get('id') not in dismissed and not str(post.get('id')).startswith('post-watch-')]
-        posts.append(card({'id': 'page-alone', 'role': 'coordinator', 'kind': 'report', 'text': 'No chat is open, so new advice and decisions are not shown. Say "vibe coding, open the panel" in a new chat to get them.'}, scan))
+        posts.append(card({'id': 'page-alone', 'role': 'coordinator', 'kind': 'report', 'text': 'No chat is connected, so new recommendations and decisions aren’t shown. To connect one, say "vibe coding, open the panel" in a new chat.'}, scan))
         state = {
             'updatedAt': int(time.time() * 1000),
             # The next chat that wakes starts from the project she left on show.

@@ -30,14 +30,14 @@ const SWITCH_WAIT_MS = 45_000
 const usualSwitch = () => Number(localStorage.getItem('switch-ms')) || 3000
 const seconds = ms => { const count = Math.max(1, Math.round(ms / 1000)); return `${count} second${count === 1 ? '' : 's'}` }
 const SENT = 'Sent to the main agent.'
-const SENT_BUSY = 'Sent. It starts when the current step is done.'
+const SENT_BUSY = 'Queued. The main agent starts it after the current step.'
 // Whether a chat with Vibe Team is there. Unknown until the server has said so.
 let hasChat = null
-const COPIED = 'Copied. Paste it into the chat and press send.'
-const NO_CHAT = 'No Vibe Team chat is open. Copied: paste it into a new chat and press send.'
+const COPIED = 'Copied. Paste it into your chat and send it.'
+const NO_CHAT = 'No chat is connected, so the request was copied. Paste it into a new chat and send it.'
 // Wakes Vibe Team in the chat it is pasted into.
 const WAKE = 'Vibe coding, open the panel. '
-const EXPLAINING = 'Explaining… the answer will appear here.'
+const EXPLAINING = 'Preparing an explanation…'
 const off = isOff => (isOff ? ' disabled' : '')
 const hint = id => `<div class="copied${sent.has(id) ? ' on still' : ''}">${sent.has(id) ? SENT : COPIED}</div>`
 const PAGES = ['now', 'structure', 'git', 'tests', 'review']
@@ -83,7 +83,7 @@ const roleIcon = { coordinator: 'note', consultant: 'star', checker: 'shield' }
 
 // The top pill names the project on show. Its name opens the list of projects she can switch to.
 // Where main is, in her words: a live website, GitHub only, or only this laptop.
-const whereWords = { live: 'is live', github: 'is on GitHub', laptop: 'is saved on this laptop' }
+const whereWords = { live: 'Live', github: 'On GitHub', laptop: 'Only on this Mac' }
 const openFact = scan => scan.structure?.parts.find(one => one.id === 'hosting')?.facts?.[0]?.is
 const isOnline = scan => openFact(scan) === true
 // A scan from before the kinds is a website's, or says nothing about it: both are shown as before.
@@ -110,7 +110,7 @@ function pill(scan, projects) {
   return `
     <div class="switcher">
       <div class="live"><span class="live-dot"></span>${name}<span class="sep"></span><span class="where">main</span>
-        <span>${scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day(scan.live.date))}` : 'has nothing saved yet'}</span></div>
+        <span>${scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day(scan.live.date))}` : 'No commits'}</span></div>
       ${canSwitch && switcher.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${rows}</div>` : ''}
       ${switcher.note ? `<div class="meta switch-note" role="status">${esc(switcher.note)}</div>` : ''}
     </div>`
@@ -122,7 +122,7 @@ function age(scan) {
   const at = Date.parse(scan.scannedAt ?? '')
   if (!at || Date.now() - at < OLD_MS) return ''
   const isToday = new Date(at).toDateString() === new Date().toDateString()
-  return ` · Last read ${isToday ? 'at' : `${new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })},`} ${clock(at)}`
+  return ` · Last updated ${isToday ? 'at' : `${new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })},`} ${clock(at)}`
 }
 
 function strip(scan, stepNote, projects) {
@@ -135,11 +135,11 @@ function strip(scan, stepNote, projects) {
       return `<div class="step ${state}"><i>${step.isDone ? '<svg><use href="#i-check"/></svg>' : ''}</i>${esc(step.name)}</div>`
     })
     .join('')
-  const saved = `${scan.versions ?? 0} version${scan.versions === 1 ? '' : 's'} saved${scan.current?.uncommitted ? ` · ${scan.current.uncommitted} file${scan.current.uncommitted === 1 ? '' : 's'} changed since` : ''}`
-  const offline = scan.lastSeen === undefined ? '' : scan.lastSeen ? ` · No connection to GitHub: its part is from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ' · No connection to GitHub: pull requests and tasks are unknown'
+  const saved = `${scan.versions ?? 0} commit${scan.versions === 1 ? '' : 's'}${scan.current?.uncommitted ? ` · ${scan.current.uncommitted} uncommitted file${scan.current.uncommitted === 1 ? '' : 's'}` : ''}`
+  const offline = scan.lastSeen === undefined ? '' : scan.lastSeen ? ` · GitHub unavailable: showing data from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ' · GitHub unavailable: pull requests and tasks unknown'
   // The Structure page shows the same path larger, so the small one rests there.
   const isOwnPath = page() === 'structure' && !isSheets()
-  const note = !stages.length ? saved : now < 0 ? `All ${stages.length} stages done` : `Stage ${now + 1} of ${stages.length} · ${esc(stepNote || stages[now].name)}`
+  const note = !stages.length ? saved : now < 0 ? `All ${stages.length} stages complete` : `Stage ${now + 1} of ${stages.length} · ${esc(stepNote || stages[now].name)}`
   return `
     <div class="top">
       ${pill(scan, projects)}
@@ -376,7 +376,7 @@ function startButton(scan, task, isMain) {
 }
 // Starts one named improvement of a part, or puts the site online. The chat explains first and waits for her yes.
 function partButton(scan, key, name, isMain) {
-  const copy = `In ${scan.path}: I want to do this next: "${name}". Tell me in plain words what you would do. Start when I say yes.`
+  const copy = `In ${scan.path}: I want to do this next: "${name}". Tell me what you would do. Start when I say yes.`
   return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(key))} data-act="part" data-post="${key}" data-copy="${esc(copy)}">${sent.has(key) ? 'Sent' : 'Explore'}</button>`
 }
 // The circle in front of a thing says how far it is, with the same signs as the stages at the top.
@@ -490,7 +490,9 @@ function agentRows(state, work) {
 // With nobody at work this is one quiet line; what was left unfinished opens under it.
 function doingBlock(state, rows) {
   const list = `<ol class="rows list">${rows.map(row => row.html).join('')}</ol>`
-  if (rows.some(row => row.tone !== 'off')) return `<section class="doing"><h2>In progress<span class="count">${rows.length}</span></h2>${list}</section>`
+  // A failure in a chat that is closed is history, not something at work.
+  const isActive = row => row.tone !== 'off' && !(hasChat === false && row.tone === 'bad')
+  if (rows.some(isActive)) return `<section class="doing"><h2>In progress<span class="count">${rows.length}</span></h2>${list}</section>`
   const seenAt = Math.max(0, ...chatsOf(state).flatMap(chat => [chat.main?.at ?? 0, ...(chat.helpers ?? []).map(one => one.endedAt ?? one.at ?? 0)]))
   const connect = hasChat === false ? `<button class="link go" data-mem-copy="${esc(WAKE.trim())}">Copy the message that connects a chat</button>` : ''
   return `
@@ -514,7 +516,7 @@ function tipsNow(state, work) {
   const known = state.tips ?? {}
   const rules = advisor.adviceFor({ scan, goals: state.goals ?? [], verdicts: state.verdicts ?? {}, chats: hasChat === false ? [] : chatsOf(state), learned: lessonsOf(scan.project).map(one => one.goal) })
     .filter(one => !(known.gone ?? []).includes(one.id) && !skipped.has(one.id))
-    .map(one => ({ ...one, copy: one.ask && `In ${scan.path}: ${one.ask}`, explain: `Explain this advice in plain words, with one example from my own project: ${one.title}. ${one.why}`, explanation: known.explained?.[one.id], explainPending: (known.explaining ?? []).includes(one.id) }))
+    .map(one => ({ ...one, copy: one.ask && `In ${scan.path}: ${one.ask}`, explain: `Explain this recommendation, with one example from my own project: ${one.title}. ${one.why}`, explanation: known.explained?.[one.id], explainPending: (known.explaining ?? []).includes(one.id) }))
   const isStuck = one => one.id.startsWith('tip-stuck-')
   const asked = [...work.decisions, ...work.notes.filter(post => !isAdvice(post)), ...work.better.map(one => ({ id: one.key, text: one.name }))]
   const shown = []
@@ -825,7 +827,7 @@ function tasksBlock(state, work, agents) {
   const titleOf = number => { const found = scan.prs.find(one => one.number === number); return found ? `#${number} ${headline(found.title)}` : `#${number}` }
   const prRow = ({ pr, place, why }) => {
     const shares = scan.collisions.filter(hit => hit.a === pr.number || hit.b === pr.number).map(hit => titleOf(hit.a === pr.number ? hit.b : hit.a))
-    const status = { merge: 'Reviewed by the Checker at its newest commit', review: why || 'Its newest commit has no Checker review' }[place] ?? why
+    const status = { merge: 'Reviewed by the Checker at its newest commit', review: why ? '' : 'Its newest commit has no Checker review' }[place] ?? ''
     return jobRow({
       key: `pr-${pr.number}`, name: headline(pr.title), note: why || `#${pr.number}`, isBad: place === 'blocked',
       look: { merge: 'built', review: 'now', blocked: 'bad' }[place] ?? 'open',
@@ -880,15 +882,15 @@ function tasksBlock(state, work, agents) {
 // The project's own record of what was decided and why. Nothing is said about it in a scan from before it was read.
 function decisionLog(log) {
   if (log === undefined) return []
-  if (log === null) return ['<p class="soft">No decision log yet. It starts with the first choice that changes direction.</p>']
+  if (log === null) return ['<p class="soft">No decision log. The first decision that changes direction creates it.</p>']
   const many = log.count > 0 ? ` (${log.count})` : ''
-  if (!/^https:\/\/github\.com\//.test(log.url)) return [`<p class="soft">All decisions, with reasons${many}: ${esc(log.path)}, only on this laptop.</p>`]
-  return [`<p class="log-link"><a class="link go" href="${esc(log.url)}" target="_blank" rel="noopener">All decisions, with reasons${many} ↗</a></p>`]
+  if (!/^https:\/\/github\.com\//.test(log.url)) return [`<p class="soft">Full decision log${many}: ${esc(log.path)}, only on this Mac.</p>`]
+  return [`<p class="log-link"><a class="link go" href="${esc(log.url)}" target="_blank" rel="noopener">Open the full decision log${many} ↗</a></p>`]
 }
 
 // What was learned when a big goal ended, from her own record of trying it. The chat writes it on her yes; the page only shows it.
 let lessons = {}
-const LESSON_SAID = [['record', 'You tried'], ['worked', 'What worked'], ['wrong', 'What went wrong'], ['change', 'Next time']]
+const LESSON_SAID = [['record', 'What you tested'], ['worked', 'What worked'], ['wrong', 'What went wrong'], ['change', 'What to change']]
 const lessonsOf = project => (Array.isArray(lessons[project]) ? lessons[project] : []).filter(one => one && typeof one.goal === 'string')
 async function loadLessons() {
   try {
@@ -925,22 +927,22 @@ function memoryEntries(state, posts) {
   const facts = rows => rows.filter(([, value]) => value).map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`).join('')
   const entries = []
   for (const one of scan.decisions?.entries ?? []) {
-    entries.push({ kind: 'decision', date: one.date, title: one.what, body: facts([['Why', one.why], ['Not chosen', one.not]]),
-      copy: `Context from ${name}'s memory: on ${one.date} we decided "${one.what}". Why: ${one.why || 'not written down'}.${one.not ? ` Not chosen: ${one.not}.` : ''} Keep to it unless I say otherwise.` })
+    entries.push({ kind: 'decision', date: one.date, title: one.what, body: facts([['Reason', one.why && one.why !== 'reason not given' ? one.why : 'Not recorded'], ['Rejected', one.not]]),
+      copy: `Context from ${name}'s memory: on ${one.date} we decided "${one.what}". Reason: ${one.why && one.why !== 'reason not given' ? one.why : 'not recorded'}.${one.not ? ` Rejected: ${one.not}.` : ''} Keep to it unless I say otherwise.` })
   }
   for (const post of posts.filter(one => one.kind === 'decision' && one.answered)) {
     entries.push({ kind: 'decision', date: '', title: post.answered, ask: post.text,
-      body: facts([['The question', post.text], ['What was going on', post.context], ['Recommended', [post.advice, post.reason].filter(Boolean).join(': ')]]),
+      body: facts([['Question', post.text], ['Context', post.context], ['Recommendation', [post.advice, post.reason].filter(Boolean).join(': ')]]),
       copy: `Context from ${name}'s memory: to "${post.text}" I answered "${post.answered}".${post.context ? ` ${post.context}` : ''} Keep to it unless I say otherwise.` })
   }
   for (const one of lessonsOf(name)) {
     const said = LESSON_SAID.filter(([key]) => one[key]).map(([key, label]) => `${label}: ${one[key]}`).join('. ')
     entries.push({ kind: 'lesson', date: String(one.at ?? '').slice(0, 10), title: one.goal, body: facts(LESSON_SAID.map(([key, label]) => [label, one[key]])),
       copy: `Context from ${name}'s memory, a lesson from "${one.goal}". ${said}. Keep it in mind.`,
-      rule: one.change ? `In ${scan.path}: make this lesson permanent, so it is not learned twice: "${one.change}". Tell me whether it should be a line in the project's rules or an automatic check, then do it when I say yes.` : '' })
+      rule: one.change ? `In ${scan.path}: make this lesson permanent, so the mistake does not happen again: "${one.change}". Tell me whether it should be a line in the project's rules or an automatic check, then do it when I say yes.` : '' })
   }
   for (const goal of (state.goals ?? []).filter(goal => !isOpenGoal(goal))) {
-    entries.push({ kind: 'done', date: '', title: goal.title, body: facts([['Its parts', goal.parts.map(part => part.name).join(', ')]]),
+    entries.push({ kind: 'done', date: '', title: goal.title, body: facts([['Parts', goal.parts.map(part => part.name).join(', ')]]),
       copy: `Context from ${name}'s memory: the goal "${goal.title}" is finished (${goal.parts.map(part => part.name).join(', ')}). Build on it rather than doing it again.` })
   }
   for (const task of (scan.tasks ?? []).filter(task => task.isDone)) {
@@ -964,7 +966,7 @@ function memoryBlock(state, posts) {
       <summary><i class="mem-mark ${entry.kind}">${icon(KIND_ICON[entry.kind])}</i><span class="mem-title"><b>${esc(entry.title)}</b>${entry.ask ? `<span class="soft">${esc(entry.ask)}</span>` : ''}</span><span class="mem-kind">${KIND_WORD[entry.kind]}</span>${chev}</summary>
       <div class="mem-body">
         ${entry.body ? `<dl>${entry.body}</dl>` : ''}
-        <div class="mem-acts"><button class="btn small mem-copy" data-mem-copy="${esc(entry.copy)}">${icon('copy')}Copy for Claude</button>${entry.rule ? `<button class="btn small ghost" data-mem-copy="${esc(entry.rule)}">${icon('shield')}Copy: make it a rule or check</button>` : ''}</div>
+        <div class="mem-acts"><button class="btn small mem-copy" data-mem-copy="${esc(entry.copy)}">${icon('copy')}Copy for Claude</button>${entry.rule ? `<button class="btn small ghost" data-mem-copy="${esc(entry.rule)}">${icon('shield')}Copy request for a rule or check</button>` : ''}</div>
       </div>
     </details>`
   const days = []
@@ -974,7 +976,7 @@ function memoryBlock(state, posts) {
     days.at(-1).rows.push(entry)
   }
   const list = days.map(day => `<div class="mem-day"${day.rows.some(isShown) ? '' : ' hidden'}><h3>${esc(day.label)}</h3>${day.rows.map(row).join('')}</div>`).join('')
-  const none = entries.length ? `<p class="empty mem-none"${entries.some(isShown) ? ' hidden' : ''}>Nothing in memory matches.</p>` : '<p class="empty">Nothing yet. Decisions, lessons and finished work collect here as the project goes on.</p>'
+  const none = entries.length ? `<p class="empty mem-none"${entries.some(isShown) ? ' hidden' : ''}>No matching entries.</p>` : '<p class="empty">No entries yet. Decisions, lessons and completed tasks appear here.</p>'
   return `<section class="memory">
     <div class="mem-head"><h2>Project memory</h2><label class="mem-search">${icon('search')}<input type="search" data-mem-search placeholder="Search memory" value="${esc(memory.typed)}" aria-label="Search memory"></label></div>
     ${entries.length ? `<div class="mem-filters" role="group" aria-label="Show">${filters}</div>` : ''}
@@ -1035,7 +1037,7 @@ document.addEventListener('click', async event => {
   button.dataset.isBusy = '1'
   const isCopied = await copyText(button.dataset.memCopy)
   const was = button.innerHTML
-  button.textContent = isCopied ? 'Copied. Paste it into a chat' : 'Could not copy'
+  button.textContent = isCopied ? 'Copied. Paste it into a chat' : 'Couldn’t copy'
   button.classList.toggle('done-copy', isCopied)
   setTimeout(() => {
     button.innerHTML = was
@@ -1561,12 +1563,12 @@ function problemNotes(review) {
   if (!notes.length) return ''
   return `
     <div class="notes-light" aria-hidden="true"></div>
-    <aside class="notes" aria-label="The problems you started with">
-      <div class="meta notes-head">The problems you started with</div>
+    <aside class="notes" aria-label="Original problems">
+      <div class="meta notes-head">Original problems</div>
       ${notes.map((one, index) => {
         const parts = one.parts ?? []
         const done = parts.filter(part => part.isDone).length
-        const word = parts.length ? `${done} of ${parts.length}` : 'Not judged'
+        const word = parts.length ? `${done} of ${parts.length}` : 'Not assessed'
         const look = !parts.length ? 'a-none' : done === parts.length ? 'a-yes' : done ? 'a-part' : 'a-no'
         const rows = parts.map(part => `<li class="${part.isDone ? 'ok' : ''}">${icon(part.isDone ? 'check' : 'ring')}<span>${esc(part.text)}</span></li>`).join('')
         return `<div class="note"><span class="num">${index + 1}</span><div><div class="note-top"><b>${esc(one.title)}</b><span class="state ${look}">${word}</span></div>${rows ? `<ul class="marks small">${rows}</ul>` : ''}</div></div>`
@@ -1594,23 +1596,23 @@ function whyPage(review) {
   const side = (row, name) => `<span class="${row.better === name ? 'wins' : ''}" data-side="${name === 'with' ? 'With' : 'Without'}">${esc(row[name])}${row.better === name ? icon('check') : ''}</span>`
   const compare = (review?.compare ?? []).map(row => `<div class="vs"><b>${esc(row.what)}</b>${side(row, 'without')}${side(row, 'with')}</div>`).join('')
   const friction = (review?.friction ?? [])
-    .map(item => `<div class="snag"><b>${esc(item.text)}</b>${item.note ? `<div class="soft">${esc(item.note)}</div>` : ''}${item.by === 'you' ? `<div class="meta">You said${item.at ? ` · ${esc(day(item.at))}` : ''}</div>` : ''}</div>`)
+    .map(item => `<div class="snag"><b>${esc(item.text)}</b>${item.note ? `<div class="soft">${esc(item.note)}</div>` : ''}${item.by === 'you' ? `<div class="meta">Reported by you${item.at ? ` · ${esc(day(item.at))}` : ''}</div>` : ''}</div>`)
     .join('')
   return `
     <div class="review">
       <section>
-        <a class="link" href="#review">Back to Review</a>
+        <a class="link" href="#review">Back to Memory</a>
         <h2 class="titled">Why I built this</h2>
         ${told || '<p class="empty">Not written yet.</p>'}
-        <h2 class="sub">Is it working?</h2>
-        <p class="lede">${review?.verdict ? `<b>${esc(review.verdict)}</b> ${esc(review.reason)}` : 'No verdict yet.'}</p>
+        <h2 class="sub">Assessment</h2>
+        <p class="lede">${review?.verdict ? `<b>${esc(review.verdict)}</b> ${esc(review.reason)}` : 'Not assessed.'}</p>
         ${compare ? `<div class="vs vs-head meta"><span></span><span>Without Vibe Team</span><span>With Vibe Team</span></div>${compare}
         ${review.basis ? `<p class="meta basis">${esc([review.basis, review.at ? day(review.at) : ''].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
-        ${review?.good?.length ? `<h2 class="sub">What helps</h2><ul class="marks good">${review.good.map(text => `<li>${icon('check')}<span>${esc(text)}</span></li>`).join('')}</ul>` : ''}
+        ${review?.good?.length ? `<h2 class="sub">Benefits</h2><ul class="marks good">${review.good.map(text => `<li>${icon('check')}<span>${esc(text)}</span></li>`).join('')}</ul>` : ''}
         <h2 class="sub">Friction</h2>
-        <p class="soft">Where the panel itself gets in your way.</p>
-        ${friction || '<p class="empty">Nothing noted. Say it in the chat and it is added here.</p>'}
-        ${review?.past?.length ? `<p class="soft past">No longer: ${esc(review.past.join(' · '))}</p>` : ''}
+        <p class="soft">Problems with Vibe Team itself.</p>
+        ${friction || '<p class="empty">No problems recorded. Report one in a chat to add it.</p>'}
+        ${review?.past?.length ? `<p class="soft past">Resolved: ${esc(review.past.join(' · '))}</p>` : ''}
       </section>
       ${problemNotes(review)}
     </div>`
@@ -1734,7 +1736,7 @@ function stopSwitch(why) {
   switcher.pending = null
   switcher.want = null
   if (!name) return
-  switcher.note = `Could not open ${name}${why ? `: ${why}` : ''}. Still on ${lastState?.scan.project ?? 'the same project'}.`
+  switcher.note = `Couldn’t open ${name}${why ? `: ${why}` : ''}. Still on ${lastState?.scan.project ?? 'the same project'}.`
   redrawTop(null)
 }
 
@@ -1868,7 +1870,7 @@ async function refresh() {
     lastState = state
     draw(state)
   } catch {
-    if (!lastState) fill('body', '<p class="empty">No project state yet. It appears here once the Vibe Team panel is open in the chat.</p>')
+    if (!lastState) fill('body', '<p class="empty">No project connected. In a chat, say “vibe coding, open the panel” to connect one.</p>')
   }
 }
 

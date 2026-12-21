@@ -53,7 +53,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
       title: 'Find the cause before trying again',
       why: `${agent.name} ran ${quoted(agent.stuck.what)} ${agent.stuck.times} times and it failed each time. Another attempt without a diagnosis is likely to fail too, or to hide the problem.`,
       then: 'The agent stops retrying, finds the cause and reports it before changing anything else.',
-      ask: `${agent.name} ran the same step ${agent.stuck.times} times and it failed each time: "${agent.stuck.what}". Stop trying it again. Find out why it fails, and tell me the cause and what you would do in plain words before you go on.`,
+      ask: `${agent.name} ran the same step ${agent.stuck.times} times and it failed each time: "${agent.stuck.what}". Stop trying it again. Find out why it fails, and tell me the cause and what you would do before you go on.`,
     })
   }
 
@@ -80,7 +80,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
       title: 'Build one small piece first',
       why: `${quoted(goal.title)} has ${goal.parts.length} parts and none has started. A small first piece shows whether the direction works before you pay for all of it.`,
       then: PLAN,
-      ask: `The goal "${goal.title}" (${goal.id}) has ${goal.parts.length} parts and none is started. Propose one small first piece that I can try myself, in plain words. When I say yes, put it in the goal as its first part and start with it.`,
+      ask: `The goal "${goal.title}" (${goal.id}) has ${goal.parts.length} parts and none is started. Propose one small first piece that I can try myself. When I say yes, put it in the goal as its first part and start with it.`,
       goal: goal.title,
     })
   }

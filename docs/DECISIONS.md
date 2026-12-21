@@ -1,23 +1,25 @@
 # What was decided, and why
 
-One line for each decision that changed direction: date · what · why · not: what was rejected. The why is what Rachel said; where none was written down it says so. Lines before 20 December's last one were collected later from the notes of those days.
+One line for each decision that changed direction: date · what · why · not: what was rejected. The reason is what Rachel said, in quotes when word for word; where none was given it says so. Lines are shown on the Memory page, so they follow `plugin/guides/writing.md`. Lines before 20 December's last one were collected later from the notes of those days.
 
-- 2026-12-19 · The wide web page is the view · the panel beside the chat was too uncomfortable to read · not: a narrow panel
-- 2026-12-19 · All words on the page are English · reason not given
-- 2026-12-19 · White, flat and quiet, after attio.com · reason not given · not: the Squadra look
-- 2026-12-20 · A chat merges only a version the Checker called safe, with its checks finished · a chat had merged before the checks were done · not: a written rule
-- 2026-12-20 · Work done overnight is finished, with a version for each choice · a task that stopped is worth nothing in the morning · not: stopping to ask
-- 2026-12-20 · The pages and buttons are the same for every kind of project; only Structure and the Consultant differ · reason not given
-- 2026-12-20 · Now has two blocks, "Needs you" and "The whole picture" · with three it was not clear how they relate · not: "What is left" as a third
-- 2026-12-20 · A big goal is one row that opens to its parts, without grey group titles · nobody could tell what the grey words meant · not: groups by who is working
-- 2026-12-20 · The chat works out by itself what must never break before a full test · "these things should be right by yourself or in another agent" · not: asking Rachel for the list
-- 2026-12-20 · Claude decides which rules a chat needs · "you know more about what kind of autonomy you have and what kind of context would give you enough useful information"
-- 2026-12-20 · Vibe Team is the one entrance; what was valuable in the vibe-coach and vibe-project skills moves into it · they overlap with it and felt outdated · not: three things side by side
-- 2026-12-20 · Now, Structure, Git, Tests and Review are one long page; the tabs stay at the top, glide to a part and follow the scroll · Git, Tests and Review were each nearly empty, and she asked whether the pages could be laid one under another · not: a left sidebar at first; she then asked for the tabs as a list down the left (wide screens; a phone keeps the row)
-- 2026-12-20 · Button words and notes are cut at a word, never inside one · buttons read "Plan the blog in a new c" · not: a longer cut in the middle of a word
-- 2026-12-20 · Review is now Memory: one timeline of decisions, lessons and finished work, each opening to its reason and copied into a new chat · after a week away she wants what was finished, why, what not to repeat, and how to bring it into a new chat · not: a list of things that happened
-- 2026-12-20 · Now is a small project manager: Needs you, In progress and The whole picture, with the Consultant beside them · Rachel asked "where is my consultant" and drew it in a mockup · not: two blocks with the Consultant's advice among what needs her
-- 2026-12-20 · What is left is folded under plain titles again (Ready for review, Up next) · the mockup shows them with a number, and they name what a thing waits for; this replaces "without grey group titles" of the same day, which was about words nobody could read · not: one long list
-- 2026-12-20 · An agent is called stuck only when the same step failed three times, else the page says when it was last active · show only what was really seen · not: guessing it from silence
-- 2026-12-20 · Advice carries the Consultant's name only when the Consultant really gave it · the name must mean something · not: the name a chat typed
-- 2026-12-20 · Every redesigned page stays grounded in the frameworks already used: "What I borrowed" in panel/why.md and library/techniques.md; advice names the one it comes from · she asked for it for all the redesigns · not: new frameworks of their own
+- 2026-12-19 · The web page is the main view · The side panel was too narrow to read comfortably · not: a panel beside the chat
+- 2026-12-19 · The interface is in English · reason not given
+- 2026-12-19 · The visual style is white, flat and quiet, based on attio.com · reason not given · not: the Squadra style
+- 2026-12-20 · Merging requires a safe Checker verdict and completed automated checks · A chat had merged a pull request before its checks finished · not: a written rule
+- 2026-12-20 · Overnight tasks run to completion, with one version per open choice · A task that stops to ask has no result in the morning · not: stopping to ask
+- 2026-12-20 · Pages and actions are identical for every project type; only Structure and the Consultant adapt · reason not given
+- 2026-12-20 · Now has two sections: "Needs you" and "The whole picture" · With three sections, the relationship between them was unclear · not: a third section, "What is left"
+- 2026-12-20 · A goal is one row that expands to its parts · The gray group headings were not understood · not: grouping by who is working
+- 2026-12-20 · The main agent defines the critical rules before a full test · "these things should be right by yourself or in another agent" · not: asking for the list
+- 2026-12-20 · Claude decides which rules each chat needs · "you know more about what kind of autonomy you have and what kind of context would give you enough useful information"
+- 2026-12-20 · Vibe Team replaces the vibe-coach and vibe-project skills as the single entry point · The skills overlapped with it and felt outdated · not: maintaining all three
+- 2026-12-20 · Now, Structure, Git, Tests and Memory share one scrolling page, with the tabs listed on the left · Git, Tests and Review had little content as separate pages · not: a tab bar across the top on wide screens
+- 2026-12-20 · Labels are truncated between words · Buttons ended mid-word, as in "Plan the blog in a new c" · not: truncating at a fixed length
+- 2026-12-20 · Review becomes Memory: a timeline of decisions, lessons and completed tasks · After a week away, you need what was finished, why, what not to repeat, and a way to bring it into a new chat · not: an activity log
+- 2026-12-20 · Redesigned pages stay grounded in the existing frameworks · Requested for all redesigns: use the sources in panel/why.md and library/techniques.md, and name the one behind each recommendation · not: new frameworks
+- 2026-12-20 · All interface text follows one writing guide, plugin/guides/writing.md · The text sounded unnatural and oversimplified, and avoiding technical terms made the product harder to understand · not: plain words at any cost
+- 2026-12-20 · Now works as a project manager: Needs you, In progress and the project's tasks, with the Consultant beside them · The Consultant was hard to find on the page, and the mockup gave it its own column · not: two sections, with recommendations among the decisions
+- 2026-12-20 · "The whole picture" becomes "Project tasks", with every task visible and only its details collapsed · "Keep essential information visible. Collapse supporting details." Four collapsed groups hid the tasks, and the count did not match the list · not: collapsed groups; one summary row
+- 2026-12-20 · An agent is called stuck only after the same step failed three times; otherwise the page shows when it was last active · Show only what was read · not: inferring it from silence
+- 2026-12-20 · A recommendation carries the Consultant's name only when the Consultant gave it · The name has to be reliable · not: the name a chat typed
+- 2026-12-20 · Every recommendation names a technique from the library or a phase of the course path; a fact that matches none is shown as a fact · Requested for all redesigns · not: a source that was not read

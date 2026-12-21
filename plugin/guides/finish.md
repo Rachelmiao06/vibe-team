@@ -6,11 +6,11 @@ Something that does not go online, like a tool that only runs on her Mac, is "li
 
 ## Prove it: built, not live yet
 Rachel does this one herself. Do not send a test user in her place; that is only when she asks for a test.
-1. Give her the link to open (or how to start it) and three to five things to try, from the goal's "Done when" lines, in plain words. Ask her to tell you what happened, in any form: words, pictures, a recording.
+1. Give her the link to open (or how to start it) and three to five things to try, from the goal's "Done when" lines, each a specific action and the result to expect. Ask her to tell you what happened, in any form: words, pictures, a recording.
 2. Her record is the evidence. Do not fill in what she did not say; ask when something is unclear.
 3. Sort what went wrong, and show her your sorting before you act on it: fix now (it breaks a "Done when" line), later (a task on the project's list) or drop.
 
 ## Learn from it: live, and her record is there
 1. Draft it from her record and what happened in the work. Without a record, ask for it; never make one up. No real lesson: say so in one line and write nothing.
-2. Show her the draft in the chat. On her yes, add it to ~/dev/vibe-team/panel/lessons.json, under the project's folder name, newest first, and keep every other row: {"at": "2026-12-20", "goal": the goal's name, "record": what she tried and saw, "worked", "wrong", "change"}. Each is one plain English sentence; leave out what is empty. It shows on the Review page within 5 seconds. The file stays on this Mac.
+2. Show her the draft in the chat. On her yes, add it to ~/dev/vibe-team/panel/lessons.json, under the project's folder name, newest first, and keep every other row: {"at": "2026-12-20", "goal": the goal's name, "record": what she tried and saw, "worked", "wrong", "change"}. Each is one precise English sentence, as writing.md beside this file says; leave out what is empty. It shows on the Memory page within 5 seconds. The file stays on this Mac.
 3. At most one change. When a computer can decide it, offer it as a check; otherwise a written rule, or a technique for the library. Build it on her yes.

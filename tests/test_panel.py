@@ -253,7 +253,7 @@ class Panel(unittest.TestCase):
         server.ask = lambda script, *args: calls.append(script) or (old if script == 'scan.py' else {'ok': True, 'path': old['path']})
         posts = [{'id': name, 'kind': 'decision', 'text': name} for name in (f"rule-pr-{kept['number']}-review", f"rule-pr-{kept['number']}", 'rule-pr-99-review', 'rule-pr-99', 'rule-live', 'ask-1')]
         held = {**self.state_of({**old, 'prs': [kept, gone]}), 'posts': posts, 'isWorking': True, 'helpers': [{'id': 'h', 'isDone': False}], 'goals': [{'id': 'g1'}],
-                'stepNote': '3 of 8 agreed tasks done', 'checks': [{'text': '4 hand-typed colours', 'tone': 'bad'}]}
+                'stepNote': '3 of 8 tasks done', 'checks': [{'text': '4 hard-coded colors', 'tone': 'bad'}]}
 
         def after(**chat):
             with open(server.STATE, 'w') as out:
@@ -318,20 +318,20 @@ class Panel(unittest.TestCase):
         state = self.state_of(scan, goals=goals, chats=chats, isWorking=True, plan=[one for chat in chats for one in chat['plan']], verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head'], 'agent': 'a1'}})
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
-        for said in ('Clean up Main agent · working', 'Checks started', 'Main agent Answer a question It left these steps open. Not working', 'Main agent Try it once Step 1 of 2. Working', 'Draw the logo now', 'Ready to merge 1 Add the cart Checked and safe. You can have it merged.'):
+        for said in ('Clean up Main agent · working', 'Checks In progress', 'Main agent Answer a question Its steps are not finished. Idle', 'Main agent Try it once Step 1 of 2. Working', 'Draw the logo In progress', 'Ready to merge 1 Add the cart #12 Open in Git →', 'Status Reviewed by the Checker at its newest commit'):
             self.assertIn(said, now)
         self.assertNotIn('nobody is on it', now)
         self.assertNotIn('Last read', self.words(self.html['now']))
         self.remember(server, owner=None)
         old = self.look(server, {**state, 'scan': {**scan, 'scannedAt': '2026-01-01T12:00:00+00:00'}}, 'now')['now']
-        self.assertIn('Last read Jan 1,', self.words(self.html['now']))
+        self.assertIn('Last updated Jan 1,', self.words(self.html['now']))
         self.assertNotIn(' in progress', old)
         # A cloud agent goes on without any chat: it has not stopped.
         with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
             json.dump({'shop': [{'title': 'Write the help page', 'note': '', 'status': 'working'}]}, out)
         cloud = self.look(server, self.state_of(scan, verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head']}}), 'now')['now']
         os.remove(os.path.join(server.HERE, 'overnight.json'))
-        self.assertIn('1 in progress', cloud)
+        self.assertIn('In progress 1 ', cloud)
         self.assertIn('Cloud agent Write the help page Working', cloud)
         # A verdict without the run that gave it does not count for a merge, so the page does not call it safe.
         self.assertNotIn('Ready to merge', cloud)
@@ -510,7 +510,7 @@ class Panel(unittest.TestCase):
 
     def test_advice_from_rules_names_a_technique_that_exists(self):
         read = lambda *path: open(os.path.join(ROOT, *path)).read()
-        library = {title.strip(): 'Status: draft' in body for title, body in re.findall(r'^## (.+)\n(.*?)(?=^## |\Z)', read('library', 'techniques.md'), re.M | re.S)}
+        library = {title.strip(): 'Status: draft' in body for title, body in re.findall(r'^## ([^\n]+)\n(.*?)(?=^## |\Z)', read('library', 'techniques.md'), re.M | re.S)}
         course = re.findall(r'^## Phase \w+ · (.+)$', read('library', 'course-path.md'), re.M)
         found = [source for path in ('advice.js', 'cards.ts') for source in re.findall(r"source: '([^']+)'", read('plugin', 'hooks', path))]
         self.assertGreater(len(found), 5)
@@ -654,7 +654,7 @@ class Panel(unittest.TestCase):
             json.dump({'shop': [row]}, out)
         state = self.state_of(self.script('scan.py', '~/dev/shop'))
         now = self.look(server, state, 'now')['now']
-        self.assertRegex(now, r'Version 1: One plain list It could also be cards\. Look\s*Go back to this Version 2: Total on top\s*this one now')
+        self.assertRegex(now, r'Version 1: One plain list It could also be cards\. Open the version\s*Restore this version Version 2: Total on top\s*Current version')
         self.assertNotIn('javascript:', self.html['now'].split('id="body"', 1)[1])
         self.assertEqual(re.findall(r'data-post="(version-[^"]+)"', self.html['now']), ['version-51:1'])
         self.assertEqual(server.action({'kind': 'version', 'postId': 'version-51:1'})['kind'], 'version')
@@ -668,7 +668,7 @@ class Panel(unittest.TestCase):
     def test_review_is_about_the_project_and_why_is_about_the_tool(self):
         page = self.look(self.serve(), self.state_of(self.script('scan.py', '~/dev/shop')), 'review', 'why')
         self.assertIn('Skeleton Completed', page['review'])
-        for words in ('The problems you started with', 'Is it working?', 'Friction'):
+        for words in ('Original problems', 'Assessment', 'Friction'):
             self.assertNotIn(words, page['review'])
             self.assertIn(words, page['why'])
         for words in ('Hamel Husain', 'Andrej Karpathy', 'Where it shows up'):
@@ -683,7 +683,7 @@ class Panel(unittest.TestCase):
             {'date': '2020-01-02', 'what': 'Use cards', 'why': 'easier to scan', 'not': 'a <i>table</i>'},
             {'date': '2020-01-01', 'what': 'No accounts', 'why': 'a login lost buyers', 'not': ''}]}
         page = self.look(self.serve(), self.state_of(scan), 'review')['review']
-        for words in ('Decisions 2', 'Thu, Jan 2, 2020 Use cards Decision', 'Why easier to scan', 'Why a login lost buyers', 'Date not recorded'):
+        for words in ('Decisions 2', 'Thu, Jan 2, 2020 Use cards Decision', 'Reason easier to scan', 'Reason a login lost buyers', 'Date not recorded'):
             self.assertIn(words, page)
         self.assertLess(page.index('Use cards'), page.index('No accounts'))
         self.assertNotIn('<i>table', self.html['review'])
@@ -697,7 +697,7 @@ class Panel(unittest.TestCase):
             json.dump({'shop': [{'at': '2026-12-20', 'goal': 'Make the cart work', 'record': 'I bought <b>two</b> hats.', 'wrong': 'The total was late.', 'change': 'Check the total on a phone.'}],
                        'blog': [{'goal': 'Another project', 'worked': 'Not here'}]}, out)
         page = self.look(server, state, 'review')['review']
-        for words in ('Lessons 1', 'Make the cart work Lesson', 'Copy: make it a rule or check', 'You tried I bought', 'What went wrong The total was late.', 'Next time Check the total on a phone.'):
+        for words in ('Lessons 1', 'Make the cart work Lesson', 'Copy request for a rule or check', 'What you tested I bought', 'What went wrong The total was late.', 'What to change Check the total on a phone.'):
             self.assertIn(words, page)
         for words in ('Another project', 'What worked'):
             self.assertNotIn(words, page)
@@ -790,7 +790,7 @@ class Panel(unittest.TestCase):
         scan['prs'] = [{**fine, 'number': 30 - n, 'title': f'Change {n}', 'branch': f'change-{n}'} for n in range(7)] + [{**broken, 'title': 'Old search'}]
         scan['collisions'] = []
         # What a chat opened before 20 December still sends.
-        checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hand-typed colours', 'tone': 'bad'}]
+        checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hard-coded colors', 'tone': 'bad'}]
         page = self.look(self.serve(), self.state_of(scan, checks=checks), 'git')['git']
         drawing, rest = self.html['git'].split('<svg class="graph"', 1)[1].split('</svg>', 1)
         self.assertIn('Old search · conflict, checks failed', self.words(drawing))
@@ -799,7 +799,7 @@ class Panel(unittest.TestCase):
         self.assertIn('Old search conflict, checks failed', rest)
         self.assertNotIn('Branches that need attention', page)
         self.assertNotIn('#30 checks passed', rest)
-        self.assertIn('Checks 14 hand-typed colours', rest)
+        self.assertIn('Checks 14 hard-coded colors', rest)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_scan_from_before_the_stages_draws_without_a_path(self):
