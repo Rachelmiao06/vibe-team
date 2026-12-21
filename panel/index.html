@@ -310,7 +310,7 @@
   .graph .main { fill: none; stroke: var(--ink-soft); stroke-width: 1.5; }
   .graph .main.future { stroke: var(--main-line); stroke-dasharray: 4 5; }
   .graph .arch { fill: none; stroke: var(--main-line); stroke-width: 1.25; }
-  .graph .node { fill: var(--canvas); stroke: var(--done); stroke-width: 1.5; }
+  .graph .node { fill: var(--canvas); stroke: var(--ink-soft); stroke-width: 1.5; }
   .graph .halo { fill: var(--done); opacity: .16; animation: breathe var(--t-breathe) ease-in-out infinite; } .graph .core { fill: var(--done); }
   .graph .t { font-size: 12.5px; fill: var(--ink-soft); } .graph .t.name { fill: var(--ink-body); font-weight: 500; } .graph .t.live { fill: var(--done); font-weight: 600; }
   .graph .t.mid { text-anchor: middle; } .graph .t.faint { font-size: 11px; fill: var(--ink-soft); }
@@ -321,9 +321,9 @@
   .stage.drawn .draw, .stage.drawn .late { animation: none; stroke-dashoffset: 0; opacity: 1; }
   .br, .pt { cursor: pointer; outline: none; }
   .br .hit { fill: none; stroke: transparent; stroke-width: 26; } .pt .hit { fill: transparent; }
-  .br .l { fill: none; stroke: var(--main-line); stroke-width: 1.5; stroke-linecap: round; transition: stroke .3s var(--ease); } .br:hover .l { stroke: var(--ink-soft); }
+  .br .l { fill: none; stroke: var(--ink-soft); stroke-width: 1.5; stroke-linecap: round; } .br .l.dash { stroke-dasharray: 4 5; stroke-dashoffset: 0; }
   .br .dot { fill: var(--ink-faint); } .br .dot.draft { fill: var(--canvas); stroke: var(--ink-faint); stroke-width: 1.5; } 
-  .br.ready .dot:not(.draft) { fill: var(--accent); } .br.warn .dot { fill: var(--role-checker); stroke: none; } .br.clash .l { stroke: var(--role-checker); } .br.apart { opacity: .55; transition: opacity .3s var(--ease); } .br.apart:is(:hover, :focus-visible) { opacity: 1; }
+  .br.ready .dot:not(.draft) { fill: var(--accent); } .br.warn .dot { fill: var(--role-checker); stroke: none; } .br.clash .l { stroke: var(--role-checker); } .br .way { opacity: .3; transition: opacity .45s var(--ease); } .br:is(:hover, :focus-visible) .way { opacity: .65; } .br.clash .way { opacity: .75; } .br.on .way { opacity: 1; }
   .br .lab, .br .glow { fill: transparent; } .br .lab { transition: fill .3s var(--ease); }
   .br.on .l { stroke: var(--accent); stroke-width: 2; } .br.on .dot { fill: var(--accent); stroke: none; } .br.on .lab, .br.on .glow { fill: var(--accent-soft); } .br.on .t.name { fill: var(--ink); font-weight: 600; }
   .br:focus-visible .lab { stroke: var(--accent); stroke-width: 1.5; }
@@ -331,7 +331,7 @@
   .pt.on .t.name { fill: var(--accent); font-weight: 600; }
   /* the picked change, or the picked version of main */
   .card.gcard { display: none; margin: 14px 8px 0; } .card.gcard.on { display: block; animation: settle .45s var(--ease); } .gcards { padding-bottom: 34px; }
-  .ghead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 4px; } .ghead h3 { margin: 0; font-size: 20px; line-height: 27px; font-weight: 600; color: var(--ink); letter-spacing: -0.025em; overflow-wrap: anywhere; min-width: 0; } .ghead h3 span { color: var(--accent); font-weight: 500; margin-right: 4px; } .ghead .link { margin-left: auto; }
+  .ghead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin-bottom: 4px; position: relative; padding-right: 150px; } .ghead h3 { margin: 0; font-size: 20px; line-height: 27px; font-weight: 600; color: var(--ink); letter-spacing: -0.025em; overflow-wrap: anywhere; min-width: 0; } .ghead h3 span { color: var(--accent); font-weight: 500; margin-right: 4px; } .ghead .link { position: absolute; top: 0; right: 0; }
   .gcols { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: 28px; margin-top: 16px; padding: 18px 0 20px; border-top: 1px solid var(--line); } .gcols > div + div { padding-left: 28px; border-left: 1px solid var(--line); }
   .gcols h4 { margin: 0 0 8px; font-size: 15px; line-height: 21px; font-weight: 600; color: var(--ink); letter-spacing: -0.015em; } .gcols p { margin: 0 0 8px; } .gcols .proof { margin-top: 12px; } .gcols .pair:not(.phone) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr)); }
   .gcols .shot { margin: 4px 0 0; border-radius: var(--radius-box); }
@@ -527,7 +527,7 @@
   @media (max-width: 720px) {
     .where { flex-direction: column; } .where li + li { padding-left: 0; border-left: 0; }
     .gcols { grid-template-columns: minmax(0, 1fr); gap: 20px; } .gcols > div + div { padding: 18px 0 0; border-left: 0; border-top: 1px solid var(--line); }
-    .card.gcard { padding: 18px; } .gsay { grid-template-columns: 18px minmax(0, 1fr); } .gsay > .link { grid-column: 2; justify-self: start; margin-left: -10px; } .ghead .link { margin-left: -10px; }
+    .card.gcard { padding: 18px; } .gsay { grid-template-columns: 18px minmax(0, 1fr); } .gsay > .link { grid-column: 2; justify-self: start; margin-left: -10px; } .ghead { padding-right: 0; } .ghead .link { position: static; margin-left: -10px; }
     .fact { flex-wrap: wrap; gap: 4px 12px; } .fact .k { width: 100%; }
   }
   @media (max-width: 900px) {

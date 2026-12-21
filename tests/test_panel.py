@@ -691,10 +691,10 @@ class Panel(unittest.TestCase):
         scan['collisions'] = []
         # What a chat opened before 20 December still sends.
         checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hard-coded colors', 'tone': 'bad'}]
-        server = self.serve()
-        self.after(server, "document.querySelector('[data-git=all]').click()")
-        page = self.look(server, self.state_of(scan, checks=checks), 'git')['git']
+        page = self.look(self.serve(), self.state_of(scan, checks=checks), 'git')['git']
         drawing, rest = self.html['git'].split('<svg class="graph"', 1)[1].split('</svg>', 1)
+        # Every open change is in the drawing without pressing anything.
+        self.assertEqual(len(re.findall(r'data-branch="pr-', drawing)), 8)
         self.assertIn('Old search Blocked', self.words(drawing))
         rest = self.words(rest.split('<script', 1)[0])
         self.assertEqual((rest.count('Conflicts with main'), rest.count('Automated checks failed')), (1, 1))
@@ -719,7 +719,13 @@ class Panel(unittest.TestCase):
         verdicts = {str(40 + n): held for n, (_, held, _) in enumerate(cases) if held}
         merge = [{'id': f'rule-pr-{40 + n}', 'role': 'coordinator', 'kind': 'decision', 'text': 'Merge "Change"?', 'choices': [{'label': 'Merge', 'copy': 'x'}], 'isFromRules': True, 'explain': 'x'}
                  for n in range(len(cases))]
-        self.look(self.serve(), self.state_of(scan, verdicts=verdicts, posts=merge), 'git')
+        server = self.serve()
+        with open(os.path.join(server.HERE, 'app.js'), encoding='utf-8') as page:
+            code = page.read()
+        self.assertIn("import('./ready.js').then(", code)
+        with open(os.path.join(server.HERE, 'app.js'), 'w', encoding='utf-8') as page:
+            page.write(code.replace("import('./ready.js').then(", "import('./ready.js').then(rule => new Promise(done => setTimeout(done, 1500, rule))).then("))
+        self.look(server, self.state_of(scan, verdicts=verdicts, posts=merge), 'git')
         for n, (more, held, word) in enumerate(cases):
             card = self.html['git'].split(f'data-for="pr-{40 + n}"', 1)[1].split('data-for=', 1)[0]
             self.assertIn(f'Change {word} ', self.words(card), (more, held))
@@ -732,7 +738,7 @@ class Panel(unittest.TestCase):
         # Advice names only techniques she really has and has agreed to.
         with open(os.path.join(ROOT, 'library', 'techniques.md'), encoding='utf-8') as library:
             agreed = set(re.findall(r'^## (.+)\n- Status: approved', library.read(), re.M))
-        # The Consultant speaks about the picked change: the one that is ready, and what it shares with another.
+        # The rule for "ready" can come after the first drawing. The Consultant still speaks about the change that is ready, and what it shares with another.
         self.assertIn('#40 and #41 share 1 file Merge #40, then check #41.', words)
         self.assertEqual(set(re.findall(r'Technique: ([^<]+)', self.html['git'])), {'Skeleton first, features in parallel after'})
         with open(os.path.join(ROOT, 'panel', 'app.js'), encoding='utf-8') as page:

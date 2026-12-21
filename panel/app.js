@@ -773,9 +773,8 @@ function checksBlock(checks) {
 // The Git part: what changed, what may be merged, and whether it can be undone. Main runs along the bottom, each version of it a
 // point; open changes rise from the point they started at. A click on a change or a point opens its card.
 let picked = null
+let isPickedByHand = false
 let drawnLines = ''
-// The drawing shows what belongs to the picked change; this shows all of it.
-let isAllShown = false
 // The other change a pull request is compared with, by number.
 const against = new Map()
 
@@ -783,6 +782,8 @@ const against = new Map()
 let mergeRule = null
 import('./ready.js').then(rule => {
   mergeRule = rule
+  // What was picked without knowing which change is ready is picked again, unless she chose it.
+  if (!isPickedByHand) picked = null
   if (lastState && !isHeld()) draw(lastState)
 }).catch(() => null)
 
@@ -1099,16 +1100,6 @@ function pointCard(scan, point, index) {
     </div>`
 }
 
-// Words set in lines of a drawing: broken between words, never cut.
-function linesOf(text, max) {
-  const lines = ['']
-  for (const word of text.split(/\s+/)) {
-    if (lines.at(-1) && lines.at(-1).length + word.length + 1 > max) lines.push('')
-    lines[lines.length - 1] = `${lines.at(-1)} ${word}`.trim()
-  }
-  return lines
-}
-
 // How an open change relates to the picked one: itself, the one it is built on, one built on it, a conflict, shared files, or nothing.
 function relationOf(scan, pr) {
   const me = scan.prs.find(one => `pr-${one.number}` === picked)
@@ -1122,17 +1113,6 @@ function relationOf(scan, pr) {
 
 // A title that opens with one word and a colon says too little without what follows.
 const branchName = pr => (/\s/.test(headline(pr.title)) ? headline(pr.title) : pr.title.split(/[,(]/)[0].trim())
-
-const FEW = 4
-const RELATED = ['self', 'parent', 'clash', 'child', 'shares']
-// The open changes in the drawing: all of them, or the picked one with at most three it depends on or meets.
-function shownPrs(scan) {
-  if (isAllShown || (scan.prs.length <= FEW && picked?.startsWith('pr-'))) return scan.prs
-  const files = pr => overlapsOf(scan, pr).find(hit => `pr-${hit.other.number}` === picked)?.clashFiles ?? 0
-  const near = scan.prs.map(pr => ({ pr, rank: RELATED.indexOf(relationOf(scan, pr)) })).filter(one => one.rank >= 0)
-    .sort((a, b) => a.rank - b.rank || files(b.pr) - files(a.pr)).slice(0, FEW).map(one => one.pr)
-  return scan.prs.filter(pr => near.includes(pr))
-}
 
 // The words under a name in the drawing, and its color: ready, needs attention, or not known yet.
 function besideOf(state, pr, now, relation) {
@@ -1151,92 +1131,61 @@ function besideOf(state, pr, now, relation) {
   return { words, tone: now.isBad || relation === 'clash' || (!relation && bad) ? 'warn' : isWaiting ? 'wait' : 'ready' }
 }
 
+// The drawing Rachel chose (20 December): every open change at once, square turns, solid up to today and dashed after it, the rest
+// faint beside the picked one. What is new in it: a conflict with the picked change is amber, and a revert can be previewed.
 function graph(state) {
   const { scan } = state
-  const all = [...scan.recentMerges].slice(0, 16)
-  const chosen = all.findIndex((point, index) => pointId(point, index) === picked)
-  const proposed = chosen >= 0 && isPreviewed(all[chosen]) ? all[chosen] : null
-  // A branch built on another one rises from that branch, so it is drawn above it. Older starts stand higher: no line crosses another.
-  const prs = shownPrs(scan)
-  const inOrder = []
-  const add = pr => {
-    if (inOrder.includes(pr)) return
-    inOrder.push(pr)
-    prs.filter(one => one.into === pr.branch).forEach(add)
-  }
-  const isRoot = pr => !prs.some(one => one !== pr && one.branch === pr.into)
-  prs.filter(isRoot).sort((a, b) => (a.mergesSince ?? 0) - (b.mergesSince ?? 0)).forEach(add)
-  prs.forEach(add)
-  const rows = inOrder.map(pr => {
+  const points = [...scan.recentMerges].slice(0, 16)
+  const proposed = points.find((point, index) => pointId(point, index) === picked && isPreviewed(point))
+  const gap = 150
+  const at = index => 110 + gap * (points.length - 1 - index)  // 0 is the newest, at the right
+  const newestX = at(0)
+  // Older starts stand higher, and one that others are built on stands under them: no line crosses another.
+  const isBase = pr => scan.prs.some(one => one.into === pr.branch)
+  const rows = [...scan.prs].sort((a, b) => (a.mergesSince ?? 0) - (b.mergesSince ?? 0) || isBase(b) - isBase(a)).map(pr => {
     const now = standing(state, pr)
     const relation = relationOf(scan, pr)
-    return { pr, now, relation, ...besideOf(state, pr, now, relation), names: linesOf(`#${pr.number} ${branchName(pr)}`, 30), started: Math.min(pr.mergesSince ?? 0, all.length) }
+    return { pr, now, relation, ...besideOf(state, pr, now, relation), name: `#${pr.number} ${branchName(pr)}`, started: Math.min(pr.mergesSince ?? 0, points.length) }
   })
-  const deepest = Math.max(0, chosen, ...rows.map(row => row.started))
-  const points = isAllShown ? all : all.slice(0, Math.max(4, deepest + 2))
-  // As wide as the place it stands in, so nothing is left empty; more versions than fit scroll.
-  const wide = Math.max(4, proposed ? 15 : 0, ...rows.map(row => Math.max(row.words.length, ...row.names.map(name => name.length))))
-  const label = 34 + wide * 7
-  const room = (document.querySelector('.stage')?.clientWidth || Math.min(1048, innerWidth - 72)) - label
-  const tail = Math.max(110, 40 + 26 * rows.length)
-  const gap = Math.min(190, Math.max(100, (room - 60 - tail) / Math.max(1, points.length - 1)))
-  const at = index => 60 + gap * (points.length - 1 - index)  // 0 is the newest, at the right
-  const newestX = at(0)
-  // Each row is as high as its name needs, counted up from main.
-  let up = 0
-  for (const row of rows) row.up = up = up + Math.max(48, row.names.length * 16 + 26)
-  const main = up + (rows.length ? 18 : proposed ? 78 : 26)
-  const curve = 54
   rows.forEach((row, index) => {
-    const parent = rows.slice(0, index).find(one => one.pr.branch === row.pr.into)
-    // The higher of two that start at one place starts first, so the lines lie beside each other.
-    const beside = rows.filter((one, place) => place > index && (parent ? one.pr.into === row.pr.into : one.started === row.started && !rows.some(other => other.pr.branch === one.pr.into))).length
-    row.x = (parent ? parent.x + curve + 14 : row.started >= points.length ? 6 : at(row.started) + 8) + 13 * beside
-    row.from = parent ? main - parent.up : main
+    // It leaves main just after the last version it already holds. The highest of those that start together starts first.
+    const beside = rows.filter((one, place) => place > index && one.started === row.started).length
+    row.x = (row.started >= points.length ? 24 : at(row.started) + 10) + 14 * beside
   })
-  const end = Math.max(newestX + 90, room - 10, ...rows.map(row => row.x + curve + 26))
-  const width = end + label
+  const first = proposed ? 102 : 62
+  const main = first + 22 + 40 * Math.max(0, rows.length - 1)
+  const today = Math.max(newestX + 40, ...rows.map(row => row.x + 26))
+  const end = today + 210
+  const width = end + 34 + 7 * Math.max(4, proposed ? 15 : 0, ...rows.map(row => Math.max(row.name.length, row.words.length)))
   const button = (id, words) => `data-branch="${esc(id)}" role="button" tabindex="0" aria-label="${esc(words)}"`
-  const bend = (x, from, y) => `M${x} ${from} C${x + curve * .5} ${from} ${x + curve * .35} ${y} ${x + curve} ${y}`
+  const rise = (x, y) => `M${x} ${main} V${y + 12} Q${x} ${y} ${x + 12} ${y}`
   let out = `<path class="main" d="M0 ${main} H${newestX}"/><path class="main future" d="M${newestX} ${main} H${end}"/><text class="t" x="${end + 18}" y="${main + 4}">main</text>`
   points.forEach((point, index) => {
     const x = at(index)
     const word = pointWord(scan, point, index)
     // A version saved straight onto main is a point on the line: only a merged branch gets an arch.
-    if (!point.isCommit) out += `<path class="arch draw" pathLength="1" style="animation-delay:${0.04 * (points.length - 1 - index)}s" d="M${x - 40} ${main} V${main - 8} Q${x - 40} ${main - 18} ${x - 30} ${main - 18} H${x - 10} Q${x} ${main - 18} ${x} ${main - 8} V${main}"/>`
+    if (!point.isCommit) out += `<path class="arch draw" pathLength="1" style="animation-delay:${0.04 * (points.length - 1 - index)}s" d="M${x - 46} ${main} V${main - 20} Q${x - 46} ${main - 30} ${x - 36} ${main - 30} H${x - 10} Q${x} ${main - 30} ${x} ${main - 20} V${main}"/>`
     out += `<g class="pt" ${button(pointId(point, index), `${point.pr ? `#${point.pr} ` : ''}${pointTitle(point)}, on main since ${day(point.date)}`)}>
-        <rect class="hit" x="${x - 34}" y="${main - 16}" width="68" height="62"/><circle class="ring" cx="${x}" cy="${main}" r="11"/>
-        ${word ? `<circle class="halo" cx="${x}" cy="${main}" r="11"/><circle class="core" cx="${x}" cy="${main}" r="4.5"/>` : `<circle class="node" cx="${x}" cy="${main}" r="4"/>`}
-        <text class="t mid ${word ? 'live' : 'name'}" x="${x}" y="${main + 26}">${word || (point.pr ? `#${point.pr}` : point.isCommit ? 'Commit' : 'Merge')}</text>
-        <text class="t mid faint" x="${x}" y="${main + 42}">${esc(day(point.date))}</text>
+        <rect class="hit" x="${x - 56}" y="${main - 16}" width="112" height="76"/><circle class="ring" cx="${x}" cy="${main}" r="11"/>
+        ${word ? `<circle class="halo" cx="${x}" cy="${main}" r="11"/><circle class="core" cx="${x}" cy="${main}" r="4.5"/>` : `<rect class="node" x="${x - 3.5}" y="${main - 3.5}" width="7" height="7" rx="1.5"/>`}
+        <text class="t mid ${word ? 'live' : 'name'}" x="${x}" y="${main + 24}">${word || (point.pr ? `#${point.pr}` : point.isCommit ? 'Commit' : 'Merge')}</text>
+        <text class="t mid faint" x="${x}" y="${main + 39}">${esc(point.isCommit ? '' : shortBranch(point.branch).replace(/^(.{16}).{2,}$/, '$1…'))}</text><text class="t mid faint" x="${x}" y="${main + 53}">${esc(day(point.date))}</text>
       </g>`
   })
-  const isOnPr = rows.some(row => row.relation === 'self')
   // The picked line is drawn last, so it lies on top.
-  rows.map((row, index) => ({ ...row, index })).sort((a, b) => (a.relation === 'self') - (b.relation === 'self')).forEach(({ pr, words, tone, relation, names, up, x, from, index }) => {
-    const y = main - up
-    const line = `${bend(x, from, y)} H${end}`
+  rows.map((row, index) => ({ ...row, index })).sort((a, b) => (a.relation === 'self') - (b.relation === 'self')).forEach(({ pr, words, tone, relation, name, x, index }) => {
+    const y = main - first - 40 * index
     out += `
-      <g class="br ${tone}${relation === 'clash' ? ' clash' : ''}${isOnPr && !relation ? ' apart' : ''}" ${button(`pr-${pr.number}`, `#${pr.number} ${branchName(pr)}, ${words}`)} style="--wait:${0.3 + 0.12 * index}s">
-        <path class="hit" d="${line} H${width - 40}"/><rect class="lab" x="${end + 8}" y="${y - 14}" width="${width - end - 12}" height="${names.length * 16 + 25}" rx="12"/>
-        <path class="l draw" pathLength="1" d="${line}"/><circle class="glow late" cx="${end}" cy="${y}" r="10"/><circle class="dot late${pr.isDraft ? ' draft' : ''}" cx="${end}" cy="${y}" r="4.5"/>
-        <text class="t name late">${names.map((name, row) => `<tspan x="${end + 18}" y="${y + 4 + 16 * row}">${esc(name)}</tspan>`).join('')}<tspan class="${tone === 'warn' ? 'warn' : 'soft'}" x="${end + 18}" y="${y + 4 + 16 * names.length}">${esc(words)}</tspan></text>
+      <g class="br ${tone}${relation === 'clash' ? ' clash' : ''}" ${button(`pr-${pr.number}`, `${name}, ${words}`)} style="--wait:${0.3 + 0.12 * index}s">
+        <path class="hit" d="${rise(x, y)} H${width - 20}"/><rect class="lab" x="${end + 8}" y="${y - 18}" width="${width - end - 12}" height="37" rx="11"/>
+        <g class="way"><path class="l draw" pathLength="1" d="${rise(x, y)} H${today}"/><path class="l dash late" d="M${today} ${y} H${end}"/></g>
+        <circle class="glow late" cx="${end}" cy="${y}" r="10"/><circle class="dot late${pr.isDraft ? ' draft' : ''}" cx="${end}" cy="${y}" r="4.5"/>
+        <text class="t name late"><tspan x="${end + 18}" y="${y - 3}">${esc(name)}</tspan><tspan class="${tone === 'warn' ? 'warn' : 'soft'}" x="${end + 18}" y="${y + 12}">${esc(words)}</tspan></text>
       </g>`
   })
-  // A revert is a new change on top of the newest version, not a step back: dashed, because it does not exist yet.
-  if (proposed) out += `<g class="proposal"><path d="${bend(newestX + 8, main, main - 56)} H${end - 6}"/><circle cx="${end}" cy="${main - 56}" r="5"/><text class="t name" x="${end + 18}" y="${main - 52}">Proposed revert</text></g>`
-  return `<svg class="graph" xmlns="http://www.w3.org/2000/svg" width="${Math.round(width)}" height="${main + 50}" viewBox="0 0 ${Math.round(width)} ${main + 50}" role="group" aria-label="Commits on main and open pull requests of ${esc(scan.project)}">${out}</svg>`
-}
-
-// The name of the drawing, how much of it is shown, and the way to the rest.
-function graphHead(scan) {
-  const total = scan.prs.length
-  const isOnPr = Boolean(picked?.startsWith('pr-'))
-  const shown = shownPrs(scan).length
-  const hidden = total > shown || scan.recentMerges.length > 4
-  const name = isAllShown ? 'All changes' : isOnPr ? 'Related branches' : 'Merge history'
-  const says = !total && isOnPr ? 'No open pull requests' : !isOnPr && !isAllShown ? 'Select a change to see or revert it' : isOnPr && shown < total ? `${shown} of ${count(total, 'open pull request')}` : count(total, 'open pull request')
-  return `<div class="gline"><h3>${name}</h3><span class="soft">${says}</span>${!isOnPr && !isAllShown && total ? `<button class="link go" data-git="open">${count(total, 'open pull request')}</button>` : ''}${isAllShown || hidden ? `<button class="link go" data-git="all" aria-pressed="${isAllShown}">${isAllShown ? 'Show related only' : isOnPr && shown < total ? `Show all ${total}` : 'Show all changes'}</button>` : ''}</div>`
+  // A revert is a new change on top of the newest version, not a step back: dashed all the way, because it does not exist yet.
+  if (proposed) out += `<g class="proposal"><path d="${rise(newestX + 10, main - 62)} H${end - 6}"/><circle cx="${end}" cy="${main - 62}" r="5"/><text class="t name" x="${end + 18}" y="${main - 58}">Proposed revert</text></g>`
+  return `<svg class="graph" xmlns="http://www.w3.org/2000/svg" width="${Math.round(width)}" height="${main + 62}" viewBox="0 0 ${Math.round(width)} ${main + 62}" role="group" aria-label="Commits on main and open pull requests of ${esc(scan.project)}">${out}</svg>`
 }
 
 // Where to start: what is ready, then what the most other changes are built on.
@@ -1304,7 +1253,7 @@ function project(state) {
       <div class="gtop"><h2>Git</h2><span>${esc(scan.project)}</span>${outLink(scan.repo, 'Open GitHub')}</div>
       ${whereLine(scan)}
       ${sayAbout(state)}
-      ${graphHead(scan)}
+      <div class="gline"><h3>Branches</h3><span class="soft">${scan.prs.length ? count(scan.prs.length, 'open pull request') : 'No open pull requests'}. Select one to review it, or a change on main to see or revert it.</span></div>
       <div class="stage" data-picked="${esc(picked ?? '')}">${graph(state)}</div>
       <div class="gcards">${scan.prs.map(pr => changeCard(state, pr)).join('')}${points.map((point, index) => pointCard(scan, point, index)).join('')}</div>
       ${careBlock(scan, state.copy)}
@@ -1316,10 +1265,12 @@ function turnGit() {
   const section = document.querySelector('section.git')
   if (!section || !lastState) return
   const held = section.contains(document.activeElement) ? document.activeElement : null
+  const looked = section.querySelector('.stage').scrollLeft
   const at = held?.dataset.branch ? `[data-branch="${held.dataset.branch}"]` : held?.dataset.git ? `[data-git="${held.dataset.git}"]` : ''
   section.outerHTML = project(lastState)
-  settleGit(null, true)
-  if (at) (document.querySelector(`.git ${at}`) ?? document.querySelector('.gcard.on [data-git], .gline button'))?.focus({ preventScroll: true })
+  // The drawing stays where it was, except to bring a proposed revert into view.
+  settleGit(document.querySelector('.proposal') ? null : looked, true)
+  if (at) (document.querySelector(`.git ${at}`) ?? document.querySelector('.gcard.on [data-git]'))?.focus({ preventScroll: true })
 }
 
 function markPicked() {
@@ -1346,12 +1297,10 @@ function settleGit(looked, isTurned) {
 }
 
 document.addEventListener('click', event => {
-  const [, kind, more] = /^(all|open|compare|against|undo)(?:-(.+))?$/.exec(event.target.closest?.('[data-git]')?.dataset.git ?? '') ?? []
+  const [, kind, more] = /^(compare|against|undo)(?:-(.+))?$/.exec(event.target.closest?.('[data-git]')?.dataset.git ?? '') ?? []
   if (!kind) return
   const key = `${kind}-${more}`
-  if (kind === 'all') isAllShown = !isAllShown
-  else if (kind === 'open') picked = null
-  else if (kind === 'against') against.set(...more.split('-').map(Number))
+  if (kind === 'against') against.set(...more.split('-').map(Number))
   else if (opened.has(key)) opened.delete(key)
   else opened.add(key)
   turnGit()
@@ -1861,6 +1810,7 @@ async function loadReviews() {
 
 function pick(id) {
   picked = id
+  isPickedByHand = true
   turnGit()
 }
 
