@@ -2,9 +2,9 @@
 
 **A project management plugin for Claude Code, built for vibe coders.**
 
-One chat built the cart. Another built checkout. Both say they're done. Can anyone actually place an order?
+Claude can write your code. But who's keeping track of what to build, how everything fits together, and whether it actually works?
 
-Tiny PM brings your chats together in a local dashboard. It helps you plan features, coordinate agents, review changes, test your app and remember decisions. You can see what's happening, what needs your attention and what to do next.
+Tiny PM brings planning, development, testing and project memory into one local dashboard. It guides you from your first idea to a working product, whether you're building with one Claude chat or several agents at once.
 
 <!-- DEMO VIDEO: on GitHub, edit this file and drag the video in here. Then delete the line below. -->
 > 🎬 **Demo video coming soon**
@@ -19,7 +19,7 @@ Tiny PM brings your chats together in a local dashboard. It helps you plan featu
 **Claude Code is where you build. Tiny PM is how you manage, understand and verify what gets built.**
 
 1. **Describe your idea** in Claude Code, just as you normally would. Claude asks a few short questions and breaks it into tasks. Building starts when you agree to the plan.
-2. **Start with a structure that can grow.** For a new website, Claude sets up GitHub, Vercel, one folder per feature and automated checks. Tiny PM then guides you through each stage: Plan → Build → Online → Production ready.
+2. **Set up your project.** For a new website, Claude helps you set up version control, deployment, automated checks and a folder structure that keeps features separate. Tiny PM guides you through each stage, from planning to production readiness.
 3. **Build with a team of agents.** You talk to the main agent. The Consultant advises, Builders write the code, the Checker reviews it, and AI testers try your site in a real browser.
 4. **Follow along in your dashboard.** See the progress, answer the questions waiting for you and request work.
 5. **Verify before you merge.** Compare what was built with what you agreed on, and have problems fixed and tested again.
@@ -27,12 +27,14 @@ Tiny PM brings your chats together in a local dashboard. It helps you plan featu
 
 ### What's automatic, and what's up to you
 
-| Happens on its own | When you ask | Always your decision |
+| Happens on its own | When you ask | Your decision |
 |---|---|---|
 | The dashboard stays up to date | Test with AI testers | Approving the plan |
-| The Consultant weighs in before a large feature | Preview a change before it's built | Choosing between options |
-| Two chats are kept from editing the same file at once | Look for shared causes behind problems | Merging |
-| Merges are blocked until the checks and the Checker pass | Run agreed tasks overnight | Going live |
+| An edit waits when another chat is working in the same file | Preview a change before it's built | Choosing between options |
+| A merge waits until the checks and the Checker pass | Look for shared causes behind problems | Merging |
+| Claude consults the Consultant before a large feature | Run agreed tasks overnight | Going live |
+
+The two waiting rules are enforced by code. Asking the Consultant, and asking you before a merge, are instructions Claude follows, so it can occasionally miss one.
 
 ## Quick start
 
@@ -69,9 +71,9 @@ Open [localhost:8770](http://localhost:8770). Repeat the phrase in each chat you
 ## What's in the dashboard
 
 - ⚡ **Now** — what needs your decision and what each agent is doing.
-- 🗺️ **Structure** — a map of your app, where you can preview a change before it's built.
+- 🗺️ **Structure** — explore how your app works, simulate different scenarios and preview the impact of proposed changes.
 - 🌿 **Git** — what changed, what conflicts and what you can undo.
-- 🧪 **Tests** — what works, what broke and what nobody has tested.
+- 🧪 **Tests** — verify requirements, run AI usability tests, investigate failures and prevent recurring problems.
 - 📖 **Memory** — your decisions, lessons and completed work.
 
 [See all features](docs/FEATURES.md)
@@ -80,7 +82,7 @@ Open [localhost:8770](http://localhost:8770). Repeat the phrase in each chat you
 
 - **It uses your Claude plan.** Reviews, AI testers and previews count toward your usage.
 - **Copied doesn't mean sent.** If the dashboard copies a request, paste it into Claude Code and send it.
-- **The guards have limits.** They only cover chats where you opened Tiny PM, and can't stop a merge made on GitHub's own page.
+- **The guards have limits.** They only cover chats where you opened Tiny PM, and you can overrule them. They can't see a file changed by a typed command, or a merge made on GitHub's own page.
 - **"Safe" means the code was read.** The Checker doesn't open your app, so look at the preview before you merge.
 
 ## Why I built this
