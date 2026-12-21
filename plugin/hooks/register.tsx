@@ -11,6 +11,7 @@ import { estimate, goId, newPreview, questionId, sayCheck, sayPreview, wishFrom 
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
+import { briefWithPanel, handedOver, ifStarted, NEW_CHAT_TOOL } from './handover'
 import type { Click, Explore, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
@@ -1458,6 +1459,38 @@ export const register: Register = on => {
       ? refuseMerge('Auto-merge would skip the Checker review. Only the project owner can turn it on, in the app.')
       : next(e),
   ).catch(($, e, next) => (next.called || (e as unknown as { enabled?: unknown }).enabled === false ? next(e) : { deny: MERGE_UNCHECKED }))
+
+  // A new chat she asked for joins the page from its first message, and the chat that opened it lets the work go.
+  on('tool.call', { tool: NEW_CHAT_TOOL }, async ($, e, next) => {
+    const input = e as unknown as { prompt?: unknown; title?: unknown; initiation?: unknown; tool_use_id: string }
+    // A card picked up later by its proposal, or a start with no brief yet, has no first message to change.
+    if (e.agentId !== undefined || typeof input.prompt !== 'string' || input.prompt.trim() === '' || !(await isAwake($))) return next(e)
+    await catchUp($)
+    const own = await mine($)
+    const scan = own.scan
+    const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => isOpen(one) && keyOf(scan?.project ?? '', one) === onGoal)
+    // Just after the page opened, the project may not be read yet: the one it watches is named instead.
+    const watched = await watchedProject($)
+    const project = { name: scan?.project ?? nameOf(watched), path: scan?.path ?? watched }
+    const takeUp = goal ? `${goalLine(goal)} You take it over: before you start, take it up with ${GOAL_TOOL} (goal "${goal.id}", the part you start "doing").` : ''
+    const result = await next({ ...e, prompt: briefWithPanel(input.prompt, project, takeUp) } as typeof e)
+    if (result.deny !== undefined || result.isError === true) return result
+    const title = clip(String(input.title ?? '').trim() || 'the new chat', 60)
+    // A card she may start later, or never: nothing moves yet.
+    if (input.initiation === 'own_initiative') return result
+    if (input.initiation === 'offer') return { ...result, context: [...(result.context ?? []), ifStarted(title)] }
+    if (goal) onGoal = ''
+    const post: Post = {
+      id: `post-${input.tool_use_id}`, role: 'coordinator', kind: 'report', text: `Moved to a new chat: ${title}`.slice(0, 400), options: [], advice: '',
+      context: 'Talk to that chat about this work. Its reports appear here.', reason: '', source: '', detail: '', isFromRules: false,
+    }
+    await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, post]) }))
+    void publish($)
+    return { ...result, context: [...(result.context ?? []), handedOver(title)] }
+  }).catch(($, e, next) =>
+    // Once the chat is opened, a second try would open another one.
+    next.called ? { deny: 'Vibe Team could not finish handing this work over. Look in the sidebar for the new chat before starting another.' } : next(e),
+  )
 
   // Files being edited in the watched project: read it again once the editing pauses.
   for (const tool of ['Edit', 'Write'] as const) {
