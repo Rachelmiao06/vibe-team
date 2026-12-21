@@ -548,7 +548,7 @@ class Panel(unittest.TestCase):
         page = {}
         with ThreadPoolExecutor(max_workers=2) as pool:
             for name, html in zip(names, pool.map(draw, names)):
-                # The parts are one long page: each tab's page is its own section of it.
+                # Every page is in the document, and all but one are hidden: each is its own section.
                 mark = f'id="sheet-{name.split("/")[0]}"'
                 if mark in html:
                     head, rest = html.split('id="body"', 1)
@@ -599,7 +599,7 @@ class Panel(unittest.TestCase):
                               'git': ('#12 Add the cart Ready for Checker review', '#13 Add the search Blocked: conflict', 'Conflicts with main Both edit the same lines.', 'Not ready to merge Still open', 'Automated checks failed',
                                       '1 file also changed in #13', 'Only on this Mac only-here An idea'),
                               'tests': ('Can people actually use it?', 'Maya', 'The buy button is hidden', 'Needs you'),
-                              'review': ('Memory What your team remembers and learns as you build.', 'Decisions 0', 'Completed 1', 'Add decision', 'Why I built Vibe Team')}.items():
+                              'review': ('Decisions 0', 'Completed 1', 'Add decision')}.items():
             for words in phrases:
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
@@ -656,7 +656,7 @@ class Panel(unittest.TestCase):
         # The chat is gone: nobody is called at work.
         self.remember(server, owner=None)
         gone = self.words(self.look(server, state, 'now') and self.html['now'].split('<section class="doing', 1)[1].split('</section', 1)[0])
-        self.assertRegex(gone, r'No agents connected Copy connection prompt .*agents stopped before finishing')
+        self.assertRegex(gone, r'agents stopped before finishing')
         self.assertNotRegex(gone, r'Working|Reviewing|Stuck|Waiting')
         self.assertIn('Its chat is closed.', gone)
 
@@ -685,10 +685,10 @@ class Panel(unittest.TestCase):
 
         def page(*posts, **more):
             self.look(server, self.state_of(scan, posts=list(posts), goals=[goal], **more), 'now')
-            return [self.words(self.html['now'].split(start, 1)[1].split(end, 1)[0]) for start, end in (('<section class="yours"', '</section'), ('<aside', '</aside'))]
+            return [self.words(self.html['now'].split('id="body"', 1)[1].partition(start)[2].split(end, 1)[0]) for start, end in (('<section class="yours"', '</section'), ('<aside', '</aside'))]
 
-        # Typed under the Consultant's name without a run of it, the advice is the main agent's.
-        self.assertIn('Main agent recommends Build one small piece first', page(post)[0])
+        # Typed under the Consultant's name without a run of it, the advice is the main agent's. With nothing from the Consultant, its column is not there.
+        self.assertRegex(' '.join(page(post)), r'Main agent recommends Build one small piece first.* $')
         needs, column = page({**post, 'by': 'h1'}, note)
         self.assertIn('Consultant recommends Build one small piece first', needs)
         # Asked in a question, so not a second time beside it. What the Consultant noted is there, with where it comes from.
@@ -702,7 +702,9 @@ class Panel(unittest.TestCase):
         self.assertIn('Build one small piece', page()[1])
         # Dismissed is dismissed, also with no chat open.
         scan['collisions'] = []
-        self.assertIn('No recommendations for the current state of this project.', page(tips={'gone': ['tip-small-g1'], 'explained': {}, 'explaining': []})[1])
+        self.assertEqual(page(tips={'gone': ['tip-small-g1'], 'explained': {}, 'explaining': []})[1], '')
+        # The column is gone with the last recommendation; the Consultant can still be asked, with the button in the corner.
+        self.assertIn('data-ask-open', self.html['now'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_an_answer_comes_back_to_where_she_asked(self):
@@ -711,7 +713,7 @@ class Panel(unittest.TestCase):
         asks = [{'id': 'q-1', 'tab': 'git', 'text': 'Which one first?', 'at': at - 900_000, 'answer': 'The cart <b>first</b>.', 'answeredAt': at, 'by': 'coordinator'},
                 {'id': 'q-2', 'tab': 'now', 'text': 'What slows us down?', 'at': at - 3_600_000}]
         self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), asks=asks), 'now', 'git')
-        column = self.words(self.html['now'].split('<aside', 1)[1].split('</aside', 1)[0])
+        column = self.words(self.html['now'].split('id="body"', 1)[1].split('<aside', 1)[1].split('</aside', 1)[0])
         for said in ('You asked on Git Which one first?', 'Main agent ·', 'What slows us down? No answer was recorded here. Check the chat.', 'Copy your question into Claude Code.'):
             self.assertIn(said, column)
         # What an agent wrote is text, never part of the page.
@@ -848,7 +850,7 @@ class Panel(unittest.TestCase):
         page = self.look(server, self.state_of(scan, tests=run), 'tests/verification', 'tests/users', 'tests/errors', 'tests/prevention')
         for name, right in (('verification', 'Code review'), ('users', 'Test coverage'), ('errors', 'Analysis coverage'), ('prevention', 'Project safeguards')):
             self.assertIn(right, page[f'tests/{name}'])
-            self.assertIn('class="tests-top"', self.html[f'tests/{name}'])
+            self.assertIn('test-views', self.html[f'tests/{name}'])
         # Every state of a cause has one next step, and says no more than is known.
         check = {'title': 'Look at both buttons', 'why': 'It decides whether one fix is enough', 'detail': 'Press each', 'by': 'consultant', 'at': 'x'}
         def stands(statuses=('found', 'found'), cause=None, **more):
@@ -932,10 +934,8 @@ class Panel(unittest.TestCase):
             const was = [], note = () => was.push(location.hash + ' ' + document.querySelector('.test-views .on').dataset.tests)
             const press = view => { document.querySelector(`[data-tests="${view}"]`).click(); note() }
             press('errors'); press('prevention'); history.back()
-            setTimeout(() => { note(); document.querySelector('.tests').dataset.was = was.join(', '); document.querySelector('.tests').dataset.light = getComputedStyle(document.querySelector('.tests-top .switcher'), '::before').display }, 400)""")
+            setTimeout(() => { note(); document.querySelector('.tests').dataset.was = was.join(', ') }, 400)""")
         self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), tests=None, projects=['shop', 'cafe']), 'tests/users')
-        # The light of the pill at the top does not shine on the projects beside the title.
-        self.assertIn('data-light="none"', self.html['tests/users'])
         self.assertIn('data-was="#tests/errors errors, #tests/prevention prevention, #tests/errors errors"', self.html['tests/users'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
@@ -1028,8 +1028,9 @@ class Panel(unittest.TestCase):
             self.assertIn(words, page['why'])
         for words in ('Hamel Husain', 'Andrej Karpathy', 'Where it shows up'):
             self.assertIn(words, page['why'])
-        # It has no tab of its own: Memory stays marked.
-        self.assertRegex(self.html['why'], r'href="#review" class="on"')
+        # It is about the tool, so it stands at the bottom of the sidebar and no page of the project is marked.
+        self.assertRegex(self.html['why'], r'class="[^"]*side-about on"')
+        self.assertNotRegex(self.html['why'], r'href="#\w+" class="on"')
 
     LOG = [
         {'date': '2020-03-03', 'title': 'Use the city form', 'isCut': False, 'what': 'Report opens the city form.', 'why': 'It reaches the city.', 'not': ['Our own <i>form</i> (more upkeep)'],
@@ -1196,8 +1197,8 @@ class Panel(unittest.TestCase):
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_why_i_built_this_opens_at_its_top_and_covers_no_text(self):
         server = self.serve()
-        # From far down the long page, the way the link in the tab list goes. The words are measured, not the boxes around them.
-        self.after(server, '''scrollTo({ top: 5000, behavior: 'instant' }); const down = scrollY; location.hash = 'why'; setTimeout(() => {
+        # From far down another page, the way the link in the sidebar goes. The words are measured, not the boxes around them.
+        self.after(server, '''document.getElementById('body').style.minHeight = '4000px'; scrollTo({ top: 5000, behavior: 'instant' }); const down = scrollY; location.hash = 'why'; setTimeout(() => {
             const range = document.createRange(); let right = 0
             const words = document.createTreeWalker(document.querySelector('.review > :first-child'), NodeFilter.SHOW_TEXT)
             while (words.nextNode()) if (words.currentNode.data.trim()) { range.selectNodeContents(words.currentNode); right = Math.max(right, range.getBoundingClientRect().right) }
@@ -1205,6 +1206,47 @@ class Panel(unittest.TestCase):
         for size in ('1280,900', '1440,900', '1920,1000'):
             self.look(server, self.state_of(self.script('scan.py', '~/dev/shop')), 'review', size=size)
             self.assertIn('data-seen="true,0,true,true"', self.html['review'], (size, re.findall(r'data-seen="[^"]*"', self.html['review'])))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_only_a_click_changes_the_page_and_each_page_is_found_as_it_was_left(self):
+        server = self.serve()
+        self.after(server, """
+            document.getElementById('body').style.minHeight = '5000px'
+            const seen = [], wait = ms => new Promise(done => setTimeout(done, ms))
+            const open = () => [...document.querySelectorAll('.sheet')].filter(sheet => !sheet.hidden).map(sheet => sheet.dataset.sheet).join('+')
+            const press = async name => { document.querySelector(`.tabs a[href="#${name}"]`).click(); await wait(80) }
+            ;(async () => {
+                scrollTo({ top: 99999, behavior: 'instant' }); await wait(80); seen.push('end ' + open())
+                scrollTo({ top: 700, behavior: 'instant' }); await wait(80)
+                await press('review'); seen.push(open() + ' ' + scrollY)
+                document.querySelector('[data-mem-view="lessons"]').click(); await wait(80)
+                await press('now'); seen.push(open() + ' ' + scrollY)
+                await press('review'); seen.push(document.querySelector('.mem-view.on').dataset.memView + ' ' + location.hash)
+                document.body.dataset.seen = seen.join(', ')
+            })()""")
+        self.look(server, self.state_of(self.script('scan.py', '~/dev/shop')), 'now', size='1440,900')
+        self.assertIn('data-seen="end now, review 0, now 700, lessons #review/lessons"', self.html['now'], re.findall(r'data-seen="[^"]*"', self.html['now']))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_sidebar_stays_in_place_and_says_how_to_connect(self):
+        server = self.serve()
+        self.after(server, """
+            document.getElementById('body').style.minHeight = '5000px'
+            Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { document.body.dataset.copied = text } } })
+            const top = id => Math.round(document.getElementById(id).getBoundingClientRect().top), was = [top('tabs'), top('bar'), top('foot')].join()
+            scrollTo({ top: 3000, behavior: 'instant' })
+            document.querySelector('#foot [data-copy-text]').click()
+            setTimeout(() => { document.body.dataset.seen = scrollY > 0 && was === [top('tabs'), top('bar'), top('foot')].join() ? 'still' : 'moved' }, 200)""")
+        self.look(server, self.state_of(self.script('scan.py', '~/dev/shop')), 'review', size='1440,900')
+        html = self.html['review']
+        self.assertIn('data-seen="still"', html)
+        # Memory has a copy button of its own kind: a press here must not be taken for one of those.
+        self.assertRegex(html, r'data-copied="[^"]*open the panel')
+        self.assertIn('Not connected to Claude Code', self.words(html))
+
+    def test_no_icon_is_drawn_twice(self):
+        names = re.findall(r'<symbol id="([^"]+)"', open(os.path.join(ROOT, 'panel/index.html'), encoding='utf-8').read())
+        self.assertEqual(sorted(name for name in set(names) if names.count(name) > 1), [])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_the_page_waits_while_a_chinese_character_is_put_together(self):
@@ -1821,7 +1863,7 @@ print({json.dumps(answer)!r})
         scan['steps'] = [{'name': 'Plan', 'isDone': True}, {'name': 'Skeleton', 'isDone': False}]
         scan['gate'] = {'stage': 'Skeleton', 'items': [{'text': 'Vercel connected', 'isDone': False}]}
         page = self.look(self.serve(), self.state_of(scan))
-        for name, words in {'now': 'Project tasks', 'structure': 'How to read the map', 'git': 'Add the cart', 'tests': 'No test results', 'review': 'Why I built Vibe Team'}.items():
+        for name, words in {'now': 'Project tasks', 'structure': 'How to read the map', 'git': 'Add the cart', 'tests': 'No test results', 'review': 'Add decision'}.items():
             self.assertIn(words, page[name], name)
             for wrong in ('You are here', 'class="step ', 'To finish Skeleton'):
                 self.assertNotIn(wrong, self.html[name].split('<body', 1)[1].split('<script', 1)[0], name)

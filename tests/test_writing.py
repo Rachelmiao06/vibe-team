@@ -27,9 +27,6 @@ OLD = {
     r'[\'>]the work[\'<]': 'plugin logic, app logic, core logic',
     r'\bopen to the world\b': 'publicly accessible',
 }
-# Old wording still in the code, one number per rule above: the pages are rewritten on their own branches. A number only goes
-# down; when the branches are joined, all are 0.
-LEFT = dict(zip(OLD, (5, 0, 0, 0, 0, 0, 1, 1, 2, 1, 1, 1, 0, 0)))
 
 
 def lines_of(path):
@@ -53,11 +50,10 @@ class Writing(unittest.TestCase):
         for pattern, better in OLD.items():
             with self.subTest(pattern):
                 found = found_in(SHOWN, pattern)
-                self.assertLessEqual(len(found), LEFT[pattern], f'write instead: {better}\n' + '\n'.join(found))
+                self.assertEqual(found, [], f'write instead: {better}')
 
     def test_no_instruction_asks_for_oversimplified_text(self):
-        waiting = ('plugin/helpers/tester.md', 'plugin/hooks/tools.ts', 'plugin/hooks/cards.ts', 'panel/app.js')
-        self.assertEqual(found_in([path for path in TOLD if path not in waiting], r'plain words|plain language|no jargon|short plain|a few plain'), [])
+        self.assertEqual(found_in(TOLD, r'plain words|plain language|no jargon|short plain|a few plain'), [])
 
     def test_the_check_sees_text_and_not_comments(self):
         self.assertTrue(found_in(['plugin/hooks/memory.js'], r'project memory'))

@@ -77,11 +77,10 @@ const page = () => {
   const name = location.hash.slice(1).split('/')[0]
   return PAGES.includes(name) || name === 'why' ? name : name === 'project' ? 'git' : name === 'memory' ? 'review' : 'now'
 }
-// One long page: each part is a section under the last, and the tabs follow where she is.
-// Why I built this and the full map stay pages of their own.
+// Five pages, one on show. All five stay drawn, so what was opened, typed or filtered on one is still there when it is opened again.
+// Why I built this and the full map are pages of their own.
 const isSheets = () => page() !== 'why' && !isFull()
-const SHEETS = PAGES.map(name => `<section class="sheet" id="sheet-${name}" data-sheet="${name}"></section>`).join('')
-let shown = 'now'
+const SHEETS = PAGES.map(name => `<section class="sheet" id="sheet-${name}" data-sheet="${name}" hidden></section>`).join('')
 
 // A new item fades in once; one already shown stays put.
 const fresh = id => (seen.has(id) ? '' : ' fade')
@@ -126,8 +125,7 @@ function pill(scan, projects) {
   }
   return `
     <div class="switcher">
-      <div class="live"><span class="live-dot"></span>${name}<span class="sep"></span><span class="pill-name">main</span>
-        <span>${scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day(scan.live.date))}` : 'No commits'}</span></div>
+      <div class="live"><span class="live-dot"></span>${name}</div>
       ${canSwitch && switcher.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${rows}</div>` : ''}
       ${switcher.note ? `<div class="meta switch-note" role="status">${esc(switcher.note)}</div>` : ''}
     </div>`
@@ -142,30 +140,44 @@ function age(scan) {
   return `${Date.now() - at < OLD_MS ? 'Updated' : 'Last updated'} ${isToday ? '' : `${new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, `}${clock(at)}`
 }
 
-// The top says which project this is and how fresh it is. How far the project is stands on Structure.
-function strip(scan, projects) {
-  const offline = scan.lastSeen === undefined ? '' : scan.lastSeen ? `GitHub unavailable: showing data from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ` : 'GitHub unavailable: pull requests and tasks unknown · '
-  return `
-    <div class="top">
-      ${pill(scan, projects)}
-      <div class="meta fresh">${offline}<span data-age>${age(scan)}</span></div>
-    </div>`
+// What each page answers. The top bar says it, so no page repeats its own name.
+const HEAD = {
+  now: ['Now', 'What needs your attention?'],
+  structure: ['Structure', 'How does your product work?'],
+  git: ['Git', 'What changed, and is it safe to merge?'],
+  tests: ['Tests', 'Does your product work?'],
+  review: ['Memory', 'What did you decide and learn?'],
+  why: ['About Vibe Team', ''],
+}
+function bar(scan) {
+  const [name, asks] = HEAD[page()]
+  const offline = scan.lastSeen === undefined ? '' : `<span class="off-line">GitHub unavailable: ${scan.lastSeen ? `showing data from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'pull requests and tasks unknown'}</span>`
+  return `<div class="bar-name"><h1>${name}</h1>${asks ? `<p>${asks}</p>` : ''}</div>
+    <div class="bar-state meta">${offline}<span>${scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day(scan.live.date))}` : 'No commits'}</span><span class="fresh" data-age>${age(scan)}</span></div>`
 }
 
+const TAB_MARK = { now: 'bolt', structure: 'layers', git: 'branch', tests: 'flask', review: 'book' }
 function tabs(counts) {
-  const label = { now: 'Now', structure: 'Structure', git: 'Git', tests: 'Tests', review: 'Memory' }
-  const mark = { now: 'bolt', structure: 'layers', git: 'branch', tests: 'flask', review: 'book' }
-  return `<nav class="tabs">${PAGES.map(name => `<a href="#${name}">${icon(mark[name], 'tab-icon')}<b>${label[name]}</b>${counts[name] ? `<span>${counts[name]}</span>` : ''}</a>`).join('')}<i class="tab-line" aria-hidden="true"></i></nav>
-    <a class="link side-about" href="#why">Why I built Vibe Team</a>`
+  return `<nav class="tabs" aria-label="Pages">${PAGES.map(name => `<a href="#${name}">${icon(TAB_MARK[name], 'tab-icon')}<b>${HEAD[name][0]}</b>${counts[name] ? `<span>${counts[name]}</span>` : ''}</a>`).join('')}<i class="tab-line" aria-hidden="true"></i></nav>`
+}
+
+// The end of the sidebar: whether a press on this page reaches a chat, and what Vibe Team is.
+function foot() {
+  const [look, says] = hasChat === null ? ['', 'Checking the connection'] : hasChat ? [' lit', 'Connected to Claude Code'] : ['', unconnected()]
+  return `<div class="link-state" role="status"><i class="dot${look}" aria-hidden="true"></i><span>${says}</span></div>
+    ${hasChat === false && !isPreview ? `<button class="link go" data-copy-text="${esc(WAKE.trim())}">Copy connection prompt</button>` : ''}
+    <a class="link side-about" href="#why">${icon('info')}About Vibe Team</a>`
 }
 
 // The line under the open tab slides to the next one, so it is moved, never drawn again.
 const isSide = () => getComputedStyle(document.querySelector('.tabs') ?? document.body).flexDirection === 'column'
 function markTab(isNew) {
   const line = document.querySelector('.tab-line')
+  // Why I built this is opened from the end of the sidebar, and has no tab.
+  if (line) line.style.opacity = page() === 'why' ? 0 : 1
+  document.querySelector('.side-about')?.classList.toggle('on', page() === 'why')
   document.querySelectorAll('.tabs a').forEach(link => {
-    // Why I built this is opened from Review, and has no tab of its own.
-    const isOn = link.hash === `#${isSheets() ? shown : page() === 'why' ? 'review' : page()}`
+    const isOn = link.hash === `#${page()}`
     link.classList.toggle('on', isOn)
     if (isOn) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
@@ -423,11 +435,10 @@ function yourTurn(scan, work) {
   ]
   const count = needsCount(work)
   return `
-    <section class="yours"><h2>Needs you${count ? `<span class="count">${count}</span>` : ''}</h2>
+    <section class="yours${count || notes.length ? '' : ' calm'}">${count || notes.length ? `<h2>Needs you${count ? `<span class="count">${count}</span>` : ''}</h2>` : `<p class="quiet-line">${icon('check')}<span>No decisions needed</span></p>`}
       ${decisions.map((post, index) => decision(post, index === 0)).join('')}
       ${rows.length ? `<ol class="rows list">${rows.join('')}</ol>` : ''}
       ${notes.map(tip).join('')}
-      ${count ? '' : '<p class="empty">No open decisions or tasks for you.</p>'}
     </section>`
 }
 
@@ -513,7 +524,7 @@ function agentRows(state, work) {
 const unconnected = () =>
   isPreview ? 'This is a preview. Your sessions are connected to localhost:8770.'
   : sessions ? `${count(sessions, 'Claude session')} running, none connected`
-  : 'No agents connected'
+  : 'Not connected to Claude Code'
 
 // With nobody at work this is one quiet line; what was left unfinished opens under it.
 function doingBlock(state, work, rows) {
@@ -523,10 +534,11 @@ function doingBlock(state, work, rows) {
   const requests = requestList(state, work)
   if (rows.some(isActive)) return `<section class="doing"><h2>Agents<span class="count">${rows.length}</span></h2>${list}${requests}</section>`
   const seenAt = Math.max(0, ...chatsOf(state).flatMap(chat => [chat.main?.at ?? 0, ...(chat.helpers ?? []).map(one => one.endedAt ?? one.at ?? 0)]))
-  const connect = hasChat === false && !isPreview ? `<button class="link go" data-mem-copy="${esc(WAKE.trim())}">Copy connection prompt</button>` : ''
+  // Without a chat the sidebar says so. Here is only what is left of it.
+  if (hasChat === false && !rows.length && !requests) return ''
   return `
     <section class="doing rest" aria-label="Agents">
-      <p class="quiet-line"><i class="dot" aria-hidden="true"></i><span>${hasChat === false ? unconnected() : `No active agents${seenAt ? ` · Last activity ${when(seenAt)}` : ''}`}</span>${connect}</p>
+      ${hasChat === false ? '' : `<p class="quiet-line"><i class="dot" aria-hidden="true"></i><span>No active agents${seenAt ? ` · Last activity ${when(seenAt)}` : ''}</span></p>`}
       ${rows.length ? `<details class="more" ${keep('agents-stopped')}><summary>${chev}${count(rows.length, 'agent')} stopped before finishing</summary>${list}</details>` : ''}
       ${requests}
     </section>`
@@ -651,7 +663,7 @@ function requestList(state, work) {
 function tipCard(one) {
   const isSent = sent.has(one.id)
   const ask = steps && one.step ? { from: one.id, recommendation: one.title, reasoning: [one.why, one.more].filter(Boolean).join(' '), files: one.files, source: one.source, ask: one.ask } : null
-  const look = one.go ? `<a class="link${ask ? '' : ' go'}" href="#${one.go}"${one.prs?.length ? ` data-pick="pr-${one.prs[0]}"` : ''}>${esc(one.goLabel)}${ask ? '' : ' →'}</a>` : ''
+  const look = one.go ? `<a class="link${ask ? '' : ' go'}" href="#${one.go}"${one.prs?.length ? ` data-pick="pr-${one.prs[0]}"` : ''}${one.isPair ? ` data-against="${one.prs.slice(0, 2).join('-')}"` : ''}>${esc(one.goLabel)}${ask ? '' : ' →'}</a>` : ''
   const action = `${ask ? handButton(ask, one.step) : ''}${look}`
   return `
     <li class="tip-body">
@@ -661,7 +673,7 @@ function tipCard(one) {
         <details class="reason" ${keep(`why-${one.id}`)}><summary>Why?</summary><div>${one.more ? `<p>${esc(one.more)}</p>` : ''}${one.step && steps ? `<p>${esc(steps.STEPS[one.step].then)}</p>` : ''}
           <button class="link go"${explainOff(one, isSent)} data-act="explain" data-post="${esc(one.id)}" data-copy="${esc(one.explain)}">Explain with an example</button></div></details>
         <button class="link"${off(isSent)} data-act="skip" data-post="${esc(one.id)}" data-skip="${esc(one.id)}">Dismiss</button></div>
-      <span class="tag">${esc(one.source.replace(/^(Your library|Course path)(?= · )/, name => ({ 'Your library': 'From your library', 'Course path': 'From your course path' })[name]))}</span>
+      <span class="tip-from">${esc(one.source.replace(/^(Your library|Course path)(?= · )/, name => ({ 'Your library': 'From your library', 'Course path': 'From your course path' })[name]))}</span>
       ${progress(one.id)}
       ${explained(one)}
     </li>`
@@ -670,9 +682,11 @@ function tipCard(one) {
 // The first stands, the rest behind one press: advice must not compete with what needs her.
 function consultantBlock(state, work) {
   const tips = tipsNow(state, work)
+  // Nothing to say and nothing asked: no empty column. The button at the corner still takes a question.
+  if (!tips.length && !(state.asks ?? []).length) return ''
   return `
     <aside class="advisor" aria-labelledby="advisor-name"><h2 id="advisor-name">${icon('star')}Consultant</h2>
-      ${tips.length ? `<ol class="tips${opened.has('more-tips') ? ' all' : ''}">${tips.map(tipCard).join('')}</ol>` : '<p class="empty">No recommendations for the current state of this project.</p>'}
+      ${tips.length ? `<ol class="tips${opened.has('more-tips') ? ' all' : ''}">${tips.map(tipCard).join('')}</ol>` : ''}
       ${tips.length > 1 && !opened.has('more-tips') ? `<button class="link more-tips" data-more-tips>${tips.length - 1} more ${chev}</button>` : ''}
       ${askBox(state, 'now')}
     </aside>`
@@ -680,21 +694,21 @@ function consultantBlock(state, work) {
 
 // --- Ask Consultant: her own question, from any part of the page. The answer comes back to where she asked ---
 
-const TAB_NAME = { now: 'Now', structure: 'Structure', git: 'Git', tests: 'Tests', review: 'Memory' }
+const TAB_NAME = Object.fromEntries(PAGES.map(name => [name, HEAD[name][0]]))
 // What she is typing in each box, and what became of the last question sent from it. Kept here, so a redraw loses nothing.
 const asking = { now: { typed: '', note: '' }, pop: { typed: '', note: '' }, isOpen: false, tab: 'now', sentAt: 0 }
 const readAnswers = new Set(list(localStorage.getItem('answers-read')))
 const isRead = ask => readAnswers.has(`${scope}:${ask.id}`)
 const ANSWER_SOON_MS = 20_000
 const ANSWER_LATE_MS = 15 * 60_000
-const here = () => (isSheets() ? shown : page() === 'why' ? 'review' : page())
+const here = () => (page() === 'why' ? 'now' : page())
 
 function askedRow(state, ask, place) {
   // A chat at work long after she asked is at work on something else.
   const age = Date.now() - ask.at
   const isBusy = hasChat !== false && (age < ANSWER_SOON_MS || (age < ANSWER_LATE_MS && (state.isWorking || (state.helpers ?? []).some(one => !one.isDone))))
   const answer = ask.answer
-    ? `<p>${esc(ask.answer)}</p>${ask.reason && !same(ask.answer, ask.reason) ? `<p>${esc(ask.reason)}</p>` : ''}${ask.source ? `<span class="tag">${esc(ask.source)}</span>` : ''}<span class="meta">${ask.by === 'consultant' ? 'Consultant' : 'Main agent'} · ${when(ask.answeredAt)}</span>`
+    ? `<p>${esc(ask.answer)}</p>${ask.reason && !same(ask.answer, ask.reason) ? `<p>${esc(ask.reason)}</p>` : ''}${ask.source ? `<span class="tip-from">${esc(ask.source)}</span>` : ''}<span class="meta">${ask.by === 'consultant' ? 'Consultant' : 'Main agent'} · ${when(ask.answeredAt)}</span>`
     : isBusy ? '<span class="meta">Waiting for the answer…</span>' : '<span class="meta">No answer was recorded here. Check the chat.</span>'
   // Advice can be taken further from here, with the question and everything the answer came with.
   const from = { from: ask.id, question: ask.text, recommendation: ask.answer, reasoning: ask.reason, files: ask.files ? [ask.files] : [], source: ask.source }
@@ -716,7 +730,7 @@ function askBox(state, place) {
     <div class="ask-note" role="status">${
       note === 'sent' ? 'Sent. The answer appears here.'
       : note === 'copied' ? 'Copied. Paste it into Claude Code.'
-      : note ? `${note === 'no chat' ? 'Not sent: no Vibe Team chat is open.' : 'Not sent: it could not be passed on.'} <button class="link go" data-mem-copy="${esc(copy)}">Copy it for a chat</button>`
+      : note ? `${note === 'no chat' ? 'Not sent: no Vibe Team chat is open.' : 'Not sent: it could not be passed on.'} <button class="link go" data-copy-text="${esc(copy)}">Copy it for a chat</button>`
       : hasChat === false ? 'Copy your question into Claude Code.' : ''}</div>`
 }
 
@@ -725,7 +739,7 @@ function askCorner(state) {
   const news = (state.asks ?? []).filter(one => one.answer && one.tab !== 'now' && !isRead(one))
   return `
     ${asking.isOpen ? `<div class="ask-pop" role="dialog" aria-label="Ask Consultant"><div class="ask-top"><b>${icon('star')}Consultant</b><span class="meta">about ${TAB_NAME[asking.tab]}</span><button class="link" data-ask-close>Close</button></div>${askBox(state, 'pop')}</div>` : ''}
-    <button class="ask-open" data-ask-open aria-expanded="${asking.isOpen}">${icon('star')}${news.length ? 'Answer ready' : 'Ask Consultant'}${news.length ? '<i aria-hidden="true"></i>' : ''}</button>`
+    <button class="ask-open${news.length ? ' news' : ''}" data-ask-open aria-expanded="${asking.isOpen}">${icon('star')}<span>${news.length ? 'Answer ready' : 'Ask Consultant'}</span>${news.length ? '<i aria-hidden="true"></i>' : ''}</button>`
 }
 
 // Draws something with a box in it, and puts her back where she was typing.
@@ -952,6 +966,19 @@ function jobRow({ key, look, name, note = '', isBad = false, end = '', about = [
 
 // Every open task of the project: the goals, then the rest by how far each one is. What can be acted on stands open; only the facts
 // behind a row, and what is merely suggested, are folded. What waits for her or is being done stands above and is not listed again.
+// How far the project is, in words, beside the work it is made of.
+function stageSays(scan) {
+  const at = (scan.stages ?? []).findIndex(one => !one.isDone)
+  return at < 0 ? '' : `<span class="stage-says">Stage ${at + 1} of ${scan.stages.length}: ${esc(scan.stages[at].name)}</span>`
+}
+// What the last tests found and nobody has fixed, as one row that opens the findings.
+function findingRows(state) {
+  const open = (state.tests?.failures ?? []).filter(isOpenFinding)
+  if (!open.length) return []
+  const [first] = byImpact(open, state.tests.testers ?? [])
+  return [jobRow({ key: 'findings', look: 'open', name: `${count(open.length, 'usability issue')} found`, note: first.title, end: '<a class="link go" href="#tests/users">View findings →</a>' })]
+}
+
 function tasksBlock(state, work, agents) {
   const { scan } = state
   const { wantsVercel, better, turns, sorted: { groups } } = work
@@ -985,6 +1012,7 @@ function tasksBlock(state, work, agents) {
     ['drafts', 'In progress', at('draft')],
     ['merge', 'Ready to merge', at('merge')],
     ['review', 'Ready for Checker review', at('review')],
+    ['findings', 'Found in tests', findingRows(state)],
     ['next', 'Up next', [...queued, ...groups.ready.map((task, index) => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: 'Ready to start', end: startButton(scan, task, index === 0 && canStart), about: taskAbout(task) }))]],
     ['waiting', 'Waiting', [...at('waiting'), ...groups.later.map(task => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: task.why, about: taskAbout(task) }))]],
     ['unknown', 'Unknown', at('unknown')],
@@ -1010,7 +1038,7 @@ function tasksBlock(state, work, agents) {
   // The number beside the title is what is listed here.
   const total = blocked.length + agreed.length + list.reduce((sum, [, , rows]) => sum + rows.length, 0)
   return `
-    <section class="who-does"><h2>Project tasks${total ? `<span class="count">${total}</span>` : ''}</h2>
+    <section class="who-does"><h2>Project tasks${total ? `<span class="count">${total}</span>` : ''}${stageSays(scan)}</h2>
       ${total ? '' : `<p class="empty">${(scan.tasks ?? []).length ? 'No other open tasks.' : 'No other open tasks, and this project has no task list yet.'}</p>`}
       ${blocked.length ? group(['blocked', 'Blocked', blocked]) : ''}
       ${agreed.length ? `<div class="group"><h3>Goals<span class="count">${agreed.length}</span></h3><ol class="rows list">${agreed.map(goal => goalRows(state, goal, turns, prRow)).join('')}</ol></div>` : ''}
@@ -1273,11 +1301,9 @@ function memoryBlock(state, posts) {
   const general = ['add', 'titles', 'review'].includes(memory.note?.post) ? memoryNote(memory.note.post) : ''
   const all = isLong ? `<button class="link go mem-rest" data-mem-rest>${isDecisions ? `Show all decisions` : `Show all ${rows.length}`} →</button>` : ''
   return `<section class="memory">
-    <div class="mem-head"><i class="mem-book">${icon('book')}</i><div><h2>Memory</h2><p>What your team remembers and learns as you build.</p></div><label class="mem-search">${icon('search')}<input type="search" data-mem-search placeholder="Search memory" value="${esc(memory.typed)}" aria-label="Search memory"><kbd>${isMac ? '⌘' : 'Ctrl'} K</kbd></label></div>
-    <div class="mem-bar"><div class="mem-views" role="group" aria-label="Memory views">${tabList}</div>${memoryButton('add', 'Add decision', 'small', 'plus')}</div>${line}${general}
+    <div class="mem-bar"><div class="mem-views" role="group" aria-label="Memory views">${tabList}</div>${memoryButton('add', 'Add decision', 'small', 'plus')}<label class="mem-search">${icon('search')}<input type="search" data-mem-search placeholder="Search memory" value="${esc(memory.typed)}" aria-label="Search memory"><kbd>${isMac ? '⌘' : 'Ctrl'} K</kbd></label></div>${line}${general}
     <div class="mem-cols${isWideMemory.matches ? '' : ' mem-single'}"><div class="mem-side">${given}${isDecisions && !rows.length && !isNarrowed && shared.length ? '' : head}${tools}
       <ul class="mem-list">${body}</ul>${all}${none}${foot}</div>${isWideMemory.matches ? detail : ''}</div>
-    <p class="about"><a class="link" href="#why">Why I built Vibe Team</a></p>
   </section>`
 }
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
@@ -1364,7 +1390,7 @@ function drawMemory(focus) {
 // The open entry stays in view beside a long list. One taller than the window scrolls until its end shows, then stays.
 function holdDetail() {
   const detail = document.querySelector('.mem-cols > .mem-detail')
-  if (detail) detail.style.top = `${Math.min(isSide() ? 28 : 72, innerHeight - detail.offsetHeight - 28)}px`
+  if (detail) detail.style.top = `${Math.min((isSide() ? document.getElementById('bar').offsetHeight : 0) + 28, innerHeight - detail.offsetHeight - 28)}px`
 }
 window.addEventListener('resize', holdDetail)
 
@@ -1386,7 +1412,7 @@ document.addEventListener('change', event => {
 document.addEventListener('keydown', event => {
   if (event.key.toLowerCase() === 'k' && (isMac ? event.metaKey : event.ctrlKey) && !event.shiftKey && !event.altKey && isSheets()) {
     event.preventDefault()
-    go('review', false)
+    go('review', 'top')
     document.querySelector('[data-mem-search]')?.focus({ preventScroll: true })
   }
   if (event.key === 'Escape') {
@@ -1995,8 +2021,7 @@ function project(state) {
   if (!ids.includes(picked)) picked = scan.prs.length ? `pr-${firstPr(state).number}` : ids[0] ?? null
   return `
     <section class="git">
-      <div class="gtop"><h2>Git</h2><span>${esc(scan.project)}</span>${outLink(scan.repo, 'Open GitHub')}</div>
-      ${whereLine(scan)}
+      <div class="gtop">${whereLine(scan)}${outLink(scan.repo, 'Open GitHub')}</div>
       ${sayAbout(state)}
       <div class="gline"><h3>Branches</h3><span class="soft">${scan.prs.length ? count(scan.prs.length, 'open pull request') : 'No open pull requests'}. Select one to review it, or a change on main to see or revert it.</span></div>
       <div class="stage" data-picked="${esc(picked ?? '')}">${graph(state)}</div>
@@ -2497,8 +2522,8 @@ function missingBlock(scan, real) {
 function structurePage(state) {
   const { scan } = state
   const found = scan.structure
-  if (found === undefined) return '<section class="structure"><div class="st-head"><h2>Structure</h2></div><p class="empty">Scanning the project. The map shows here when the scan is done.</p></section>'
-  if (!found) return `<section class="structure"><div class="st-head"><div><h2>Structure</h2><p>${kindLine(scan)}</p></div></div><p class="empty">${isSite(scan) ? 'No web pages in this project yet, so there is no map.' : 'No code in this project yet, so there is no map.'}</p></section>`
+  if (found === undefined) return '<section class="structure"><p class="empty">Scanning the project. The map shows here when the scan is done.</p></section>'
+  if (!found) return `<section class="structure"><div class="st-head"><p>${kindLine(scan)}</p></div><p class="empty">${isSite(scan) ? 'No web pages in this project yet, so there is no map.' : 'No code in this project yet, so there is no map.'}</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
   const isPreview = preview.isOn()
   const plan = isPreview ? planned(state) : null
@@ -2514,7 +2539,7 @@ function structurePage(state) {
   const open = part ?? first
   const { map } = mapBlock(state, real, plan, open)
   const views = `<div class="switch" role="group" aria-label="What the map shows"><button data-view="current" aria-pressed="${!isPreview}">Current</button><button data-view="preview" aria-pressed="${isPreview}">Preview change</button></div>`
-  const head = `<div class="st-head"><div><h2>Structure</h2>${isPreview ? '' : `<p>${kindLine(scan)}</p>`}</div>${views}</div>`
+  const head = `<div class="st-head"><p>${isPreview ? '' : kindLine(scan)}</p>${views}</div>`
   if (isPreview) return `<section class="structure preview">${head}${proposalHead(state)}${effectBlock(state, real, map)}</section>`
   const [title, way] = HOW[open] ?? [`How the ${isSite(scan) ? 'app' : { plugin: 'plugin', tool: 'tool', game: 'game', extension: 'extension' }[scan.kind?.kind] ?? 'project'} works`, `Explore ${partName(real, open)}`]
   const narrow = on => `<button class="link go" data-map-focus="${on}">${on ? 'Main components' : 'Whole map'}</button>`
@@ -3304,7 +3329,7 @@ function coverage(scan, run, isFirst) {
   if (hasPages(scan, run)) {
     const held = lastRun(run, 'accessibility')
     const keys = held ? null : testersOf(run, 'browser').find(one => one.status === 'done' && /keyboard|screen reader/i.test(`${one.persona} ${one.method}`))
-    rows.push(row('person', 'Accessibility', held ? whenOf(held, held.did ? '' : crew('accessibility')) : keys ? `Keyboard only, by ${keys.name} · ${dayOf(lastRun(run, 'browser').at)}` : 'Not run',
+    rows.push(row('access', 'Accessibility', held ? whenOf(held, held.did ? '' : crew('accessibility')) : keys ? `Keyboard only, by ${keys.name} · ${dayOf(lastRun(run, 'browser').at)}` : 'Not run',
       button('accessibility', held ? 'Rerun' : keys ? 'Run full test' : 'Run'), note('accessibility')))
     rows.push(row('bolt', 'Performance', 'Not measured'))
   }
@@ -3400,7 +3425,7 @@ const TEST_VIEWS = {
 const askedTestView = () => (location.hash.startsWith('#tests/') && Object.hasOwn(TEST_VIEWS, location.hash.slice(7)) ? location.hash.slice(7) : null)
 let testView = { project: null, name: 'verification' }
 // The address names the view too, so a reload and the back button find it again.
-const addressOf = name => (name === 'tests' && testView.project ? `tests/${testView.name}` : name)
+const addressOf = name => (name === 'tests' && testView.project ? `tests/${testView.name}` : name === 'review' && memory.view !== VIEWS[0] ? `review/${memory.view}` : name)
 
 // What was agreed: what the chat read in the plan, and every "Done when" of a task. A closed task only means built; whether it does what was agreed has to be tried.
 const REQUIREMENTS = { failed: ['cross', 'Failed', 'bad'], 'not-tested': ['', 'Not tested', 'found'], passed: ['check', 'Verified', 'fixed'], open: ['', 'Not built', 'found'] }
@@ -3823,7 +3848,6 @@ function headOf(name, scan, run, list) {
   return ['Turn verified fixes into reusable checks.', bare ? ['checks', bare === 1 ? 'Recommend a check' : `Recommend ${bare} checks`] : !awaiting.length && unproven.length ? ['fixes', unproven.length === 1 ? 'Retest the fix' : `Retest ${unproven.length} fixes`] : null]
 }
 
-const picker = { isOpen: false }
 function testsPage(held, scan) {
   // A report that only holds requirements has tested no users yet.
   const run = held && (held.testers?.length || held.failures?.length || held.traces?.length || held.runs?.length) ? held : null
@@ -3851,10 +3875,6 @@ function testsPage(held, scan) {
   const isNew = name === 'users' && hasPages(scan, run)
   const press = !kind ? '' : isTesting(run, kind === 'again' ? 'browser' : kind) ? '<span class="state working">Testing</span>' : runButton(scan, kind, label, look)
   const views = { verification: verificationView, users: usersView, errors: errorsView, prevention: preventionView }
-  const projects = lastState?.projects ?? []
-  const menu = projects.length < 2 ? '' : `
-      <div class="switcher"><button class="project-pick" data-pick aria-haspopup="true" aria-expanded="${picker.isOpen}" title="Switch project">${esc(scan.project)}${chev}</button>
-        ${picker.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${projects.map(one => `<button class="pop-row" data-watch="${esc(one)}"${one === scan.project ? ' aria-current="true"' : ''}><span><b>${esc(one)}</b></span>${one === scan.project ? icon('check', 'tick') : ''}</button>`).join('')}</div>` : ''}</div>`
   const cast = `<div class="cast-pick" role="group" aria-label="Testers">${CAST.map((one, index) => {
     const id = one.name.toLowerCase()
     const isOn = form?.cast?.includes(id)
@@ -3862,7 +3882,6 @@ function testsPage(held, scan) {
   }).join('')}</div>`
   return `
     <section class="tests">
-      <div class="tests-top"><h2 class="tests-title">Tests</h2>${menu}</div>
       <nav class="test-views" aria-label="Tests">${Object.entries(TEST_VIEWS).map(([view, [word]]) => `<button data-tests="${view}"${name === view ? ' class="on" aria-current="true"' : ''}><b data-word="${word}">${word}</b>${counts[view] ? ` <span>${counts[view]} ${units[view]}</span>` : ''}</button>`).join('')}</nav>
       <div class="asks test-acts"><div class="asks-line"><div><h3>${TEST_VIEWS[name][1]}</h3>${says ? `<p>${esc(says)}</p>` : ''}</div>
         <div class="asks-end"><div class="choices">${isNew ? '<button class="btn" data-form="test">New test</button>' : ''}${press}</div></div></div>${kind ? pressNote(sent.has(kind) || (isNew && [...sent.keys()].some(id => String(id).startsWith('with:')))) : ''}</div>
@@ -3899,20 +3918,12 @@ document.addEventListener('click', event => {
 document.addEventListener('input', event => { if (form && event.target.matches?.('[data-words]')) form.text = event.target.value })
 document.addEventListener('focusout', event => { if (event.target.matches?.('[data-words]')) lastUpdate = 0 })
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && picker.isOpen) { picker.isOpen = false; if (lastState) draw(lastState) }
   if (!event.target.matches?.('[data-words]') || event.isComposing) return
   if (event.key === 'Enter') event.target.closest('.t-form').querySelector('[data-form-send]').click()
   if (event.key === 'Escape') { form = null; event.target.blur(); draw(lastState) }
 })
 document.addEventListener('click', event => {
   if (!lastState) return
-  const pick = event.target.closest?.('[data-pick]')
-  if (pick || picker.isOpen) {
-    picker.isOpen = Boolean(pick) && !picker.isOpen
-    // The list itself still takes the press that chose a project.
-    setTimeout(() => draw(lastState))
-    if (pick) return
-  }
   const button = event.target.closest?.('[data-form], [data-cast], [data-source]')
   if (!button) return
   // Inside the head of a row, the press is for the button, not for the row.
@@ -4004,8 +4015,7 @@ function whyPage(review) {
   return `
     <div class="review">
       <section>
-        <a class="link" href="#review">Back to Memory</a>
-        <h2 class="titled">Why I built this</h2>
+        <h2 class="titled">Why I built Vibe Team</h2>
         ${told || '<p class="empty">Not written yet.</p>'}
         <h2 class="sub">Assessment</h2>
         <p class="lede">${review?.verdict ? `<b>${esc(review.verdict)}</b> ${esc(review.reason)}` : 'Not assessed.'}</p>
@@ -4100,9 +4110,9 @@ function pick(id) {
 
 // Draws only the top again, so opening the project list does not restart the page below it.
 function redrawTop(focus) {
-  const top = document.querySelector('.top')
+  const top = document.querySelector('.switcher')
   if (!top || !lastState) return
-  fill('top', strip(lastState.scan, lastState.projects ?? []))
+  fill('top', pill(lastState.scan, lastState.projects ?? []))
   if (focus) document.querySelector(focus)?.focus()
 }
 
@@ -4177,7 +4187,8 @@ function tellWait() {
 }
 
 let drawnFor = null
-let drawnPage = null
+// The drawing of the branches has to be measured, which only works while Git is on show.
+let isGitUnsettled = false
 
 // The control of Structure that has the keyboard, so a redraw can give it back.
 function heldInStructure() {
@@ -4214,10 +4225,11 @@ function draw(state) {
   const looked = before && before.scrollLeft + before.clientWidth < before.scrollWidth - 4 && drawnFor === scan.project ? before.scrollLeft : null
   const isOther = drawnFor !== null && drawnFor !== scan.project
   const view = isSheets() ? 'sheets' : page()
-  const isTurned = drawnPage !== null && drawnPage !== view
+  leave(isOther)
   drawnFor = scan.project
-  drawnPage = view
-  fill('top', strip(scan, state.projects ?? []))
+  fill('top', pill(scan, state.projects ?? []))
+  fill('bar', bar(scan))
+  fill('foot', foot())
   markTab(fill('tabs', tabs(counts)))
   // Where she had moved the map to on a narrow screen stays.
   const slid = document.querySelector('.map')?.scrollLeft ?? 0
@@ -4238,16 +4250,20 @@ function draw(state) {
       box?.focus({ preventScroll: true })
       box?.setSelectionRange(typing, typing)
     }
-    if (drawn.review) holdDetail()
-    if (isLaid) land()
   } else {
     isDrawn = fill('body', views[page()]())
   }
+  if (isSheets()) document.querySelectorAll('.sheet').forEach(sheet => (sheet.hidden = sheet.dataset.sheet !== page()))
   if (isOther) asking.now.note = asking.pop.note = ''
   drawAsk(state)
   if (isDrawn && slid && !isOther) document.querySelector('.map')?.scrollTo({ left: slid, behavior: 'instant' })
+  const isGitNew = isGitDrawn || isGitUnsettled
+  isGitUnsettled = isGitNew && page() !== 'git'
+  if (isGitNew && !isGitUnsettled) {
+    settleGit(isOther ? null : looked ?? kept.git?.stage ?? null, false)
+  }
+  arriveAt()
   if (isOther) rise(document.querySelector('.live'))
-  if (isOther || (isTurned && !isSheets())) rise(document.querySelector('#body > .review > section') ?? document.getElementById('body'))
   arrive()
   remember(posts.map(post => post.id))
   if (isSheets() && state.tests) {
@@ -4258,9 +4274,6 @@ function draw(state) {
   state.posts.filter(post => post.answered).forEach(post => sent.delete(post.id))
   // The chat took the part up: if it is left again, the button works again.
   if (state.isWorking) for (const goal of openGoals(state)) goal.parts.forEach((part, index) => part.status === 'doing' && sent.delete(`goal-${goal.id}:${index + 1}`))
-  if (isGitDrawn) {
-    settleGit(looked ?? null, false)
-  }
 }
 
 // A redraw replaces every button, so one that lands between press and release would lose the click.
@@ -4329,14 +4342,9 @@ window.addEventListener('resize', () => markTab(true))
 document.fonts?.ready.then(() => markTab(true))
 window.addEventListener('hashchange', () => {
   if (!lastState) return
-  const isSamePart = isSheets() && ['tests', 'review'].includes(page()) && shown === page()
   const view = location.hash.split('/')[1]
-  if (page() === 'review' && VIEWS.includes(view)) memory.view = view
+  if (page() === 'review') memory.view = VIEWS.includes(view) ? view : VIEWS[0]
   draw(lastState)
-  // From one view of Tests to another, by address or the back button, the page stays where it is.
-  if (isSheets()) { if (!isSamePart) go(page(), false) }
-  // A page of its own starts at its top, not as far down as the long page was.
-  else window.scrollTo({ top: 0, behavior: 'instant' })
 })
 
 // Tell the Coordinator which button was pressed. True only when a chat is there to take it.
@@ -4510,59 +4518,52 @@ async function checkVersion() {
 checkVersion()
 setInterval(checkVersion, 5000)
 
-// Moving through the one long page. A tab, or a link to one of its parts, glides there instead of
-// swapping the page; the line under the tabs follows whatever part is in view.
-let isHeldSpy = 0
-function go(name, isSmooth) {
-  const sheet = document.getElementById(`sheet-${name}`)
-  if (!sheet) return
-  shown = name
-  markTab(false)
-  isHeldSpy = performance.now() + 1200
-  const behavior = isSmooth && !isCalm.matches ? 'smooth' : 'instant'
-  if (name === PAGES[0]) window.scrollTo({ top: 0, behavior })
-  else sheet.scrollIntoView({ behavior, block: 'start' })
+// Moving between pages. Only the sidebar, a link or the browser's own back button changes the page; scrolling never does. A page opened again
+// stands where it was left. A link to one thing on another page goes to that thing instead.
+history.scrollRestoration = 'manual'
+const place = () => (isFull() ? 'full' : page())
+const isReload = performance.getEntriesByType('navigation')[0]?.type === 'reload'
+const kept = isReload ? JSON.parse(sessionStorage.getItem('kept') ?? '{}') : {}
+let shown = null
+let aim = ''
+const hold = () => { if (shown) kept[shown] = { y: Math.round(scrollY), ...(shown === 'git' ? { stage: stageAt() } : {}) } }
+// Null at the newest end, so new changes on main come into view.
+const stageAt = () => {
+  const stage = document.querySelector('.stage')
+  return stage && stage.scrollLeft + stage.clientWidth < stage.scrollWidth - 4 ? stage.scrollLeft : null
 }
-
-// The page was laid out again: land on the part the address names, then let the parts below rise into view.
-const reveal = new IntersectionObserver(entries => entries.forEach(entry => {
-  if (!entry.isIntersecting) return
-  reveal.unobserve(entry.target)
-  rise(entry.target)
-}), { rootMargin: '0px 0px -10% 0px' })
-function land() {
-  go(page(), false)
-  requestAnimationFrame(() => document.querySelectorAll('.sheet').forEach(sheet => sheet.getBoundingClientRect().top > innerHeight && reveal.observe(sheet)))
+function leave(isOther) {
+  if (isOther) for (const name of Object.keys(kept)) delete kept[name]
+  if (isOther) shown = null
+  else if (shown !== place()) hold()
 }
-
-function spy() {
-  if (!isSheets() || performance.now() < isHeldSpy) return
-  const line = (isSide() ? 0 : document.getElementById('tabs').getBoundingClientRect().bottom) + 120
-  let found = PAGES[0]
-  for (const name of PAGES) if ((document.getElementById(`sheet-${name}`)?.getBoundingClientRect().top ?? Infinity) <= line) found = name
-  if (found === shown) return
-  shown = found
-  markTab(false)
-  history.replaceState(null, '', `#${addressOf(found)}`)
+function arriveAt() {
+  if (page() === 'review') holdDetail()
+  const isTurned = shown !== place()
+  if (!isTurned && !aim) return
+  const was = kept[place()]
+  if (isTurned && !aim) window.scrollTo({ top: was?.y ?? 0, behavior: 'instant' })
+  restAsk()
+  if (isTurned) rise(document.querySelector('#body > .sheet:not([hidden]) > *, #body > .review > section') ?? document.getElementById('body'))
+  shown = place()
+  if (!aim) return
+  const target = aim === 'top' ? null : document.querySelector(aim)
+  if (target) target.scrollIntoView({ block: 'start', behavior: 'instant' })
+  else if (isTurned) window.scrollTo({ top: 0, behavior: 'instant' })
+  aim = ''
+  restAsk()
 }
-let isSpyQueued = false
-window.addEventListener('scroll', () => {
-  if (isSpyQueued) return
-  isSpyQueued = true
-  requestAnimationFrame(() => {
-    isSpyQueued = false
-    spy()
-  })
-}, { passive: true })
-window.addEventListener('scrollend', () => {
-  isHeldSpy = 0
-  spy()
+function go(name, at = '') {
+  aim = at
+  if (location.hash !== `#${addressOf(name)}`) history.pushState(null, '', `#${addressOf(name)}`)
+  if (lastState) draw(lastState)
+}
+window.addEventListener('pagehide', () => {
+  hold()
+  sessionStorage.setItem('kept', JSON.stringify(kept))
 })
 
 document.addEventListener('click', event => {
-  // A link to one change opens Git with that change picked.
-  const change = event.target.closest?.('a[data-pick]')
-  if (change) pick(change.dataset.pick)
   if (!event.target.closest?.('[data-more-tips]')) return
   opened.add('more-tips')
   if (lastState) draw(lastState)
@@ -4570,16 +4571,32 @@ document.addEventListener('click', event => {
 
 document.addEventListener('click', event => {
   const link = event.target.closest?.('a[href^="#"]')
-  if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return
-  const name = link.getAttribute('href').slice(1)
-  if (!PAGES.includes(name) || !lastState) return
-  event.preventDefault()
-  if (isSheets()) {
-    history.replaceState(null, '', `#${addressOf(name)}`)
-    return go(name, true)
+  if (!link || event.metaKey || event.ctrlKey || event.shiftKey || !lastState) return
+  // An entry of the sidebar brings the page back as it was; any other link is about something on it.
+  const isEntry = Boolean(link.closest('.tabs'))
+  const { pick: change, against: pair } = link.dataset
+  if (change) pick(change)
+  if (pair) {
+    against.set(...pair.split('-').map(Number))
+    opened.add(`compare-${pair.split('-')[0]}`)
   }
-  // From a page of its own back into the long page.
-  history.pushState(null, '', `#${addressOf(name)}`)
-  draw(lastState)
-  go(name, false)
+  const name = link.getAttribute('href').slice(1)
+  if (!PAGES.includes(name)) return void (aim = isEntry ? '' : 'top')
+  event.preventDefault()
+  // The entry of the page on show goes back to its top.
+  if (isEntry && page() === name && isSheets()) return window.scrollTo({ top: 0, behavior: isCalm.matches ? 'instant' : 'smooth' })
+  go(name, isEntry ? '' : pair ? '.gcard.on .compare' : change ? '.gcard.on' : 'top')
+})
+
+// A text to take to a chat, when no chat is connected.
+document.addEventListener('click', async event => {
+  const button = event.target.closest?.('[data-copy-text]')
+  if (!button || button.dataset.isBusy) return
+  button.dataset.isBusy = '1'
+  const was = button.textContent
+  button.textContent = (await copyText(button.dataset.copyText)) ? 'Copied' : 'Couldn’t copy'
+  setTimeout(() => {
+    button.textContent = was
+    delete button.dataset.isBusy
+  }, 1800)
 })

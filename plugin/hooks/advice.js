@@ -80,7 +80,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
       step: 'investigate',
       files: [...new Set(pairs.flatMap(pair => pair.files))].slice(0, 12),
       ask: `The pull requests are ${all.map(number => `#${number}`).join(', ')}. Start with #${one.number} and #${other.number}.`,
-      go: 'git', goLabel: 'Compare changes',
+      go: 'git', goLabel: 'Compare changes in Git', isPair: true,
       prs: [one.number, other.number],
     })
   }

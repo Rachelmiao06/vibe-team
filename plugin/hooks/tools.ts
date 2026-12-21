@@ -299,7 +299,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         notChecked: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Once every tester has answered: what was not tested, from the testers\' last lines and from what you left out. One to five short plain lines, the most important first, e.g. "Sending the contact form"',
+          description: 'Once every tester has answered: what was not tested, from the testers\' last lines and from what you left out. One to five short, clear lines, the most important first, e.g. "Sending the contact form"',
         },
         traces: {
           type: 'array',

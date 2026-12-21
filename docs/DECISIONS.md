@@ -79,3 +79,18 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Not: Saving lessons without asking
   - Scope: Memory
   - Source: pull request #30
+- 2026-12-20 · Give each page its own scroll
+  - Decision: Now, Structure, Git, Tests and Memory are five separate pages, and only a click in the navigation changes the page.
+  - Why: "Independent pages": each one answers a different question, and scrolling past the end of one page should not open the next.
+  - Not: One long page with all five parts (no clicks, but no clear place for anything)
+  - Scope: Navigation
+  - Source: conversation
+  - Replaces: 2026-12-20 · Now, Structure, Git, Tests and Memory share one scrolling page
+  - Details: Every page keeps its scroll position, filters and open rows while the app is open; `go`, `leave` and `arriveAt` in `panel/app.js`.
+- 2026-12-20 · Keep navigation, project and connection in a fixed sidebar
+  - Decision: The sidebar holds the project, the five pages, the connection state and About; a bar at the top names the page and says when it was updated.
+  - Why: The project button was too large, and the connection message took space from what needs attention.
+  - Not: The navigation under a large project button (kept only on narrow screens, in a smaller form)
+  - Scope: Navigation
+  - Source: conversation
+  - Details: From 1000px wide. Narrower, the pages are a row at the top, and the connection state and About are at the bottom.
