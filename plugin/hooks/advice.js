@@ -70,12 +70,12 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
   if (pairs.length) {
     const [{ one, other, shared }] = pairs
     const all = [...new Set(pairs.flatMap(pair => [pair.one.number, pair.other.number]))].sort((first, second) => first - second)
-    const same = `${shared === 1 ? 'one' : shared} of the same file${shared === 1 ? '' : 's'}`
+    const same = shared === 1 ? 'the same file' : `${shared} of the same files`
     found.push({
       id: `tip-files-${all.join('-')}`.slice(0, 80),
       source: 'Course path · Build in slices',
       title: `${all.length === 2 ? 'Two' : all.length} changes may conflict`,
-      why: `${quoted(short(one.title))} and ${quoted(short(other.title))} modify ${same}. ${all.length === 2 ? 'Compare them before merging.' : 'Compare these two first.'}`,
+      why: `${quoted(short(one.title))} and ${quoted(short(other.title))} both change ${same}. ${all.length === 2 ? 'Compare them before merging.' : 'Compare these two first.'}`,
       more: 'This is a risk, not a confirmed conflict: GitHub reports none yet. After you merge one of them, the others may need an update before they can be merged.',
       step: 'investigate',
       files: [...new Set(pairs.flatMap(pair => pair.files))].slice(0, 12),

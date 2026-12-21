@@ -23,7 +23,7 @@ One font, Inter (free, from Google Fonts). The text size is set on `body` in `pa
 ## How it is drawn
 - The icons are `<symbol>`s in `panel/index.html`; the branch drawing and the map are made in `panel/app.js`. No drawing library.
 - One light theme, no dark one.
-- Motion is short and eases out: the mark in the navigation glides, rows slide open, parts rise once as they come into view. All of it stops when the computer asks for less motion.
+- Motion is short and eases out: the mark in the navigation glides, rows slide open, parts rise once as they come into view. After a click, the old content turns into the new one, and the blocks below slide to their place: nothing disappears before its replacement is there. All of it stops when the computer asks for less motion.
 - Small grey words use `--ink-soft`, which stays readable on the canvas; `--ink-faint` is for marks only, not words.
 - The token values are Rachel's: a new part uses the ones that exist, and a value changes only when she asks (20 December).
 
