@@ -575,12 +575,13 @@ function howFar(one) {
     case 'started': return isGone ? ['Interrupted', 'bad', 'The session closed before it reported a result.'] : ['Started', 'on', '']
     case 'completed': return ['Completed', 'done', one.note || 'Reported by the Main agent.']
     case 'blocked': return ['Blocked', 'bad', one.note]
-    case 'approval': return ['Requires approval', 'wait', one.asks ? 'Answer the question under Needs you.' : one.note]
+    case 'approval': return isAsked(one) ? ['Requires approval', 'wait', 'Answer the question under Needs you.'] : ['Closed', 'off', 'Its question is no longer open. You can send it again.']
     default: return one.note ? ['Closed', 'off', one.note] : ['No result reported', 'wait', 'The Main agent stopped without a report. Check the session.']
   }
 }
 // One that nobody confirmed can be sent again: a chat that did take it acts on it once.
-const isUnderWay = one => one.state === 'approval' || (one.state === 'sent' && Date.now() - one.at < SURE_MS) || (['received', 'started'].includes(one.state) && isOpenChat(one.chat))
+const isAsked = one => Boolean(one.asks) && (lastState?.posts ?? []).some(post => post.id === one.asks && !post.answered)
+const isUnderWay = one => (one.state === 'approval' && isAsked(one)) || (one.state === 'sent' && Date.now() - one.at < SURE_MS) || (['received', 'started'].includes(one.state) && isOpenChat(one.chat))
 
 function progress(from) {
   const one = requestOf(from)
@@ -677,7 +678,7 @@ function consultantBlock(state, work) {
 
 const TAB_NAME = { now: 'Now', structure: 'Structure', git: 'Git', tests: 'Tests', review: 'Memory' }
 // What she is typing in each box, and what became of the last question sent from it. Kept here, so a redraw loses nothing.
-const asking = { now: { typed: '', note: '' }, pop: { typed: '', note: '' }, isOpen: false, tab: 'now', sentAt: 0, isComposing: false }
+const asking = { now: { typed: '', note: '' }, pop: { typed: '', note: '' }, isOpen: false, tab: 'now', sentAt: 0 }
 const readAnswers = new Set(list(localStorage.getItem('answers-read')))
 const isRead = ask => readAnswers.has(`${scope}:${ask.id}`)
 const ANSWER_SOON_MS = 20_000
@@ -790,8 +791,6 @@ document.addEventListener('input', event => {
   box.querySelector('[data-ask-send]').disabled = event.target.value.trim().length < 2
 })
 // Letters still being put together (Chinese, Japanese) are lost when the box is drawn again: the page waits for them.
-document.addEventListener('compositionstart', () => (asking.isComposing = true))
-document.addEventListener('compositionend', () => (asking.isComposing = false))
 document.addEventListener('keydown', event => {
   const box = event.target.closest?.('[data-ask]')
   if (event.key === 'Enter' && !event.isComposing && box && event.target.matches('input')) return void sendAsk(box.dataset.ask)
@@ -2400,10 +2399,12 @@ function draw(state) {
 }
 
 // A redraw replaces every button, so one that lands between press and release would lose the click.
-// While something is pressed or being sent, the page waits; it catches up right after.
+// While something is pressed or being sent, the page waits; it catches up right after. So it does while a Chinese character is being
+// put together in the search box: a new box would keep the letters typed so far.
 let isPressing = false
+let isComposing = false
 let sending = 0
-const isHeld = () => isPressing || sending > 0 || asking.isComposing
+const isHeld = () => isPressing || isComposing || sending > 0
 
 function release() {
   if (!isPressing) return
@@ -2420,6 +2421,12 @@ window.addEventListener('pointercancel', release)
 document.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') press(event) })
 window.addEventListener('keyup', release)
 window.addEventListener('blur', release)
+document.addEventListener('compositionstart', () => { isComposing = true })
+document.addEventListener('compositionend', () => {
+  isComposing = false
+  // The box takes the finished character first.
+  setTimeout(refresh, 50)
+})
 
 async function refresh() {
   if (switcher.want && Date.now() - switcher.since > SWITCH_WAIT_MS) stopSwitch('it took too long')
@@ -2458,6 +2465,8 @@ window.addEventListener('hashchange', () => {
   if (!lastState) return
   draw(lastState)
   if (isSheets()) go(page(), false)
+  // A page of its own starts at its top, not as far down as the long page was.
+  else window.scrollTo({ top: 0, behavior: 'instant' })
 })
 
 // Tell the Coordinator which button was pressed. True only when a chat is there to take it.

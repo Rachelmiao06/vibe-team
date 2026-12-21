@@ -4,7 +4,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import { adviceFor } from './advice.js'
 import { factsOf, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
 import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from './handoff.js'
-import { changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle } from './requests'
+import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
 import { answer, ANSWER_MAX, askFrom, askWords, keepAsk, QUESTION_MAX } from './asks'
 import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
@@ -284,6 +284,8 @@ async function submitClick($: EngineInterface, label: string, sentence: string, 
 const requestsIn = new Map<string, string>()
 // The last thing this chat posted: the result, when it reports how a request ended without saying it again.
 let lastSaid = ''
+// The request that this turn is about, when its first message names one.
+let atWork = ''
 
 async function changeRequests($: EngineInterface, change: (state: PanelState) => Request[]) {
   const state = await read($, panel)
@@ -347,7 +349,12 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   const post = found[0]
   if (found.length > 1 || !post) return no(`${found.length} open decisions contain "${match}"; use postId.`)
   if (post.advice !== '') await logAdvice($, post.advice, `Chose "${choice}" (in the chat)`)
-  if (isAway) await changeMine($, was => ({ ...was, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: choice } : one)) }))
+  if (isAway) {
+    await changeMine($, was => ({ ...was, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: choice } : one)) }))
+    // Its request is kept with that project too, also when this chat did not take it itself.
+    for (const one of own.requests ?? []) if (waitsOn(one, post.id)) requestsIn.set(one.id, workOn)
+    await goOnWith($, post.id, choice)
+  }
   else await markAnswered($, post, choice)
   return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${keepReason(post, choice)}` }
 }
@@ -431,6 +438,8 @@ async function mirrorAsk($: EngineInterface, input: Record<string, unknown>, id:
   askedNow = `${ASK}${id}`
   const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: cut(String(input.recap ?? ''), 300), about: aboutNow(await mine($)), isFromRules: false }
   await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
+  const [chat, asked] = [chatName(await $.session.id()), askedNow]
+  await changeRequests($, was => attach(was.requests ?? [], chat, atWork, asked))
   await publish($)
 }
 
@@ -633,6 +642,7 @@ async function handleClick($: EngineInterface, line: string) {
     await catchUp($)
     if (!(await isStillOn($, scan))) return
     await update($, panel, (was): PanelState => ({ ...was, dismissed: [...was.dismissed, post.id].slice(-60) }))
+    await goOnWith($, post.id, 'Not now', true)
     await publish($)
     return
   }
@@ -653,7 +663,7 @@ async function handleClick($: EngineInterface, line: string) {
     if (option === undefined) return
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     // The answer to a question that something waited for belongs to that, and is not a second request.
-    const waiting = (state.requests ?? []).find(one => one.asks === post.id && (one.state === 'approval' || one.state === 'started'))
+    const waiting = (state.requests ?? []).find(one => waitsOn(one, post.id))
     await markAnswered($, post, option, true)
     await publish($)
     const sentence = say.pick(scan, post, option) + keepReason(post, option)
@@ -672,7 +682,7 @@ async function handleClick($: EngineInterface, line: string) {
 // The same thing is not handed over twice while the first is under way.
 async function isAlreadySent($: EngineInterface, state: PanelState, from: string) {
   const open = Object.keys(await openChats($)).map(chatName)
-  return (state.requests ?? []).some(one => one.from === from && isUnderWay(one, open))
+  return (state.requests ?? []).some(one => one.from === from && isUnderWay(one, open, openDecisions(state).map(post => post.id)))
 }
 
 // A request she copied from the page and pasted here: known from now on, and it shows its way like one that was pressed.
@@ -1382,9 +1392,12 @@ export const register: Register = on => {
       const id = String(input.request.id ?? '')
       const result = reported(input.request.status, post.text || lastSaid)
       const isKnown = [...(own.requests ?? []), ...((await read($, panel)).requests ?? [])].some(one => one.id === id)
-      if (!isKnown || !result) said.push(isKnown ? 'The status of the request was not changed: it is completed, blocked or needs_approval.' : `No request has the id ${id}: use the one in the message.`)
+      // What she has to answer: this decision, or the one the request already asked. Without a question nothing could ever let it go on.
+      const isOpenPost = (postId: string) => own.posts.some(one => one.id === postId && !one.answered)
+      const asks = result?.state !== 'approval' ? '' : post.kind === 'decision' ? post.id : ([own.requests?.find(one => one.id === id)?.asks ?? '', askedNow].find(isOpenPost) ?? '')
+      if (isKnown && result?.state === 'approval' && asks === '') said.push('The status of the request was not changed: needs_approval needs a question she can answer. Post the decision, with this request in the same call.')
+      else if (!isKnown || !result) said.push(isKnown ? 'The status of the request was not changed: it is completed, blocked or needs_approval.' : `No request has the id ${id}: use the one in the message.`)
       else {
-        const asks = result.state === 'approval' && post.kind === 'decision' ? post.id : ''
         await changeRequests($, was => changeRequest(was.requests ?? [], id, { ...result, asks }))
         said.push('The page shows what became of the request.')
       }
@@ -1398,7 +1411,11 @@ export const register: Register = on => {
     // A call that only answers a decision may come without words of its own.
     if (post.text.trim() !== '') {
       await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, post]) }))
-      if (post.kind === 'decision') askedNow = post.id
+      if (post.kind === 'decision') {
+        askedNow = post.id
+        const chat = chatName(await $.session.id())
+        if (!input.request) await changeRequests($, was => attach(was.requests ?? [], chat, atWork, post.id))
+      }
       const away = await otherWork($, true)
       if (away !== '') said.push(`Kept with ${workOn}, so she does not see it on the page now${post.kind === 'decision' ? `: ask her in the chat too. This decision's id is ${post.id}` : ''}. ${away}`)
       else said.push(post.kind === 'decision' ? `Shown in the Vibe Team panel. This decision's id is ${post.id}.` : 'Shown in the Vibe Team panel.')
@@ -1504,8 +1521,10 @@ export const register: Register = on => {
       // A chat stays with its project, whatever is on show, until it says so itself with the watch tool: every guess marked work nobody did.
       if (workOn === '') workOn = nameOf(await watchedProject($))
       noteTurn()
+      atWork = ''
       const begun = /\bRequest (h-\d{10,16})\b/.exec(e.text)?.[1]
       if (begun) {
+        atWork = begun
         const chat = chatName(await $.session.id())
         await changeRequests($, was => changeRequest(was.requests ?? [], begun, { state: 'started', startedAt: Date.now(), chat }))
       }
@@ -1530,7 +1549,7 @@ export const register: Register = on => {
         posts: id === '' ? was.posts : was.posts.map(post => (post.id === id ? { ...post, full: e.answer.slice(0, 6000) } : post)),
       }))
       const chat = chatName(await $.session.id())
-      await changeRequests($, was => settle(was, chat, id))
+      await changeRequests($, was => settle(was, chat))
       await publish($)
     }
 

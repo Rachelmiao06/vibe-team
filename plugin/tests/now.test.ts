@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { handoffWords } from '../hooks/handoff.js'
 import { adviceFor, isAsked, placeOf } from '../hooks/advice.js'
+import { isWork } from '../hooks/requests'
 
 const HOME = '/Users/r/dev'
 const head = (number: number) => String(number).repeat(40).slice(0, 40)
@@ -423,6 +424,50 @@ describe('handing advice over, and what became of it', () => {
     await ends($)
     expect(one(at)).toMatchObject({ id, state: 'received' })
   })
+
+  test('two requests in one chat: the answer lets only the one go on that asked', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    const all = () => at.shown().requests
+    await press(at, { kind: 'ask', text: 'Is a database needed?', tab: 'now', shown: 'shop' })
+    const { id } = at.shown().asks[0]
+    await post($, { replyTo: id, text: 'Start with local storage.', next: 'review' })
+    await hand(at, 'review', id)
+    await begins($, at)
+    await spawn($, 'vibe-team:checker')
+    await ends($)
+    expect(all()[0]).toMatchObject({ step: 'review', state: 'started' })
+    await hand(at)
+    await begins($, at)
+    await post($, { kind: 'decision', text: 'Approve the plan for the shop?', options: ['Approve plan', 'Not now'] })
+    await ends($)
+    const [review, plan] = all()
+    expect(review.state).toBe('started')
+    expect(plan).toMatchObject({ state: 'approval', asks: at.shown().posts.at(-1).id })
+    await press(at, { kind: 'choice', postId: plan.asks, choice: 0 })
+    expect(at.prompts.at(-1)).toContain(`Request ${plan.id}`)
+    expect(all().map((one: any) => one.state)).toEqual(['started', 'received'])
+  })
+
+  test('waiting for approval always has a question that can be answered', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    const { id } = one(at)
+    expect((await post($, { text: 'Waiting.', request: { id, status: 'needs_approval' } })).result).toContain('needs a question')
+    expect(one(at).state).toBe('started')
+    await post($, { kind: 'decision', text: 'Approve the plan for the shop?', options: ['Approve plan', 'Not now'] })
+    const asks = at.shown().posts.at(-1).id
+    await post($, { request: { id, status: 'needs_approval' } })
+    expect(one(at)).toMatchObject({ state: 'approval', asks })
+    await ends($)
+    await press(at, { kind: 'choice', postId: asks, choice: 0 })
+    expect(one(at)).toMatchObject({ state: 'received', asks: '' })
+  })
+
+  for (const [choice, does] of [['Cancel', false], ['No, keep it', false], ["Don't merge", false], ['暂不', false], ['Not yet', false], ['Notify her', true], ['Number the steps', true], ['Approve plan', true]] as const)
+    test(`"${choice}" ${does ? 'asks for work' : 'asks for none'}`, () => expect(isWork(choice)).toBe(does))
 
   test('"Not now" ends it, with her answer as the reason', async ($, on) => {
     const at = world(on, small)
