@@ -105,7 +105,7 @@ const closed = one => ['verified', 'fixed', 'dismissed', 'later'].includes(one.s
 // The group with the most findings that this button is for, as the page would show it.
 const group = verb => {
   const { tests } = state()
-  const isFor = one => one.pattern && (verb === 'prevent' ? one.status === 'verified' && !one.guard : verb === 'guard' ? one.status === 'verified' && !one.guard && one.proposal : !closed(one))
+  const isFor = one => one.pattern && (verb === 'prevent' ? one.status === 'verified' && !one.guard : verb === 'guard' ? one.status === 'verified' && !one.guard && one.proposal : verb === 'retest' ? one.status === 'fixed' : !closed(one))
   const size = name => tests.failures.filter(one => isFor(one) && one.pattern === name).length
   const name = [...new Set(tests.failures.filter(isFor).map(one => one.pattern))].sort((a, b) => size(b) - size(a))[0]
   if (!name) return null
@@ -121,6 +121,8 @@ const STEPS = {
   causes: () => sayTests(state().scan, 'causes', state().tests),
   investigate: () => sayPattern(state().scan, sure(group('investigate'))),
   assign: () => sayPattern(state().scan, sure(group('assign'))),
+  // Only when the fix came without its retest.
+  retest: () => { const found = group('retest'); return found ? sayPattern(state().scan, found) : null },
   propose: () => sayPattern(state().scan, sure(group('prevent'))),
   guard: () => sayPattern(state().scan, sure(group('guard'))),
 }

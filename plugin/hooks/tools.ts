@@ -152,7 +152,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
               seen: { type: 'number', description: 'How many times it was seen across testers' },
               testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it themselves. Never one who could not get that far' },
               example: { type: 'string', description: 'What happened, one or two short sentences: "Clicking Save does nothing. The Saved page remains empty."' },
-              where: { type: 'string', description: 'The page' },
+              where: { type: 'string', description: 'Only the names of the pages, separated by commas: "Home, Saved, Contact"' },
               impact: IMPACT,
               expected: { type: 'string', description: 'What should have happened, one sentence' },
               effect: { type: 'string', description: 'What it costs the person, one sentence: "Visitors cannot save products for later."' },

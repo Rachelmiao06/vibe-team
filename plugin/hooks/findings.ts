@@ -256,6 +256,11 @@ export function takeReport(was: Tests | undefined, input: Record<string, unknown
       notes.push(`"${id}" was left out: she removed this requirement.`)
       return []
     }
+    // The list is hers to extend. A result under a new id would stand beside the old one, which goes on saying "failed".
+    if (!held && known.size > 0 && task === 0 && result !== 'not-tested') {
+      notes.push(`"${id}" was left out: it is not on her list. Send its result again with the id of the requirement it belongs to: ${[...known.values()].map(one => `${one.id} (${one.title})`).join(', ')}.`)
+      return []
+    }
     // Not tried this time says nothing against what was seen before.
     if (result === 'not-tested' && held && held.result !== 'not-tested') return [held]
     const observed = result === 'not-tested' ? '' : brief(row.observed, 400)
@@ -372,7 +377,7 @@ export const sayPattern = (scan: Pick<Scan, 'path'>, { verb, by, name, list, cau
     gather: [`the evidence for the cause of these findings ${what} was not enough. Get what is missing, by another way than last time. Change no code. ${TRY_EACH}${VERDICT}`, open],
     reanalyze: [`the suspected cause of these findings ${what} was ruled out. Change no code. Start from their evidence, not from the old idea: read each again with the code behind it, and look for other causes. They may have one each. Send ${REPORT}: patterns, each with a new name, why, technical, fix and check, and update with the new words in pattern for every one of these findings. They are suspected until somebody investigates them.`, open],
     assign: [`fix the shared cause of these findings ${what} once, not each symptom, and only this. Set them to "fixing" (${REPORT}, update). Fix it on a branch with a pull request, do the steps of every one again on the fixed version, then send update with retest for each. A requirement that failed because of it still says failed: have a helper that did not make the fix try it again, and send criteria. If the fix is a choice of taste, ask her with a decision first.`, open],
-    retest: [`these findings ${what} were fixed and not tried again. Change no code. Set them to "retesting" (${REPORT}, update). Have a helper that did not make the fix do the steps of each one on the fixed version, then send update with retest for each: "verified" when they pass, "found" when they do not.`, list.filter(one => one.status === 'fixed')],
+    retest: [`these findings ${what} were fixed and not tried again. Change no code. Set them to "retesting" (${REPORT}, update). Have a helper that did not make the fix do the steps of each one on the fixed version, then send update with retest for each: "verified" when they pass, "found" when they do not. Requirements that failed because of them are tried again the same way: send criteria with their ids.`, list.filter(one => one.status === 'fixed')],
     prevent: [`these findings ${what} are fixed and retested. Build nothing. Ask vibe-team:consultant once which one check would stop their shared cause from coming back, and send update with the same proposal for each finding it covers: kind, verifies (exactly what the check would do and expect), why, and by "consultant" when the advice is the Consultant's.`, list.filter(one => one.status === 'verified' && !one.guard)],
     guard: [`create the one check she agreed to for the shared cause of these findings ${what}, on a branch with a pull request. Run it on the original mistake, where it must fail, and on the fix, where it must pass. Then send update (${REPORT}) with guard for each finding it really covers, with failedOn and passedOn.`, list.filter(one => one.status === 'verified' && !one.guard)],
   }

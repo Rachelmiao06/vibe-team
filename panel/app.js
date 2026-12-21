@@ -2162,7 +2162,7 @@ function firstFix(run, groups) {
   const top = possible[0]
   const levelOf = group => LEVELS[byImpact(group.list.filter(isOpenFinding), run.testers ?? [])[0]?.impact]?.[1]
   const level = levelOf(shared ?? top)
-  return `<div class="first-fix">${icon(shared ? 'layers' : 'bulb')}<div><b>${shared ? `${shared.cause?.status === 'confirmed' ? 'One' : 'If confirmed, one'} fix could resolve ${count(open.length, 'finding')}${pages > 1 ? ` across ${count(pages, 'page')}` : ''}.` : 'No shared cause found. Each finding needs its own fix.'}</b>
+  return `<div class="first-fix">${icon(shared ? 'layers' : 'bulb')}<div><b>${shared ? `${shared.cause?.status === 'confirmed' ? 'One' : 'If confirmed, one'} fix could resolve ${count(open.length, 'finding')}${pages > 1 ? ` across ${count(pages, 'page')}` : ''}.` : groups.some(group => !group.open && group.list.length > 1) ? 'No other shared cause found. Each open finding needs its own fix.' : 'No shared cause found. Each finding needs its own fix.'}</b>
     <span>${shared && shared !== top ? `After “${esc(top.name)}”${levelOf(top) ? ` (${levelOf(top)})` : ''}, look at “${esc(shared.name)}”.` : `Start with “${esc((shared ?? top).name)}”${level ? ` (${level})` : ''}.`}</span></div></div>`
 }
 
@@ -2206,7 +2206,7 @@ function patternRow(scan, run, group) {
       <summary><span class="f-head"><b>${esc(group.name)}</b></span><span class="times">${open ? count(open, 'finding') : pill}</span>${chev}</summary>
       <div class="f-body">
         <p class="p-meta">${isCause ? `<span class="state ${look}">${pill}</span>` : ''}<span class="soft">${count(list.length, 'finding')}${open && open < list.length ? `, ${open} open` : ''}${isCause && pages ? ` · ${count(pages, 'page')} affected` : ''}</span></p>
-        ${isCause ? `<h4>What’s happening</h4><p>${cause?.why ? esc(cause.why) : 'No explanation recorded.'}</p>` : ''}
+        ${isCause ? `<h4>${open ? 'What’s happening' : 'What happened'}</h4><p>${cause?.why ? esc(cause.why) : 'No explanation recorded.'}</p>` : ''}
         ${cause?.status === 'unclear' ? `<h4>What’s missing</h4><p>${esc(cause.proof)}</p>` : ''}
         ${cause?.status === 'ruled-out' && open ? '<p class="soft">This explanation was wrong. These findings need another one.</p>' : ''}
         <ul class="proofs${isCause ? ' by-cause' : ''}">${isCause ? '<li class="heads" aria-hidden="true"><div><span>Affected finding</span><span>Page</span><span>Evidence</span></div></li>' : ''}${list.map(row).join('')}</ul>
