@@ -439,6 +439,20 @@ describe('a lesson is suggested, and saved only on her press', () => {
     expect(JSON.stringify(await suggest($))).toContain('was dismissed')
     expect(saved(at)).toEqual([])
   })
+  test('it needs what it came from, because the page shows no lesson without it', async ($, on) => {
+    const at = world(on)
+    await open($)
+    expect(JSON.stringify(await suggest($, { from: '' }))).toContain('what it came from')
+    expect(card(at)).toBe(undefined)
+  })
+  test('one dismissed in the chat, in other words, does not come back either', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await suggest($)
+    await $.tool.call({ tool: 'mcp__vibe-team__post', tool_use_id: 'no', answers: { postId: card(at).id, choice: 'dismiss it' } } as any)
+    expect(JSON.stringify(await suggest($))).toContain('was dismissed')
+    expect(saved(at)).toEqual([])
+  })
   test('a report in the same call is kept', async ($, on) => {
     const at = world(on)
     await open($)

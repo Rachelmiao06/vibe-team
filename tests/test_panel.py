@@ -632,6 +632,23 @@ class Panel(unittest.TestCase):
         self.assertEqual(len({str(one['side']) for one in out['places']}), 1, out['places'])
         self.assertTrue(all(one['isInside'] for one in out['places']), out['places'])
 
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_search_waits_until_a_chinese_word_is_finished(self):
+        out = self.play(self.serve(), self.logged(*self.LOG), """
+            const box = $('[data-mem-search]'); const before = titles().length; box.focus()
+            box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); box.value = 'ni hao'
+            box.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true })); out.isSame = $('[data-mem-search]') === box; out.isWaiting = titles().length === before
+            box.value = '你好'; box.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); out.value = $('[data-mem-search]').value; out.left = titles().length""")
+        self.assertEqual((out['isSame'], out['isWaiting'], out['value'], out['left']), (True, True, '你好', 0))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_entries_without_a_date_are_counted_not_hidden(self):
+        state = self.logged(*self.LOG); some = state['scan']['decisions']; some['count'] = len(some['entries']) + 1
+        self.assertIn('1 more is only in the log: no date', self.look(self.serve(), state, 'review')['review'])
+        none = self.logged(*self.LOG); none['scan']['decisions'].update(entries=[], count=2)
+        self.assertIn('no entries with a date', self.look(self.serve(), none, 'review')['review'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_press_in_memory_glides_and_leaves_nothing_behind(self):
         out = self.play(self.serve(), self.logged(*self.LOG), """
             const moving = () => document.getAnimations().filter(one => one.effect?.target?.closest?.('.memory'))
@@ -647,6 +664,7 @@ class Panel(unittest.TestCase):
         self.assertEqual((out['left'], out['again']), (0, 0))
         self.assertNotEqual(out['tint'], 'rgba(0, 0, 0, 0)')
 
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_memory_shows_what_a_chat_was_given_and_why(self):
         shared = [{'isOpen': True, 'at': 2, 'ask': 'Let people log in', 'items': [{'id': 'ID1', 'words': ['login'], 'why': ''}, {'id': 'd-gone', 'words': [], 'why': 'x'}]},
                   {'isOpen': False, 'at': 1, 'ask': 'Change the form', 'items': [{'id': 'ID0', 'words': [], 'why': 'You asked for a <b>new</b> form.'}]}]

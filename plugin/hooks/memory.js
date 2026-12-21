@@ -184,8 +184,10 @@ const HOW = {
   decision: 'Keep to it unless I decide otherwise.', answer: 'Keep to it unless I decide otherwise.',
   lesson: 'Apply it where it fits.', done: 'Build on it instead of doing it again.',
 }
-const GUIDE = '~/dev/vibe-team/plugin/guides'
-const LESSONS = '~/dev/vibe-team/panel/lessons.json'
+// askOf puts the folder of this copy of Vibe Team here.
+const HOME = 'VIBE_TEAM_HOME'
+const GUIDE = `${HOME}/plugin/guides`
+const LESSONS = `${HOME}/panel/lessons.json`
 const SAVE = 'Show me the entry first and save it only when I say yes.'
 
 /** Where a lesson can go, and what each choice means. The page shows this beside the button. */
@@ -218,7 +220,7 @@ const ASKS = {
     const from = `The lesson "${one.title}" (from "${one.goal}") says: "${one.change}".`
     return {
       rule: `${from} Make it a rule of this project. Propose one line for its CLAUDE.md and add it only when I say yes. ${mark}`,
-      technique: `${from} Make it a technique for all my projects. Draft it for ~/dev/vibe-team/library/techniques.md in the format of that file and show it to me. Add it, as approved, only when I say yes. ${mark}`,
+      technique: `${from} Make it a technique for all my projects. Draft it for ${HOME}/library/techniques.md in the format of that file and show it to me. Add it, as approved, only when I say yes. ${mark}`,
       check: `${from} Make it an automated check in this project. First say whether a computer can decide it; if not, say so and suggest a project rule. Otherwise describe the check, build it when I say yes, and show it failing once on the old mistake. ${mark}`,
     }[goal.verb]
   } }])),
@@ -240,12 +242,12 @@ const untitled = all => all.filter(one => one.kind === 'decision' && one.isCut)
  * What a press asks the chat: `post` is "use:d-1abc" for one entry, "add" for the whole log. Null when the button does not fit what is
  * recorded now, so a press about something that is gone does nothing.
  */
-export function askOf(post, { scan, entries }) {
+export function askOf(post, { scan, entries, home = '~/dev/vibe-team' }) {
   const [verb, id] = String(post ?? '').split(/:(.*)/s)
   const button = Object.hasOwn(ASKS, verb) ? ASKS[verb] : undefined
   if (!button || !scan?.path) return null
   const entry = button.on ? entries.find(one => one.id === id) : entries
   if (!entry || (button.on ? !button.on.includes(entry.kind) : id !== undefined)) return null
   if (button.fits && !button.fits(entry)) return null
-  return { label: button.label, text: `In ${scan.path}: ${button.ask(entry, entries, scan.project)}` }
+  return { label: button.label, text: `In ${scan.path}: ${button.ask(entry, entries, scan.project)}`.replaceAll(`${HOME}/`, `${home}/`) }
 }

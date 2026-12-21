@@ -22,4 +22,4 @@ export function olderText(entries: MemoryEntry[], given?: number): string
 export function lessonsText(entries: MemoryEntry[], most?: number): string
 export const relatedText: (found: { entry: MemoryEntry; words: string[] }[]) => string
 export function contextOf(name: string, entry: MemoryEntry, entries?: MemoryEntry[]): string
-export function askOf(post: string | null | undefined, known: { scan: Scan; entries: MemoryEntry[] }): { label: string; text: string } | null
+export function askOf(post: string | null | undefined, known: { scan: Scan; entries: MemoryEntry[]; home?: string }): { label: string; text: string } | null

@@ -36,7 +36,9 @@ const CHANGES_PROJECT = /\bgit\b[^|;&]*\b(commit|push|merge|pull|rebase|checkout
 const EXPLAIN_MODEL = 'haiku'
 // Where the web page's server writes each button press, one JSON line per click.
 const INBOX = '/Users/mac/dev/vibe-team/panel/inbox.jsonl'
-const LESSONS = '/Users/mac/dev/vibe-team/panel/lessons.json'
+// The folder this copy lives in, so that a preview never writes lessons into the page in use.
+const homeOf = ($: EngineInterface) => $.plugin.root.replace(/\/+$/, '').replace(/\/[^/]+$/, '')
+const lessonsFile = ($: EngineInterface) => `${homeOf($)}/panel/lessons.json`
 const STATE_FILE = '/Users/mac/dev/vibe-team/panel/state.json'
 // $.store key: how many bytes of the inbox have been handled. Kept between sessions and reloads.
 const INBOX_OFFSET = 'inboxOffset'
@@ -417,7 +419,7 @@ async function clearPendingExplains($: EngineInterface) {
 
 // What was learned in a project, as the page reads it. The file is only on this Mac.
 async function lessonsOf($: EngineInterface, project: string): Promise<unknown[]> {
-  const held = await $.fs.read(LESSONS).then(text => JSON.parse(text) as Record<string, unknown> | null, () => null).catch(() => null)
+  const held = await $.fs.read(lessonsFile($)).then(text => JSON.parse(text) as Record<string, unknown> | null, () => null).catch(() => null)
   const found = held?.[project]
   return Array.isArray(found) ? found : []
 }
@@ -508,7 +510,7 @@ async function handleClick($: EngineInterface, line: string) {
     return
   }
   if (click.kind === 'memory') {
-    const asked = askOf(click.postId, { scan, entries: entriesOf({ scan, posts: allPosts(state, scan), goals: state.goals ?? [], lessons: await lessonsOf($, scan.project) }) })
+    const asked = askOf(click.postId, { scan, entries: entriesOf({ scan, posts: allPosts(state, scan), goals: state.goals ?? [], lessons: await lessonsOf($, scan.project) }), home: homeOf($) })
     // The entry was changed or is gone since her page drew it.
     if (!asked) return unlock()
     return submitClick($, asked.label, asked.text)
@@ -1076,7 +1078,7 @@ async function settleLesson($: EngineInterface, project: string, post: Post, cho
   const ran = await $.process.run(['python3', '-B', `${$.plugin.root}/scripts/lessons.py`, project, JSON.stringify(row)], { timeoutMs: 10_000 }).catch(() => null)
   return ran?.exitCode === 0
     ? ' Vibe Team saved it: it is on the Memory page, and new chats get it. When a computer could catch the mistake, offer an automated check once, in one line. Otherwise nothing is left to do.'
-    : ` Vibe Team could not save it. Add it to ~/dev/vibe-team/panel/lessons.json yourself, as guides/finish.md says: ${JSON.stringify(row)}`
+    : ` Vibe Team could not save it. Add it to ${lessonsFile($)} yourself, as guides/finish.md says: ${JSON.stringify(row)}`
 }
 
 // Remembers that the reason was asked for.

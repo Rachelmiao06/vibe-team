@@ -4,7 +4,8 @@ import json
 import os
 import sys
 
-TARGET = os.path.expanduser('~/dev/vibe-team/panel/lessons.json')
+# The page of the same copy, so a preview or a test copy never writes into the one in use.
+TARGET = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.realpath(__file__)))), 'panel', 'lessons.json')
 
 
 def add(project, lesson, target=TARGET):

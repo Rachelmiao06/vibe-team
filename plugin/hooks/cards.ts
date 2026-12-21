@@ -267,11 +267,12 @@ export const lessonFrom = (input: unknown, posts: Post[], saved: string[]): Less
   const given = (input ?? {}) as Record<string, unknown>
   const part = (name: string, max: number) => cut(String(given[name] ?? '').replace(/\s+/g, ' ').trim(), max)
   const lesson: Lesson = { title: part('title', 90), goal: part('from', 90), wrong: part('wrong', 240), worked: part('worked', 240), change: part('change', 240), decision: part('decision', 160) }
-  if (lesson.title === '' || lesson.change === '') return 'A lesson needs a title and what to change.'
+  // The page shows a lesson only with where it came from.
+  if (lesson.title === '' || lesson.change === '' || lesson.goal === '') return 'A lesson needs a title, what to change, and in "from" what it came from.'
   const same = (title: string) => title.toLowerCase() === lesson.title.toLowerCase()
   if (saved.some(same)) return `"${lesson.title}" is saved already. If the mistake came back, suggest a check instead.`
   if (posts.some(post => post.lesson && !post.answered)) return 'Another lesson waits for an answer. Suggest one at a time.'
-  if (posts.some(post => post.lesson && same(post.lesson.title) && post.answered === 'Dismiss')) return `"${lesson.title}" was dismissed. Do not bring it up again.`
+  if (posts.some(post => post.lesson && same(post.lesson.title) && /^dismiss/i.test(post.answered ?? ''))) return `"${lesson.title}" was dismissed. Do not bring it up again.`
   return lesson
 }
 // One version of main, so that a chat finds exactly that one.

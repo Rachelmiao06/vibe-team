@@ -930,8 +930,9 @@ function holdDetail() {
 }
 window.addEventListener('resize', holdDetail)
 
-document.addEventListener('input', event => {
-  if (!event.target.matches?.('[data-mem-search]')) return
+// A Chinese word is put together from several key presses. The list waits for the finished word: a redraw before that would break it.
+for (const kind of ['input', 'compositionend']) document.addEventListener(kind, event => {
+  if (!event.target.matches?.('[data-mem-search]') || event.isComposing) return
   memory.typed = event.target.value
   memory.words = event.target.value.trim().toLowerCase()
   drawMemory()
@@ -988,7 +989,7 @@ async function pressMemory(button) {
   setTimeout(() => {
     if (memory.note !== note) return
     memory.note = null
-    drawMemory()
+    if (!isComposing) drawMemory()
   }, 12_000)
 }
 

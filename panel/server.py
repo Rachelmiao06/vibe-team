@@ -291,6 +291,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             if self.path.endswith('looking'):
                 threading.Thread(target=read_again if isThere else refresh, daemon=True).start()
             return self.reply({'hasChat': isThere, 'refused': refused()})
+        if self.path == '/lessons.json' and not os.path.exists(os.path.join(HERE, 'lessons.json')):
+            return self.reply({})
         super().do_GET()
 
     def do_POST(self):
