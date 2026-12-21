@@ -148,3 +148,9 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Not: Connecting every chat in a followed project, which costs tokens in chats that change nothing visitors see
   - Scope: Now, chats
   - Source: conversation
+- 2026-12-21 · Hold back a refused edit until the user says to go on
+  - Decision: When the user answers "no" or "the plan first", the edit that was held back stays held back until they say to go on; "no GitHub" takes the advice to back up off the page.
+  - Why: The user asked to make sure that work does not continue after a refusal.
+  - Not: Letting any answer release the edit
+  - Scope: Chats, Now
+  - Source: conversation

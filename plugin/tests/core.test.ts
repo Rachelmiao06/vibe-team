@@ -256,12 +256,38 @@ describe('better structured: the chat knows how to work', () => {
     expect((await edit('src/app/shop/page.tsx')).deny).toBeUndefined()
   })
 
-  test('it is a reminder, not a lock: whatever she answers lets the edit through', async ($, on) => {
+  test('a refusal holds: the edit waits until she says to go on', async ($, on) => {
     world(on)
     await open($)
     const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
     expect((await edit()).deny).toContain('no plan yet')
-    await says($, 'no, write the plan first')
+    for (const no of ['no, write the plan first', 'thanks', 'No.', '先别写代码', "don't skip it"]) {
+      await says($, no)
+      expect((await edit()).deny).toContain('her answer was to wait')
+    }
+    await says($, "ok, don't wait for the plan, go ahead")
+    expect((await edit()).deny).toBeUndefined()
+  })
+
+  test('she wants no GitHub: the advice to back up leaves the page', async ($, on) => {
+    const at = world(on, { scan: scanOf({ where: 'laptop' } as any) })
+    await open($)
+    const isShown = () => at.shown().posts.some((one: any) => one.id === 'rule-backup')
+    expect(isShown()).toBe(true)
+    const told = (await $.tool.call({ tool: 'mcp__vibe-team__post', text: 'You keep it on this laptop', settles: ['rule-backup'] } as any)) as any
+    expect(JSON.stringify(told)).toContain('Do not suggest it again')
+    expect(JSON.stringify(told)).not.toContain('Not open')
+    expect(isShown()).toBe(false)
+  })
+
+  test('a small goal that was agreed is its own plan', async ($, on) => {
+    world(on)
+    await open($)
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    const goal = (more: object) => $.tool.call({ tool: 'mcp__vibe-team__goal', title: 'Publish the class page', agreed: true, done_when: ['The page shows the three dates'], ...more } as any)
+    await goal({ parts: [{ name: 'Build the page' }, { name: 'Add the booking form' }] })
+    expect((await edit()).deny).toContain('no plan yet')
+    await goal({ title: 'Fix the price on the page', parts: [{ name: 'Fix the price' }] })
     expect((await edit()).deny).toBeUndefined()
   })
 

@@ -1177,6 +1177,7 @@ const OWNER = 'owner'
 const CLAIMS = 'claims'
 // Presses nothing was done with: the page's server passes them on, and the page makes those buttons pressable again.
 const REFUSED = 'refused'
+const BACKUP_CARDS = ['rule-backup', 'rule-unsaved']
 const OWNER_STALE_MS = 30_000
 const CLAIM_MS = 45 * 60_000
 
@@ -1189,6 +1190,15 @@ let beats = 0
 // How many times she has spoken since this copy loaded: a refused edit goes through once she has answered.
 let asks = 0
 const refused = new Map<string, number>()
+// "No, write the plan first" is an answer too, and it means wait: edits that were held back stay so until she says to go on.
+let heldAt = 0
+const HOLDS = /\b(?:wait|stop|hold\s+(?:on|off)|not\s+(?:yet|now)|(?:plan|vercel|this|that|it)\s+first)\b|\b(?:don['’]?t|do\s+not|never)\s+(?:skip|build|code|start|change|edit|touch|continue|proceed|go\s+(?:on|ahead)|write\s+(?:any\s+)?code|do\s+(?:it|that|this))\b|^\s*(?:no|nope)[\s.!]*$|先(?:别|不|等|写)|(?:不要|别)(?:改|动|写代码|做|继续|开始|跳过)|停(?:下|一下|止)|等(?:一下|等)|^\s*(?:不|不行|不可以|不要)[。！!.\s]*$/i
+const NO_NEED_TO_WAIT = /\b(?:don['’]?t|do\s+not|no\s+need\s+to|never|without)\s+(?:wait|stop|hold)|(?:不用|不要|别)(?:等|停)/i
+const GOES_ON = /\b(?:skip|go\s+(?:ahead|on)|continue|proceed|yes|yeah|yep|ok|okay|sure|just|do\s+it|build\s+it)\b|继续|跳过|可以|好的|直接/i
+function hearHold(text: string) {
+  if (HOLDS.test(text) && !NO_NEED_TO_WAIT.test(text)) heldAt = asks
+  else if (GOES_ON.test(text) || NO_NEED_TO_WAIT.test(text)) heldAt = 0
+}
 
 // Another chat wrote to the panel since this one did: take its version of the project before changing anything.
 async function catchUp($: EngineInterface, isReading = false) {
@@ -1245,10 +1255,11 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
   const key = `${project}/${rest}`
   const refuse = (id: string, why: string, said: string) => {
     const before = refused.get(id)
-    if (agent === 'main' && before !== undefined && asks > before) return ''
+    const isHeld = before !== undefined && heldAt > before
+    if (agent === 'main' && before !== undefined && asks > before && !isHeld) return ''
     if (before === undefined) refused.set(id, asks)
     noteWait(agent, said)
-    return why
+    return isHeld ? `${why} She was asked, and her answer was to wait: do what she said instead. The edit goes through once she says to go on.` : why
   }
 
   const claims = await readClaims($)
@@ -1276,7 +1287,9 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
       return false
     }
     const guide = `${$.plugin.root}/guides/stages.md`
-    if (!(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
+    // A small project has its plan on the page: one part, with the results that were agreed. It needs no document as well.
+    const isAgreedAndSmall = ((await mine($)).goals ?? []).some(goal => goal.isAgreed && isOpen(goal) && (goal.doneWhen?.length ?? 0) > 0 && goal.parts.length <= 1)
+    if (!isAgreedAndSmall && !(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
       const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`, 'A written plan, or your approval to continue without one.')
       if (why !== '') return why
     }
@@ -1601,6 +1614,7 @@ export const register: Register = on => {
     if (!isHers) return next(e)
     asks += 1
     hearAnyway(e.text)
+    hearHold(e.text)
     if (await isAwake($)) {
       await takePresses($)
       await catchUp($)
@@ -1704,8 +1718,15 @@ export const register: Register = on => {
       const why = cut(String(input.text ?? '').replace(/\s+/g, ' ').trim(), 160) || 'Settled in the chat.'
       const { closed, unknown } = settleCards((await mine($)).posts, over, why)
       await changeMine($, was => ({ ...was, posts: settleCards(was.posts, over, why).posts, requests: endWaiting(was.requests ?? [], closed.map(post => ({ ...post, closed: { why, at: Date.now() } }))) }))
+      // The page's own advice to make a backup has no other way to hear that she does not want one.
+      const declined = over.filter(id => BACKUP_CARDS.includes(id))
+      if (declined.length > 0) {
+        await update($, panel, (was): PanelState => ({ ...was, dismissed: [...was.dismissed.filter(id => !declined.includes(id)), ...declined].slice(-60) }))
+        said.push('The advice to make a backup is off the page. Do not suggest it again.')
+      }
       if (closed.length > 0) said.push(`Closed on the page: ${closed.map(post => `"${post.text}"`).join(', ')}.`)
-      if (unknown.length > 0) said.push(`Not open, so not closed: ${unknown.join(', ')}.`)
+      const notOpen = unknown.filter(id => !declined.includes(id))
+      if (notOpen.length > 0) said.push(`Not open, so not closed: ${notOpen.join(', ')}.`)
     }
     if (input.verdict !== undefined) said.push('No verdict was kept: it comes only from the Checker\'s own report.')
     const own = await mine($)
