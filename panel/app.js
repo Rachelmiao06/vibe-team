@@ -1803,12 +1803,12 @@ function findingsBlock(scan, run) {
     findings.view = 'open'
     opened.add(keyOf('fail', list[0], 0))
   }
-  const tab = (name, word) => `<button data-find="${name}" aria-pressed="${view === name}"${view === name ? ' class="on"' : ''}>${word} <span>${groups[name].length}</span></button>`
+  const tab = (name, word) => `<button data-find="${name}" aria-pressed="${view === name}"${view === name ? ' class="on"' : ''}><b data-word="${word}">${word}</b> <span>${groups[name].length}</span></button>`
   const few = findings.isAll ? list : list.slice(0, FEW_FINDINGS)
   return `
     <h2>Findings<span class="count">${all.length}</span></h2>
     <div class="find-tabs">${tab('open', 'Open')}${groups.later.length ? tab('later', 'Later') : ''}${tab('fixed', 'Fixed')}${tab('all', 'All')}<span class="soft">Highest impact first</span></div>
-    ${few.length ? few.map((one, index) => findingRow(scan, one, testers, index)).join('') : `<p class="empty">${view === 'open' ? 'No open findings.' : 'No findings.'}</p>`}
+    ${few.length ? `<div class="flow">${few.map((one, index) => findingRow(scan, one, testers, index)).join('')}</div>` : `<p class="empty">${view === 'open' ? 'No open findings.' : 'No findings.'}</p>`}
     ${list.length > few.length ? `<button class="link go more-found" data-find-all>Show ${list.length - few.length} more</button>` : ''}`
 }
 
@@ -2071,6 +2071,7 @@ function verificationView(scan, run, list) {
   const signs = [...list].sort((a, b) => ['passed', 'failed', 'not-tested', 'open'].indexOf(a.look) - ['passed', 'failed', 'not-tested', 'open'].indexOf(b.look))
   const extracting = pressNote([...sent.keys()].some(id => String(id).startsWith('extract')))
   const filled = !list.length ? `
+      <h2>Requirements</h2>
       <section class="blank test-acts">
         <div class="blank-top"><span class="blank-sign">${icon('clipboard')}</span><div><h2>Start with your project plan</h2>
           <p>The main agent drafts a checklist of requirements. You review it before any test runs.</p></div></div>
@@ -2079,7 +2080,7 @@ function verificationView(scan, run, list) {
       <div class="example">${icon('star')}<div><span class="soft">Example requirement</span><b>${hasPages(scan, run) ? 'Visitors can open the site without signing in.' : 'Saved data is still there after a restart.'}</b><span class="soft">${hasPages(scan, run) ? 'Tested in a signed-out browser.' : 'Tested by closing and opening the app.'}</span></div></div>` : `
       <h2>Requirements<span class="count">${passed} of ${list.length} verified</span></h2>
       <div class="req-bar" aria-hidden="true">${signs.map(one => `<i class="is-${one.look}"></i>`).join('')}</div>
-      <div class="reqs">${list.map(one => requirementRow(scan, one)).join('')}</div>
+      <div class="reqs flow">${list.map(one => requirementRow(scan, one)).join('')}</div>
       ${add || `<div class="req-more test-acts"><button class="link go" data-form="add">Add requirement</button>${(run?.criteria ?? []).some(one => !one.isHers) ? '' : draftButton(scan, 'link go')}${extracting}</div>`}
       ${silent > 0 ? `<p class="soft unsaid">${count(silent, 'task')} ${silent === 1 ? 'has' : 'have'} no "Done when" and ${silent === 1 ? 'is' : 'are'} not listed here.</p>` : ''}`
   return `<div class="tests-grid"><div>${filled}</div>${reviewBlock(scan, run)}</div>`
@@ -2162,8 +2163,8 @@ function firstFix(run, groups) {
   const top = possible[0]
   const levelOf = group => LEVELS[byImpact(group.list.filter(isOpenFinding), run.testers ?? [])[0]?.impact]?.[1]
   const level = levelOf(shared ?? top)
-  return `<div class="first-fix">${icon(shared ? 'layers' : 'bulb')}<div><b>${shared ? `${shared.cause?.status === 'confirmed' ? 'One' : 'If confirmed, one'} fix could resolve ${count(open.length, 'finding')}${pages > 1 ? ` across ${count(pages, 'page')}` : ''}.` : groups.some(group => !group.open && group.list.length > 1) ? 'No other shared cause found. Each open finding needs its own fix.' : 'No shared cause found. Each finding needs its own fix.'}</b>
-    <span>${shared && shared !== top ? `After “${esc(top.name)}”${levelOf(top) ? ` (${levelOf(top)})` : ''}, look at “${esc(shared.name)}”.` : `Start with “${esc((shared ?? top).name)}”${level ? ` (${level})` : ''}.`}</span></div></div>`
+  return `<section class="first-fix"><h2>What to fix first</h2><b>${shared ? `${shared.cause?.status === 'confirmed' ? 'One' : 'If confirmed, one'} fix could resolve ${count(open.length, 'finding')}${pages > 1 ? ` across ${count(pages, 'page')}` : ''}.` : groups.some(group => !group.open && group.list.length > 1) ? 'No other shared cause found. Each open finding needs its own fix.' : 'No shared cause found. Each finding needs its own fix.'}</b>
+    <span>${shared && shared !== top ? `After “${esc(top.name)}”${levelOf(top) ? ` (${levelOf(top)})` : ''}, look at “${esc(shared.name)}”.` : `Start with “${esc((shared ?? top).name)}”${level ? ` (${level})` : ''}.`}</span></section>`
 }
 
 // She corrects what an analysis grouped: the name, and where each finding belongs.
@@ -2226,28 +2227,30 @@ function errorsView(scan, run) {
   if (by === 'cause' && focusCause === '' && shown[0]) opened.add(focusCause = `pattern-${shown[0].id || shown[0].name}`)
   const focused = by === 'cause' ? shown.find(group => focusCause === `pattern-${group.id || group.name}` && opened.has(focusCause)) : null
   const check = focused?.open && focused.cause && (!focused.cause.status || focused.cause.status === 'unclear') ? focused.cause.check : null
-  const tab = (name, word) => `<button data-group="${name}" aria-pressed="${by === name}"${by === name ? ' class="on"' : ''}>${word}</button>`
+  const tab = (name, word) => `<button data-group="${name}" aria-pressed="${by === name}"${by === name ? ' class="on"' : ''}><b data-word="${word}">${word}</b></button>`
   const hasAi = scan.ai?.has === true || lastRun(run, 'ai')
-  const loose = by === 'cause' ? looseOf(run).length : 0
+  const loose = groups.cause.length ? looseOf(run).length : 0
   // The groups by page need not add up to the open findings: some are on several pages, some on a page of their own.
   const open = (run?.failures ?? []).filter(isOpenFinding)
   const onPages = one => shown.filter(group => group.list.includes(one)).length
   const onTwo = by === 'page' && shown.length ? open.filter(one => onPages(one) > 1).length : 0
   const alone = by === 'page' && shown.length ? open.filter(one => !onPages(one)).length : 0
   const sums = [onTwo && `${onTwo} of the ${count(open.length, 'open finding')} ${onTwo === 1 ? 'is' : 'are'} on more than one page and counted on each.`, alone && `${alone} ${alone === 1 ? 'is' : 'are'} not listed, because no other finding is on the same page.`].filter(Boolean).join(' ')
-  const wrong = by === 'cause' ? (run?.causes ?? []).filter(cause => cause.status === 'ruled-out' && !shown.some(group => group.cause === cause)) : []
-  const listed = shown.length ? `<div class="patterns">${shown.map(group => patternRow(scan, run, group)).join('')}</div>`
+  const wrong = (run?.causes ?? []).filter(cause => cause.status === 'ruled-out' && !groups.cause.some(group => group.cause === cause))
+  const listed = shown.length ? `<div class="patterns flow">${shown.map(group => patternRow(scan, run, group)).join('')}</div>`
     : `<p class="empty">${run?.failures?.length ? 'No recurring findings.' : 'No findings yet. Run a user test to find recurring problems.'}</p>`
   return `
     <div class="tests-grid"><div>
-      ${groups.cause.length ? `<div class="by">${tab('cause', 'By cause')}${tab('page', 'By page')}<span class="test-acts">${runButton(scan, 'causes', 'Run again', 'link go')}</span></div>${pressNote(sent.has('causes'))}` : ''}
-      ${by === 'cause' ? firstFix(run, shown) : ''}
+      <h2>${by === 'cause' || !shown.length ? 'Causes' : 'Pages'}${shown.length ? `<span class="count">${shown.length}</span>` : ''}</h2>
+      ${shown.length ? `<div class="find-tabs">${groups.cause.length ? tab('cause', 'By cause') : ''}${tab('page', 'By page')}<span class="soft">Highest impact first</span></div>` : ''}
       ${listed}
-      ${loose ? `<p class="soft unsaid">${count(loose, 'open finding')} ${loose === 1 ? 'belongs' : 'belong'} to no cause yet. Run the analysis again to look for one.</p>` : ''}
       ${sums ? `<p class="soft unsaid">${sums}</p>` : ''}
-      ${wrong.map(cause => `<p class="soft unsaid">Ruled out: ${esc(cause.name)}. ${esc(cause.proof)}</p>`).join('')}
-    </div>${check ? `<section class="advice"><h2>${icon(check.by === 'consultant' ? 'star' : 'bulb')}${check.by === 'consultant' ? 'Consultant' : 'Main agent'}</h2>
-      <div class="advice-box"><b>${esc(check.title)}</b><p>${esc(check.why)}</p>${check.detail ? `<details ${keep(`why-${focused.id}`)}><summary class="link go">How this will be tested${chev}</summary><p>${esc(check.detail)}</p></details>` : ''}</div></section>` : ''}</div>
+    </div><div class="stack">${by === 'cause' ? firstFix(run, shown) : ''}${check ? `<section class="advice"><h2>${icon(check.by === 'consultant' ? 'star' : 'bulb')}${check.by === 'consultant' ? 'Consultant' : 'Main agent'}</h2>
+      <div class="advice-box"><b>${esc(check.title)}</b><p>${esc(check.why)}</p>${check.detail ? `<details ${keep(`why-${focused.id}`)}><summary class="link go">How this will be tested${chev}</summary><p>${esc(check.detail)}</p></details>` : ''}</div></section>` : ''}
+      <section><h2>Analysis coverage</h2><ul class="covers">
+        ${coverRow('search', 'Last analysis', run?.analyzedAt || groups.cause.length ? [run?.analyzedAt && dayOf(run.analyzedAt), open.length && (loose ? `${count(loose, 'open finding')} ${loose === 1 ? 'belongs' : 'belong'} to no cause yet` : 'Every open finding has a cause')].filter(Boolean).join(' · ') : 'Not run yet')}
+        ${coverRow('cross', 'Ruled-out causes', wrong.length ? wrong.map(cause => `${cause.name}: ${cause.proof}`).join(' ') : 'None')}
+      </ul></section></div></div>
     ${hasAi ? `<div class="answers">${analysis(scan.ai ?? {}, run?.traces ?? [], scan, run)}</div>` : ''}`
 }
 // One group is open at a time, and the advice beside the list is about that one.
@@ -2320,7 +2323,16 @@ function preventionView(scan, run) {
   const word = look => checked.filter(pr => pr.checks === look).length
   const says = !checked.length ? 'No recent results'
     : [['failed', 'failed'], ['running', 'running'], ['passed', 'passed']].filter(([look]) => word(look)).map(([look, said]) => `${word(look)} ${said}`).join(' · ') + ` · ${count(checked.length, 'pull request')}`
-  const block = (title, list, body, lede = '') => (list.length ? `<section><h2>${title}<span class="count">${list.length}</span></h2>${lede ? `<p class="soft lede">${lede}</p>` : ''}${body}</section>` : '')
+  // How many of the fixes are protected, as Verification shows how many requirements are verified.
+  const fixes = [...guarded.map(one => isProven(one.guard) && !isOpenFinding(one)), ...awaiting.map(() => false), ...unproven.map(() => false)].sort((a, b) => b - a)
+  const bar = `<div class="req-bar" aria-hidden="true">${fixes.map(isDone => `<i class="${isDone ? 'is-passed' : ''}"></i>`).join('')}</div>`
+  let isFirst = true
+  const block = (title, list, body, lede = '') => {
+    if (!list.length) return ''
+    const top = isFirst && fixes.length ? bar : ''
+    isFirst = false
+    return `<section><h2>${title}<span class="count">${list.length}${top && fixes.length > list.length ? ` of ${fixes.length} fixes` : ''}</span></h2>${top}${lede ? `<p class="soft lede">${lede}</p>` : ''}<div class="flow">${body}</div></section>`
+  }
   const plainRow = (one, note, act) => `<li class="test-acts"><div class="what"><b>${esc(one.title)}</b>${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>${act}</li>`
   return `
     <div class="tests-grid">
@@ -2359,8 +2371,8 @@ function headOf(name, scan, run, list) {
     const isAnalyzed = patternsOf(run, 'cause').length > 0
     const says = isAnalyzed ? `${count(open, 'open finding')} · ${count(suspected, 'suspected cause')} · ${sure} confirmed`
       : open > 1 ? `${pages ? `${count(pages, 'group')} identified by page. ` : ''}Analyze these findings to discover shared causes.` : ''
-    // Once there are causes, "Run again" stands beside the list.
-    return [says, !isAnalyzed && open > 1 ? ['causes', 'Analyze findings'] : null]
+    // Once there are causes, the main button is the next step of the open one.
+    return [says, isAnalyzed ? ['causes', 'Rerun analysis', 'btn'] : open > 1 ? ['causes', 'Analyze findings'] : null]
   }
   const { awaiting, unproven } = preventing(run)
   const bare = awaiting.filter(one => !one.proposal).length
@@ -2388,9 +2400,9 @@ function testsPage(held, scan) {
   const units = { verification: 'not verified', users: 'open', errors: patternsOf(run, 'cause').length ? (counts.errors === 1 ? 'cause' : 'causes') : counts.errors === 1 ? 'page' : 'pages', prevention: 'to do' }
   const { name } = testView
   const [says, act] = headOf(name, scan, name === 'verification' ? held : run, list)
-  const [kind, label] = act ?? []
+  const [kind, label, look = 'btn main'] = act ?? []
   const isNew = name === 'users' && hasPages(scan, run)
-  const press = !kind ? '' : isTesting(run, kind === 'again' ? 'browser' : kind) ? '<span class="state working">Testing</span>' : runButton(scan, kind, label, 'btn main')
+  const press = !kind ? '' : isTesting(run, kind === 'again' ? 'browser' : kind) ? '<span class="state working">Testing</span>' : runButton(scan, kind, label, look)
   const views = { verification: verificationView, users: usersView, errors: errorsView, prevention: preventionView }
   const projects = lastState?.projects ?? []
   const menu = projects.length < 2 ? '' : `
@@ -2403,10 +2415,10 @@ function testsPage(held, scan) {
   }).join('')}</div>`
   return `
     <section class="tests">
-      <h2 class="tests-title">Tests</h2>
-      <nav class="test-views" aria-label="Tests">${Object.entries(TEST_VIEWS).map(([view, [word]]) => `<button data-tests="${view}"${name === view ? ' class="on" aria-current="true"' : ''}>${word}${counts[view] ? ` <span>${counts[view]} ${units[view]}</span>` : ''}</button>`).join('')}</nav>
+      <div class="tests-top"><h2 class="tests-title">Tests</h2>${menu}</div>
+      <nav class="test-views" aria-label="Tests">${Object.entries(TEST_VIEWS).map(([view, [word]]) => `<button data-tests="${view}"${name === view ? ' class="on" aria-current="true"' : ''}><b data-word="${word}">${word}</b>${counts[view] ? ` <span>${counts[view]} ${units[view]}</span>` : ''}</button>`).join('')}</nav>
       <div class="asks test-acts"><div class="asks-line"><div><h3>${TEST_VIEWS[name][1]}</h3>${says ? `<p>${esc(says)}</p>` : ''}</div>
-        <div class="asks-end">${menu}<div class="choices">${isNew ? '<button class="btn" data-form="test">New test</button>' : ''}${press}</div></div></div>${kind ? pressNote(sent.has(kind) || (isNew && [...sent.keys()].some(id => String(id).startsWith('with:')))) : ''}</div>
+        <div class="asks-end"><div class="choices">${isNew ? '<button class="btn" data-form="test">New test</button>' : ''}${press}</div></div></div>${kind ? pressNote(sent.has(kind) || (isNew && [...sent.keys()].some(id => String(id).startsWith('with:')))) : ''}</div>
       ${isNew && form?.what === 'test' ? formBox('What should be tested?', 'Send the contact form on a phone', 'Start test', cast) : ''}
       ${views[name](scan, name === 'verification' ? held : run, list)}
     </section>`
@@ -2471,6 +2483,9 @@ document.addEventListener('click', event => {
   document.querySelector(cast ? `[data-cast="${cast}"]` : form ? '[data-words]' : what === '' ? '[data-form]' : null)?.focus({ preventScroll: Boolean(cast) })
 })
 
+// A redraw puts the focus back on the tab. Pressed with the mouse, the underline is enough; with the keyboard the ring shows where she is.
+addEventListener('pointerdown', () => (document.documentElement.dataset.input = 'mouse'), true)
+addEventListener('keydown', () => (document.documentElement.dataset.input = 'keys'), true)
 document.addEventListener('click', event => {
   const button = event.target.closest?.('[data-tests], [data-find], [data-find-all], [data-group]')
   if (!button || !lastState) return
@@ -2480,6 +2495,8 @@ document.addEventListener('click', event => {
   else findings.isAll = !find
   if (find) findings.view = find
   draw(lastState)
+  // Only what changed comes in softly; the title, the tabs and the two columns stay where they are.
+  if (!isCalm.matches) for (const part of document.querySelectorAll(view ? '.tests .asks, .tests-grid' : '.tests-grid > :first-child .patterns, .tests-grid > :first-child .finding')) part.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
   if (view || find || group) document.querySelector(view ? `[data-tests="${view}"]` : find ? `[data-find="${find}"]` : `[data-group="${group}"]`)?.focus({ preventScroll: true })
 })
 window.addEventListener('hashchange', () => { if (askedView()) testView.name = askedView() }, true)

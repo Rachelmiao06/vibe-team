@@ -592,6 +592,11 @@ class Panel(unittest.TestCase):
         # A fix is offered once somebody has looked: until then the cause is a guess.
         for words in ('Analyze findings', 'Assign fix'):
             self.assertNotIn(words, page)
+        # The four views share one frame: a heading on the left, one on the right, one kind of tab.
+        page = self.look(server, self.state_of(scan, tests=run), 'tests/verification', 'tests/users', 'tests/errors', 'tests/prevention')
+        for name, right in (('verification', 'Code review'), ('users', 'Test coverage'), ('errors', 'Analysis coverage'), ('prevention', 'Project safeguards')):
+            self.assertIn(right, page[f'tests/{name}'])
+            self.assertIn('class="tests-top"', self.html[f'tests/{name}'])
         # Every state of a cause has one next step, and says no more than is known.
         check = {'title': 'Look at both buttons', 'why': 'It decides whether one fix is enough', 'detail': 'Press each', 'by': 'consultant', 'at': 'x'}
         def stands(statuses=('found', 'found'), cause=None, **more):
