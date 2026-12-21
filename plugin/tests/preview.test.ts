@@ -91,6 +91,18 @@ describe('preview a change', () => {
     expect(at.seen.prompts[2]).toContain('Selected projects')
   })
 
+  test('a change the page estimated itself is planned from what comes along with the press', async ($, on) => {
+    const at = world(on)
+    await open($)
+    const made = { id: 'p7', wish: 'Block merging', at: 7, sha: '', status: 'ready', changed: [], added: [], unsure: '', question: null, answers: [], affected: [{ name: 'GitHub branch protection', kind: 'new', part: '', what: 'x', where: '' }] }
+    await press(at, { kind: 'do', postId: 'preview-p8:go', preview: made })
+    expect(at.seen.prompts).toHaveLength(0)
+    await press(at, { kind: 'do', postId: 'preview-p7:go', preview: made })
+    expect(at.seen.prompts[0]).toContain('"Block merging"')
+    expect(at.seen.prompts[0]).toContain('GitHub branch protection (new)')
+    expect(at.seen.prompts[0]).toContain('Start when she says yes')
+  })
+
   test('an answer to an older wish, or with a part that is not on the map, is not shown', async ($, on) => {
     const at = world(on)
     await open($)

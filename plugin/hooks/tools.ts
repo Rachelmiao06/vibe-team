@@ -308,6 +308,19 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           },
         },
         title: { type: 'string', description: 'The change in three to six words, begins with a verb: "Sync projects across devices"' },
+        compare: {
+          type: 'array',
+          description: 'Two to four rows: how the behaviour she asks about works today and after the change, also what stays the same when she might worry about it',
+          items: {
+            type: 'object',
+            properties: {
+              what: { type: 'string', description: 'The situation or rule, at most 40 letters: "Failed checks"' },
+              today: { type: 'string', description: 'At most 90 letters: "Merge is still possible"' },
+              after: { type: 'string', description: 'At most 90 letters, or exactly "No change": "Merge is blocked"' },
+            },
+            required: ['what', 'today', 'after'],
+          },
+        },
         explore: {
           type: 'object',
           description: 'How it behaves after the change. When the press gave a scenario, give only the outcomes, for the same conditions',

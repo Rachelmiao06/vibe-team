@@ -16,6 +16,9 @@ import time
 import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import reader  # noqa: E402
+
 LOG = os.path.join(HERE, '..', 'library', 'advice-log.md')
 PORT = int(os.environ.get("PORT", 8770))
 INBOX = os.path.join(HERE, 'inbox.jsonl')
@@ -100,6 +103,31 @@ REFRESH_S = 60
 READ_AGAIN_S = 5 * 60
 REFRESH_LOCK = threading.Lock()
 last_refresh = 0.0
+
+# Reads the code for a preview or a question, with or without a chat.
+claude = reader.found
+
+
+def readings():
+    return reader.Readings(os.path.join(HERE, 'readings.json'))
+
+
+READINGS = readings()
+
+
+def read_here(line):
+    """(whether the server answers this press itself, the press as a chat should get it)."""
+    try:
+        with open(STATE, encoding='utf-8') as file:
+            state = json.load(file)
+        scan = state['scan']
+        # Pressed on the page of another project than the one on show.
+        if line.get('shown', scan['project']) != scan['project'] or not scan.get('structure'):
+            return False, line
+        there = claude()
+        return bool(there) and READINGS.answer(there, scan, line, state.get('preview')), READINGS.for_chat(scan['project'], line)
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return False, line
 
 
 def memory():
@@ -313,7 +341,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             isThere = has_chat()
             if self.path.endswith('looking'):
                 threading.Thread(target=read_again if isThere else refresh, daemon=True).start()
-            return self.reply({'hasChat': isThere, 'refused': refused()})
+            return self.reply({'hasChat': isThere, 'canRead': bool(claude()), 'refused': refused()})
         super().do_GET()
 
     def do_POST(self):
@@ -348,6 +376,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if line is None:
             self.send_error(400)
             return
+        isTaken, line = read_here(line)
+        if isTaken:
+            return self.reply({'ok': True, 'by': 'page'})
         if not has_chat():
             # Nobody is there to take it. Another project can be shown from here; anything else needs a chat.
             if line['kind'] != 'watch':
@@ -373,4 +404,5 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    READINGS.settle()
     http.server.ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()

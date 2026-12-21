@@ -35,6 +35,8 @@ const SENT = 'Sent to the main agent.'
 const SENT_BUSY = 'Queued. The main agent starts it after the current step.'
 // Whether a chat with Vibe Team is there. Unknown until the server has said so.
 let hasChat = null
+// Whether the page's own server can read the code by itself: Claude Code is on this Mac.
+let canRead = null
 const COPIED = 'Copied. Paste it into your chat and send it.'
 const NO_CHAT = 'No chat is connected, so the request was copied. Paste it into a new chat and send it.'
 // Wakes Vibe Team in the chat it is pasted into.
@@ -1138,6 +1140,10 @@ function whereInCode(scan, one, stand) {
   return `${one.where.slice(0, 3).map(path => `<span class="path">${esc(path)}</span>`).join('')}${more > 0 ? `<span class="soft">and ${more} more</span>` : ''}`
 }
 
+// Said before she presses: who reads the code, how long it takes, or that nobody can.
+const whoReads = otherwise => (canRead ? 'Claude reads the code on this Mac and changes nothing. It usually takes about a minute and counts toward your Claude plan.'
+  : hasChat === false ? `Claude Code was not found on this Mac, and no Vibe Team chat is open. ${otherwise}` : hasChat ? 'The open Vibe Team chat reads the code and changes nothing. This can take a minute.' : '')
+
 const wishLink = (wish, label) => `<button class="link go" data-wish-for="${esc(wish)}">${label}</button>`
 
 const MARKS = { screens: 'window', server: 'code', data: 'data', safety: 'shield', checks: 'check', quality: 'flask', files: 'data', watching: 'bolt' }
@@ -1172,7 +1178,7 @@ const picksFor = scene => {
   const held = explore.picks.get(scene.question) ?? []
   return scene.conditions.map((one, index) => (held[index] < one.options.length ? held[index] : 0))
 }
-const BAND = { works: 'done', fails: 'info', unknown: 'help' }
+const BAND = { works: 'done', fails: 'warn', unknown: 'help' }
 // The conditions and what happens under them. In a preview each outcome also says what happens today.
 function simulation(scene) {
   const picks = picksFor(scene)
@@ -1192,17 +1198,20 @@ function exploreBlock(state, id, name) {
   const scenes = scenesOf(state, id)
   const scene = scenes.find(one => one.key === explore.scene) ?? scenes[0]
   const pending = (state.explores ?? []).find(one => one.part === id && one.status === 'asked')
+  const failed = [(state.explores ?? []).find(one => one.part === id)].find(one => one?.status === 'failed')
   const isLate = isWaitingAsk(state, id) && Date.now() - explore.asked.at > TAKEN_MS
   const waiting = isLate ? 'The open chat did not take this up. It may have been opened before Explore was added. Open a new chat, say “vibe coding, open the panel”, and ask again.'
     : isWaitingAsk(state, id) ? 'Sent. The chat reads the code first, so this can take a minute.'
+      : pending?.by === 'page' ? `Claude is reading the code for “${esc(pending.ask)}”. This usually takes about a minute.`
+      : failed ? `No answer to “${esc(failed.ask)}”. ${esc(failed.why)} <button class="link go" data-ask-idea="${esc(failed.ask)}">Try again</button>`
       : pending ? (hasChat === false ? `The chat that was reading the code for “${esc(pending.ask)}” is closed. Ask again in a new one.` : `A chat is reading the code for “${esc(pending.ask)}”. The simulation appears here when it finishes.`) : ''
   const others = scenes.filter(one => one !== scene).map(one => `<button class="link go" data-scene="${esc(one.key)}">${esc(one.question)}</button>`)
   const isAsking = explore.isAsking || (!scene && !waiting)
   const ideas = (ASKS[id] ?? ['What happens if this fails?']).filter(ask => !scenes.some(one => one.question === ask))
   const form = !isAsking ? '' : `<form class="wish" data-ask-form="${id}">${icon('help')}<textarea data-ask rows="1" maxlength="${WISH_MAX}" aria-label="Your question about ${esc(name)}" placeholder="Ask what happens when something changes">${esc(explore.typed ?? '')}</textarea><button class="btn main" type="submit">Explore</button></form>
-    <div class="ideas">${ideas.map(ask => `<button class="link go" data-ask-idea="${esc(ask)}">${esc(ask)}</button>`).join('')}</div>${explore.note ? `<p class="soft wish-note">${esc(explore.note)}</p>` : hasChat === false ? '<p class="soft wish-note">No Vibe Team chat is open to read the code. You get text to paste into a new chat.</p>' : ''}${explore.copy ? `<p class="paste">${esc(explore.copy)}</p>` : ''}`
+    <div class="ideas">${ideas.map(ask => `<button class="link go" data-ask-idea="${esc(ask)}">${esc(ask)}</button>`).join('')}</div>${explore.note ? `<p class="soft wish-note">${esc(explore.note)}</p>` : `<p class="soft wish-note">${whoReads('You get text to paste into a new chat.')}</p>`}${explore.copy ? `<p class="paste">${esc(explore.copy)}</p>` : ''}`
   const next = scene?.change ? `<button class="btn main" data-wish-now="${esc(scene.change.wish)}" data-from-scene="${esc(scene.key)}">${esc(scene.change.label)}${icon('arrow')}</button>` : `<button class="btn" data-view="preview">Preview a change${icon('arrow')}</button>`
-  return `<div class="explore"><div class="ex-head"><h5>Explore</h5>${scene ? '<span class="tag">Simulation</span>' : ''}</div>
+  return `<div class="explore" data-about="${id}"><div class="ex-head"><h5>Explore</h5>${scene ? '<span class="tag">Simulation</span>' : ''}</div>
     ${scene ? simulation(scene) : isAsking ? `<h4>What do you want to know about ${esc(name)}?</h4>` : ''}${waiting ? `<p class="wait-line">${waiting}</p>` : ''}${form}
     ${others.length ? `<div class="ideas">${others.join('')}</div>` : ''}
     <div class="ex-foot">${scene && !explore.isAsking ? '<button class="link go" data-ask-open>Ask another question</button>' : '<span></span>'}${next}</div></div>`
@@ -1324,7 +1333,7 @@ function structurePage(state) {
   const { map } = mapBlock(state, real, plan, open)
   const views = `<div class="switch" role="group" aria-label="What the map shows"><button data-view="current" aria-pressed="${!isPreview}">Current</button><button data-view="preview" aria-pressed="${isPreview}">Preview change</button></div>`
   const head = `<div class="st-head"><div><h2>Structure</h2><p>${isPreview ? kindLine(scan).split('<i></i>')[0] + '<i></i>Proposed change' : kindLine(scan)}</p></div>${views}</div>`
-  if (isPreview) return `<section class="structure preview">${head}${proposalHead(state)}${effectBlock(state, real, map, open)}</section>`
+  if (isPreview) return `<section class="structure preview">${head}${proposalHead(state)}${effectBlock(state, real, map)}</section>`
   const [title, way] = HOW[open] ?? [`How the ${isSite(scan) ? 'app' : { plugin: 'plugin', tool: 'tool', game: 'game', extension: 'extension' }[scan.kind?.kind] ?? 'project'} works`, `Explore ${partName(real, open)}`]
   const narrow = on => `<button class="link go" data-map-focus="${on}">${on ? 'Main components' : 'Whole map'}</button>`
   const ways = isFull() ? `${readingBlock(state, real, true)}<a class="link go" href="#structure">Used components</a>`
@@ -1525,7 +1534,8 @@ function proposalHead(state) {
   const kept = state.preview
   if (preview.isEditing || isWaitingWish(state) || kept?.status !== 'ready') return wishBox(state)
   const title = kept.title || kept.wish
-  return `<div class="map-head"><h3>${esc(title)}<span class="tag changes">Preview</span></h3><div class="map-help"><button class="link go" data-wish-edit>Edit proposal</button></div></div>${title === kept.wish ? '' : `<p class="soft your-words">You asked: ${esc(kept.wish)}</p>`}`
+  return `<div class="map-head"><h3>${esc(title)}</h3><div class="map-help"><button class="link go" data-wish-edit>Edit proposal</button><button class="link go" data-wish-again>Ask again</button></div></div>
+    <p class="soft your-words">Estimated impact<i></i>No changes made${title.toLowerCase() === kept.wish.toLowerCase().replace(/\.$/, '') ? '' : `<i></i>You asked: ${esc(kept.wish)}`}</p>`
 }
 
 function wishBox(state) {
@@ -1538,48 +1548,54 @@ function wishBox(state) {
     ? `<form class="wish" data-wish-form>${icon('star')}<textarea data-wish rows="1" maxlength="${WISH_MAX}" aria-label="The change you want" placeholder="What do you want to change? For example: I want to use it on another device">${esc(preview.typed ?? wish ?? '')}</textarea><button class="btn main" type="submit">Preview impact</button></form>`
     : `<div class="wish">${icon('star')}<p>${esc(wish)}</p><button class="link go" data-wish-edit>Edit</button></div>`
   const paste = preview.copy ? `<p class="paste">${esc(preview.copy)}</p>` : ''
-  const note = preview.note || (isOpen && hasChat === false ? 'No Vibe Team chat is open to read the code. You can still describe the change, and you get text to paste into a new chat.' : '')
-  return `${box}${note ? `<p class="soft wish-note">${esc(note)}</p>` : ''}${paste}`
+  const note = preview.note || (isOpen ? whoReads('You can still describe the change, and you get text to paste into a new chat.') : '')
+  // Changes the scan already has a simulation for: real gaps of this project, not made-up examples.
+  const ideas = isOpen && !paste ? scan.structure.parts.flatMap(one => (one.scenes ?? []).flatMap((scene, index) => (scene.change ? [{ ...scene.change, key: `scene-${one.id}:${index}` }] : []))).slice(0, 4) : []
+  const back = preview.isEditing && kept?.status === 'ready' ? '<button class="link go" data-wish-cancel>Back to the last preview</button>' : ''
+  return `${box}${note ? `<p class="soft wish-note">${esc(note)}</p>` : ''}${paste}${ideas.length || back ? `<div class="ideas">${back}${ideas.map(one => `<button class="link go" data-wish-now="${esc(one.wish)}" data-from-scene="${esc(one.key)}">${esc(one.wish.replace(/\.$/, ''))}</button>`).join('')}</div>` : ''}`
 }
 
-// What the change would do: how much, the map, and one card with the part she picked and the Consultant's advice.
-function effectBlock(state, real, map, open) {
+const KIND_OF = { new: 'New', removed: 'Removed', unknown: 'Unknown' }
+// What the change would do, in the order she asks it: how it works today and after, what is affected, and the rule to try. The map is one click further.
+function effectBlock(state, real, map) {
   const { scan } = state
   const kept = state.preview
   const isAsked = isWaitingWish(state)
   const again = '<button class="link go" data-wish-again>Ask again</button>'
-  const line = (words, end = '') => `<p class="wait-line">${words} ${end}</p>`
-  if (isAsked && Date.now() - preview.asked.at > TAKEN_MS) return line('The open chat did not take this up. It may have been opened before previews were added. Open a new chat, say “vibe coding, open the panel”, and ask again.', again) + map
-  if (isAsked) return line('Sent. The chat reads the code first, so this can take a minute.') + map
-  if (!kept) return `<p class="soft wish-note">A chat reads the code and marks on this map what would change and what would be added. This is an estimate, and nothing is built.</p>${map}`
+  const line = (words, end = '') => `<p class="wait-line" role="status">${words} ${end}</p>`
+  if (isAsked && Date.now() - preview.asked.at > TAKEN_MS) return line('The open chat did not take this up. It may have been opened before previews were added. Open a new chat, say “vibe coding, open the panel”, and ask again.', again)
+  if (isAsked) return line('Sent. Claude reads the code first, so this can take a minute.')
+  // While she types another change, the last answer would look like the answer to it.
+  if (!kept || preview.isEditing) return ''
+  if (kept.status === 'failed') return line(`No preview yet. ${esc(kept.why)}`, again)
   const { changed, added } = planned(state)
-  const unknown = (kept.unknown ?? []).filter(one => !changed.some(other => other.part === one.part))
   const isWaiting = kept.status === 'asked'
-  const status = !isWaiting ? '' : hasChat === false ? line('The chat that was reading the code is closed.', again)
-    : line(`${kept.answers.length ? `You chose “${esc(kept.answers.at(-1).choice)}”. The chat is working out what that changes.` : 'The chat is reading the code. The affected components appear here when it finishes.'} Asked at ${clock(kept.at)}.`, again)
-  if (isWaiting && !changed.length && !added.length) return status + map
+  const chose = kept.answers.length ? `You chose “${esc(kept.answers.at(-1).choice)}”. ` : ''
+  const status = !isWaiting ? '' : kept.by !== 'page' && hasChat === false ? line('The chat that was reading the code is closed.', again)
+    : line(`${chose}Claude is reading the code. This usually takes about a minute.${chose ? '' : ` Asked at ${clock(kept.at)}.`}`, kept.by === 'page' ? '' : again)
+  if (isWaiting && !changed.length && !added.length) return status
   const isOld = kept.sha && scan.live?.sha && kept.sha !== scan.live.sha
-  const rows = [...changed.map(one => ({ id: one.part, name: partName(real, one.part), tag: one.isGone ? 'Removed' : 'Proposed', why: one.why, basis: one.where ? `Based on ${one.where}` : 'Inferred. The estimate names no source file for this.' })),
-    ...added.map((one, index) => ({ id: `new-${index}`, name: one.name, tag: 'New', why: one.why, basis: one.place ? `Where it would run: ${one.place}.` : '' })), ...unknown.map(one => ({ id: one.part, name: partName(real, one.part), tag: 'Unknown', why: one.why }))]
-  const same = [...real.keys()].filter(id => !rows.some(one => one.id === id)).map(id => partName(real, id))
-  const picked = rows.find(one => one.id === open) ?? (real.has(open) ? { name: partName(real, open), tag: '', why: 'Unchanged, or not assessed. The estimate does not mention this component.' } : null)
-  const isAll = opened.has('all-changes') || !picked
-  const tag = one => (one.tag ? `<span class="tag ${one.tag.toLowerCase()}">${one.tag}</span>` : '')
-  const more = rows.length ? `<button class="link" data-all-changes aria-expanded="${isAll}">${isAll ? 'Show one component' : 'View all changes'}${icon('chev')}</button>` : ''
-  const all = `<ul class="effects">${rows.map(one => `<li><b>${esc(one.name)}</b>${tag(one)}<span class="why">${esc(one.why)}</span>${one.basis ? `<span class="soft basis">${esc(one.basis)}</span>` : ''}</li>`).join('')}
-    ${kept.unsure ? `<li><b>Unknown</b><span class="why">${esc(kept.unsure)}</span></li>` : ''}${rows.length && same.length ? `<li><b>Unchanged or not assessed</b><span class="why">${esc(joined(same))}</span></li>` : ''}</ul>`
-  const mark = picked && (/^new-/.test(open) ? 'cloud' : markOf(scan, open, standOf(scan, real.get(open))))
-  const top = isAll ? `<div class="pc-head"><h3>${rows.length ? 'All changes' : 'No component is affected'}</h3>${picked ? more : ''}</div>${all}`
-    : `<div class="pc-head"><h3>${esc(picked.name)}</h3>${tag(picked)}${more}</div><p>${esc(picked.why)}</p>${picked.basis ? `<p class="soft basis">${esc(picked.basis)}</p>` : ''}`
+  // A chat's estimate names components of the map only; the page's own names what is really touched.
+  const rows = kept.affected ?? [...changed.map(one => ({ name: partName(real, one.part), part: one.part, kind: one.isGone ? 'removed' : 'changed', what: one.why, where: one.where })),
+    ...added.map(one => ({ name: one.name, part: '', kind: 'new', what: `${one.why}${one.place ? ` Where it would run: ${one.place}.` : ''}`, where: null })),
+    ...(kept.unknown ?? []).filter(one => !changed.some(other => other.part === one.part)).map(one => ({ name: partName(real, one.part), part: one.part, kind: 'unknown', what: one.why, where: null }))]
+  const mark = one => (one.part && real.has(one.part) ? markOf(scan, one.part, standOf(scan, real.get(one.part))) : 'layers')
+  const row = one => `<li>${icon(mark(one))}<div><b>${esc(one.name)}</b>${KIND_OF[one.kind] ? `<span class="tag ${one.kind}">${KIND_OF[one.kind]}</span>` : ''}<span class="why">${esc(one.what)}</span>${one.where === null ? '' : `<span class="soft basis">${one.where ? `Based on ${esc(one.where)}` : 'Inferred. No file in the project shows this.'}</span>`}</div></li>`
+  const compare = !kept.compare?.length ? '' : `<table class="compare"><thead><tr><th scope="col"><span class="sr">Situation</span></th><th scope="col">Current</th><th scope="col">Proposed</th></tr></thead><tbody>${kept.compare.map(one => {
+    const isSame = /^no change\b/i.test(one.after)
+    return `<tr><th scope="row">${esc(one.what)}</th><td data-name="Current">${esc(one.today)}</td><td data-name="Proposed" class="${isSame ? 'same' : 'moves'}">${esc(one.after)}</td></tr>`
+  }).join('')}</tbody></table>`
   const scene = kept.explore
   const needs = kept.needs ?? []
-  const undecided = (kept.unknown ?? []).length + (kept.unsure ? 1 : 0)
+  const isMarked = changed.length + added.length > 0
   return `${status}
-    ${map}
-    <div class="part-card has-mark" id="part-card">${icon(isAll ? 'layers' : mark)}<div>${top}</div>
-      ${scene ? `<div class="explore"><div class="ex-head"><h5>Explore</h5><span class="tag">Simulation</span></div>${simulation(scene)}</div>` : ''}${askBlock(scan, kept)}</div>
+    ${compare}
+    <h4 class="sub">Affected components</h4>${rows.length ? `<ul class="touched">${rows.map(row).join('')}</ul>` : '<p class="soft">No component is affected.</p>'}
+    ${kept.unsure ? `<p class="unsure"><b>Not determined</b> ${esc(kept.unsure)}</p>` : ''}
+    ${isMarked ? `<details class="on-map" ${keep('preview-map')}><summary>${chev}Show on the map</summary>${map}<div class="scale"><span><i class="changed"></i>Changes</span><span><i class="new"></i>New</span></div></details>` : ''}
+    ${scene || !isWaiting ? `<div class="part-card" id="part-card">${scene ? `<div class="explore"><div class="ex-head"><h5>Try it yourself</h5><span class="tag">Simulation</span></div>${simulation(scene)}</div>` : ''}${askBlock(scan, kept)}</div>` : ''}
     ${needs.length ? `<section class="needs"><h3>What this change requires</h3><p class="soft">New risks and requirements. The project does not have them today.</p><ul class="risks">${needs.map(one => `<li class="risk"><div class="rk-head"><span class="is no">${icon('warn')}</span><b>${esc(one.name)}</b></div><p class="rk-why">${esc(one.why)}</p></li>`).join('')}</ul></section>` : ''}
-    <p class="soft only">Preview only. No changes have been made. This is an estimate from the code${isOld ? ', and the project has changed since. Ask again before you decide' : ''}.${undecided ? ` ${count(undecided, 'effect')} could not be determined.` : ''}${isWaiting ? '' : ` ${again}`}</p>`
+    <p class="soft only">This is an estimate from the code${isOld ? ', and the project has changed since. Ask again before you decide' : ''}. Nothing was changed.</p>`
 }
 
 // The last line of the card: what the Consultant would do, with the buttons to answer. When no question is open, the way to have it planned.
@@ -1587,7 +1603,9 @@ function askBlock(scan, kept) {
   if (kept.status !== 'ready') return ''
   const about = `In ${scan.path}: about the change I am previewing, ${JSON.stringify(kept.wish)}`
   const goes = `preview-${kept.id}:go`
-  const plan = !kept.changed.length && !kept.added.length ? '' : `<button class="btn main"${off(sent.has(goes))} data-act="do" data-post="${esc(goes)}" data-copy="${esc(`${about}: I want it. Say back what you would do and in which components. Start when I say yes.`)}">Plan this change${icon('arrow')}</button>`
+  // Building needs a chat: said before she presses, not after.
+  const isAlone = hasChat === false
+  const plan = !kept.changed.length && !kept.added.length && !kept.affected?.length ? '' : `<button class="btn main"${off(sent.has(goes))} data-act="do" data-post="${esc(goes)}" data-copy="${esc(`${about}: I want it. Say back what you would do and in which components. Start when I say yes.`)}">${isAlone ? 'Copy the plan request' : `Plan this change${icon('arrow')}`}</button>`
   const row = (title, words, source, buttons, id) => `<div class="tip-body pc-ask"><div class="pc-advice">${icon('star')}<b class="role">${roleName.consultant}</b><div><b>${esc(title)}</b> ${esc(words)}${source ? `<span class="soft source">${esc(source)}</span>` : ''}${buttons ? `<div class="choices">${buttons}</div>` : ''}</div></div>${plan}${hint(id)}</div>`
   if (kept.question) {
     const id = `preview-${kept.id}:${kept.answers.length}`
@@ -1595,7 +1613,7 @@ function askBlock(scan, kept) {
     const buttons = kept.question.options.map((option, index) => `<button class="btn ${done === index ? 'picked' : ''}"${off(done !== undefined)} data-act="choice" data-post="${esc(id)}" data-choice="${index}" data-copy="${esc(`${about}: "${kept.question.text}" My answer: "${option}". Call mcp__vibe-team__impact with project "${scan.project}" and id "${kept.id}" for the whole estimate with that choice. Change no file.`)}">${esc(option)}</button>`).join('')
     return row(kept.question.text, kept.question.advice, kept.question.source, buttons, id)
   }
-  return plan ? row('Plan this change?', 'You review the plan first. Nothing is built until you approve it.', 'Your library · Restate before starting', '', goes) : ''
+  return plan ? row('Plan this change?', isAlone ? 'Planning needs a chat, and none is open. Copy the request and paste it into a new chat. Nothing is built until you approve the plan.' : 'You review the plan first. Nothing is built until you approve it.', 'Your library · Restate before starting', '', goes) : ''
 }
 
 // Her words go to the chat. Without one, she gets the same request to paste.
@@ -1621,7 +1639,9 @@ async function askWish(typed, from = '') {
   }
   sending -= 1
   if (answer?.ok === true) {
-    preview.asked = { wish, at, project: scan.project }
+    // The page's server has it already: what it wrote says so.
+    preview.asked = answer.by === 'page' ? null : { wish, at, project: scan.project }
+    if (answer.by === 'page') await loadReadings()
     preview.note = ''
     preview.typed = null
     preview.isEditing = false
@@ -1659,7 +1679,8 @@ async function askExplore(id, typed) {
   }
   sending -= 1
   if (answer?.ok === true) {
-    Object.assign(explore, { asked: { part: id, ask, at, project: scan.project }, typed: null, isAsking: false, scene: null })
+    if (answer.by === 'page') await loadReadings()
+    Object.assign(explore, { asked: answer.by === 'page' ? null : { part: id, ask, at, project: scan.project }, typed: null, isAsking: false, scene: null })
     setTimeout(() => lastState && !isHeld() && draw(lastState), TAKEN_MS + 500)
   } else {
     explore.copy = WAKE + askCopy(scan, scan.structure.parts.find(one => one.id === id)?.name ?? id, ask)
@@ -1721,7 +1742,7 @@ function clickExplore(target) {
   if (scene) { Object.assign(explore, { scene: scene.dataset.scene, isAsking: false }); return redraw() }
   if (target.closest('[data-ask-open]')) { explore.isAsking = true; return redraw('[data-ask]') }
   const idea = target.closest('[data-ask-idea]')
-  if (idea) { void askExplore(idea.closest('.explore').querySelector('[data-ask-form]').dataset.askForm, idea.dataset.askIdea); return true }
+  if (idea) { void askExplore(idea.closest('.explore').dataset.about, idea.dataset.askIdea); return true }
   // The same change is not asked for twice: what a chat already said about it is still there.
   const wish = target.closest('[data-wish-now]')
   if (wish) {
@@ -1749,11 +1770,6 @@ function clickExplore(target) {
 }
 
 function clickPreview(target) {
-  if (target.closest('[data-all-changes]')) {
-    if (!opened.delete('all-changes')) opened.add('all-changes')
-    if (lastState) draw(lastState)
-    return true
-  }
   const view = target.closest('[data-view]')
   if (view) { setView(view.dataset.view); return true }
   const wanted = target.closest('[data-wish-for]')
@@ -1768,6 +1784,11 @@ function clickPreview(target) {
     if (wanted) document.querySelector('.structure')?.scrollIntoView({ block: 'start', behavior: isCalm.matches ? 'instant' : 'smooth' })
     return true
   }
+  if (target.closest('[data-wish-cancel]')) {
+    Object.assign(preview, { typed: null, note: '', copy: '', isEditing: false })
+    if (lastState) draw(lastState)
+    return true
+  }
   if (target.closest('[data-wish-again]')) {
     void askWish(isWaitingWish(lastState) ? preview.asked.wish : lastState?.preview?.wish)
     return true
@@ -1779,7 +1800,6 @@ function pickPart(id) {
   if (id !== part) Object.assign(explore, { isAsking: false, typed: null, note: '', copy: '', scene: null })
   explore.isOpen = true
   part = id
-  opened.delete('all-changes')
   if (lastState) draw(lastState)
   document.querySelector(`[data-part="${id}"]`)?.focus({ preventScroll: true })
   document.getElementById('part-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
@@ -1981,6 +2001,28 @@ async function loadOvernight() {
     if (Object.keys(overnight).length) [...sent.keys()].filter(key => key.startsWith('version-')).forEach(key => sent.delete(key))
     overnight = found
     if (lastState) draw(lastState)
+  } catch {
+    // Being written right now: the next look finds it.
+  }
+}
+
+// What the page's server worked out by itself: estimates of a change and simulations, per project. A chat may have made some too; the newest counts.
+let readings = {}
+function withReadings(state) {
+  const { preview: made, explores = [] } = readings[state.scan?.project] ?? {}
+  state.byChat ??= { preview: state.preview ?? null, explores: state.explores ?? [] }
+  const { byChat } = state
+  state.preview = made && made.at >= (byChat.preview?.at ?? 0) ? made : byChat.preview
+  state.explores = [...explores, ...byChat.explores].sort((a, b) => b.at - a.at)
+  return state
+}
+async function loadReadings() {
+  try {
+    const reply = await fetch('readings.json')
+    const found = reply.ok ? await reply.json() : {}
+    if (JSON.stringify(found) === JSON.stringify(readings) || isHeld()) return
+    readings = found
+    if (lastState) draw(withReadings(lastState))
   } catch {
     // Being written right now: the next look finds it.
   }
@@ -2199,8 +2241,8 @@ async function refresh() {
     // Going back leaves a short while in which the project she left can still arrive.
     if (switcher.want && (switcher.pending || Date.now() - switcher.since > 8000)) switcher.want = null
     lastUpdate = state.updatedAt
-    lastState = withNewNames(state)
-    draw(state)
+    lastState = withReadings(withNewNames(state))
+    draw(lastState)
   } catch {
     if (!lastState) fill('body', '<p class="empty">No project connected. In a chat, say “vibe coding, open the panel” to connect one.</p>')
   }
@@ -2339,11 +2381,12 @@ function unlock(refused) {
 // Says whether anyone is there to take a press, before she makes one.
 async function checkChat() {
   try {
-    const { hasChat: found, refused } = await (await fetch(document.visibilityState === 'visible' ? 'alive?looking' : 'alive')).json()
+    const { hasChat: found, canRead: reads, refused } = await (await fetch(document.visibilityState === 'visible' ? 'alive?looking' : 'alive')).json()
     // A press that is still on its way is marked as sent only after this.
     if (refused?.length && !isHeld()) unlock(refused)
-    if (found === hasChat) return
+    if (found === hasChat && reads === canRead) return
     hasChat = found
+    canRead = reads
     if (lastState && !isHeld()) draw(lastState)
   } catch {
     // The server is restarting.
@@ -2356,6 +2399,8 @@ checkChat()
 setInterval(checkChat, 2000)
 loadReviews()
 setInterval(loadReviews, 5000)
+loadReadings()
+setInterval(loadReadings, 2000)
 loadOvernight()
 setInterval(loadOvernight, 5000)
 loadLessons()

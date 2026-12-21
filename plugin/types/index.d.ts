@@ -236,6 +236,10 @@ export type Preview = {
   scene?: Scenario | null
   /** The same scenario with the change in place, or one the chat chose when she came from none. */
   explore?: Scenario | null
+  /** How the behaviour she asks about works today and after the change. */
+  compare?: { what: string; today: string; after: string }[]
+  /** By its usual name, what is really touched; only in an estimate the page's server made itself. */
+  affected?: { name: string; kind: string; part: string; what: string; where: string }[]
   /** What the change needs that the project did not need before. */
   needs?: { name: string; why: string }[]
 }
@@ -323,6 +327,8 @@ export type Click = {
   shown?: string
   /** For kind "preview": the change she typed. */
   text?: string
+  /** With "Plan this change": the estimate, when the page's server made it and no chat has seen it. */
+  preview?: Preview
 }
 
 declare module 'claude-code' {

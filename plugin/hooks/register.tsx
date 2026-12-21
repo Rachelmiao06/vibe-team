@@ -511,7 +511,8 @@ async function handleClick($: EngineInterface, line: string) {
     return submitClick($, 'Explore', sayExplore(scan, one, part.name))
   }
   if (click.postId?.startsWith('preview-')) {
-    const preview = state.preview
+    // The page's server made this estimate itself and sent it along with the press.
+    const preview = click.preview && click.postId === goId(click.preview) ? click.preview : state.preview
     if (!preview || preview.status !== 'ready') return
     if (click.kind === 'do' && click.postId === goId(preview)) return submitClick($, 'Plan this change', sayPreview.go(scan, preview))
     const { question } = preview
