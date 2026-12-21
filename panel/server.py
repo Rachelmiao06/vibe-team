@@ -20,7 +20,7 @@ PORT = int(os.environ.get("PORT", 8770))
 INBOX = os.path.join(HERE, 'inbox.jsonl')
 INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
-NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots')
+NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots', 'compare')
 NO_POST = ('sync', 'tidy')
 # A project's folder name inside ~/dev: what "watch" may carry. The mod checks that the folder exists.
 PROJECT = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')

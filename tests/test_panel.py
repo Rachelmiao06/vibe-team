@@ -341,6 +341,7 @@ class Panel(unittest.TestCase):
         self.assertEqual(server.action({'kind': 'undo', 'postId': 'undo-' + 'a' * 40})['postId'], 'undo-' + 'a' * 40)
         self.assertIsNone(server.action({'kind': 'undo'}))
         self.assertEqual(server.action({'kind': 'shots', 'postId': 'shots-12'})['postId'], 'shots-12')
+        self.assertEqual(server.action({'kind': 'compare', 'postId': 'compare-13-12'})['postId'], 'compare-13-12')
         self.assertEqual(self.ask(server, 'POST', '/act', {'kind': 'tidy'}, Origin='https://evil.example')[0], 403)
         self.assertEqual(self.ask(server, 'GET', '/', Host='evil.example')[0], 403)
         for body in ({'kind': 'delete'}, {'kind': 'watch', 'project': '../x'}, {'kind': 'choice', 'postId': 'a', 'choice': 9}, {'kind': 'tidy', 'shown': '../x'}, {'kind': 'tidy', 'shown': None}):
@@ -406,6 +407,17 @@ class Panel(unittest.TestCase):
                 page[name] = self.words(body)
         return page
 
+    def after(self, server, steps):
+        """The page does this by itself once it is drawn, the way a click would."""
+        with open(os.path.join(server.HERE, 'steps.js'), 'w') as out:
+            out.write('setTimeout(() => { ' + steps + ' }, 2500)')
+        index = os.path.join(server.HERE, 'index.html')
+        with open(index) as page:
+            text = page.read()
+        if 'steps.js' not in text:
+            with open(index, 'w') as page:
+                page.write(text.replace('</body>', '<script src="steps.js"></script></body>'))
+
     def words(self, html):
         return re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', html))
 
@@ -430,8 +442,8 @@ class Panel(unittest.TestCase):
         page = self.look(server, state)
         for name, phrases in {'structure': ('Build You are here', '1 of 6 tasks is done.', 'Next How should the cart be built? Open it on Now', 'how to read the map',
                                             'Browser protections sent with every page not yet', 'saved by mistake cannot tell from here'),
-                              'git': ('#12 Add the cart Ready for Checker review', '#13 Add the search Blocked: conflict', 'Conflicts with main Both edit the same lines.', 'Not ready to merge Before merging', 'Automated checks failed',
-                                      'Possible overlap with #13', 'Only on this Mac only-here An idea'),
+                              'git': ('#12 Add the cart Ready for Checker review', '#13 Add the search Blocked: conflict', 'Conflicts with main Both edit the same lines.', 'Not ready to merge Still open', 'Automated checks failed',
+                                      '1 file also changed in #13', 'Only on this Mac only-here An idea'),
                               'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
                               'review': ('Project memory', 'Skeleton Completed', 'Warm Which look? Decision', 'Copy for Claude', 'Why I built Vibe Team')}.items():
             for words in phrases:
@@ -679,12 +691,14 @@ class Panel(unittest.TestCase):
         scan['collisions'] = []
         # What a chat opened before 20 December still sends.
         checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hard-coded colors', 'tone': 'bad'}]
-        page = self.look(self.serve(), self.state_of(scan, checks=checks), 'git')['git']
+        server = self.serve()
+        self.after(server, "document.querySelector('[data-git=all]').click()")
+        page = self.look(server, self.state_of(scan, checks=checks), 'git')['git']
         drawing, rest = self.html['git'].split('<svg class="graph"', 1)[1].split('</svg>', 1)
         self.assertIn('Old search Blocked', self.words(drawing))
         rest = self.words(rest.split('<script', 1)[0])
         self.assertEqual((rest.count('Conflicts with main'), rest.count('Automated checks failed')), (1, 1))
-        self.assertEqual(rest.count('Evidence'), 8)
+        self.assertEqual(rest.count('Still open'), 8)
         self.assertNotIn('Branches that need attention', page)
         self.assertNotIn('#30 checks passed', rest)
         self.assertIn('Project checks 14 hard-coded colors', rest)
@@ -714,12 +728,13 @@ class Panel(unittest.TestCase):
         words = self.words(self.html['git'])
         self.assertIn('The Checker review is out of date', words)
         self.assertIn('Done when the total is right', words)
-        self.assertEqual(words.count('Possible overlap with'), 2)
+        self.assertEqual((words.count('Files also changed in'), words.count('1 file also changed in')), (0, 2))
         # Advice names only techniques she really has and has agreed to.
         with open(os.path.join(ROOT, 'library', 'techniques.md'), encoding='utf-8') as library:
             agreed = set(re.findall(r'^## (.+)\n- Status: approved', library.read(), re.M))
-        named = set(re.findall(r'Technique: ([^<]+)', self.html['git']))
-        self.assertEqual(named, {'Have a fresh helper review it', 'No fake fixes', 'Skeleton first, features in parallel after'})
+        # The Consultant speaks about the picked change: the one that is ready, and what it shares with another.
+        self.assertIn('#40 and #41 share 1 file Merge #40, then check #41.', words)
+        self.assertEqual(set(re.findall(r'Technique: ([^<]+)', self.html['git'])), {'Skeleton first, features in parallel after'})
         with open(os.path.join(ROOT, 'panel', 'app.js'), encoding='utf-8') as page:
             offered = re.findall(r"'([^']+)'", re.search(r'const TECHNIQUES = \{(.+)\}', page.read())[1])
         self.assertEqual(set(offered) - agreed, set())
@@ -728,15 +743,27 @@ class Panel(unittest.TestCase):
     def test_overlap_is_a_conflict_only_when_a_trial_merge_says_so(self):
         scan = self.script('scan.py', '~/dev/shop')
         fine = {**scan['prs'][1], 'checks': 'passed', 'conflict': 'no', 'hasConflict': False}
-        scan['prs'] = [{**fine, 'number': n, 'branch': f'b{n}', 'paths': ['src/page.tsx'] if n == 50 else ['a.py'], 'before': ['Pick a name.'] if n == 50 else [], 'changes': ['A new cart.'] if n == 50 else []} for n in (50, 51, 52, 53)]
+        scan['prs'] = [{**fine, 'number': n, 'branch': f'b{n}', 'paths': ['src/page.tsx'] if n == 50 else ['a.py'], 'before': ['Pick a name.'] if n == 50 else [], 'about': 'The shop has a cart.', 'changes': ['The shop has a cart.', 'A new cart.'] if n == 50 else []} for n in (50, 51, 52, 53)]
         scan['collisions'] = [{'a': 50, 'b': other, 'files': ['x'], 'count': 3, 'clash': clash, 'clashFiles': 2 if clash == 'yes' else 0} for other, clash in ((51, 'yes'), (52, 'no'), (53, 'unknown'))]
-        self.look(self.serve(), self.state_of(scan), 'git')
+        scan['collisions'][0]['edits'] = [{'path': 'src/page.tsx', 'same': True, 'a': [4, 1], 'b': [9, 2]}, {'path': 'src/cart.ts', 'same': False, 'a': [3, 0], 'b': [0, 5]}]
+        scan['say'] = {**scan['say'], 'compare': 'Compare {what}.'}
+        server = self.serve()
+        self.after(server, "pick('pr-50'); document.querySelector('.gsay [data-git]').click()")
+        self.look(server, self.state_of(scan), 'git')
         card = lambda n: self.html['git'].split(f'data-for="pr-{n}"', 1)[1].split('data-for=', 1)[0]
         words = self.words(card(50))
-        for said in ('Will conflict with #51 Both edit the same lines in 2 files.', 'Overlaps with #52', 'Whether they work together is not verified.', 'Possible overlap with #53', 'Whether they conflict is unknown.',
+        for said in ('#50 Add the cart', 'Conflicts with #51 A trial merge found edits to the same lines in 2 files.', '3 files also changed in #52', 'Whether they work together is not verified.', '3 files also changed in #53', 'Whether they conflict is unknown.',
+                     'src/page.tsx Same lines +4 −1 +9 −2', 'src/cart.ts Different lines +3 −0 +0 −5',
                      'Noted in its description Pick a name.', 'A new cart.'):
             self.assertIn(said, words)
         # Screenshots are asked for only where the change touches what people see.
+        self.assertEqual(words.count('The shop has a cart.'), 1)
+        self.assertIn('data-act="compare" data-post="compare-50-51"', card(50))
+        # The drawing says how each branch relates to the picked one; the advice comes before it.
+        said, drawing = self.words(self.html['git'].split('<svg class="graph"', 1)[0]), self.words(self.html['git'].split('<svg class="graph"', 1)[1].split('</svg>', 1)[0])
+        self.assertIn('#50 and #51 change the same lines Compare their edits before merging either one.', said)
+        self.assertIn('Conflicts with #50 in 2 files', drawing)
+        self.assertIn('Shares 3 files with #50', drawing)
         self.assertIn('data-act="shots" data-post="shots-50"', card(50))
         self.assertNotIn('data-act="shots"', card(51))
 
@@ -745,17 +772,32 @@ class Panel(unittest.TestCase):
         scan = self.script('scan.py', '~/dev/shop')
         point = {'date': '2026-12-18T00:00:00Z', 'pr': 7, 'branch': 'cart', 'title': 'Add the cart', 'fileCount': 2, 'laterSame': []}
         scan['recentMerges'] = [{**point, 'sha': letter * 40, 'undo': undo, 'laterSame': ['#9'] if undo == 'clash' else []} for letter, undo in zip('abcd', ('clean', 'clash', 'gone', 'first'))]
-        self.look(self.serve(), self.state_of(scan), 'git')
+        scan['recentMerges'][0]['effect'] = {'deleted': ['cart.ts'], 'back': [], 'edited': ['page.ts'], 'plus': 0, 'minus': 9}
+        server = self.serve()
+        look = lambda: self.look(server, self.state_of(scan), 'git')
         card = lambda letter: self.html['git'].split(f'data-for="main-{letter * 40}"', 1)[1].split('data-for=', 1)[0]
+        look()
+        self.assertNotIn('data-act="undo"', self.html['git'])
         for letter in 'ab':
-            self.assertRegex(card(letter), r'<div class="sure" hidden')
+            self.assertIn('Preview revert', card(letter))
+            self.assertIn('Behavior not tested', self.words(card(letter)))
+        for letter in 'cd':
+            self.assertNotIn('Preview revert', card(letter))
+        self.after(server, f"pick('main-{'b' * 40}'); document.querySelector('.gcard.on [data-git^=undo]').click(); pick('main-{'a' * 40}'); document.querySelector('.gcard.on [data-git^=undo]').click()")
+        page = look()['git']
+        self.assertIn('Previewing a revert of #7 Nothing changes on main until you merge the revert.', page)
+        self.assertIn('Proposed revert', page)
+        self.assertIn('1 file would be deleted: cart.ts', self.words(card('a')))
+        self.assertIn('No merge conflicts detected', self.words(card('a')))
+        self.assertIn('Unknown until the conflicts are resolved.', self.words(card('b')))
+        for letter in 'ab':
             send = re.search(r'<button[^>]*data-act="undo"[^>]*>', card(letter))[0]
             self.assertIn(f'data-post="undo-{letter * 40}"', send)
             self.assertIn(letter * 40, re.search(r'data-copy="([^"]*)', send)[1])
         self.assertIn('Conflicts with later changes: #9', self.words(card('b')))
         # What a conflict may cost is not promised away.
         self.assertIn('The later change may need edits', self.words(card('b')))
-        self.assertNotIn('keeps all later ones', card('b'))
+        self.assertNotIn('later change kept', card('b'))
         for letter in 'cd':
             self.assertNotIn('undo-', card(letter))
 

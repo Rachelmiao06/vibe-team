@@ -242,6 +242,15 @@ describe('Start on the Structure page sends the one thing it names', () => {
     await press(at, { kind: 'shots', postId: 'shots-12' })
     expect(at.prompts.join()).toContain('Add screenshots to pull request #12, "Add the cart".')
   })
+  test('comparing names both pull requests, and a pair that shares nothing sends nothing', async ($, on) => {
+    const scan = scanOf({ prs: [pull(), { ...pull(), number: 13, title: 'Add the search' }], collisions: [{ a: 13, b: 12, files: ['x'], count: 1 }], say: { syncMain: 's', tidy: 't', doNote: 'n', compare: 'Compare {what}.' } })
+    const at = world(on, { scan })
+    await open($)
+    await press(at, { kind: 'compare', postId: 'compare-12-99' })
+    expect(at.prompts.length).toBe(0)
+    await press(at, { kind: 'compare', postId: 'compare-13-12' })
+    expect(at.prompts.join()).toContain('Compare #13 "Add the search" and #12 "Add the cart".')
+  })
   test('something already there sends nothing', async ($, on) => {
     const at = world(on, { scan: scanOf({ structure }) })
     await open($)

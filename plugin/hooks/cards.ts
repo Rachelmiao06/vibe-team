@@ -243,6 +243,7 @@ export const say = {
     `In ${scan.path}: go back to version ${version} of pull request #${pr}. Follow "Going back" in ~/dev/vibe-team/plugin/guides/sleep.md: keep every other version, and do not merge.`,
   // Taking one version back out of main. The words are written once, in scripts/scan.py, like the three above.
   undo: (scan: Scan, point: Point) => (scan.say?.undo ?? '').replace('{what}', () => pointName(point)),
+  compare: (scan: Scan, one: PullRequest, other: PullRequest) => (scan.say?.compare ?? '').replace('{what}', () => `#${one.number} "${one.title}" and #${other.number} "${other.title}"`),
   shots: (scan: Scan, pr: PullRequest) => (scan.say?.shots ?? '').replace('{what}', () => `pull request #${pr.number}, "${pr.title}"`),
   syncMain: (scan: Scan) => scan.say?.syncMain ?? '',
   tidy: (scan: Scan) => scan.say?.tidy ?? '',

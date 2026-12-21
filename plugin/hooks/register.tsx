@@ -500,6 +500,14 @@ async function handleClick($: EngineInterface, line: string) {
     if (!scan.say?.shots) return unlock()
     return submitClick($, `Request screenshots for #${pr.number}`, say.shots(scan, pr))
   }
+  if (click.kind === 'compare') {
+    // "compare-29-28": two open changes that share files, as the page named them.
+    const pair = scan.collisions.find(one => `compare-${one.a}-${one.b}` === click.postId)
+    const [one, other] = [pair?.a, pair?.b].map(number => scan.prs.find(pr => pr.number === number))
+    if (!one || !other) return
+    if (!scan.say?.compare) return unlock()
+    return submitClick($, `Compare #${one.number} and #${other.number}`, say.compare(scan, one, other))
+  }
   if (click.kind === 'undo') {
     // "undo-<commit>" is one version of main that the page showed. One that cannot be taken out has no button.
     const point = scan.recentMerges.find(one => one.sha && `undo-${one.sha}` === click.postId && one.undo !== 'first' && one.undo !== 'gone')

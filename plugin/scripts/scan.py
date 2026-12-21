@@ -101,10 +101,21 @@ def points_in(body):
     before = next((rows for name, rows in short if name.startswith('before merging')), [])
     # Only a list that says it holds the changes: any other could be about tests or about later.
     new = next((rows for name, rows in short if re.match(r"what(?:'s| is)? (?:changed|new|changes|you see)|changes\b|new\b", name)), [])
+    if not new and opens_a_list(body) and short and not short[0][0].startswith('before merging'):
+        new = short[0][1]
     return new[:4], before[:3]
 
 
-def first_words(text, most=150):
+def opens_a_list(body):
+    """A description that starts "Work on two things:" and then lists them: the list says it, the line above only leads in."""
+    return bool(re.match(r'\s*[^\n#*-][^\n]*:\s*\n+[-*] ', body or ''))
+
+
+def about_of(body):
+    return '' if opens_a_list(body) else in_words(body)
+
+
+def first_words(text, most=200):
     """The first sentence of a line, without its marks, cut between words."""
     text = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', re.sub(r'[`*]', '', text)).strip()
     whole = re.match(r'.{25,}?[.!?](?=\s|$)', text)
@@ -220,11 +231,11 @@ def conflict_of(project, pr):
 
 
 def clash_of(project, one, other):
-    """Whether two open pull requests edit the same lines (yes, no or unknown), and in how many files."""
+    """Whether two open pull requests edit the same lines (yes, no or unknown), and in which files."""
     code, out = run(['git', 'merge-tree', '--write-tree', '--name-only', '--no-messages', f"origin/{one['branch']}", f"origin/{other['branch']}"], project)
     if not out or code not in (0, 1):
-        return 'unknown', 0
-    return ('yes', len(set(out.splitlines()[1:]))) if code == 1 else ('no', 0)
+        return 'unknown', []
+    return ('yes', sorted(set(out.splitlines()[1:]))) if code == 1 else ('no', [])
 
 
 def clashes(project, pr):
@@ -252,19 +263,38 @@ def online_of(project, base, said):
 
 def undo_of(project, base, tree, sha):
     """What would happen if one version were taken back out of main while everything after it stays: clean, clash (later work
-    changed the same lines), gone (nothing of it is left), first (nothing before it) or unknown. Tried on the side, by git."""
+    changed the same lines), gone (nothing of it is left), first (nothing before it) or unknown. Tried on the side, by git.
+    With it, for a clean one, what main would then differ in."""
     code, before = run(['git', 'rev-parse', '--verify', '--quiet', f'{sha}^1^{{tree}}'], project)
     if code != 0:
-        return 'first'
+        return 'first', None
     # A stand-in for "that version, taken back": always the same one, so asking again leaves nothing new behind.
     code, back = run(['env', 'GIT_AUTHOR_DATE=2000-01-01T00:00:00Z', 'GIT_COMMITTER_DATE=2000-01-01T00:00:00Z', 'git', '-c', 'user.name=vibe-team',
                       '-c', 'user.email=vibe-team@localhost', 'commit-tree', before, '-p', sha, '-m', 'undo'], project)
     if code != 0:
-        return 'unknown'
+        return 'unknown', None
     code, out = run(['git', 'merge-tree', '--write-tree', base, back], project)
     if not out or code not in (0, 1):
-        return 'unknown'
-    return 'clash' if code == 1 else 'gone' if out.split()[0] == tree else 'clean'
+        return 'unknown', None
+    after = out.split()[0]
+    return ('clash', None) if code == 1 else ('gone', None) if after == tree else ('clean', effect_of(project, base, after))
+
+
+def effect_of(project, base, after):
+    """What main would differ in after a revert: files that would be deleted, come back, or return to their earlier text."""
+    code, out = run(['git', 'diff', '--no-renames', '--raw', '--numstat', base, after], project)
+    if code != 0:
+        return None
+    effect = {'deleted': [], 'back': [], 'edited': [], 'plus': 0, 'minus': 0}
+    for line in out.splitlines():
+        marks, _, path = line.rpartition('\t')
+        if line.startswith(':'):
+            effect[{'D': 'deleted', 'A': 'back'}.get(marks[-1:], 'edited')].append(path)
+        else:
+            plus, minus = (marks.split('\t') + ['0', '0'])[:2]
+            effect['plus'] += int(plus) if plus.isdigit() else 0
+            effect['minus'] += int(minus) if minus.isdigit() else 0
+    return effect
 
 
 def points_of(project, base, limit=16):
@@ -284,8 +314,9 @@ def points_of(project, base, limit=16):
                        **({} if is_merge or number else {'isCommit': True})})
     _, tree = run(['git', 'rev-parse', f'{base}^{{tree}}'], project)
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for point, undo in zip(points, pool.map(lambda one: undo_of(project, base, tree, one['sha']), points)):
+        for point, (undo, effect) in zip(points, pool.map(lambda one: undo_of(project, base, tree, one['sha']), points)):
             point['undo'] = undo
+            point['effect'] = effect
     # The later versions that changed the same files, for the one that cannot simply be taken out.
     for index, point in enumerate(points):
         after = [later for later in points[:index] if set(later['files']) & set(point['files'])] if point['undo'] == 'clash' else []
@@ -527,9 +558,9 @@ def main():
                 'into': pr.get('baseRefName') or 'main',
                 'by': maker_of(project, base, pr['headRefName']),
                 'checks': check_word(pr.get('statusCheckRollup')),
-                'preview': preview, 'url': pr.get('url'), 'about': in_words(pr.get('body')), 'task': task_of(pr.get('body')),
+                'preview': preview, 'url': pr.get('url'), 'about': about_of(pr.get('body')), 'task': task_of(pr.get('body')),
                 'changes': new, 'before': before,
-                'files': [f['path'] for f in pr.get('files') or []],
+                'files': {f['path']: [f.get('additions') or 0, f.get('deletions') or 0] for f in pr.get('files') or []},
             })
     prs.sort(key=lambda p: p['number'], reverse=True)
 
@@ -540,16 +571,19 @@ def main():
             shared = sorted(set(first['files']) & set(second['files']))
             if shared:
                 collisions.append({'a': first['number'], 'b': second['number'], 'files': shared[:6],
-                                   'count': len(shared)})
+                                   'count': len(shared), 'shared': shared})
     # Files in common are only a hint. Whether the edits collide is tried by merging the two on the side.
     by_number = {pr['number']: pr for pr in prs}
     with ThreadPoolExecutor(max_workers=6) as pool:
         for hit, (clash, files) in zip(collisions, pool.map(lambda one: clash_of(project, by_number[one['a']], by_number[one['b']]), collisions)):
-            hit['clash'], hit['clashFiles'] = clash, files
-    with_files = [{'number': pr['number'], 'files': pr['files']} for pr in prs]
+            hit['clash'], hit['clashFiles'] = clash, len(files)
+            # File by file, for the comparison: the ones with edits to the same lines first.
+            hit['edits'] = sorted(({'path': path, 'same': path in files if clash != 'unknown' else None, 'a': by_number[hit['a']]['files'][path], 'b': by_number[hit['b']]['files'][path]}
+                                   for path in hit.pop('shared')), key=lambda one: (not one['same'], -sum(one['a']) - sum(one['b'])))[:14]
+    with_files = [{'number': pr['number'], 'files': list(pr['files'])} for pr in prs]
     # A few of the files, so the Structure page can show which part of the app each change is about.
     for pr in prs:
-        pr['paths'] = pr['files'][:40]
+        pr['paths'] = list(pr['files'])[:40]
         pr['fileCount'] = len(pr.pop('files'))
     result['prs'] = prs
     result['collisions'] = collisions
@@ -575,7 +609,7 @@ def main():
     except ValueError:
         said = {}
     for point in merges:
-        point['about'] = in_words(said.get(point['pr']))
+        point['about'] = about_of(said.get(point['pr']))
         point['changes'] = points_in(said.get(point['pr']))[0]
     result['recentMerges'] = merges
 
@@ -698,6 +732,7 @@ def main():
         'syncMain': f"In {project}: local main is {result['laptopMain']['behind']} commit{'' if result['laptopMain']['behind'] == 1 else 's'} behind GitHub. Confirm that it has no local commits that would be lost, then update it to match GitHub.",
         'tidy': f'In {project}: list the branches already merged into main and the unused worktrees, and say which are on this Mac and which are on GitHub. Delete them only after I approve the list. Do not touch unmerged branches.',
         'undo': f'In {project}: revert one change on main and keep every later change: {{what}}. Create a branch from the latest main, revert only that commit (for a merge commit, use its first parent), run the tests, and open a pull request that says what is removed. If the revert conflicts with later changes, explain the options and wait for my decision. Never reset main or force-push. Do not merge: the pull request needs automated checks and a Checker review first.',
+        'compare': f'In {project}: compare two open pull requests before either is merged: {{what}}. Read both diffs in the files they share. Explain in product terms what each one changes there, whether the edits contradict each other or only touch the same lines, and what would be lost by keeping only one side. Recommend which to merge first and give the reason; if the order does not matter, say so. Change nothing and do not merge.',
         'shots': f'In {project}: add before and after screenshots to {{what}}. Run its latest commit, look at the change yourself, then run python3 -B "{os.path.dirname(os.path.abspath(__file__))}/proof.py" <folder it runs in> <pull request number> --after <http://localhost:port or preview> --tried "<what you tested and saw>" --not-checked "<what you did not test>", with --page or --size phone when that is where the change is. If the change is not visible on a screen, or the script refuses, say why. Do not merge.',
         'doNote': f'In {project}. Follow this advice: {{advice}} Tell me your plan first and wait for my OK.',
     }

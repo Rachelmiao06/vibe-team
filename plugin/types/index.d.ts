@@ -57,6 +57,8 @@ export type Point = {
   /** Taking only this version out of main today: clean; clash (later work changed the same lines); gone (nothing of it is left);
    * first (nothing before it); unknown. */
   undo?: 'clean' | 'clash' | 'gone' | 'first' | 'unknown'
+  /** For a clean one: what main would then differ in. */
+  effect?: { deleted: string[]; back: string[]; edited: string[]; plus: number; minus: number } | null
   /** For a clash: the later versions that changed the same files, newest first. */
   laterSame?: string[]
 }
@@ -68,11 +70,13 @@ export type Scan = {
   problems: string[]
   live: { sha: string; date: string; subject: string; pr: number | null }
   /** What four buttons say, written once for the chat and the page's server. Absent in a scan kept from before this field. */
-  say?: { syncMain: string; tidy: string; doNote: string; undo?: string; shots?: string }
+  say?: { syncMain: string; tidy: string; doNote: string; undo?: string; shots?: string; compare?: string }
   laptopMain: { ahead: number; behind: number }
   current: { branch: string; uncommitted: number }
   prs: PullRequest[]
-  collisions: { a: number; b: number; files: string[]; count: number; clash?: 'yes' | 'no' | 'unknown'; clashFiles?: number }[]
+  collisions: { a: number; b: number; files: string[]; count: number; clash?: 'yes' | 'no' | 'unknown'; clashFiles?: number
+    /** The shared files, those with edits to the same lines first; for each side the lines added and removed. */
+    edits?: { path: string; same: boolean | null; a: [number, number]; b: [number, number] }[] }[]
   laptopOnly: LaptopBranch[]
   /** The last versions of main, newest first. */
   recentMerges: Point[]
@@ -299,7 +303,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'watch' | 'read'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */

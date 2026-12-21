@@ -41,6 +41,11 @@ class Versions(unittest.TestCase):
         self.assertEqual({title: point['undo'] for title, point in points.items()},
                          {'Take the banner away': 'clean', 'Add a banner': 'gone', 'Change it again': 'clean', 'Change the page': 'clash', 'Add the cart': 'clean', 'Start': 'first'})
         self.assertEqual(points['Change the page']['laterSame'], ['#6'])
+        # What main would differ in is read from the trial revert, and only when there is one.
+        self.assertEqual(points['Add the cart']['effect'], {'deleted': ['cart'], 'back': [], 'edited': [], 'plus': 0, 'minus': 1})
+        self.assertEqual(points['Take the banner away']['effect']['back'], ['banner'])
+        self.assertEqual(points['Change it again']['effect']['edited'], ['page'])
+        self.assertIsNone(points['Change the page']['effect'])
         self.assertEqual((points['Add the cart']['pr'], points['Add the cart']['fileCount']), (4, 1))
 
     def test_a_merge_is_one_version_with_the_title_of_its_pull_request(self):
@@ -106,6 +111,9 @@ Before merging:
         self.assertEqual(scan.points_in(body), (['A cart. It keeps what was added, even after a reload.', 'Short link line'], ['Pick a name for the shop.']))
         self.assertEqual(scan.points_in('## Checked\n- All tests pass.'), ([], []))
         self.assertEqual(scan.points_in(None), ([], []))
+        # A line that only leads into a list says nothing by itself.
+        self.assertEqual((scan.about_of('Work on two things:\n- The cart keeps its items\n- A new page'), scan.points_in('Work on two things:\n- The cart keeps its items\n- A new page')[0]), ('', ['The cart keeps its items', 'A new page']))
+        self.assertEqual(scan.points_in('Before merging:\n- Pick a name for it'), ([], ['Pick a name for it']))
 
     def test_two_open_changes_conflict_only_on_the_same_lines(self):
         self.save('page', 'one\n', 'Start')
@@ -114,7 +122,7 @@ Before merging:
             self.save(file, text, name)
             self.git('update-ref', f'refs/remotes/origin/{name}', name)
         clash = lambda one, other: scan.clash_of(self.at, {'branch': one}, {'branch': other})
-        self.assertEqual((clash('red', 'blue'), clash('red', 'cart'), clash('red', 'gone')), (('yes', 1), ('no', 0), ('unknown', 0)))
+        self.assertEqual((clash('red', 'blue'), clash('red', 'cart'), clash('red', 'gone')), (('yes', ['page']), ('no', []), ('unknown', [])))
 
 
 if __name__ == '__main__':

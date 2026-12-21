@@ -774,6 +774,10 @@ function checksBlock(checks) {
 // point; open changes rise from the point they started at. A click on a change or a point opens its card.
 let picked = null
 let drawnLines = ''
+// The drawing shows what belongs to the picked change; this shows all of it.
+let isAllShown = false
+// The other change a pull request is compared with, by number.
+const against = new Map()
 
 // The same test the merge guard uses, read from the same file. Until it is here, nothing is called ready.
 let mergeRule = null
@@ -797,14 +801,14 @@ function standing(state, pr) {
   const waits = mergeRule?.waitsFor(pr.checks, verdict)
   const conflict = conflictOf(pr)
   const isBad = conflict === 'yes' || waits === 'checks-failed' || waits === 'fix-first'
-  const [word, look] = pr.isDraft ? ['In progress', isBad ? 'bad' : 'done']
-    : isBad ? [conflict === 'yes' ? 'Blocked: conflict' : waits === 'checks-failed' ? 'Blocked: checks failed' : 'Blocked: changes requested', 'bad']
+  const [word, look] = pr.isDraft ? ['In progress', isBad ? 'needs' : 'done']
+    : isBad ? [conflict === 'yes' ? 'Blocked: conflict' : waits === 'checks-failed' ? 'Blocked: checks failed' : 'Blocked: changes requested', 'needs']
     : waits === undefined || waits === 'checks-unread' ? ['Unknown', 'done']
     : waits === 'checks-running' ? ['Waiting for checks', 'done']
-    : waits !== '' ? ['Ready for Checker review', 'needs']
+    : waits !== '' ? ['Ready for Checker review', 'fixing']
     : conflict === 'unknown' ? ['Unknown', 'done']
     : targetOf(state.scan, pr) !== 'main' ? [`Waiting for ${targetOf(state.scan, pr)}`, 'done']
-    : ['Ready to merge', 'fixed']
+    : ['Ready to merge', 'fixing']
   return { verdict, waits, conflict, isBad, word, look, isReady: word === 'Ready to merge' }
 }
 
@@ -822,7 +826,7 @@ function goesLive(scan, pr) {
   return `Merging deploys to production${behind ? `, together with ${count(behind, 'change')} not live yet` : ''}`
 }
 
-// The conclusion first, then what stands in the way with what to do about it, then what is already verified.
+// The conclusion first, then what is still open with what to do about it, then what is done.
 function mergeReview(state, pr, now) {
   const { scan } = state
   const target = targetOf(scan, pr)
@@ -831,38 +835,41 @@ function mergeReview(state, pr, now) {
   const since = pr.mergesSince ?? 0
   const needs = []
   const facts = []
+  const notes = []
   if (pr.isDraft) needs.push(['wait', 'Still a draft', 'It has not been marked as finished.'])
   if (now.conflict === 'yes') needs.push(['bad', `Conflicts with ${target}`, 'Both edit the same lines. Update this branch and choose which edits to keep.'])
   else if (now.conflict === 'no') facts.push(['ok', `No conflicts with ${target}`])
   else needs.push(['wait', `Conflicts with ${target}: unknown`, 'GitHub and a trial merge gave no result. Refresh to try again.'])
-  if (pr.checks === 'passed') facts.push(['ok', `Automated checks passed on the latest commit${last}`])
-  else if (pr.checks === 'none') facts.push(['info', 'No automated checks in this project, so only the Checker review covers it'])
+  if (pr.checks === 'passed') facts.push(['ok', `Automated checks passed${last}`])
+  else if (pr.checks === 'none') notes.push('This project has no automated checks, so only the Checker review covers this change')
   else needs.push(pr.checks === 'failed' ? ['bad', `Automated checks failed${last}`, 'Fix the cause. A failure can mean a broken feature.']
     : pr.checks === 'running' ? ['wait', 'Automated checks are still running', 'Wait for the results.']
     : ['wait', 'Couldn\'t read the automated checks', 'Open the pull request on GitHub to see them.'])
-  if (now.verdict === 'safe') facts.push(['ok', 'Checker review: safe to merge, for the latest commit'])
+  if (now.verdict === 'safe') facts.push(['ok', 'Checker review: safe to merge'])
   else needs.push(now.verdict === 'fix-first' ? ['bad', 'The Checker requested changes', 'Fix its findings, then run another review.']
     : now.verdict === 'could-not-check' ? ['wait', 'The Checker review could not be completed', 'Run it again.']
     : held?.agent && held.head !== pr.head ? ['wait', 'The Checker review is out of date', 'Commits were added after it. Run a new review.']
-    : ['wait', 'No Checker review yet', 'The Checker is an independent agent. Ask it to review the latest commit.'])
+    : ['wait', 'Checker review pending', 'An independent agent has not reviewed the latest commit yet.'])
   if (target !== 'main') needs.push(['wait', `Built on ${target}`, `Merge ${target} first.`])
   for (const said of pr.before ?? []) needs.push(['note', 'Noted in its description', said])
   for (const [clash, line] of [
-    ['yes', (who, hits) => [`Will conflict with ${who}`, hits.length > 1 ? 'They edit the same lines. Each one that merges later needs an update.' : `Both edit the same lines in ${count(hits[0].clashFiles || 1, 'file')}. Whichever merges second needs an update.`]],
-    ['no', (who, hits) => [`Overlaps with ${who}`, `They change ${hits.length > 1 ? 'some of the same files' : count(hits[0].count, 'file') + ' in common'}. A trial merge found no conflict. Whether they work together is not verified.`]],
-    [undefined, who => [`Possible overlap with ${who}`, 'They change some of the same files. Whether they conflict is unknown.']],
+    ['yes', (who, hits) => [`Conflicts with ${who}`, hits.length > 1 ? 'A trial merge found edits to the same lines.' : `A trial merge found edits to the same lines in ${count(hits[0].clashFiles || 1, 'file')}.`]],
+    ['no', (who, hits) => [`${hits.length > 1 ? 'Files' : count(hits[0].count, 'file')} also changed in ${who}`, 'A trial merge found no conflict. Whether they work together is not verified.']],
+    [undefined, (who, hits) => [`${hits.length > 1 ? 'Files' : count(hits[0].count, 'file')} also changed in ${who}`, 'Whether they conflict is unknown.']],
   ]) {
-    const hits = overlapsOf(scan, pr).filter(hit => (['yes', 'no'].includes(hit.clash) ? hit.clash : undefined) === clash)
+    const hits = overlapsOf(scan, pr).filter(hit => clashOf(hit) === clash)
     if (hits.length) needs.push(['overlap', ...line(allOf(hits), hits)])
   }
-  facts.push(since ? ['info', `${since >= scan.recentMerges.length ? `${since} or more changes` : count(since, 'change')} on main ${since === 1 ? 'is' : 'are'} not in this branch`] : ['ok', 'Up to date with main'])
-  facts.push(['info', goesLive(scan, pr)])
+  if (since) notes.push(`${since >= scan.recentMerges.length ? `${since} or more changes` : count(since, 'change')} on main ${since === 1 && scan.recentMerges.length > 1 ? 'is' : 'are'} not in this branch`)
+  notes.push(goesLive(scan, pr))
   const [verdict, look] = now.isReady ? ['Ready to merge', 'good'] : now.word === 'Unknown' ? ['Merge status unknown', ''] : ['Not ready to merge', now.isBad ? 'bad' : '']
   return `<h4 class="verdict ${look}">${verdict}</h4>
-    ${needs.length ? `<h5>${now.isReady ? 'Good to know' : 'Before merging'}</h5>${reviewLines(needs)}` : ''}
-    <h5>Evidence</h5>${reviewLines(facts)}`
+    ${needs.length ? `<h5>${now.isReady ? 'Good to know' : 'Still open'}</h5>${reviewLines(needs)}` : ''}
+    ${facts.length ? `<h5>Done</h5>${reviewLines(facts)}` : ''}
+    <p class="soft notes-line">${notes.map(note => `${esc(note)}.`).join(' ')}</p>`
 }
 
+const clashOf = hit => (['yes', 'no'].includes(hit.clash) ? hit.clash : undefined)
 const allOf = hits => hits.map(hit => `#${hit.other.number}`).join(', ').replace(/, (#\d+)$/, ' and $1')
 
 // One recommendation, and the button that does it: the same press as the card about this change on Now.
@@ -912,14 +919,88 @@ function stepButton(state, pr, now) {
   return [button, hint(post.id)]
 }
 
-const cardFoot = (advice, acts, technique = '') => `<div class="gfoot"><b class="who">${icon('star')}Consultant</b><span class="says">${esc(advice)}${technique ? ` <span class="soft">Technique: ${esc(technique)}</span>` : ''}</span><span class="gacts">${acts}</span></div>`
+// What the Consultant says about the picked change: what decides it, what to do, and on request why. Conflicts between open changes
+// come before the routine next step, because they decide the order of merging.
+function guidance(state, pr, now) {
+  const { scan } = state
+  const target = targetOf(scan, pr)
+  const me = `#${pr.number}`
+  const [first, ...rest] = nextStep(state, pr, now).split(/(?<=[.])\s+/)
+  const step = { title: first.replace(/\.$/, ''), text: rest.join(' '), why: '', technique: techniqueOf(scan, pr, now) }
+  if (now.waits === undefined || pr.isDraft || now.isBad) return step
+  const hits = overlapsOf(scan, pr).sort((a, b) => (b.clashFiles ?? 0) - (a.clashFiles ?? 0))
+  const bad = hits.filter(hit => hit.clash === 'yes')
+  if (bad.length) {
+    const names = allOf(bad)
+    const ready = bad.map(hit => hit.other).find(other => other.checks && standing(state, other).isReady)
+    return {
+      title: bad.length === 1 ? `${me} and ${names} change the same lines` : `${me} conflicts with ${count(bad.length, 'open pull request')}`,
+      text: now.isReady ? `Merge ${me} first: it is ready. Then update ${names}.`
+        : ready ? `Merge #${ready.number} first: it is ready. Then update ${me}.`
+        : target !== 'main' ? `Merge ${target} first, then these one at a time. Compare their edits before you choose the order.`
+        : `Compare their edits before merging ${bad.length > 1 ? 'any of them' : 'either one'}.`,
+      why: `A trial merge found edits to the same lines in ${bad.map(hit => `${count(hit.clashFiles || 1, 'file')} with #${hit.other.number}`).join(', ')}. Each one that merges later has to be updated, and someone has to choose which edits to keep.${ready || now.isReady ? '' : ' Nothing in the code favors one order, so start with the change you need most.'}`,
+      technique: TECHNIQUES.share, isCompare: true,
+    }
+  }
+  const above = scan.prs.filter(one => one.into === pr.branch)
+  if (above.length) return { ...step, title: `Merge ${me} first`, text: `${allOf(above.map(other => ({ other })))} ${above.length === 1 ? 'is' : 'are'} built on it. ${now.isReady ? 'It is ready.' : nextStep(state, pr, now)}`,
+    why: `${above.length === 1 ? 'That branch contains' : 'Those branches contain'} the commits of ${me}, so ${above.length === 1 ? 'it' : 'they'} can only go into main after it.` }
+  if (hits.length) return {
+    title: hits.length === 1 ? `${me} and ${allOf(hits)} share ${count(hits[0].count, 'file')}` : `${me} shares files with ${count(hits.length, 'open pull request')}`,
+    text: now.isReady ? `Merge ${me}, then check ${allOf(hits)}.` : `Compare their edits before merging ${hits.length > 1 ? 'any of them' : 'either one'}.`,
+    why: hits.every(hit => hit.clash === 'no') ? 'A trial merge found no conflict. That does not show that the changes work together: no test has run them as one.' : 'Whether they conflict is unknown: a trial merge gave no result.',
+    technique: TECHNIQUES.share, isCompare: true }
+  return step
+}
+
+const sayBox = (title, text, more, act) => `<aside class="gsay" aria-label="Consultant">${icon('star')}<div class="gsay-text"><b>${esc(title)}</b>${text ? `<span>${esc(text)}</span>` : ''}${more}</div>${act}</aside>`
+
+function sayAbout(state) {
+  const { scan } = state
+  const pr = scan.prs.find(one => `pr-${one.number}` === picked)
+  if (pr) {
+    const says = guidance(state, pr, standing(state, pr))
+    const why = [says.why && esc(says.why), says.technique && `<span class="soft">Technique: ${esc(says.technique)}</span>`].filter(Boolean).join(' ')
+    const isOpen = opened.has(`compare-${pr.number}`)
+    return sayBox(says.title, says.text, why ? `<details ${keep('git-why')}><summary>Why?</summary><p>${why}</p></details>` : '',
+      says.isCompare ? `<button class="link go" data-git="compare-${pr.number}" aria-expanded="${isOpen}">${isOpen ? 'Close comparison' : 'Compare changes'}</button>` : '')
+  }
+  const point = scan.recentMerges.find((one, index) => pointId(one, index) === picked)
+  if (!point || !isPreviewed(point)) return ''
+  return sayBox(`Previewing a revert of ${point.pr ? `#${point.pr}` : `"${pointTitle(point)}"`}`, 'Nothing changes on main until you merge the revert.', '', `<button class="link go" data-git="undo-${esc(point.sha)}">Exit preview</button>`)
+}
+
+// Two open changes side by side: in which files they meet, and whether they edit the same lines there.
+function comparison(state, pr) {
+  const { scan } = state
+  const hits = overlapsOf(scan, pr).sort((a, b) => (b.clashFiles ?? 0) - (a.clashFiles ?? 0))
+  if (!opened.has(`compare-${pr.number}`) || !hits.length) return ''
+  const hit = hits.find(one => one.other.number === against.get(pr.number)) ?? hits[0]
+  const [mine, theirs] = hit.a === pr.number ? ['a', 'b'] : ['b', 'a']
+  const size = ([plus, minus]) => `<td class="num">+${plus} −${minus}</td>`
+  const rows = (hit.edits ?? []).map(one => `<tr><td class="path">${esc(one.path)}</td><td class="${one.same ? 'same' : 'soft'}">${one.same ? 'Same lines' : one.same === false ? 'Different lines' : 'Unknown'}</td>${size(one[mine])}${size(one[theirs])}</tr>`)
+  const key = `compare-${hit.a}-${hit.b}`
+  const name = one => `#${one.number} "${one.title}"`
+  const [first, second] = hit.a === pr.number ? [pr, hit.other] : [hit.other, pr]
+  const copy = scan.say?.compare && hit.other.title ? scan.say.compare.replace('{what}', () => `${name(first)} and ${name(second)}`) : ''
+  return `<div class="compare"><h4>Compared with ${hits.length > 1 ? `<span class="chips">${hits.map(one => `<button data-git="against-${pr.number}-${one.other.number}" aria-pressed="${one === hit}">#${one.other.number}</button>`).join('')}</span>` : `#${hit.other.number}`} <span class="soft">${esc(hit.other.title ? branchName(hit.other) : '')}</span></h4>
+    ${rows.length ? `<div class="wide-table"><table><thead><tr><th>File</th><th>Edits</th><th class="num">#${pr.number}</th><th class="num">#${hit.other.number}</th></tr></thead><tbody>${rows.join('')}</tbody></table></div>` : `<p class="soft">${count(hit.count, 'shared file')}. Refresh the project to list the edits.</p>`}
+    ${hit.count > rows.length && rows.length ? `<p class="soft">and ${hit.count - rows.length} more shared files</p>` : ''}
+    ${copy ? `<div class="gacts"><span class="soft">The chat reads both changes and explains what each one does there. Nothing is merged.</span><button class="btn"${off(sent.has(key))} data-act="compare" data-post="${key}" data-copy="${esc(copy)}">${sent.has(key) ? 'Sent' : 'Explain the difference'}</button></div>${hint(key)}` : ''}</div>`
+}
+
 const outLink = (address, words) => (/^https:\/\//.test(address ?? '') ? `<a class="link go" href="${esc(address)}" target="_blank" rel="noopener">${words} ↗</a>` : '')
 // The checks of a new version run first; its preview may still be the one before.
 const previewLink = pr => tryLink(pr) || outLink(pr.preview, 'Open preview (may be out of date)')
 const picturesOf = (proof, head) => (proof ? `<div class="proof">${proofOld(proof, head)}${proofPair(proof)}</div>` : '')
 
 // What a change does, in the words of its own description.
-const saidOf = one => (one.about || one.changes?.length ? `${one.about ? `<p>${esc(one.about)}</p>` : ''}${one.changes?.length ? `<ul class="said">${one.changes.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}` : '')
+function saidOf(one) {
+  // A description without an opening line starts with its list: the first of it is said once.
+  const lines = (one.changes ?? []).filter(line => line !== one.about)
+  return `${one.about ? `<p>${esc(one.about)}</p>` : ''}${lines.length ? `<ul class="said">${lines.map(line => `<li>${esc(line)}</li>`).join('')}</ul>` : ''}`
+}
 
 // Screenshots are worth asking for when the change touches what people see and none show its latest commit.
 function askShots(scan, pr) {
@@ -936,15 +1017,15 @@ function changeCard(state, pr) {
   const facts = [pr.by && `Made by ${pr.by}`, `${count(pr.fileCount, 'file')} changed`, `last updated ${day(pr.updated)}`].filter(Boolean)
   return `
     <div class="card gcard" data-for="pr-${pr.number}">
-      <div class="ghead"><h3><span>#${pr.number}</span> ${esc(pr.title)}</h3><span class="state ${now.look}">${now.word}</span>${previewLink(pr)}</div>
+      <div class="ghead"><h3><span>#${pr.number}</span> ${esc(pr.title)}</h3><span class="state ${now.look}">${now.word}</span>${outLink(pr.url, 'View on GitHub')}</div>
       <div class="soft">${facts.map(esc).join(' · ')}</div>
       <div class="gcols">
         <div><h4>What changed</h4>${saidOf(pr) || '<p class="soft">The pull request has no description. Open the files to see what changed.</p>'}${task?.doneWhen ? `<p><b>Done when</b> ${esc(task.doneWhen)} <span class="soft">Task #${task.number}, ${esc(task.title)}</span></p>` : ''}
-          ${picturesOf(pr.proof, pr.head) || '<p class="soft">No screenshots of this change.</p>'}${askShots(state.scan, pr)}</div>
-        <div>${mergeReview(state, pr, now)}</div>
+          <h5>Before and after</h5>${picturesOf(pr.proof, pr.head) || '<p class="soft">No screenshots of this change.</p>'}${askShots(state.scan, pr)}
+          <div class="glinks">${outLink(pr.url && `${pr.url}/files`, 'View changed files')}${previewLink(pr)}</div></div>
+        <div>${mergeReview(state, pr, now)}${button ? `<div class="gacts">${button}</div>` : ''}${note}</div>
       </div>
-      ${cardFoot(nextStep(state, pr, now), `${outLink(pr.url && `${pr.url}/files`, 'See the files')}${button}`, techniqueOf(state.scan, pr, now))}
-      ${note}
+      ${comparison(state, pr)}
     </div>`
 }
 
@@ -962,6 +1043,19 @@ function whereIs(scan, point, index) {
   return ['wait', 'Merged, not live yet', { going: 'The deployment is in progress.', failed: 'The latest deployment failed. Visitors see an earlier version.' }[scan.online.newest] ?? 'Visitors see an earlier version.']
 }
 
+const isPreviewed = point => ['clean', 'clash', 'unknown'].includes(point.undo ?? 'unknown') && Boolean(point.sha) && opened.has(`undo-${point.sha}`)
+
+// What main would differ in, as far as a trial revert showed it.
+function afterRevert(point) {
+  const { effect } = point
+  if (point.undo === 'clash') return '<p>Unknown until the conflicts are resolved. The chat shows you the options first.</p>'
+  if (!effect) return '<p>Unknown. The chat tries the revert before it opens a pull request.</p>'
+  const some = list => `${list.slice(0, 4).map(path => `<code>${esc(path)}</code>`).join(', ')}${list.length > 4 ? ` and ${list.length - 4} more` : ''}`
+  const lines = [[effect.deleted, 'would be deleted'], [effect.back, 'would come back'], [effect.edited, 'would lose the edits of this change']]
+    .filter(([list]) => list.length).map(([list, words]) => `<li>${count(list.length, 'file')} ${words}: ${some(list)}</li>`)
+  return `<p>What it added would no longer be on main.</p><ul class="said">${lines.join('')}</ul>`
+}
+
 // An older version of main: what it was, and asking the chat to take only that one out again.
 function pointCard(scan, point, index) {
   const word = pointWord(scan, point, index)
@@ -970,28 +1064,38 @@ function pointCard(scan, point, index) {
   const isPictured = scan.online ? isLivePoint(scan, point) : index === 0
   const what = `${point.pr ? `#${point.pr} ` : ''}"${pointTitle(point)}"`
   const later = point.laterSame ?? []
-  const [line, advice] = {
-    clean: [['ok', 'Can be reverted without conflicts'], 'Revert this only if you no longer want it. The revert is a separate pull request, and you decide whether to merge it.'],
-    clash: [['overlap', `Conflicts with later changes${later.length ? `: ${later.slice(0, 3).join(', ')}${later.length > 3 ? ` and ${later.length - 3} more` : ''}` : ''}`], 'Reverting this affects later changes. The chat explains the options before it edits anything.'],
-    gone: [['info', 'No longer in main: already reverted or replaced'], 'No action is needed.'],
-    first: [['info', 'First commit of the project'], 'The first commit cannot be reverted.'],
-  }[point.undo] ?? [['wait', 'Unknown whether it can be reverted without conflicts'], point.sha ? 'The chat checks for conflicts before it reverts anything.' : 'Refresh the project to see whether this can be reverted.']
+  const names = later.slice(0, 3).join(', ') + (later.length > 3 ? ` and ${later.length - 3} more` : '')
+  const line = {
+    clean: ['ok', 'No merge conflicts detected', 'Tested with a trial revert on the latest main.'],
+    clash: ['overlap', `Conflicts with later changes${names ? `: ${names}` : ''}`, 'The chat asks you how to resolve them before it edits anything.'],
+    gone: ['info', 'No longer on main: already reverted or replaced'],
+    first: ['info', 'The first commit of the project cannot be reverted'],
+  }[point.undo] ?? ['wait', 'Merge conflicts unknown', point.sha ? 'The chat checks for conflicts before it reverts anything.' : 'Refresh the project to see whether this can be reverted.']
   const canUndo = Boolean(point.sha && scan.say?.undo) && !['gone', 'first'].includes(point.undo)
   const key = `undo-${point.sha}`
   const isSent = sent.has(key)
   const copy = canUndo ? scan.say.undo.replace('{what}', () => `${what} (commit ${point.sha})`) : ''
-  const isOpen = canUndo && opened.has(key)
+  const isOpen = canUndo && isPreviewed(point)
+  // Two different facts: git can take it out, and the app still works without it. Only the first one is known here.
+  const checks = reviewLines([line, ...(canUndo ? [
+    index ? (point.undo === 'clean' ? ['ok', `${count(index, 'later change')} kept`] : ['info', `${index === 1 ? 'The later change' : `The ${index} later changes`} may need edits`]) : ['ok', 'All earlier changes kept'],
+    ['wait', 'Behavior not tested', 'The project has not been run without this change.'],
+  ] : [])])
+  const files = scan.repo && point.sha ? outLink(point.pr ? `${scan.repo}/pull/${point.pr}/files` : `${scan.repo}/commit/${point.sha}`, 'View changed files') : ''
+  const said = saidOf(point) || '<p class="soft">This change has no description.</p>'
   return `
     <div class="card gcard" data-for="${esc(id)}">
-      <div class="ghead"><h3>${point.pr ? `<span>#${point.pr}</span> ` : ''}${esc(pointTitle(point))}</h3><span class="state ${word ? 'fixed' : 'done'}">${word === 'Live' ? 'Live' : 'Merged'}</span>${scan.repo && point.sha ? outLink(point.pr ? `${scan.repo}/pull/${point.pr}` : `${scan.repo}/commit/${point.sha}`, 'See it on GitHub') : ''}</div>
-      <div class="soft">${[`In main since ${day(point.date)}`, point.fileCount === undefined ? '' : `${count(point.fileCount, 'file')} changed`].filter(Boolean).map(esc).join(' · ')}</div>
-      <div class="gcols">
-        <div><h4>What changed</h4>${saidOf(point)}${picturesOf(point.proof, point.proof?.commit) || (isPictured ? shotBlock(scan.shot, scan.live) : '') || '<p class="soft">No screenshots of this change.</p>'}</div>
-        <div><h4>Where it is</h4>${reviewLines([whereIs(scan, point, index)])}<h5>If you revert it</h5>${reviewLines([line, ...(canUndo ? [point.undo !== 'clean' && index ? ['info', `${index === 1 ? 'The later change' : `The ${index} later changes`} may need edits`] : ['ok', index ? `Keeps the ${index === 1 ? 'later change' : `${index} later changes`}` : 'Keeps all earlier changes'], ['info', 'Nothing changes on main until you merge the revert']] : [])])}</div>
+      <div class="ghead"><h3>${point.pr ? `<span>#${point.pr}</span> ` : ''}${esc(pointTitle(point))}</h3><span class="state fixed">${word === 'Live' ? 'Live' : 'Merged'}</span>${scan.repo && point.sha ? outLink(point.pr ? `${scan.repo}/pull/${point.pr}` : `${scan.repo}/commit/${point.sha}`, 'View on GitHub') : ''}</div>
+      <div class="soft">${[`On main since ${day(point.date)}`, point.fileCount === undefined ? '' : `${count(point.fileCount, 'file')} changed`].filter(Boolean).map(esc).join(' · ')}</div>
+      <div class="gcols">${isOpen ? `
+        <div><h4>What would change</h4><ol class="turn"><li><b>Now</b>${said}</li><li class="after"><b>After revert</b>${afterRevert(point)}</li></ol><div class="glinks">${files}</div></div>
+        <div><h4>Revert checks</h4>${checks}
+          <div class="gacts"><button class="btn main"${off(isSent)} data-act="undo" data-post="${esc(key)}" data-copy="${esc(copy)}">Create revert pull request</button><button class="btn ghost" data-git="${esc(key)}">Cancel</button></div>${hint(key)}
+          <p class="soft notes-line">The chat opens it. It needs a Checker review before you can merge it.</p></div>` : `
+        <div><h4>What changed</h4>${said}<h5>Before and after</h5>${picturesOf(point.proof, point.proof?.commit) || (isPictured ? shotBlock(scan.shot, scan.live) : '') || '<p class="soft">No screenshots of this change.</p>'}<div class="glinks">${files}</div></div>
+        <div><h4>Where it is</h4>${reviewLines([whereIs(scan, point, index)])}<h5>If you revert it</h5>${checks}
+          ${canUndo ? `<div class="gacts"><button class="btn"${off(isSent)} data-git="${esc(key)}">${isSent ? 'Sent' : 'Preview revert'}</button></div>` : ''}</div>`}
       </div>
-      ${cardFoot(advice, canUndo ? `<button class="btn"${off(isSent)} data-ask-undo="${esc(key)}" aria-expanded="${isOpen}">Revert change…</button>` : '')}
-      ${canUndo ? `<div class="sure"${isOpen && !isSent ? '' : ' hidden'}><p><b>Revert ${esc(what)}?</b> ${point.undo === 'clean' ? 'The chat opens a pull request that removes this change and keeps all later ones.' : 'The chat checks for conflicts with later changes and asks you how to resolve them. Then it opens a pull request that removes this change.'} It needs a Checker review before you can merge it.</p>
-        <button class="btn main"${off(isSent)} data-act="undo" data-post="${esc(key)}" data-copy="${esc(copy)}">Create revert pull request</button><button class="btn ghost" data-ask-undo="${esc(key)}">Cancel</button></div>${hint(key)}` : ''}
     </div>`
 }
 
@@ -1005,52 +1109,141 @@ function linesOf(text, max) {
   return lines
 }
 
+// How an open change relates to the picked one: itself, the one it is built on, one built on it, a conflict, shared files, or nothing.
+function relationOf(scan, pr) {
+  const me = scan.prs.find(one => `pr-${one.number}` === picked)
+  if (!me) return ''
+  if (me === pr) return 'self'
+  if (pr.branch === me.into) return 'parent'
+  if (me.branch === pr.into) return 'child'
+  const hit = overlapsOf(scan, me).find(one => one.other.number === pr.number)
+  return hit ? (hit.clash === 'yes' ? 'clash' : 'shares') : ''
+}
+
+// A title that opens with one word and a colon says too little without what follows.
+const branchName = pr => (/\s/.test(headline(pr.title)) ? headline(pr.title) : pr.title.split(/[,(]/)[0].trim())
+
+const FEW = 4
+const RELATED = ['self', 'parent', 'clash', 'child', 'shares']
+// The open changes in the drawing: all of them, or the picked one with at most three it depends on or meets.
+function shownPrs(scan) {
+  if (isAllShown || (scan.prs.length <= FEW && picked?.startsWith('pr-'))) return scan.prs
+  const files = pr => overlapsOf(scan, pr).find(hit => `pr-${hit.other.number}` === picked)?.clashFiles ?? 0
+  const near = scan.prs.map(pr => ({ pr, rank: RELATED.indexOf(relationOf(scan, pr)) })).filter(one => one.rank >= 0)
+    .sort((a, b) => a.rank - b.rank || files(b.pr) - files(a.pr)).slice(0, FEW).map(one => one.pr)
+  return scan.prs.filter(pr => near.includes(pr))
+}
+
+// The words under a name in the drawing, and its color: ready, needs attention, or not known yet.
+function besideOf(state, pr, now, relation) {
+  const { scan } = state
+  const me = Number(picked?.slice(3))
+  const hits = overlapsOf(scan, pr)
+  const files = hits.find(hit => hit.other.number === me)
+  const bad = hits.filter(hit => hit.clash === 'yes').length
+  const words = now.isBad || relation === 'self' ? now.word
+    : relation === 'parent' ? 'Merge this one first'
+    : relation === 'child' ? `Built on #${me}`
+    : relation === 'clash' ? `Conflicts with #${me} in ${count(files.clashFiles || 1, 'file')}`
+    : relation === 'shares' ? `Shares ${count(files.count, 'file')} with #${me}`
+    : `${now.word}${bad ? `, conflicts with ${bad}` : ''}`
+  const isWaiting = pr.isDraft || !['Ready for Checker review', 'Ready to merge'].includes(now.word)
+  return { words, tone: now.isBad || relation === 'clash' || (!relation && bad) ? 'warn' : isWaiting ? 'wait' : 'ready' }
+}
+
 function graph(state) {
   const { scan } = state
-  const gap = 104
-  const points = [...scan.recentMerges].slice(0, 16)
+  const all = [...scan.recentMerges].slice(0, 16)
+  const chosen = all.findIndex((point, index) => pointId(point, index) === picked)
+  const proposed = chosen >= 0 && isPreviewed(all[chosen]) ? all[chosen] : null
+  // A branch built on another one rises from that branch, so it is drawn above it. Older starts stand higher: no line crosses another.
+  const prs = shownPrs(scan)
+  const inOrder = []
+  const add = pr => {
+    if (inOrder.includes(pr)) return
+    inOrder.push(pr)
+    prs.filter(one => one.into === pr.branch).forEach(add)
+  }
+  const isRoot = pr => !prs.some(one => one !== pr && one.branch === pr.into)
+  prs.filter(isRoot).sort((a, b) => (a.mergesSince ?? 0) - (b.mergesSince ?? 0)).forEach(add)
+  prs.forEach(add)
+  const rows = inOrder.map(pr => {
+    const now = standing(state, pr)
+    const relation = relationOf(scan, pr)
+    return { pr, now, relation, ...besideOf(state, pr, now, relation), names: linesOf(`#${pr.number} ${branchName(pr)}`, 30), started: Math.min(pr.mergesSince ?? 0, all.length) }
+  })
+  const deepest = Math.max(0, chosen, ...rows.map(row => row.started))
+  const points = isAllShown ? all : all.slice(0, Math.max(4, deepest + 2))
+  // As wide as the place it stands in, so nothing is left empty; more versions than fit scroll.
+  const wide = Math.max(4, proposed ? 15 : 0, ...rows.map(row => Math.max(row.words.length, ...row.names.map(name => name.length))))
+  const label = 34 + wide * 7
+  const room = (document.querySelector('.stage')?.clientWidth || Math.min(1048, innerWidth - 72)) - label
+  const tail = Math.max(110, 40 + 26 * rows.length)
+  const gap = Math.min(190, Math.max(100, (room - 60 - tail) / Math.max(1, points.length - 1)))
   const at = index => 60 + gap * (points.length - 1 - index)  // 0 is the newest, at the right
   const newestX = at(0)
-  const ranks = {}
-  const rows = scan.prs.map(pr => {
-    const started = Math.min(pr.mergesSince ?? 0, points.length)
-    ranks[started] = (ranks[started] ?? 0) + 1
-    return { pr, now: standing(state, pr), names: linesOf(`#${pr.number} ${headline(pr.title)}`, 28), started, rank: ranks[started] }
-  })
-  const end = newestX + 60 + 14 * Math.max(3, ranks[0] ?? 0)
   // Each row is as high as its name needs, counted up from main.
   let up = 0
-  for (const row of rows) row.up = up = up + Math.max(44, row.names.length * 16 + 22)
-  const main = up + (rows.length ? 18 : 44)
-  const wide = Math.max(4, ...rows.map(row => Math.max(row.now.word.length, ...row.names.map(name => name.length))))
-  const width = end + 34 + wide * 7.6
+  for (const row of rows) row.up = up = up + Math.max(48, row.names.length * 16 + 26)
+  const main = up + (rows.length ? 18 : proposed ? 78 : 26)
+  const curve = 54
+  rows.forEach((row, index) => {
+    const parent = rows.slice(0, index).find(one => one.pr.branch === row.pr.into)
+    // The higher of two that start at one place starts first, so the lines lie beside each other.
+    const beside = rows.filter((one, place) => place > index && (parent ? one.pr.into === row.pr.into : one.started === row.started && !rows.some(other => other.pr.branch === one.pr.into))).length
+    row.x = (parent ? parent.x + curve + 14 : row.started >= points.length ? 6 : at(row.started) + 8) + 13 * beside
+    row.from = parent ? main - parent.up : main
+  })
+  const end = Math.max(newestX + 90, room - 10, ...rows.map(row => row.x + curve + 26))
+  const width = end + label
   const button = (id, words) => `data-branch="${esc(id)}" role="button" tabindex="0" aria-label="${esc(words)}"`
-  let out = `<path class="main" d="M0 ${main} H${newestX}"/><path class="main future" d="M${newestX} ${main} H${end}"/><text class="t" x="${end + 16}" y="${main + 4}">main</text>`
+  const bend = (x, from, y) => `M${x} ${from} C${x + curve * .5} ${from} ${x + curve * .35} ${y} ${x + curve} ${y}`
+  let out = `<path class="main" d="M0 ${main} H${newestX}"/><path class="main future" d="M${newestX} ${main} H${end}"/><text class="t" x="${end + 18}" y="${main + 4}">main</text>`
   points.forEach((point, index) => {
     const x = at(index)
     const word = pointWord(scan, point, index)
     // A version saved straight onto main is a point on the line: only a merged branch gets an arch.
-    if (!point.isCommit) out += `<path class="arch draw" pathLength="1" style="animation-delay:${0.04 * (points.length - 1 - index)}s" d="M${x - 40} ${main} V${main - 18} Q${x - 40} ${main - 28} ${x - 30} ${main - 28} H${x - 10} Q${x} ${main - 28} ${x} ${main - 18} V${main}"/>`
-    out += `<g class="pt" ${button(pointId(point, index), `${point.pr ? `#${point.pr} ` : ''}${pointTitle(point)}, in main since ${day(point.date)}`)}>
+    if (!point.isCommit) out += `<path class="arch draw" pathLength="1" style="animation-delay:${0.04 * (points.length - 1 - index)}s" d="M${x - 40} ${main} V${main - 8} Q${x - 40} ${main - 18} ${x - 30} ${main - 18} H${x - 10} Q${x} ${main - 18} ${x} ${main - 8} V${main}"/>`
+    out += `<g class="pt" ${button(pointId(point, index), `${point.pr ? `#${point.pr} ` : ''}${pointTitle(point)}, on main since ${day(point.date)}`)}>
         <rect class="hit" x="${x - 34}" y="${main - 16}" width="68" height="62"/><circle class="ring" cx="${x}" cy="${main}" r="11"/>
-        ${word ? `<circle class="halo" cx="${x}" cy="${main}" r="11"/><circle class="core" cx="${x}" cy="${main}" r="4.5"/>` : `<rect class="node" x="${x - 3.5}" y="${main - 3.5}" width="7" height="7" rx="1.5"/>`}
-        <text class="t mid ${word ? 'live' : 'name'}" x="${x}" y="${main + 24}">${word || (point.pr ? `#${point.pr}` : point.isCommit ? 'Commit' : 'Merge')}</text>
-        <text class="t mid faint" x="${x}" y="${main + 40}">${esc(day(point.date))}</text>
+        ${word ? `<circle class="halo" cx="${x}" cy="${main}" r="11"/><circle class="core" cx="${x}" cy="${main}" r="4.5"/>` : `<circle class="node" cx="${x}" cy="${main}" r="4"/>`}
+        <text class="t mid ${word ? 'live' : 'name'}" x="${x}" y="${main + 26}">${word || (point.pr ? `#${point.pr}` : point.isCommit ? 'Commit' : 'Merge')}</text>
+        <text class="t mid faint" x="${x}" y="${main + 42}">${esc(day(point.date))}</text>
       </g>`
   })
-  rows.forEach(({ pr, now, names, up, started, rank }, index) => {
+  const isOnPr = rows.some(row => row.relation === 'self')
+  // The picked line is drawn last, so it lies on top.
+  rows.map((row, index) => ({ ...row, index })).sort((a, b) => (a.relation === 'self') - (b.relation === 'self')).forEach(({ pr, words, tone, relation, names, up, x, from, index }) => {
     const y = main - up
-    // It leaves main just after the last version it already holds.
-    const start = started >= points.length ? 6 + 10 * rank : at(started) + 6 + 12 * rank
-    const line = `M${start} ${main} V${y + 12} Q${start} ${y} ${start + 12} ${y} H${end}`
+    const line = `${bend(x, from, y)} H${end}`
     out += `
-      <g class="br" ${button(`pr-${pr.number}`, `#${pr.number} ${headline(pr.title)}, ${now.word}`)} style="--wait:${0.3 + 0.12 * index}s">
+      <g class="br ${tone}${relation === 'clash' ? ' clash' : ''}${isOnPr && !relation ? ' apart' : ''}" ${button(`pr-${pr.number}`, `#${pr.number} ${branchName(pr)}, ${words}`)} style="--wait:${0.3 + 0.12 * index}s">
         <path class="hit" d="${line} H${width - 40}"/><rect class="lab" x="${end + 8}" y="${y - 14}" width="${width - end - 12}" height="${names.length * 16 + 25}" rx="12"/>
-        <path class="l draw" pathLength="1" d="${line}"/><circle class="glow late" cx="${end}" cy="${y}" r="10"/><circle class="dot late${now.isBad ? ' bad' : ''}${pr.isDraft ? ' draft' : ''}" cx="${end}" cy="${y}" r="4.5"/>
-        <text class="t name late">${names.map((name, row) => `<tspan x="${end + 18}" y="${y + 4 + 16 * row}">${esc(name)}</tspan>`).join('')}<tspan class="${now.isBad ? 'bad' : 'soft'}" x="${end + 18}" y="${y + 4 + 16 * names.length}">${now.word}</tspan></text>
+        <path class="l draw" pathLength="1" d="${line}"/><circle class="glow late" cx="${end}" cy="${y}" r="10"/><circle class="dot late${pr.isDraft ? ' draft' : ''}" cx="${end}" cy="${y}" r="4.5"/>
+        <text class="t name late">${names.map((name, row) => `<tspan x="${end + 18}" y="${y + 4 + 16 * row}">${esc(name)}</tspan>`).join('')}<tspan class="${tone === 'warn' ? 'warn' : 'soft'}" x="${end + 18}" y="${y + 4 + 16 * names.length}">${esc(words)}</tspan></text>
       </g>`
   })
-  return `<svg class="graph" xmlns="http://www.w3.org/2000/svg" width="${Math.round(width)}" height="${main + 48}" viewBox="0 0 ${Math.round(width)} ${main + 48}" role="group" aria-label="Commits on main and open pull requests of ${esc(scan.project)}">${out}</svg>`
+  // A revert is a new change on top of the newest version, not a step back: dashed, because it does not exist yet.
+  if (proposed) out += `<g class="proposal"><path d="${bend(newestX + 8, main, main - 56)} H${end - 6}"/><circle cx="${end}" cy="${main - 56}" r="5"/><text class="t name" x="${end + 18}" y="${main - 52}">Proposed revert</text></g>`
+  return `<svg class="graph" xmlns="http://www.w3.org/2000/svg" width="${Math.round(width)}" height="${main + 50}" viewBox="0 0 ${Math.round(width)} ${main + 50}" role="group" aria-label="Commits on main and open pull requests of ${esc(scan.project)}">${out}</svg>`
+}
+
+// The name of the drawing, how much of it is shown, and the way to the rest.
+function graphHead(scan) {
+  const total = scan.prs.length
+  const isOnPr = Boolean(picked?.startsWith('pr-'))
+  const shown = shownPrs(scan).length
+  const hidden = total > shown || scan.recentMerges.length > 4
+  const name = isAllShown ? 'All changes' : isOnPr ? 'Related branches' : 'Merge history'
+  const says = !total && isOnPr ? 'No open pull requests' : !isOnPr && !isAllShown ? 'Select a change to see or revert it' : isOnPr && shown < total ? `${shown} of ${count(total, 'open pull request')}` : count(total, 'open pull request')
+  return `<div class="gline"><h3>${name}</h3><span class="soft">${says}</span>${!isOnPr && !isAllShown && total ? `<button class="link go" data-git="open">${count(total, 'open pull request')}</button>` : ''}${isAllShown || hidden ? `<button class="link go" data-git="all" aria-pressed="${isAllShown}">${isAllShown ? 'Show related only' : isOnPr && shown < total ? `Show all ${total}` : 'Show all changes'}</button>` : ''}</div>`
+}
+
+// Where to start: what is ready, then what the most other changes are built on.
+function firstPr(state) {
+  const { scan } = state
+  const built = pr => scan.prs.filter(one => one.into === pr.branch).length
+  return scan.prs.find(pr => standing(state, pr).isReady) ?? [...scan.prs].sort((a, b) => built(b) - built(a) || standing(state, a).isBad - standing(state, b).isBad)[0]
 }
 
 // The three places a version can be, each only as far as it was really read.
@@ -1101,35 +1294,68 @@ function careBlock(scan, copy) {
   return rows ? `<details class="care" ${keep('git-care')}><summary>${chev}<b>Maintenance</b><span class="soft">${esc(says.join(' · '))}</span></summary><div class="facts">${rows}</div></details>` : ''
 }
 
-function project(state, focusPr) {
+function project(state) {
   const { scan } = state
   const points = scan.recentMerges.slice(0, 16)
   const ids = [...scan.prs.map(pr => `pr-${pr.number}`), ...points.map(pointId)]
-  if (!ids.includes(picked)) picked = ids.includes(`pr-${focusPr}`) ? `pr-${focusPr}` : ids[0] ?? null
+  if (!ids.includes(picked)) picked = scan.prs.length ? `pr-${firstPr(state).number}` : ids[0] ?? null
   return `
     <section class="git">
       <div class="gtop"><h2>Git</h2><span>${esc(scan.project)}</span>${outLink(scan.repo, 'Open GitHub')}</div>
       ${whereLine(scan)}
-      <p class="gopen">${scan.prs.length ? count(scan.prs.length, 'open pull request') : 'No open pull requests'}<span class="soft">Select a pull request to review it, or a change on main to see or revert it</span></p>
+      ${sayAbout(state)}
+      ${graphHead(scan)}
       <div class="stage" data-picked="${esc(picked ?? '')}">${graph(state)}</div>
       <div class="gcards">${scan.prs.map(pr => changeCard(state, pr)).join('')}${points.map((point, index) => pointCard(scan, point, index)).join('')}</div>
       ${careBlock(scan, state.copy)}
     </section>`
 }
 
-// Asking before an undo: the first press only opens the question, and "Keep it" closes it.
+// Draws the Git part again after a choice in it, and leaves the keyboard where it was. Nothing is sent by these.
+function turnGit() {
+  const section = document.querySelector('section.git')
+  if (!section || !lastState) return
+  const held = section.contains(document.activeElement) ? document.activeElement : null
+  const at = held?.dataset.branch ? `[data-branch="${held.dataset.branch}"]` : held?.dataset.git ? `[data-git="${held.dataset.git}"]` : ''
+  section.outerHTML = project(lastState)
+  settleGit(null, true)
+  if (at) (document.querySelector(`.git ${at}`) ?? document.querySelector('.gcard.on [data-git], .gline button'))?.focus({ preventScroll: true })
+}
+
+function markPicked() {
+  document.querySelectorAll('.br, .pt, .gcard').forEach(node => node.classList.toggle('on', (node.dataset.branch ?? node.dataset.for) === picked))
+}
+
+function settleGit(looked, isTurned) {
+  markPicked()
+  const stage = document.querySelector('.stage')
+  // The lines draw themselves once, not again when only a card changed or something else was picked.
+  const lines = stage.querySelector('.graph').outerHTML.replaceAll(' on"', '"')
+  stage.classList.toggle('drawn', isTurned || lines === drawnLines)
+  drawnLines = lines
+  // Start at the newest end; older history is a scroll to the left. A picked version of main is kept in view.
+  stage.scrollLeft = looked ?? stage.scrollWidth
+  const ring = stage.querySelector('.pt.on .ring')
+  if (looked === null && ring) stage.scrollLeft = Math.min(stage.scrollLeft, Number(ring.getAttribute('cx')) - 70)
+  const ends = () => {
+    stage.classList.toggle('at-start', stage.scrollLeft < 4)
+    stage.classList.toggle('at-end', stage.scrollLeft + stage.clientWidth > stage.scrollWidth - 4)
+  }
+  stage.addEventListener('scroll', ends, { passive: true })
+  ends()
+}
+
 document.addEventListener('click', event => {
-  const button = event.target.closest?.('[data-ask-undo]')
-  if (!button) return
-  const key = button.dataset.askUndo
-  const card = button.closest('.gcard')
-  const isOpen = !opened.has(key)
-  if (isOpen) opened.add(key)
-  else opened.delete(key)
-  card.querySelector('.sure').hidden = !isOpen
-  const first = card.querySelector('.gfoot [data-ask-undo]')
-  first.setAttribute('aria-expanded', isOpen)
-  if (!isOpen) first.focus()
+  const [, kind, more] = /^(all|open|compare|against|undo)(?:-(.+))?$/.exec(event.target.closest?.('[data-git]')?.dataset.git ?? '') ?? []
+  if (!kind) return
+  const key = `${kind}-${more}`
+  if (kind === 'all') isAllShown = !isAllShown
+  else if (kind === 'open') picked = null
+  else if (kind === 'against') against.set(...more.split('-').map(Number))
+  else if (opened.has(key)) opened.delete(key)
+  else opened.add(key)
+  turnGit()
+  if (kind === 'compare' && opened.has(key)) document.querySelector('.gcard.on .compare')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 })
 document.addEventListener('keydown', event => {
   const branch = (event.key === 'Enter' || event.key === ' ') && event.target.closest?.('[data-branch]')
@@ -1635,7 +1861,7 @@ async function loadReviews() {
 
 function pick(id) {
   picked = id
-  document.querySelectorAll('.br, .pt, .gcard').forEach(node => node.classList.toggle('on', (node.dataset.branch ?? node.dataset.for) === id))
+  turnGit()
 }
 
 // Draws only the top again, so opening the project list does not restart the page below it.
@@ -1731,12 +1957,10 @@ function draw(state) {
     tests: (state.tests?.failures ?? []).filter(failure => failure.status !== 'fixed').length,
     review: 0,
   }
-  const lead = posts.find(post => post.kind === 'decision' && !post.answered)
-  const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const views = {
     now: () => nowPage(state, posts),
     structure: () => structurePage(state, posts),
-    git: () => project(state, focusPr) + checksBlock(state.checks),
+    git: () => project(state) + checksBlock(state.checks),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
     review: () => memoryBlock(state, posts),
     why: () => whyPage(reviews['vibe-team']),
@@ -1787,20 +2011,7 @@ function draw(state) {
   // The chat took the part up: if it is left again, the button works again.
   if (state.isWorking) for (const goal of openGoals(state)) goal.parts.forEach((part, index) => part.status === 'doing' && sent.delete(`goal-${goal.id}:${index + 1}`))
   if (isGitDrawn) {
-    if (picked) pick(picked)
-    // Start at the newest end; older history is a scroll to the left.
-    const stage = document.querySelector('.stage')
-    // The lines draw themselves once, not again when only a card changed.
-    const lines = stage.querySelector('.graph').outerHTML.replaceAll(' on"', '"')
-    stage.classList.toggle('drawn', lines === drawnLines)
-    drawnLines = lines
-    stage.scrollLeft = looked ?? stage.scrollWidth
-    const ends = () => {
-      stage.classList.toggle('at-start', stage.scrollLeft < 4)
-      stage.classList.toggle('at-end', stage.scrollLeft + stage.clientWidth > stage.scrollWidth - 4)
-    }
-    stage.addEventListener('scroll', ends, { passive: true })
-    ends()
+    settleGit(looked ?? null, false)
   }
 }
 
@@ -1943,7 +2154,7 @@ document.addEventListener('click', async event => {
     else if (box) box.querySelectorAll('button').forEach(other => (other.disabled = !other.dataset.again))
     else button.disabled = true
     if (act === 'choice') markSent(post, Number(button.dataset.choice))
-    else if (act === 'do' || act === 'task' || act === 'part' || act === 'version' || act === 'undo' || act === 'shots') markSent(post, 'do')
+    else if (act === 'do' || act === 'task' || act === 'part' || act === 'version' || act === 'undo' || act === 'shots' || act === 'compare') markSent(post, 'do')
     else if (act === 'sync' || act === 'tidy') markSent(act, true)
   }
   const note = box?.querySelector('.copied')
