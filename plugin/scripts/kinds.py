@@ -14,7 +14,8 @@ import sys
 
 sys.dont_write_bytecode = True
 from command import run  # noqa: E402
-from structure import RELEASED  # noqa: E402
+from scenes import add_scenes  # noqa: E402
+from structure import RELEASED, found_in, web_address, with_checks  # noqa: E402
 
 TEST = re.compile(r'(\.(test|spec)\.[jt]sx?$)|((^|/)test_[^/]+\.py$)|(_test\.(go|py|dart)$)|(Tests?\.(swift|kt|java|cs)$)|((^|/)tests?/.+\.(rs|py|lua|gd)$)')
 CODE = re.compile(r'\.(py|js|mjs|cjs|ts|tsx|jsx|swift|m|mm|kt|java|dart|go|rs|c|cc|cpp|cs|rb|lua|gd|sh)$')
@@ -40,23 +41,23 @@ KINDS = {'website': 'a website', 'game': 'a game', 'phone': 'a phone app', 'exte
 # Made for other people from the start, so their path goes on after building. The others may be only for her.
 FOR_OTHERS = ('game', 'phone', 'library')
 # Why a part matters, where the page's own line speaks of a website.
-WHY = {'screens': 'If nobody knows how to start it, the rest is never seen.', 'server': '', 'arts': 'It is most of what the player remembers.'}
+WHY = {'screens': 'Without a clear way to start it, the rest cannot be used.', 'server': '', 'arts': 'They decide most of the first impression.'}
 # The words that differ: how people reach it, what does the work, and what counts as someone else having it.
 WORDS = {
-    'game': {'in': ('Controls', 'How the player acts: keys, taps or the mouse.'), 'work': ('Game rules', 'Decides what happens: points, winning and losing.'),
-             'out': ('Sharing', 'How someone else gets the game.'), 'arts': ('Art and sound', 'The pictures, sounds and letters the player meets.')},
-    'phone': {'in': ('Screens', 'What people see and touch on the phone.'), 'work': ('App logic', 'Decides what happens after a tap.'),
-              'out': ('App store', 'How the app gets onto someone else’s phone.'), 'arts': ('Pictures and sound', 'The icon, pictures and sounds inside the app.')},
-    'extension': {'in': ('Buttons and pages', 'What people see and press in the browser.'), 'work': ('The work', 'What it does on the page for you.'),
-                  'out': ('Sharing', 'How someone else gets the extension.')},
-    'plugin': {'in': ('Commands', 'What you say or press to wake it.'), 'work': ('The work', 'What it does in the chat for you.'),
-               'out': ('Sharing', 'How someone else gets the plugin.')},
-    'tool': {'in': ('Ways in', 'How you start it and tell it what you want.'), 'work': ('The work', 'What it does for you once it is started.'),
-             'out': ('Sharing', 'How someone else gets the tool.')},
-    'library': {'in': ('What others call', 'The few names another program uses. Changing one can break that program.'), 'work': ('The work', 'What happens behind those names.'),
-                'out': ('Publishing', 'How another project gets this code.')},
-    'unknown': {'in': ('Where it starts', 'The first file that is opened or run.'), 'work': ('The work', 'The code that does the job.'),
-                'out': ('Sharing', 'How someone else gets it.')},
+    'game': {'in': ('Controls', 'How the player acts: keys, taps or the mouse.'), 'work': ('Game logic', 'Rules for points, winning and losing.'),
+             'out': ('Distribution', 'How other people get the game.'), 'arts': ('Assets', 'Images, sounds and fonts in the game.')},
+    'phone': {'in': ('User interface', 'Screens and controls people use on the phone.'), 'work': ('App logic', 'Code that decides what happens after a tap.'),
+              'out': ('App store', 'How other people install the app.'), 'arts': ('Assets', 'The icon, images and sounds in the app.')},
+    'extension': {'in': ('User interface', 'Buttons and pages people use in the browser.'), 'work': ('Extension logic', 'Code that changes or reads the web page.'),
+                  'out': ('Distribution', 'How other people install the extension.')},
+    'plugin': {'in': ('Commands', 'Commands that start the plugin.'), 'work': ('Plugin logic', 'Code that runs when a command starts.'),
+               'out': ('Distribution', 'How other people install the plugin.')},
+    'tool': {'in': ('Entry points', 'How you start the tool and give it input.'), 'work': ('Core logic', 'Code that does the main job of the tool.'),
+             'out': ('Distribution', 'How other people install the tool.')},
+    'library': {'in': ('Public API', 'What other programs call. Changing it can break them.'), 'work': ('Core logic', 'Code behind the public API.'),
+                'out': ('Distribution', 'How other projects install this code.')},
+    'unknown': {'in': ('Entry points', 'The first file that is opened or run.'), 'work': ('Core logic', 'Code that does the main job.'),
+                'out': ('Distribution', 'How other people get it.')},
 }
 
 
@@ -203,47 +204,58 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
     count = lambda number, word: f'{number} {word}{"" if number == 1 else "s"}'
     fact = lambda text, is_true, note='': {'text': text, 'is': is_true, 'note': note}
 
-    def add(key, name, about, facts=None, level=1, paths=()):
-        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': level, 'paths': list(paths), **({'why': WHY[key]} if key in WHY else {})})
+    def add(key, name, about, facts=None, level=1, paths=(), where=None):
+        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': level, 'paths': list(paths), 'where': found_in(saved.files, paths if where is None else where), **({'why': WHY[key]} if key in WHY else {})})
 
     readme = next((f for f in saved.files if re.fullmatch(r'readme(\.\w+)?', f, re.I)), None)
     tells = bool(readme) and bool(re.search(r'^#+ .*(start|install|setup|set up|use|usage|run|play|how to)\b|```', saved.show(readme), re.M | re.I))
-    add('screens', *words['in'], [fact('How to start it is written down', tells)])
+    add('screens', *words['in'], [fact('Setup instructions are written', tells)], where=[found.get('sign', '')])
+    # What is typed to start a plugin: a command it registers itself, or its first command file.
+    if kind == 'plugin':
+        named = next((name for f in saved.grep(r'command[.]register[(]', *saved.code[:400]) for name in re.findall(r"command\.register\(\{ *name: *['\"]([\w-]+)", saved.show(f))), None)
+        named = named or next((os.path.basename(f)[:-3] for f in saved.own if re.search(r'^(plugin/)?commands/[\w-]+\.md$', f)), None)
+        if named:
+            parts[0]['label'] = f'/{named}'
     folders = sorted({f.split('/')[0] for f in saved.code if '/' in f})
     add('server', words['work'][0], f'{words["work"][1]} {count(len(saved.code), "code file")}.', None, 1, folders or saved.code[:20])
 
     arts = [f for f in saved.own if ARTS.search(f)]
     if arts and 'arts' in words:
         add('arts', words['arts'][0], f'{words["arts"][1]} {count(len(arts), "file")}.', None, 1, sorted({f.split('/')[0] for f in arts if '/' in f}))
-    if saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|localStorage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|love\.filesystem\.write|FileAccess\.open|writeFile(Sync)?\(',
+    if keeps := saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|localStorage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|love\.filesystem\.write|FileAccess\.open|writeFile(Sync)?\(',
                   *(saved.code[:400] or ['.'])):
-        add('data', 'Saved progress' if kind == 'game' else 'Saved data', 'What it remembers for next time.', [fact('It survives an update', None, 'Needs a try with an old save.')])
+        # What only the browser remembers comes last: files and databases say more about where the data is.
+        lasting = set(saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|writeFile(Sync)?\(', *keeps))
+        keeps = sorted(keeps, key=lambda path: path not in lasting)
+        add('data', 'Saved progress' if kind == 'game' else 'Saved data', 'Data stored on this device and kept between uses.', [fact('Saved data is preserved after updates', None, 'Needs a test with data from an older version.')], where=keeps)
     if ai:
-        add('ai', 'AI', 'The AI model it asks. Whether it answers well is seen in AI quality.')
+        add('ai', 'AI', 'The AI model it calls. AI evaluation shows how good its answers are.')
 
     released = is_released(saved, readme, kind, is_live)
     is_for_others = kind in FOR_OTHERS or released
-    add('hosting', *(words['out'] if is_for_others else ('Your Mac', 'Where it runs.')),
-        [fact('A version others can get', True if released else None if kind == 'phone' else False, 'A link to the store in the README would show it.' if kind == 'phone' and not released else '')], 0)
+    add('hosting', *(words['out'] if is_for_others else ('Your Mac', 'Where the project runs.')),
+        [fact('A public version is available', True if released else None if kind == 'phone' else False, 'A link to the store in the README would show it.' if kind == 'phone' and not released else '')], 0)
 
+    address = web_address(saved.project)
     tests = [f for f in saved.files if TEST.search(f)]
-    on_change = [saved.show(f) for f in saved.files if re.match(r'\.github/workflows/.+\.ya?ml$', f)]
-    runs = any(re.search(r'\b(push|pull_request)\b', text) and re.search(r'\b(test|unittest|pytest|vitest|jest|xcodebuild)\b', text) for text in on_change)
+    on_change = {f: saved.show(f) for f in saved.files if re.match(r'\.github/workflows/.+\.ya?ml$', f)}
+    runs = next((f for f, text in on_change.items() if re.search(r'\b(push|pull_request)\b', text) and re.search(r'\b(test|unittest|pytest|vitest|jest|xcodebuild)\b', text)), None)
     waiting = next((pr['number'] for pr in prs if any(TEST.search(f) for f in pr.get('files') or [])), None)
-    add('checks', 'Checks', 'Try the project after a change, so a mistake is seen early.', [
-        fact('There are tests', bool(tests), f'Written already, waiting in pull request #{waiting}.' if waiting and not tests else ''),
-        fact('Tests run on every change', bool(tests) and runs),
+    add('checks', 'Automated checks', 'Tests and other checks that run before a change is merged.', [
+        fact('Automated tests exist', bool(tests), f'Written already, waiting in pull request #{waiting}.' if waiting and not tests else ''),
+        {**fact('Tests run on every change', bool(tests) and runs is not None), **({'url': address + runs} if tests and runs and address else {})},
     ], 0, ['tests', 'test', '.github'])
     if ai:
-        add('quality', 'AI quality', 'Real answers are read, the mistakes are grouped and counted. This is error analysis.', [
-            fact('Answers read and sorted into good and bad', is_read),
-            fact('The common mistakes are checked by themselves', any(re.search(r'(^|/)evals?(/|\.)', f) for f in saved.files)),
+        add('quality', 'AI evaluation', 'Real AI answers are reviewed, and the mistakes are grouped and counted (error analysis).', [
+            fact('AI answers have been reviewed', is_read),
+            fact('Common AI mistakes are tested automatically', any(re.search(r'(^|/)evals?(/|\.)', f) for f in saved.files)),
         ], 1, ['evals'])
 
     have = {one['id'] for one in parts}
-    links = [[a, b, verb] for a, b, verb in [('checks', 'hosting', 'lets it in'), ('screens', 'server', 'asks'), ('server', 'arts', 'shows'), ('server', 'data', 'saves'),
+    links = [[a, b, verb] for a, b, verb in [('checks', 'hosting', 'before merge'), ('screens', 'server', 'starts'), ('server', 'arts', 'shows'), ('server', 'data', 'saves'),
                                              ('server', 'ai', 'asks'), ('ai', 'quality', 'answers')] if a in have and b in have]
-    return {'parts': parts, 'links': links, 'isForOthers': is_for_others, 'isWriting': found.get('isWriting', False)}
+    syncs = bool(saved.grep(r'storage\.sync|CloudKit|NSUbiquitous|supabase|firebase|firestore', *(saved.code[:400] or ['.'])))
+    return {'parts': add_scenes(with_checks(parts, saved.project, saved.base), kind, is_for_others, syncs), 'links': links, 'source': address, 'isForOthers': is_for_others, 'isWriting': found.get('isWriting', False)}
 
 
 if __name__ == '__main__':

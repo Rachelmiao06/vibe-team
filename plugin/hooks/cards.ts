@@ -1,6 +1,7 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
-import { verdictFor, waitsFor } from './ready.js'
-import type { Goal, LaptopBranch, PanelState, PlanStep, Point, Post, PullRequest, Scan, Verdict } from '../types'
+import { placeOf, type Tip } from './advice.js'
+import { verdictFor } from './ready.js'
+import type { Goal, LaptopBranch, Lesson, PanelState, PlanStep, Point, Post, PullRequest, Scan, Verdict } from '../types'
 
 export const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
 // Cut at a word, never inside one, and show that it was cut. Text without spaces is cut where it must be.
@@ -37,6 +38,9 @@ export const chips = (scan: Scan): { text: string; tone: 'ok' | 'bad' }[] =>
     : [scan.hardCodedColours > 0 ? { text: `${scan.hardCodedColours} hard-coded colors`, tone: 'bad' } : { text: 'All colors use design tokens', tone: 'ok' }]
 
 
+// The button that merges. Its press also asks for a last look at the checks.
+const MERGE = 'Merge pull request'
+
 // The end of the id of a post that only tells her something: it has no "Do it".
 export const RUNNING = '-running'
 
@@ -59,19 +63,19 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
   const livePr = scan.live.pr ? `#${scan.live.pr}` : 'The latest version'
   const standing =
     scan.live.date === ''
-      ? 'Nothing is saved in this project yet.'
+      ? 'This project has no commits yet.'
       : scan.where === 'laptop'
-        ? `Nothing is waiting for you. The last version was saved on this laptop on ${day(scan.live.date)}.`
+        ? `No pull request needs you. The last commit on this laptop is from ${day(scan.live.date)}.`
         : scan.where === 'github'
-          ? `Nothing is waiting for you. The latest version has been on GitHub since ${day(scan.live.date)}.`
-          : `Nothing is waiting for you. ${livePr} has been live since ${day(scan.live.date)}.`
+          ? `No pull request needs you. Main was last updated on ${day(scan.live.date)}.`
+          : `No pull request needs you. ${livePr} has been live since ${day(scan.live.date)}.`
   posts.push(
     rule(
       'live',
       'coordinator',
       'report',
       first
-        ? `${ready.length === 1 ? 'One change is' : `${ready.length} changes are`} waiting for you. Let's start with "${pr_name(first)}".`
+        ? `${ready.length === 1 ? 'One pull request is' : `${ready.length} pull requests are`} open. Start with "${pr_name(first)}".`
         : standing,
     ),
   )
@@ -82,56 +86,60 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
     const detail = `#${pr.number} · ${pr.title} · ${pr.fileCount} files · checks ${pr.checks}${clash ? ` · shares ${file} with #${other}` : ''}`
     const name = pr_name(pr)
     const verdict = verdictOn(verdicts, pr)
+    const { place } = placeOf(pr, verdicts, scan.prs)
+    // The Checker passed it, and something else has to come first: another branch it is built on, or a conflict check without a result.
+    // Git says which. Nothing is asked of her until then, so the two places never disagree about a merge.
+    if (verdict === 'safe' && !pr.hasConflict && ['passed', 'none'].includes(pr.checks) && place !== 'merge') continue
+    const into = pr.into && pr.into !== 'main' ? shortBranch(pr.into) : 'main'
     posts.push(
       pr.hasConflict
         ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Update "${name}" first?`, {
-            context: 'It conflicts with what is live.',
-            options: ['Update it', 'Later'],
-            advice: 'Consultant recommends updating first',
+            context: `It has a merge conflict with ${into}, so it cannot be merged yet.`,
+            options: ['Update branch', 'Later'],
+            advice: 'Update the branch first',
             reason: clash
-              ? `It and another waiting change both edited ${file}. Merge one, then bring the other up to date.`
-              : 'This keeps new work from starting on an old version.',
+              ? `It and #${other} both change ${file}. Merge one, then update the other.`
+              : '',
             detail,
           })
         : verdict === 'fix-first'
           ? // Not a merge decision: the Checker wants changes first.
-            rule(`pr-${pr.number}-fix`, 'checker', 'note', `The Checker asked for fixes on ${name}`, {
-              context: 'It is not ready to merge until they are fixed.',
+            rule(`pr-${pr.number}-fix`, 'checker', 'note', `The Checker requested changes on ${name}`, {
+              context: 'It can be merged after they are fixed and reviewed again.',
               detail,
             })
           : verdict === 'safe' && pr.checks === 'failed'
             ? rule(`pr-${pr.number}-checks`, 'coordinator', 'decision', `Fix the failed checks on "${name}"?`, {
-                context: 'The Checker found the change safe, but its automatic checks failed.',
-                options: ['Fix it', 'Later'],
-                advice: 'Do not merge it yet',
-                reason: 'A failed check can mean the live site breaks.',
+                context: 'The Checker found no problem, but the automated checks failed, so something may no longer work.',
+                options: ['Fix failed checks', 'Later'],
+                advice: 'Fix the checks before merging',
                 detail,
               })
           : verdict === 'safe' && pr.checks === 'running'
             ? // Nothing to press: the merge is offered when they are done.
-              rule(`pr-${pr.number}${RUNNING}`, 'checker', 'note', `Checks are still running on ${name}`, {
-                context: 'The merge button appears here if they pass.',
+              rule(`pr-${pr.number}${RUNNING}`, 'checker', 'note', `Automated checks are running on ${name}`, {
+                context: into === 'main' ? 'If they pass, you can merge it here.' : `If they pass, it waits for ${into}.`,
                 detail,
               })
-          : waitsFor(pr.checks, verdict) === ''
+          : place === 'merge'
             ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Merge "${name}"?`, {
                 context:
                   pr.checks === 'none'
-                    ? 'It has no automatic checks: only the Checker has looked at it.'
-                    : `Its checks passed${scan.lastSeen === undefined ? '' : ' when GitHub was last read'}${pr.preview ? ' and a preview is ready' : ''}.`,
-                options: ['Merge', 'Later'],
-                advice: 'Checker says it is safe to merge',
-                reason: 'Finished work should not pile up.',
+                    ? 'The Checker found nothing to fix. It has no automated checks, so that review is the only one it had.'
+                    : `The Checker found nothing to fix, and the automated checks passed${scan.lastSeen === undefined ? '' : ' when GitHub was last read'}${pr.preview ? ' and a preview is ready' : ''}.`,
+                options: [MERGE, 'Later'],
+                advice: 'It is safe to merge',
+                adviceBy: 'checker',
+                reason: 'Waiting makes a merge conflict more likely.',
                 detail,
               })
-            : rule(`pr-${pr.number}-review`, 'coordinator', 'decision', `Have the Checker review "${name}"?`, {
+            : rule(`pr-${pr.number}-review`, 'coordinator', 'decision', `Request a Checker review of "${name}"?`, {
                 context:
                   verdict === 'could-not-check'
-                    ? 'The Checker tried but could not check this change.'
-                    : `Nobody has checked this change with fresh eyes yet.${pr.checks === 'failed' ? ' Its automatic checks failed.' : ''}`,
-                options: ['Review it', 'Later'],
-                advice: verdict === 'could-not-check' ? 'Checker could not check this yet' : 'Checker has not reviewed this yet',
-                reason: 'A change should pass a review before it goes live.',
+                    ? 'The Checker could not complete its review.'
+                    : `The Checker looks for problems the Builder missed. The newest commit has no review yet.${pr.checks === 'failed' ? ' Its automated checks failed.' : ''}`,
+                options: ['Request review', 'Later'],
+                advice: '',
                 detail,
               }),
     )
@@ -140,36 +148,36 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
   if (scan.where === 'laptop') {
     posts.push(
       rule('backup', 'checker', 'note', 'Back up this project', {
-        context: 'It exists only on your laptop. A private copy on GitHub keeps it safe.',
+        context: 'It exists only on your laptop. A private repository on GitHub protects it if the laptop is lost.',
       }),
     )
   } else if (unsaved.length > 0) {
     posts.push(
-      rule('unsaved', 'checker', 'note', `Back up ${unsaved.length} local change${unsaved.length === 1 ? '' : 's'}`, {
+      rule('unsaved', 'checker', 'note', `Back up ${unsaved.length} local branch${unsaved.length === 1 ? '' : 'es'}`, {
         context: `${unsaved.length === 1 ? 'It exists' : 'They exist'} only on your laptop.`,
       }),
     )
   }
   if (scan.hardCodedColours > 10) {
     posts.push(
-      rule('tokens', 'consultant', 'note', 'Set up shared colours', {
-        context: `${scan.hardCodedColours} colours are typed by hand. Define each once to update it everywhere.`,
-        source: 'Your library · Design tokens',
+      rule('tokens', 'consultant', 'note', 'Define your colours as design tokens', {
+        context: `${scan.hardCodedColours} colours are hard-coded. With tokens, one edit changes a colour everywhere; without them, each change means finding every copy.`,
+        source: 'Your library · Set design tokens once colours are typed by hand in many places',
       }),
     )
   }
   if (scan.issues.total === 0 && scan.where !== 'laptop' && scan.lastSeen === undefined) {
     posts.push(
-      rule('issues', 'consultant', 'note', 'Make a task list', {
-        context: 'Without one, progress cannot be counted. Turn the plan into a short list of tasks.',
-        source: 'Your library · Acceptance criteria',
+      rule('issues', 'consultant', 'note', 'Create a task list', {
+        context: 'Turn the plan into tasks, each with a “done when”. Without them, progress cannot be measured and “finished” stays a matter of opinion.',
+        source: 'Your library · Write the acceptance criteria first',
       }),
     )
   }
   if (scan.laptopMain.behind > 0) {
     posts.push(
       rule('main', 'checker', 'note', 'Update main on your laptop', {
-        context: `It is ${scan.laptopMain.behind} steps behind GitHub. New work would start from old code.`,
+        context: `It is ${scan.laptopMain.behind} commit${scan.laptopMain.behind === 1 ? '' : 's'} behind GitHub, so new work would start from old code.`,
       }),
     )
   }
@@ -208,6 +216,10 @@ export const allPosts = (state: PanelState, scan: Scan): Post[] => {
   return [...derive(scan, state.verdicts ?? {}).map(kept), ...state.posts]
 }
 
+// The advice in the Consultant column comes from rules (advice.js), not from a post. Pressed, it is handled like a note of the Consultant.
+export const isTip = (id: string) => id.startsWith('tip-')
+export const tipPost = (tip: Tip): Post => ({ id: tip.id, role: 'consultant', kind: 'note', text: tip.title, context: tip.why, source: tip.source, options: [], advice: '', isFromRules: true })
+
 // The decisions still waiting for Rachel's answer.
 export const openDecisions = (state: PanelState): Post[] =>
   (state.scan ? allPosts(state, state.scan) : state.posts).filter(
@@ -219,7 +231,7 @@ export const whole = (post: Post) => [post.text, post.context ?? ''].filter(part
 
 export const say = {
   pick: (scan: Scan, post: Post, option: string) =>
-    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === 'Merge' ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}`,
+    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === MERGE ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}${post.lesson ? ` The lesson: ${JSON.stringify(post.lesson)}.` : ''}`,
   // These three are written once, in scripts/scan.py: the page's server says the same with no chat open.
   doNote: (scan: Scan, post: Post) => (scan.say?.doNote ?? '').replace('{advice}', () => whole(post)),
   explain: (post: Post) =>
@@ -237,8 +249,8 @@ export const say = {
       : `In ${scan.path}: ${goal.parts[part - 1]?.status === 'doing' ? 'go on with' : 'start'} part ${part}, "${goal.parts[part - 1]?.name}", of "${goal.title}". ${goal.parts[part - 1]?.status === 'doing' ? 'It was started and left: first look at what is there. ' : ''}Take it up with mcp__vibe-team__goal (goal "${goal.id}", part ${part} "doing"). Begin each of its steps in your own task list with "Part ${part}: ". When it is done, go on with the next part by yourself.`,
   part: (scan: Scan, name: string, missing: string | null) =>
     missing === null
-      ? `In ${scan.path}: I want to put this project online with Vercel. Tell me in plain words what you would do and what I must do myself. Start when I say yes.`
-      : `In ${scan.path}: on the Structure page, "${name}" does not have this yet: "${missing}". I want to do this next, and only this. Tell me in plain words what you would do. Start when I say yes.`,
+      ? `In ${scan.path}: I want to put this project online with Vercel. Tell me what you would do and what I must do myself. Start when I say yes.`
+      : `In ${scan.path}: on the Structure page, "${name}" does not have this yet: "${missing}". I want to do this next, and only this. Tell me what you would do. Start when I say yes.`,
   version: (scan: Scan, pr: number, version: number) =>
     `In ${scan.path}: go back to version ${version} of pull request #${pr}. Follow "Going back" in ~/dev/vibe-team/plugin/guides/sleep.md: keep every other version, and do not merge.`,
   // Taking one version back out of main. The words are written once, in scripts/scan.py, like the three above.
@@ -252,15 +264,29 @@ export const say = {
 // What the chat is told with her answer: keep the reason, in the project's own decision file, not only the choice.
 // Cards made by rules (merge, checks, update) are routine and never go there.
 export const keepReason = (post: Post, choice: string) => {
-  if (post.isFromRules) return ''
+  if (post.isFromRules || post.lesson) return ''
   const others = post.options.filter(option => option.toLowerCase() !== choice.toLowerCase())
   return [
-    ` If this changes direction, add one line to the project's docs/DECISIONS.md, on the branch of the work: date · what · why${others.length > 0 ? ` · not: ${others.join(', ')}` : ''}.`,
+    ` If this changes direction, add an entry to the project's docs/DECISIONS.md, on the branch of the work, in the format of guides/decisions.md: a short title, then Decision, Why, Scope and Source${others.length > 0 ? `, and ${others.map(option => `"Not: ${option}"`).join(', ')}` : ''}.`,
     post.reason ? `The card's reason was "${post.reason}": use it only if she followed that advice.` : '',
     'Her own words come first; if she gave no reason, write "reason not given", not "she preferred it".',
   ].filter(part => part !== '').join(' ')
 }
 
+// A lesson as the chat suggested it, or why it cannot be shown. The card is always written the same way.
+export const LESSON_CHOICES = ['Save lesson', 'Edit', 'Dismiss']
+export const lessonFrom = (input: unknown, posts: Post[], saved: string[]): Lesson | string => {
+  const given = (input ?? {}) as Record<string, unknown>
+  const part = (name: string, max: number) => cut(String(given[name] ?? '').replace(/\s+/g, ' ').trim(), max)
+  const lesson: Lesson = { title: part('title', 90), goal: part('from', 90), wrong: part('wrong', 240), worked: part('worked', 240), change: part('change', 240), decision: part('decision', 160) }
+  // The page shows a lesson only with where it came from.
+  if (lesson.title === '' || lesson.change === '' || lesson.goal === '') return 'A lesson needs a title, what to change, and in "from" what it came from.'
+  const same = (title: string) => title.toLowerCase() === lesson.title.toLowerCase()
+  if (saved.some(same)) return `"${lesson.title}" is saved already. If the mistake came back, suggest a check instead.`
+  if (posts.some(post => post.lesson && !post.answered)) return 'Another lesson waits for an answer. Suggest one at a time.'
+  if (posts.some(post => post.lesson && same(post.lesson.title) && /^dismiss/i.test(post.answered ?? ''))) return `"${lesson.title}" was dismissed. Do not bring it up again.`
+  return lesson
+}
 // One version of main, so that a chat finds exactly that one.
 export const pointName = (point: Point) => `${point.pr ? `#${point.pr} ` : ''}"${point.title ?? point.branch}" (commit ${point.sha})`
 
@@ -273,7 +299,7 @@ export const keepPosts = (posts: Post[]) => posts.filter((post, index) => index 
 // Keeps an answer (or an explanation) only while its rule post still exists: once the item is gone, a later one with the same id starts open.
 export const stillOpen = (scan: Scan, answered: Record<string, string>, verdicts: Record<string, Verdict>) => {
   const ids = derive(scan, verdicts).map(post => post.id)
-  return Object.fromEntries(Object.entries(answered).filter(([id]) => ids.includes(id)))
+  return Object.fromEntries(Object.entries(answered).filter(([id]) => ids.includes(id) || isTip(id)))
 }
 
 // One update of the task list, applied to the steps as they stand: a whole new list, or a move in it.
@@ -341,7 +367,7 @@ export function projectFacts(scan: Scan, post: Post) {
   const noPr = scan.laptopOnly.filter(item => item.isOnGitHub).map(item => shortBranch(item.branch))
   const lines = [
     `- Project name: ${scan.project}`,
-    scan.kind ? `- Kind of project: ${scan.kind.name || 'cannot be told'}${scan.kind.madeWith ? `, made with ${scan.kind.madeWith}` : ''}` : '',
+    scan.kind ? `- Kind of project: ${scan.kind.name || 'unknown'}${scan.kind.madeWith ? `, made with ${scan.kind.madeWith}` : ''}` : '',
     `- ${scan.where === 'laptop' ? 'Not on GitHub, only on this Mac. Latest version' : scan.where === 'github' ? 'On GitHub, not a website. Latest version' : 'Live version'}: ${scan.live.pr ? `change #${scan.live.pr}, ` : ''}"${clip(scan.live.subject, 80)}", from ${day(scan.live.date)}`,
     ...(prs.length === 0 ? ['- Changes waiting: none'] : prs.slice(0, 5).map(prLine)),
     ...scan.collisions.slice(0, 2).map(one => `- #${one.a} and #${one.b} both change ${one.files[0]?.split('/').pop() ?? 'the same file'}`),

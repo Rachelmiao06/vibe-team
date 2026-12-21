@@ -8,9 +8,9 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Text people read, and the instructions agents write it from.
-SHOWN = ('panel/app.js', 'panel/index.html', 'panel/server.py', 'plugin/hooks/cards.ts', 'plugin/scripts/scan.py', 'plugin/scripts/structure.py', 'plugin/scripts/kinds.py')
+SHOWN = ('panel/app.js', 'panel/index.html', 'panel/server.py', 'plugin/hooks/cards.ts', 'plugin/hooks/memory.js', 'plugin/scripts/scan.py', 'plugin/scripts/structure.py', 'plugin/scripts/kinds.py')
 TOLD = ('plugin/hooks/rules.ts', 'plugin/hooks/tools.ts', 'plugin/hooks/cards.ts', 'panel/server.py', 'panel/app.js', 'plugin/helpers/checker.md', 'plugin/helpers/consultant.md',
-        'plugin/helpers/tester.md', *(f'plugin/guides/{name}.md' for name in ('testing', 'review', 'finish', 'stages', 'setup', 'sleep')))
+        'plugin/helpers/tester.md', *(f'plugin/guides/{name}.md' for name in ('testing', 'review', 'finish', 'stages', 'setup', 'sleep', 'decisions')))
 OLD = {
     r'\bnobody\b': 'say what is missing: "Test coverage wasn\'t recorded."',
     r'\bto wake it\b|\bwakes\b': 'starts',
@@ -27,9 +27,6 @@ OLD = {
     r'[\'>]the work[\'<]': 'plugin logic, app logic, core logic',
     r'\bopen to the world\b': 'publicly accessible',
 }
-# Old wording still in the code, one number per rule above: the pages are rewritten on their own branches. A number only goes
-# down; when the branches are joined, all are 0.
-LEFT = dict(zip(OLD, (11, 2, 3, 4, 1, 1, 8, 1, 3, 5, 1, 1, 5, 5)))
 
 
 def lines_of(path):
@@ -37,6 +34,8 @@ def lines_of(path):
     text = open(os.path.join(ROOT, path), encoding='utf-8').read()
     if path.endswith('.py'):
         text = re.sub(r'"""(?:.|\n)*?"""', lambda found: '\n' * found[0].count('\n'), text)
+    # The names an older scan still brings are listed there to be replaced, never shown.
+    text = re.sub(r'const OLD_FACTS = \{(?:.|\n)*?\n\}', lambda found: '\n' * found[0].count('\n'), text)
     for number, line in enumerate(text.split('\n'), 1):
         if not re.match(r'\s*(//|#|\*|/\*)', line):
             yield number, re.sub(r'\s(//|#) .*$', '', line)
@@ -51,14 +50,13 @@ class Writing(unittest.TestCase):
         for pattern, better in OLD.items():
             with self.subTest(pattern):
                 found = found_in(SHOWN, pattern)
-                self.assertLessEqual(len(found), LEFT[pattern], f'write instead: {better}\n' + '\n'.join(found))
+                self.assertEqual(found, [], f'write instead: {better}')
 
     def test_no_instruction_asks_for_oversimplified_text(self):
-        waiting = ('plugin/helpers/tester.md', 'plugin/hooks/tools.ts', 'plugin/hooks/cards.ts', 'panel/app.js')
-        self.assertEqual(found_in([path for path in TOLD if path not in waiting], r'plain words|plain language|no jargon|short plain|a few plain'), [])
+        self.assertEqual(found_in(TOLD, r'plain words|plain language|no jargon|short plain|a few plain'), [])
 
     def test_the_check_sees_text_and_not_comments(self):
-        self.assertTrue(found_in(['panel/app.js'], r'project memory'))
+        self.assertTrue(found_in(['plugin/hooks/memory.js'], r'project memory'))
         self.assertFalse(found_in(['panel/app.js'], r'refuse the clipboard to a page'))
 
     def test_every_chat_is_pointed_at_the_guide(self):

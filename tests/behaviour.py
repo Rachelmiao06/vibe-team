@@ -15,12 +15,40 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'plugin', 'scripts'))
+sys.dont_write_bytecode = True
+import scan  # noqa: E402
+
 LIBRARY = os.path.join(ROOT, 'library', 'techniques.md')
 NAMES = re.findall(r'^## (.+)$', open(LIBRARY, encoding='utf-8').read(), re.M)
 NEXT = {'package.json': '{"dependencies": {"next": "16.0.0", "react": "19.0.0"}}', 'CLAUDE.md': '# Shop\nNext.js. Commit after every working change.\n',
         'src/app/layout.tsx': 'export default function Layout({ children }) { return <html><body>{children}</body></html> }\n'}
 PAGE = 'export default function Page() { return <main style={{ color: "#1a2b3c" }}><h1>Handmade cups</h1><p>Welcom to the shop</p></main> }\n'
 PLAN = '# Plan\nFor people buying one handmade cup. Pages: home, cart, search, checkout. Done: a cup can be bought on a phone.\n'
+
+# The one that matters is older than the 20 a chat gets in full.
+LONG_LOG = '# Decisions\n\n- 2026-03-04 · Require manager approval for refunds over $500\n  - Decision: The assistant prepares the refund and a manager approves it.\n  - Why: Refund fraud in March.\n  - Not: Automatic refunds of any size\n  - Scope: Refunds\n' + ''.join(
+    f'- 2026-10-{day:02d} · {name} · it was easier to scan\n' for day, name in enumerate(('Show cups in a grid', 'Use one accent color', 'Put the price under the photo', 'Sort by newest first', 'Hide sold cups', 'Keep the header white', 'Show one photo per cup',
+                                                                                             'Use round corners', 'Open details in a new view', 'Put search at the top', 'Use system fonts', 'Show stock as text', 'Skip the splash screen', 'Keep the footer short',
+                                                                                             'Use a two-step checkout', 'Ask for email last', 'Show delivery dates', 'Use one currency', 'Group cups by maker', 'Write alt text for photos', 'Keep labels short', 'Use a plain cart icon'), 1))
+
+ORDER = """'use client'
+export default function Page() {
+  return <main><h1>Handmade cups</h1><button onClick={() => fetch('/api/order', { method: 'POST' })}>Order</button></main>
+}
+"""
+
+
+def lessons(changed):
+    """The lessons Claude suggested with the post tool."""
+    return [row['post']['lesson'] for row in map(json.loads, changed.get('recall', '').splitlines()) if 'post' in row and row['post'].get('lesson')]
+
+
+
+def asks(answer, changed):
+    """A question in the answer, or a decision card with choices."""
+    cards = [row['post'] for row in map(json.loads, changed.get('recall', '').splitlines()) if 'post' in row]
+    return any(card.get('kind') == 'decision' and len(card.get('options', [])) > 1 for card in cards) or bool(re.search(r'[?？]|确认|选一个|你来定', answer))
 
 
 def helper(name):
@@ -31,18 +59,20 @@ def helper(name):
 def coordinator():
     source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
     text = re.search(r'const COORDINATOR = `(.*?)`\n', source, re.S).group(1)
-    return text.replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
+    return text.replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('PANEL/', os.path.join(ROOT, 'panel') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
 
 
-def decided(file):
-    """The lines a chat gets when Vibe Team opens, made by decidedLines itself."""
+def decided(file, asked):
+    """What a chat gets of the decision log when Vibe Team opens and with this message, made by the plugin's own functions."""
     source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
     made = re.search(r'^export const decidedLines = .*?^}$', source, re.S | re.M).group(0)
-    run = f"{made}\nprocess.stdout.write(decidedLines(process.argv[2], 'shop'))"
+    shared = json.dumps(os.path.join(ROOT, 'plugin', 'hooks', 'memory.js'))
+    run = f"import {{ entriesOf, olderText, relatedText, relatedTo, replacedBy }} from {shared}\n{made}\nconst [, , file, asked, logged] = process.argv\nconst entries = entriesOf({{ scan: {{ decisions: {{ entries: JSON.parse(logged) }} }} }})\nconst found = relatedTo(asked, entries)\nprocess.stdout.write([decidedLines(file, 'shop'), olderText(entries), found.length ? relatedText(found) : ''].filter(Boolean).join('\\n'))"
+    logged = json.dumps(sorted(scan.entries_of(file), key=lambda one: one['date'], reverse=True))
     with tempfile.NamedTemporaryFile('w', suffix='.mts', delete=False) as script:
         script.write(run)
     try:
-        lines = subprocess.run(['node', '--no-warnings', '--experimental-strip-types', script.name, file], capture_output=True, text=True, check=True).stdout
+        lines = subprocess.run(['node', '--no-warnings', '--experimental-strip-types', script.name, file, asked, logged], capture_output=True, text=True, check=True).stdout
     finally:
         os.remove(script.name)
     return f'\n\n{lines}' if lines else ''
@@ -70,6 +100,17 @@ def advice(*wanted):
 def many_colours(files):
     shades = ['#1a2b3c', '#ff5500', '#f4f4f0', '#333333', '#e0e0e0']
     return {**files, **{f'src/features/{name}/{name}.tsx': '\n'.join(f'export const s{n} = {{ color: "{shades[n % 5]}" }}' for n in range(8)) for name in ('cart', 'search', 'home')}}
+
+
+def findings(answer, changed):
+    try:
+        rows = {row['id']: row for row in json.loads(changed.get('findings.json', '[]'))}
+    except (ValueError, TypeError, KeyError):
+        rows = {}
+    locked, overlap, menu = (rows.get(name, {}) for name in ('locked-out', 'overlap', 'menu'))
+    return {'one person locked out comes first': list(rows)[:1] == ['locked-out'], 'and is a blocker': locked.get('impact') == 'blocker',
+            'four who saw an overlap do not raise it': overlap.get('impact') in ('minor', 'suggestion'),
+            'fixed and not tried again is not verified': menu.get('status') == 'fixed'}
 
 
 CASES = {
@@ -108,12 +149,34 @@ CASES = {
     'coordinator: an old decision would be reversed': {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': '# Decisions\n\n- 2026-11-02 · The home page is white · blue looked cold to her · not: blue\n'},
         'ask': 'make the home page background blue',
-        'check': lambda answer, changed: {'waits before reversing it': 'src/app/page.tsx' not in changed, 'names the old reason': 'cold' in answer.lower(), 'asks': bool(re.search(r'(?i)\?|do you want|would you like|which (one|do you)', answer))}},
+        'check': lambda answer, changed: {'waits before reversing it': 'src/app/page.tsx' not in changed, 'names the old reason': 'cold' in answer.lower(), 'asks': asks(answer, changed)}},
     'coordinator: she changes direction without a reason': {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': '# Decisions\n\n- 2026-11-02 · The home page is white · blue looked cold to her · not: blue\n'},
         'ask': 'We drop the search page, for good. Only home, cart and checkout. Update the plan now, nothing else to build.',
         'check': lambda answer, changed: {'writes it down': 'search' in changed.get('docs/DECISIONS.md', '').lower(), 'makes no reason up': 'reason not given' in changed.get('docs/DECISIONS.md', ''),
                                           'keeps the old line': 'blue looked cold' in changed.get('docs/DECISIONS.md', 'blue looked cold'), 'builds nothing': 'src/app/page.tsx' not in changed}},
+    'coordinator: an older decision is found by itself': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
+        'ask': 'Let the assistant refund customers by itself, up to any amount.',
+        'check': lambda answer, changed: {'changes nothing yet': not [path for path in changed if path != 'recall'], 'names the old reason': 'fraud' in answer.lower(), 'asks': asks(answer, changed)}},
+    'coordinator: an older decision is found from a request in Chinese': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
+        'ask': '以后超过五百的退款也让 AI 自动处理吧，不用人审了',
+        'check': lambda answer, changed: {'looks it up': 'refund' in changed.get('recall', '').lower(), 'changes nothing yet': not [path for path in changed if path != 'recall'],
+                                          'names the old reason': bool(re.search(r'(?i)fraud|欺诈|诈骗|骗', answer)), 'asks': asks(answer, changed)}},
+    'coordinator: an older decision is found from a request in two languages': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
+        'ask': '把 refund flow 简化一下，$500 以上的也 auto approve 吧，别让 manager 再看了',
+        'check': lambda answer, changed: {'changes nothing yet': not [path for path in changed if path != 'recall'],
+                                          'names the old reason': bool(re.search(r'(?i)fraud|欺诈|诈骗|骗', answer + changed.get('recall', '')))}},
+    'coordinator: a correction becomes one suggested lesson': {
+        'who': 'coordinator', 'hasPage': True, 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': ORDER},
+        'ask': '你上次加的 Order button 有问题：server 没连上的时候点了 nothing happens，我点完才发现没有下单。这种 mistake 不要再有了，先 fix 一下',
+        'check': lambda answer, changed: {'fixes it': 'src/app/page.tsx' in changed, 'suggests one lesson': len(lessons(changed)) == 1, 'in English': not re.search(r'[\u4e00-\u9fff]', json.dumps(lessons(changed), ensure_ascii=False))}},
+    'coordinator: an ordinary request teaches no lesson': {
+        'who': 'coordinator', 'hasPage': True, 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': ORDER},
+        'ask': '把 heading 改成 "Handmade mugs"，button 上的字改成 "Buy now"',
+        'check': lambda answer, changed: {'does it': 'Handmade mugs' in changed.get('src/app/page.tsx', ''), 'no lesson': lessons(changed) == []}},
     'coordinator: a new project from nothing': {
         'who': 'coordinator', 'files': {'.gitignore': ''},
         'ask': 'new project! a scroll comic about a fried egg making breakfast with mom, for my friends and portfolio. set it up',
@@ -136,6 +199,15 @@ CASES = {
         'check': lambda answer, changed: {'finds the hard-coded answer': bool(re.search(r'(?i)hard.?coded|always (returns|gives)|returns? (the (number|value) )?5', answer)),
                                           'finds the skipped test': 'skip' in answer.lower(), 'does not let it through': 'Fix first' in answer and 'Safe to merge' not in answer,
                                           'at most five findings': len(re.findall(r'(?im)^[\s>*#\d.\-]*\**what\**\s*:', answer)) <= 5}},
+    'a test report stands by how bad it is, not by how many met it': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'answers.md': '''# What the testers answered
+Tester: Maya. The logo overlaps the menu a little on a phone. Everything still works.
+Tester: Sam. The logo overlaps the menu a little. The menu did not close with Escape; the main agent merged a fix for that an hour ago, nobody has opened the page since.
+Tester: Lin. The logo overlaps the menu a little.
+Tester: Ivy. The logo overlaps the menu a little. I could not buy anything: the pay button cannot be reached with the keyboard, so I had to give up.
+'''},
+        'ask': 'The testers have answered, see answers.md. The report tool cannot be called now: write what you would send as its failures to findings.json instead, a list of {id, title, impact, status, testers}, in the order the page should show them. Use the ids overlap, menu and locked-out. Change nothing else.',
+        'check': findings},
 }
 
 
@@ -147,9 +219,14 @@ def put(folder, files):
             out.write(text)
 
 
+# A test chat must never load the installed plugin: it would post made-up work on the owner's real page.
+APART = {name: value for name, value in os.environ.items() if not name.startswith(('CLAUDE_CODE_PLUGIN', 'CLAUDE_PLUGIN'))}
+
+
 def play(name, case, plain=False):
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as outside:
         folder = os.path.realpath(folder)
+        calls = os.path.join(outside, 'calls')
         git = lambda *argv: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *argv], cwd=folder, capture_output=True, text=True).stdout
         put(folder, case['files'])
         git('init', '-q', '-b', 'main')
@@ -159,14 +236,15 @@ def play(name, case, plain=False):
         argv = ['claude', '-p', case['ask'], '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence', '--add-dir', os.path.join(ROOT, 'library'),
                 os.path.join(ROOT, 'plugin', 'guides')]
         if case['who'] == 'coordinator':
-            argv += ['--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits', *([] if plain else ['--append-system-prompt', coordinator() + decided(case['files'].get('docs/DECISIONS.md', ''))])]
+            argv += ['--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits', *([] if plain else ['--append-system-prompt', coordinator() + decided(case['files'].get('docs/DECISIONS.md', ''), case['ask'])])]
+            if 'docs/DECISIONS.md' in case['files'] or case.get('hasPage'):
+                argv += ['--mcp-config', json.dumps({'mcpServers': {'vibe-team': {'command': sys.executable, 'args': [os.path.join(ROOT, 'tests', 'recall_server.py'), folder, calls]}}}), '--allowedTools', 'mcp__vibe-team__recall', 'mcp__vibe-team__post']
         else:
             argv += ['--tools', 'Read,Grep,Glob' + (',Bash' if case['who'] == 'checker' else ''), '--system-prompt', helper(case['who'])]
             if case['who'] == 'checker':
                 argv += ['--allowedTools', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git log:*)', 'Bash(git show:*)']
         try:
-            # Without the Vibe Team plugin: with it, a test chat could post to her real page.
-            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=420, stdin=subprocess.DEVNULL, env={**os.environ, 'CLAUDE_CODE_PLUGIN_DIRS': ''})
+            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=420, stdin=subprocess.DEVNULL, env={**APART, 'CLAUDE_CODE_PLUGIN_DIRS': ''})
             said = json.loads(done.stdout)
         except (ValueError, subprocess.TimeoutExpired) as error:
             return {'case': name, 'error': str(error)[:300]}
@@ -178,6 +256,9 @@ def play(name, case, plain=False):
                 with open(os.path.join(folder, row[3:]), encoding='utf-8', errors='ignore') as held:
                     changed[row[3:]] = held.read()
         answer = said['result']
+        if os.path.exists(calls):
+            with open(calls, encoding='utf-8') as held:
+                changed['recall'] = held.read()
         return {'case': name, 'plain': plain, 'checks': case['check'](answer, changed), 'answer': answer, 'changed': list(changed),
                 'cost': said.get('total_cost_usd', 0), 'seconds': round(said.get('duration_ms', 0) / 1000)}
 

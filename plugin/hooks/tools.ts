@@ -1,8 +1,8 @@
-// The tools and helpers a chat gets, and how a test report is read. Words only: nothing here runs or asks anything.
+// The tools and helpers a chat gets. Words only: nothing here runs or asks anything.
 import type { EngineInterface } from 'claude-code'
 
-import type { TestFailure, TestTester, TestTrace, Tests } from '../types'
-
+import { STEPS } from './handoff.js'
+import { ICONS } from './preview'
 export const POST_TOOL = 'mcp__vibe-team__post'
 
 export const TEST_TOOL = 'mcp__vibe-team__test_report'
@@ -10,6 +10,36 @@ export const TEST_TOOL = 'mcp__vibe-team__test_report'
 export const WATCH_TOOL = 'mcp__vibe-team__watch'
 
 export const GOAL_TOOL = 'mcp__vibe-team__goal'
+
+export const RECALL_TOOL = 'mcp__vibe-team__recall'
+
+export const IMPACT_TOOL = 'mcp__vibe-team__impact'
+
+export const EXPLORE_TOOL = 'mcp__vibe-team__explore'
+
+// A simulation of how something behaves today.
+const CONDITIONS = {
+  type: 'array',
+  description: 'One or two things she can change',
+  items: { type: 'object', properties: { name: { type: 'string', description: 'One to three words: "Device", "Automated checks"' }, options: { type: 'array', items: { type: 'string' }, description: '2 or 3 options of one to three words' } }, required: ['name', 'options'] },
+}
+const OUTCOMES = {
+  type: 'array',
+  description: 'What happens, one for every combination of the options',
+  items: {
+    type: 'object',
+    properties: {
+      when: { type: 'array', items: { type: 'string' }, description: 'The picked option of each condition, word for word and in the same order: ["Another Mac"]' },
+      is: { type: 'string', enum: ['works', 'fails', 'unknown'], description: 'Whether she gets what she wants. unknown when the code does not show it' },
+      title: { type: 'string', description: 'What she would see, two to four words: "Project unavailable"' },
+      text: { type: 'string', description: 'Why, in one sentence: "The file is on the original Mac."' },
+      where: { type: 'string', description: 'The one file that shows this. Leave it out when you infer it' },
+    },
+    required: ['when', 'is', 'title', 'text'],
+  },
+}
+// What somebody notices in a scenario.
+const SEEN = { icon: { type: 'string', enum: ICONS, description: 'bell: a notification arrives. silent: nobody is told' }, title: { type: 'string', description: 'The words of what is seen, at most 32 letters: "Report failed"' }, text: { type: 'string', description: 'One short sentence' } }
 
 // What the tester may use: reading tools, and the browser pane's tools by name. No tool that edits a file.
 export const TESTER_TOOLS = [
@@ -30,66 +60,102 @@ export const TESTER_TOOLS = [
   'mcp__Claude_Browser__browser_batch',
 ]
 
-// The test report as the page reads it: every field present and of the right kind, whatever the tool was sent.
-export const testsFrom = (input: Record<string, unknown>): Tests => {
-  const rows = (value: unknown, max: number) =>
-    (Array.isArray(value) ? value : []).filter(row => row !== null && typeof row === 'object').slice(0, max) as Record<string, unknown>[]
-  const str = (value: unknown, max: number) => (typeof value === 'string' ? value : value === undefined || value === null ? '' : String(value)).slice(0, max)
-  const count = (value: unknown) => (typeof value === 'number' && Number.isFinite(value) && value > 0 ? Math.round(value) : 0)
-  const oneOf = <T extends string>(value: unknown, allowed: readonly T[], otherwise: T): T =>
-    allowed.includes(value as T) ? (value as T) : otherwise
-  const testers = rows(input.testers, 12).map((row, index): TestTester => ({
-    id: str(row.id, 60) || `tester-${index + 1}`,
-    name: str(row.name, 40),
-    persona: str(row.persona, 300),
-    method: str(row.method, 300),
-    status: oneOf(row.status, ['waiting', 'running', 'done', 'could-not-test'] as const, 'waiting'),
-    found: count(row.found),
-  }))
-  const failures = rows(input.failures, 40).map((row, index): TestFailure => {
-    const names = (Array.isArray(row.testers) ? row.testers : []).slice(0, 12).map(name => str(name, 40)).filter(name => name !== '')
-    return {
-      id: str(row.id, 60) || `failure-${index + 1}`,
-      title: str(row.title, 200),
-      seen: Math.max(count(row.seen), names.length, 1),
-      testers: names,
-      example: str(row.example, 600),
-      where: str(row.where, 200),
-      severity: oneOf(row.severity, ['high', 'medium', 'low'] as const, 'medium'),
-      status: oneOf(row.status, ['found', 'fixing', 'fixed', 'needs-you'] as const, 'found'),
-      fix: str(row.fix, 400),
-    }
-  })
-  const traces = rows(input.traces, 60).map((row, index): TestTrace => ({
-    id: str(row.id, 60) || `trace-${index + 1}`,
-    tester: str(row.tester, 40),
-    input: str(row.input, 1000),
-    output: str(row.output, 2000),
-    verdict: oneOf(row.verdict, ['ok', 'bad'] as const, 'ok'),
-    note: str(row.note, 300),
-  }))
-  const notChecked = (Array.isArray(input.notChecked) ? input.notChecked : []).map(line => str(line, 200).trim()).filter(line => line !== '').slice(0, 5)
-  return { target: str(input.target, 300), testers, failures, traces, notChecked, ranAt: new Date().toISOString() }
-}
+const IMPACT = {
+  type: 'string',
+  enum: ['blocker', 'major', 'minor', 'suggestion'],
+  description: 'blocker: someone cannot do what they came for. major: they can, but with real trouble, or are told something wrong. minor: a small annoyance. suggestion: nothing is broken, it could be better',
+} as const
+const STATUS = { type: 'string', enum: ['found', 'fixing', 'retesting', 'fixed', 'verified', 'needs-you', 'later', 'dismissed'], description: 'later and dismissed only when she said so' } as const
+const PATTERN = { type: 'string', description: 'The name of the pattern it shares with other findings, in the same words for each: "Interactive elements do not respond"' } as const
+const GUARD = {
+  type: 'object',
+  description: 'What now stops it from coming back, once that exists and was seen failing on the old mistake',
+  properties: {
+    kind: { type: 'string', enum: ['check', 'rule'], description: 'check: the computer decides it by itself. rule: written down for a chat to follow' },
+    what: { type: 'string', description: 'One sentence: "A test opens the menu and presses Escape"' },
+    failedOn: { type: 'string', description: 'For a check: what it said when it ran on the original mistake, e.g. "Failed on 3f2a1c0: focus was on the page, not the button". Only from a real run' },
+    passedOn: { type: 'string', description: 'For a check: what it said on the fixed version. Only from a real run' },
+  },
+  required: ['kind', 'what'],
+} as const
+const BY = { type: 'string', enum: ['consultant', 'coordinator'], description: 'consultant only when vibe-team:consultant gave this advice; else coordinator (you)' } as const
+const PROPOSAL = {
+  type: 'object',
+  description: 'Advice for a fixed and retested finding that nothing guards yet. She decides whether it is made',
+  properties: {
+    kind: GUARD.properties.kind,
+    verifies: { type: 'string', description: 'Exactly what it would do and expect, one sentence: "Close the menu with Escape and expect the focus on the menu button"' },
+    why: { type: 'string', description: 'What could bring the problem back, one sentence' },
+    by: BY,
+  },
+  required: ['kind', 'verifies', 'why', 'by'],
+} as const
+const ACTION = {
+  type: 'object',
+  description: 'The next step. Needed with status "needs-you"',
+  properties: {
+    who: { type: 'string', enum: ['you', 'agent'], description: 'you: only Rachel can do it (an account, a setting, a fact). agent: a chat can' },
+    title: { type: 'string', description: 'The step as an action: "Check your deployment settings"' },
+    why: { type: 'string', description: 'What is wrong and what to find out first, one or two sentences' },
+    steps: { type: 'array', items: { type: 'string' }, description: 'For who "you": where to go and what to press, one action a step. Only what you looked up' },
+  },
+  required: ['who', 'title'],
+} as const
+const PICTURE = { type: 'string', description: 'What plugin/scripts/evidence.py printed as picture. Never another path' } as const
+const RETEST = {
+  type: 'object',
+  description: 'After the fix, the same steps done again on the fixed version',
+  properties: {
+    result: { type: 'string', enum: ['passed', 'failed'] },
+    by: { type: 'string', description: 'Who did them: a tester\'s name, "Main agent", "Rachel"' },
+    how: { type: 'string', description: 'What was done and seen, one plain sentence' },
+  },
+  required: ['result', 'by', 'how'],
+} as const
 
 // The tools a chat gets when Vibe Team opens.
 export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'post',
     description:
-      'Post one message to the Vibe Team page, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (advice on a better way), checker (what a review or check found); left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. Plain words, no logs, in the language she is writing in.',
+      'Post one message to the Vibe Team page, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (what the vibe-team:consultant helper advised), checker (what the vibe-team:checker helper found): only after that helper answered in this chat, otherwise it is shown as yours; left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. When she asked a question on the page, send the answer with replyTo. Write for the reader as "you", never by name, in the language they write in, and follow ~/dev/vibe-team/plugin/guides/writing.md: precise terms from its glossary, no logs.',
     inputSchema: {
       type: 'object',
       properties: {
         role: { type: 'string', enum: ['coordinator', 'consultant', 'checker'] },
         kind: { type: 'string', enum: ['report', 'decision', 'note'] },
-        text: { type: 'string', description: 'A short plain headline: what happened, the question to decide, or the advice in a few words. Say what it means for her site, not its ticket number; put numbers and file names in detail' },
-        options: { type: 'array', items: { type: 'string' }, description: 'For a decision: 2 or 3 short choices, each a whole phrase of a few words (40 letters at most)' },
-        context: { type: 'string', description: 'One plain sentence under the headline: what is going on. No ticket numbers or file names' },
-        advice: { type: 'string', description: 'For a decision: the recommendation as a short headline, e.g. "Consultant recommends updating first"' },
-        reason: { type: 'string', description: 'For a decision: why, in one sentence' },
+        text: { type: 'string', description: 'A short headline that makes sense to someone who was not in the chat: what happened, one direct question of at most 80 letters for a decision, that starts with a verb and lists nothing in brackets ("Remove the progress tracker from every page?"), or the action advised. Name the component or change, not only its number; put file names in detail' },
+        options: { type: 'array', items: { type: 'string' }, description: 'For a decision: 2 or 3 short choices, each a verb and an object (40 letters at most)' },
+        context: { type: 'string', description: 'One sentence under the headline: what the reader must know to decide, and what happens if they do nothing. No file names' },
+        advice: { type: 'string', description: 'For a decision: the recommendation as a short headline, e.g. "Update it first". Not who says it: the page writes that above it' },
+        reason: { type: 'string', description: 'For a decision: the trade-off, in one or two sentences' },
         source: { type: 'string', description: 'For consultant advice: where it comes from, e.g. "Your library · Name the library"' },
         detail: { type: 'string', description: 'Engineering details (PR numbers, file names, branch names). Hidden until she opens them: anything she would lose or that stops working goes in context, never only here' },
+        next: { type: 'string', enum: Object.keys(STEPS), description: 'For the consultant\'s advice, as a note or with replyTo: the one step that would follow, which becomes a button. investigate: compare changes that may conflict; review: an independent review by the Checker; plan; dependencies; test; fix: find the cause and propose a fix. Leave it out when there is nothing to do' },
+        request: {
+          type: 'object',
+          description: 'What became of something she asked for on the page. Its id is in the message that starts with "Panel click:". text is the result in one sentence',
+          properties: {
+            id: { type: 'string', description: 'The id in that message, e.g. h-…' },
+            status: { type: 'string', enum: ['completed', 'blocked', 'needs_approval'], description: 'completed: done and checked by you. blocked: it cannot go on, and text says why. needs_approval: it waits for her answer; send it with the decision' },
+          },
+          required: ['id', 'status'],
+        },
+        replyTo: { type: 'string', description: 'The id of a question she typed on the page, e.g. "q-…": text is the answer, shown where she asked. Nothing else is posted' },
+        lesson: {
+          type: 'object',
+          description:
+            'Suggests one lesson for the project memory, as a card with Save lesson, Edit and Dismiss. Only what really happened in this work and would change how a later, different task is done. Vibe Team writes the card and saves the lesson when she presses Save. Give text a few words; leave out options. Everything in English, as guides/writing.md says',
+          properties: {
+            title: { type: 'string', description: 'The lesson in at most 8 words, as an action: "Show the connection status before chat actions"' },
+            wrong: { type: 'string', description: 'What happened, in one sentence' },
+            change: { type: 'string', description: 'What to do next time, in one sentence that fits other tasks too' },
+            worked: { type: 'string', description: 'What worked, when that is the lesson' },
+            from: { type: 'string', description: 'Where it was learned, in a few words: the goal, the test, or "Your correction"' },
+            decision: { type: 'string', description: 'The exact title of the past decision it is about, when there is one' },
+          },
+          required: ['title', 'change', 'from'],
+        },
         answers: {
           type: 'object',
           description:
@@ -109,11 +175,15 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'test_report',
     description:
-      'Write the test report Rachel reads on the Vibe Team page. Call it after the testers answer, and again each time a failure changes status. It replaces the whole report, so send every tester, failure and trace each time. failures are merged failure modes (the same problem from several testers is one row with seen = how many times), ranked by seen, then severity. status: "found", "fixing" (you are fixing it on a branch), "fixed" (the tester re-ran the step and it passed), "needs-you" (her decision, or the fix did not hold). traces only for a project that uses AI. Plain words, no file names in title.',
+      'Write what a test found on the Tests page, which Rachel reads. After a run: target, kind, did, testers, failures (the findings; the same problem from several testers is one). Findings from before stay until you drop them, so send only this run\'s. When one finding moves on, send only update with its id. status: "found", "fixing" (you are fixing it now), "retesting" (its steps are being done again now), "verified" (they were done again after the fix and passed: only together with retest), "fixed" (the fix is made, nobody tried it again yet), "needs-you" (her decision). impact is how bad it is for one person who meets it, never how many did: one person locked out comes before four who saw an overlap. traces only for a project that uses AI. Follow ~/dev/vibe-team/plugin/guides/writing.md; no file names in title.',
     inputSchema: {
       type: 'object',
       properties: {
-        target: { type: 'string', description: 'What was tested: the URL, and the branch or preview it is' },
+        kind: { type: 'string', enum: ['browser', 'accessibility', 'ai', 'manual', 'agreed'], description: 'The kind of test. agreed: what was agreed was tried, one thing at a time. browser: test users walked the pages. accessibility: keyboard, screen reader and contrast on purpose. ai: questions to the site\'s AI. manual: Rachel tried it herself and told you what she saw. Left out: browser' },
+        target: { type: 'string', description: 'What was tested, in a few words: "a local copy with pull request 48", "the preview"' },
+        place: { type: 'string', enum: ['local', 'preview', 'live'], description: 'Where the tested version ran: a local copy, the preview of a pull request, or the live site' },
+        did: { type: 'string', description: 'What was really done, one short line, e.g. "Keyboard only, on three pages"' },
+        prs: { type: 'array', items: { type: 'number' }, description: 'Numbers of the pull requests the tested version holds; left out when it was only main' },
         testers: {
           type: 'array',
           items: {
@@ -134,23 +204,102 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           items: {
             type: 'object',
             properties: {
-              id: { type: 'string', description: 'Stable across calls, so a row keeps its place when its status changes' },
-              title: { type: 'string', description: 'The problem in a few plain words' },
+              id: { type: 'string', description: 'Short words and dashes, e.g. "login-screen". The same finding keeps its id in every call, also when a later run meets it again' },
+              title: { type: 'string', description: 'What fails for the person, one thing they try to do, no code: "Saving a product fails", "Visitors hit a login screen", "Mobile tap targets are too small". Two things that fail are two findings, also with one cause' },
               seen: { type: 'number', description: 'How many times it was seen across testers' },
-              testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it' },
-              example: { type: 'string', description: 'One concrete case: what a tester did and what happened' },
-              where: { type: 'string', description: 'The page' },
-              severity: { type: 'string', enum: ['high', 'medium', 'low'] },
-              status: { type: 'string', enum: ['found', 'fixing', 'fixed', 'needs-you'] },
-              fix: { type: 'string', description: 'What was or will be done about it, one plain sentence; empty while unknown' },
+              testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it themselves. Never one who could not get that far' },
+              example: { type: 'string', description: 'What happened, one or two short sentences: "Clicking Save does nothing. The Saved page remains empty."' },
+              where: { type: 'string', description: 'Only the names of the pages, separated by commas: "Home, Saved, Contact"' },
+              impact: IMPACT,
+              expected: { type: 'string', description: 'What should have happened, one sentence' },
+              effect: { type: 'string', description: 'What it costs the person, one sentence: "Visitors cannot save products for later."' },
+              untested: { type: 'string', description: 'What nobody could try because of it: "Removing a saved product". Left out when nothing was blocked' },
+              steps: { type: 'array', items: { type: 'string' }, description: 'The exact steps to see it again' },
+              evidence: { type: 'string', description: 'What proves it: the words on the page, an error, a size. File names and code belong here' },
+              recommend: { type: 'string', description: 'The fix you recommend, one plain sentence without code: "Make the Save button respond to clicks and to the keyboard."' },
+              action: ACTION,
+              picture: PICTURE,
+              pattern: PATTERN,
+              guard: GUARD,
+              status: STATUS,
+              fix: { type: 'string', description: 'What was done about it, one plain sentence; empty while nothing was' },
+              retest: RETEST,
             },
-            required: ['id', 'title', 'severity', 'status'],
+            required: ['id', 'title', 'impact', 'status'],
           },
         },
+        update: {
+          type: 'array',
+          description: 'Findings that moved on. Only what changed; everything else stays',
+          items: {
+            type: 'object',
+            properties: { id: { type: 'string' }, status: STATUS, impact: IMPACT, recommend: { type: 'string' }, fix: { type: 'string' }, retest: RETEST, pattern: PATTERN, action: ACTION, proposal: PROPOSAL, guard: GUARD },
+            required: ['id'],
+          },
+        },
+        patterns: {
+          type: 'array',
+          description: 'Error analysis: one entry for each cause. The findings it explains carry the same name in pattern',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'What goes wrong, in a few words, not a page and no code: "Buttons aren\'t connected to their actions"' },
+              why: { type: 'string', description: 'The suspected cause, one or two short sentences without code words: "Save, Remove and Copy look like buttons, but the code that handles clicks skips them." Never a tag, a function or a file name' },
+              technical: { type: 'string', description: 'The same in the words of the code: files, lines, selectors' },
+              fix: { type: 'string', description: 'The one fix you recommend for all of them, one or two short sentences' },
+              by: BY,
+              status: { type: 'string', enum: ['suspected', 'confirmed', 'ruled-out', 'unclear'], description: 'suspected: grouped from the findings. The others only after it was investigated, with proof; confirmed also needs tried for every open finding of the group. unclear: it could not be settled' },
+              tried: {
+                type: 'array',
+                description: 'What was seen when each finding was tried by itself',
+                items: {
+                  type: 'object',
+                  properties: { id: { type: 'string' }, holds: { type: 'boolean', description: 'true: this cause explains this finding. false: it has another cause' }, how: { type: 'string', description: 'What was done and seen, one sentence: "Called directly, Remove emptied the list; pressed, nothing happened."' } },
+                  required: ['id', 'holds', 'how'],
+                },
+              },
+              proof: { type: 'string', description: 'What was seen that settles it, at most two sentences. For unclear: what is still missing to know' },
+              check: {
+                type: 'object',
+                description: 'The cheapest way to find out whether the suspected cause is right, before anything is fixed. Left out when nothing is left to find out',
+                properties: {
+                  title: { type: 'string', description: 'The question the check answers, without code words: "Check whether these buttons share the same problem"' },
+                  why: { type: 'string', description: 'What the answer decides, one or two sentences: "Test each action by itself. If the actions work, fixing how the buttons trigger them may resolve all three."' },
+                  detail: { type: 'string', description: 'How it is tested, step by step in one to three sentences, for every finding of the group and not only the first' },
+                  by: BY,
+                },
+                required: ['title', 'why', 'by'],
+              },
+            },
+            required: ['name', 'why', 'fix', 'by'],
+          },
+        },
+        analyzed: { type: 'boolean', description: 'true when all findings were read for shared causes, also when none was found' },
+        criteria: {
+          type: 'array',
+          description: 'What was agreed, each tried on the running product. Send only those that are new or were tried again; the others stay',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string', description: 'Short words and dashes, the same in every call: "opens-from-github". Left out when task is given' },
+              task: { type: 'number', description: 'The number of the task, when this is its "Done when"' },
+              title: { type: 'string', description: 'What was agreed, as something a person can do: "Anyone can open my portfolio from GitHub"' },
+              expected: { type: 'string', description: 'What should happen, one short sentence' },
+              observed: { type: 'string', description: 'What did happen, one short sentence. Left out when not tested' },
+              result: { type: 'string', enum: ['passed', 'failed', 'not-tested'], description: 'not-tested: nobody could try it, or not yet' },
+              steps: { type: 'array', items: { type: 'string' }, description: 'The exact steps that were done' },
+              by: { type: 'string', description: 'Who or what tried it, not the one who built it: "Signed-out browser", "Ivy, by keyboard"' },
+              next: { type: 'string', description: 'For one that failed: the first thing to check or do, one short sentence: "Check the public link on GitHub first."' },
+              picture: PICTURE,
+            },
+            required: ['result'],
+          },
+        },
+        drop: { type: 'array', items: { type: 'string' }, description: 'Ids of findings or requirements that were a mistake, or that you merged into another. Never to hide one' },
         notChecked: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Once every tester has answered: what nobody tried, from the testers\' last lines and from what you left out. One to five short plain lines, the most important first, e.g. "Sending the contact form"',
+          description: 'Once every tester has answered: what was not tested, from the testers\' last lines and from what you left out. One to five short, clear lines, the most important first, e.g. "Sending the contact form"',
         },
         traces: {
           type: 'array',
@@ -168,7 +317,6 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           },
         },
       },
-      required: ['target', 'testers', 'failures', 'traces'],
     },
     isDeferred: false,
   },
@@ -215,6 +363,30 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
     isDeferred: false,
   },
   {
+    name: 'recall',
+    description:
+      'Read past decisions and lessons of the project in full: what was decided, why, and what was ruled out. When Vibe Team opens you get the newest decisions in full and the older ones as titles. Before work on a feature, call this once with every title that has to do with it, whatever language the request is in. Also call it for a decision you already have when it shapes this task: the Memory page then shows which decisions this chat uses and why. Not for a small fix.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        decisions: {
+          type: 'array',
+          description: 'At most 6',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', description: 'The title exactly as you were given it' },
+              why: { type: 'string', description: 'One or two sentences to the reader as "you": what was asked, and what this decision means for it. "You asked for an action button. It can send a request to the main agent while the Consultant stays read-only."' },
+            },
+            required: ['title', 'why'],
+          },
+        },
+      },
+      required: ['decisions'],
+    },
+    isDeferred: false,
+  },
+  {
     name: 'watch',
     description:
       'Switch the Vibe Team panel to another of Rachel\'s projects. Call it when she says "switch to <project>" or "watch <project>". project is the name of a folder directly inside ~/dev that is a git project, e.g. "bostonhacks-2026": a name, never a path. Each project keeps its own posts, answers, verdicts and test report; the panel puts the current project\'s away and shows the other\'s. The result says which project the panel is on now and what its scan found: tell her which project the panel is on.',
@@ -224,6 +396,126 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         project: { type: 'string', description: 'The folder name inside ~/dev, e.g. "personal-site". Letters, digits, dot, dash and underscore; no "/" and no ".."' },
       },
       required: ['project'],
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'impact',
+    description:
+      'Show on the map of the Structure page what a change would touch, before anybody builds it. Call it when a press on the page asks for it (give its id), or when she asks in the chat what a change would affect (give wish, her words). It is your estimate from reading the code, and the page says so: name only what the code gives you a reason for. English, by ~/dev/vibe-team/plugin/guides/writing.md: read it first, use the names in its glossary, and address the reader as "you". It replaces the estimate that is there.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'The project it is about, as the press named it. Left out: the one you work on' },
+        id: { type: 'string', description: 'The id the press gave, e.g. "p1766…". Left out when she asked in the chat' },
+        wish: { type: 'string', description: 'Without an id: the change, in her words' },
+        changed: {
+          type: 'array',
+          description: 'Parts on her map that would have to change',
+          items: {
+            type: 'object',
+            properties: {
+              part: { type: 'string', description: 'Its id on the map, e.g. "server"' },
+              note: { type: 'string', description: 'What is done to it, two or three words that begin with a verb, at most 24 letters: "Add sync", "Keep local copy". No metaphor' },
+              why: { type: 'string', description: 'One sentence of at most 180 letters for someone who does not read code, so no file or code names: how it works after the change, and what stays. Say something the note does not: "Projects stay on your Mac. A copy of each project you select is also kept in the cloud."' },
+              where: { type: 'string', description: 'The one file you read that shows this, e.g. "panel/server.py". Leave it out when you infer it: the page then says so' },
+              isGone: { type: 'boolean', description: 'true when the part would be taken out' },
+            },
+            required: ['part', 'note', 'why'],
+          },
+        },
+        added: {
+          type: 'array',
+          description: 'Parts the project does not have yet, at most 4',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'The component name, from the glossary where it has one, at most 22 letters: "Authentication", "Cloud storage"' },
+              note: { type: 'string', description: 'What it does, begins with a verb, at most 28 letters: "Store synced copies"' },
+              why: { type: 'string', description: 'One sentence of at most 180 letters, without file or code names: why the change needs it' },
+              from: { type: 'string', description: 'The id of the part on the map that would use it' },
+              place: { type: 'string', description: 'Where it would run, in a word or two: "Cloud", "Your Mac"' },
+              verb: { type: 'string', description: 'The arrow to it, one word: "sync", "asks"' },
+            },
+            required: ['name', 'note', 'why'],
+          },
+        },
+        unknown: {
+          type: 'array',
+          description: 'Parts on her map it may touch, where the code does not tell you',
+          items: {
+            type: 'object',
+            properties: {
+              part: { type: 'string', description: 'Its id on the map' },
+              why: { type: 'string', description: 'One sentence: what is unknown, and what would settle it' },
+            },
+            required: ['part', 'why'],
+          },
+        },
+        title: { type: 'string', description: 'The change in three to six words, begins with a verb: "Sync projects across devices"' },
+        summary: { type: 'string', description: 'Two short sentences: how it is today, then what she gets. At most 220 letters' },
+        after: { type: 'string', description: 'The heading of the side with the change, "With" and one or two words: "With alerts"' },
+        scenarios: {
+          type: 'array',
+          description: 'Two or three real moments in this product, not system states or variables. At least one where the options of the question give different results, and one where the change may not be wanted',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'Two or three words, at most 26 letters: "Report fails"' },
+              story: { type: 'string', description: 'One sentence about a person using the product: "A visitor submits a report, but the AI check fails."' },
+              today: { type: 'object', properties: SEEN, required: ['icon', 'title', 'text'], description: 'What is noticed today: "No alert"' },
+              results: { type: 'array', description: 'With the change: one for every option of the question, in the same order; exactly one when there is no question', items: { type: 'object', properties: { ...SEEN, acts: { type: 'boolean', description: 'true when the change does something in this moment with this option' } }, required: ['icon', 'title', 'text', 'acts'] } },
+              note: { type: 'string', description: 'What the change does not do here. One sentence, or left out' },
+              want: { type: 'object', description: 'Asks what she would want in this moment. Leave it out when every option gives the same here', properties: { ask: { type: 'string', description: '"Would you want an alert here?"' }, answers: { type: 'array', description: 'Two opposite answers', items: { type: 'object', properties: { text: { type: 'string', description: '"Yes, tell me", or with the reason: "No, the app recovered"' }, fits: { type: 'array', items: { type: 'string' }, description: 'The options of the question, word for word, that give this result in this moment. Each option under one answer' } }, required: ['text', 'fits'] } } }, required: ['ask', 'answers'] },
+              where: { type: 'string', description: 'The one file that shows how it is today' },
+            },
+            required: ['name', 'story', 'today', 'results'],
+          },
+        },
+        flow: {
+          type: 'array',
+          description: 'How it would work: two or three components in order, never a person or an event, only what this change touches: "Website and server", "Error monitoring", "Your alerts"',
+          items: { type: 'object', properties: { name: { type: 'string', description: 'One to three words' }, kind: { type: 'string', enum: ['same', 'changed', 'new'] }, icon: { type: 'string', enum: ICONS } }, required: ['name', 'kind', 'icon'] },
+        },
+        undecided: { type: 'array', items: { type: 'string' }, description: 'At most two other choices of hers that can wait until the plan: "Email or chat?"' },
+        needs: {
+          type: 'array',
+          description: 'Two or three costs or risks that matter for the decision to build this, the most important first',
+          items: { type: 'object', properties: { name: { type: 'string', description: 'At most 60 letters: "Account recovery"' }, why: { type: 'string', description: 'One sentence: the consequence without it' } }, required: ['name', 'why'] },
+        },
+        unsure: { type: 'string', description: 'Only for something not known that belongs to no part, or that nothing would change. One sentence' },
+        question: {
+          type: 'object',
+          description: 'The one product decision of hers that changes the result most, if there is one',
+          properties: {
+            text: { type: 'string', description: 'e.g. "Which projects should sync?"' },
+            advice: { type: 'string', description: 'The action, then a brief reason that fits this project, one or two short sentences: "Start with one project. It tests sync without risking the rest."' },
+            source: { type: 'string', description: 'The technique the advice comes from, by its name in ~/dev/vibe-team/library/techniques.md: "Your library · Try a small piece first". Add " (draft)" when its status there is draft. Leave it out when you did not read it there or none fits' },
+            options: { type: 'array', items: { type: 'string' }, description: '2 or 3 answers of one to three words, the one you recommend first' },
+          },
+          required: ['text', 'advice', 'options'],
+        },
+      },
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'explore',
+    description:
+      'Show on the Structure page a small simulation of how something in the project behaves: she changes a condition and sees what happens. Call it when a press on the page asks for it (give its id), or when she asks in the chat what happens when something changes. It is about the project as it is; for a change use impact. Every outcome comes from code you read. English, by ~/dev/vibe-team/plugin/guides/writing.md, addressed to "you".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'The project it is about, as the press named it. Left out: the one you work on' },
+        id: { type: 'string', description: 'The id the press gave, e.g. "e1766…". Left out when she asked in the chat' },
+        part: { type: 'string', description: 'Without an id: the component on her map it is about, e.g. "data"' },
+        question: { type: 'string', description: 'Her question, short: "Where can I open my project?"' },
+        conditions: CONDITIONS,
+        outcomes: OUTCOMES,
+        assumes: { type: 'string', description: 'What you simplified or inferred, one sentence' },
+        change: { type: 'object', description: 'A change worth previewing, when the simulation shows a weakness', properties: { label: { type: 'string', description: 'The button: "Preview cloud sync"' }, wish: { type: 'string', description: 'The change in one sentence' } }, required: ['label', 'wish'] },
+      },
+      required: ['question', 'conditions', 'outcomes'],
     },
     isDeferred: false,
   },
@@ -246,7 +538,7 @@ export const HELPERS: Omit<Parameters<EngineInterface['agent']['register']>[0], 
   {
     name: 'tester',
     description:
-      "Rachel's tester. Call it once per persona, in parallel, when she asks for a test. Give it the project path, the URL to test (a local run or a preview) and ONE persona: name, personality, method. It uses the site in a browser as that person and reports at most 8 findings (what happened, where, steps, severity, kind), plus traces of AI answers when the project uses AI. It never edits, commits, signs in, submits real forms or sends anything.",
+      "Rachel's tester. Call it once per persona, in parallel, when she asks for a test. Give it the project path, the URL to test (a local run or a preview) and ONE persona: name, personality, method. It uses the site in a browser as that person and reports at most 8 findings (what happened, what was expected, where, steps, impact, kind), plus traces of AI answers when the project uses AI. It never edits, commits, signs in, submits real forms or sends anything.",
     tools: TESTER_TOOLS,
   },
 ]

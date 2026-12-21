@@ -3,7 +3,9 @@ import datetime
 import os
 import sys
 
-LOG = os.path.expanduser('~/dev/vibe-team/library/advice-log.md')
+from home import here
+
+LOG = here('library', 'advice-log.md')
 
 
 def clean(text):

@@ -1,6 +1,6 @@
 # What was decided, and why
 
-One line for each decision that changed direction: date · what · why · not: what was rejected. The reason is what Rachel said, in quotes when word for word; where none was given it says so. Lines are shown on the Memory page, so they follow `plugin/guides/writing.md`. Lines before 20 December's last one were collected later from the notes of those days.
+One entry for each decision that changed direction, in the format of `plugin/guides/decisions.md`; entries before 20 December's last one are on one line: date · what · why · not: what was rejected. The reason is what Rachel said, in quotes when word for word; where none was given it says so. Entries are shown on the Memory page, so they follow `plugin/guides/writing.md`. The oldest were collected later from the notes of those days.
 
 - 2026-12-19 · The web page is the main view · The side panel was too narrow to read comfortably · not: a panel beside the chat
 - 2026-12-19 · The interface is in English · reason not given
@@ -18,9 +18,79 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · Review becomes Memory: a timeline of decisions, lessons and completed tasks · After a week away, you need what was finished, why, what not to repeat, and a way to bring it into a new chat · not: an activity log
 - 2026-12-20 · Redesigned pages stay grounded in the existing frameworks · Requested for all redesigns: use the sources in panel/why.md and library/techniques.md, and name the one behind each recommendation · not: new frameworks
 - 2026-12-20 · All interface text follows one writing guide, plugin/guides/writing.md · The text sounded unnatural and oversimplified, and avoiding technical terms made the product harder to understand · not: plain words at any cost
+- 2026-12-20 · Now works as a project manager: Needs you, In progress and the project's tasks, with the Consultant beside them · The Consultant was hard to find on the page, and the mockup gave it its own column · not: two sections, with recommendations among the decisions
+- 2026-12-20 · "The whole picture" becomes "Project tasks", with every task visible and only its details collapsed · "Keep essential information visible. Collapse supporting details." Four collapsed groups hid the tasks, and the count did not match the list · not: collapsed groups; one summary row
+- 2026-12-20 · An agent is called stuck only after the same step failed three times; otherwise the page shows when it was last active · Show only what was read · not: inferring it from silence
+- 2026-12-20 · A recommendation carries the Consultant's name only when the Consultant gave it · The name has to be reliable · not: the name a chat typed
+- 2026-12-20 · Every recommendation names a technique from the library or a phase of the course path; a fact that matches none is shown as a fact · Requested for all redesigns · not: a source that was not read
+- 2026-12-20 · The stage tracker leaves the top of every page; Structure keeps it · It used attention without helping to decide what to do next · not: clearer words for it
+- 2026-12-20 · Blocked comes first in Project tasks · Blocked tasks prevent progress · not: Ready to merge first
+- 2026-12-20 · The Consultant shows one recommendation, with its reasoning behind "Why?" · Several recommendations competed with the decisions · not: up to three side by side
+- 2026-12-20 · A question on the page has at most 80 letters, checked when it is posted · "Take the stage line (Plan, Build, …) off the top of every page?" was hard to read · not: an instruction alone
+- 2026-12-20 · The Consultant stays read-only, and its advice is handed to the Main agent with one button · Advice had to be copied and retyped to be used · not: letting the Consultant make changes
+- 2026-12-20 · The page shows what became of every request, and says "Copied, not sent" when it was only copied · An action must never look executed when it was only copied · not: one "Sent" message for everything
+- 2026-12-20 · A decision card has one question and one explanation · The same status was said several times on one card · not: a separate advice box on cards the rules made
+- 2026-12-20 · Structure explains each component, shows what is missing for this kind of project, and previews what a change would affect · There was no reason to open it a second time · not: an impact the page guesses, or a sample shown as real; agent activity, architecture history and learning questions are postponed
+- 2026-12-20 · Structure shows the whole map first, then one component at a time · The page was hard to read: unnatural names, repeated text, no hierarchy · not: a list of all components under the map
+- 2026-12-20 · Structure has one Project readiness list, without stages or Next · Now is for progress; Structure is for understanding what a change affects · not: progress shown on both
+- 2026-12-20 · Configured, unverified and verified are separate states, each shown only with evidence · "configured, working, and verified are different states" · not: a status that sounds tested when the code only shows it exists
+- 2026-12-20 · Structure is for understanding how the product works and exploring what happens if it changes; Explore is in both tabs with the same scenario · The difference a change makes is then visible at once · not: a separate simulation page
+- 2026-12-20 · The whole coloured map stays the first view; the short map of main components is one click · Rachel missed the earlier map when the short one replaced it · not: the short map as the default
+- 2026-12-20 · Project readiness is ranked by consequence, with two risks in view · A list by status does not say what matters now · not: all missing items first
+- 2026-12-20 · The whole map keeps its numbers, purple edges and visible legend; the part picked glows instead · Rachel finds the earlier map better looking, and what is being built is seen at once · not: a legend behind a click, one purple edge for two meanings
+- 2026-12-20 · Preview impact and Explore are answered by the page's own server with a Claude that can only read · Rachel pressed the button and got a prompt to paste; seeing a result must not need a chat, MCP or pasting · not: only an open chat with the newest plugin
+- 2026-12-20 · A preview shows today against after, only the affected components, and the rule to try; the map is one click further · The whole map said nothing about "Block merging when checks fail" · not: the map as the first thing in a preview
+- 2026-12-20 · Tests has four views: Verification, User testing, Error analysis and Prevention · "I'd make these four questions the core product framework for Tests" · not: findings beside a coverage list
+- 2026-12-20 · Findings are ranked by impact on one person; the number of testers is supporting evidence · reason not given · not: ranking by count
+- 2026-12-20 · A finding is Verified only after a passed retest · reason not given · not: accepting the main agent's report that it is fixed
+- 2026-12-20 · Requirements are drafted from the project plan, and you confirm the list before any test runs · Verification should answer at a glance whether the agent delivered what you asked for · not: testing the main agent's own list
+- 2026-12-20 · Findings are grouped by suspected cause only after an analysis; until then by page · "Findings grouped by cause" above "Grouped by page" contradicted itself · not: presenting a page as a cause
+- 2026-12-20 · A check can be created only for a fix that passed its retest, and shows what it verifies first · A fix that was not retested may not work · not: offering a check for every fixed finding
+- 2026-12-20 · A suspected cause is investigated before a fix can be assigned, and you can correct the groups · AI-generated groups can be wrong · not: assigning a fix to a suspicion
+- 2026-12-20 · Error analysis starts with what to fix first, and a cause can be ruled out and analyzed again · A guess must look different from evidence, and the AI must be able to overturn its own conclusion · not: a list of groups without an order
 - 2026-12-20 · Git shows what changed, what can be merged and what can be reverted; maintenance is one collapsed row · reason not given · not: comparing two versions, finding which change caused a problem, restoring one feature, a merge order for several agents (left for later)
 - 2026-12-20 · The page, the cards and the merge guard share one test for "Ready to merge" · The page must never show a pull request as ready when the guard would block it · not: a second copy of the rule in the page
 - 2026-12-20 · Reverting a change asks the chat for a new pull request · Later changes are kept and the merge guard still applies · not: letting the page change Git directly
 - 2026-12-20 · The merge review on Git opens with a conclusion, then the reasons and next steps, then the evidence · A list of technical signals did not say what to do · not: a redesign of the layout; a preview of what a merge would do (left for later)
 - 2026-12-20 · The Git drawing keeps its first form: all open changes at once, square turns, dashed ends · Rachel prefers it and missed it when a view of only the related branches took its place; picking a branch colors its conflicts instead · not: curved lines, showing at most four branches
 - 2026-12-20 · A revert is previewed as a new change before it is requested · The preview shows what would disappear and what would remain, and separates a conflict-free revert from a tested one · not: a confirmation question only
+- 2026-12-20 · "Start implementation" replaces "Act on this", and each step after an answer says what it starts · "Act on this" did not say whether code would change · not: a confirmation question
+- 2026-12-20 · Ask Consultant is answered by the Consultant helper; the Main agent answers only when that helper cannot run · The final test asks that the Consultant itself answers · not: the Main agent answering when it already knows, which is faster
+- 2026-12-20 · Now asks "Merge …?" only when Git shows the merge button: both use `placeOf` · A change that goes into another branch, or whose conflict check has no result, was offered on Now and refused on Git · not: a second rule for the cards
+- 2026-12-20 · Preview change is something to try: real scenarios, today and with the change, beside the one decision that shapes them · The earlier preview was a technical report with everything at one level; people learn what they want by living through a moment · not: a table of current and proposed, abstract conditions to switch, components and sources in view
+- 2026-12-20 · The four views of Tests share one frame: title, tabs, question, buttons, column headings and first card stay in place · Changing view looked like opening another page, and the content jumped · not: a layout of its own for each view
+- 2026-12-20 · Organize Memory by kind and feature, not by date
+  - Decision: Memory opens on decisions with short titles, beside separate views for lessons, completed work and history. Every entry can be used in a chat.
+  - Why: The timeline read like an activity log: long titles, every decision equally important, and people remember the feature they worked on, not the day.
+  - Not: Rewriting old entries by hand (the format they are written in is what had to change)
+  - Not: Tags or a knowledge graph
+  - Scope: Memory
+  - Source: conversation
+  - Replaces: 2026-12-20 · Review becomes Memory
+- 2026-12-20 · Give chats related decisions without being asked
+  - Decision: With each request, the chat gets the past decisions it relates to, and Memory shows which ones and why. "Use this in Claude" moves to the More menu.
+  - Why: The product exists to reduce the work of managing AI. Managing its memory by hand would be one more task.
+  - Not: Choosing decisions by hand for each chat
+  - Scope: Memory
+  - Source: pull request #30
+- 2026-12-20 · Suggest lessons without a review
+  - Decision: The chat suggests a lesson on Now after a finished goal, a repeated test failure or a corrected mistake. You save, edit or dismiss it.
+  - Why: Lessons came only from a review, so a project could have 90 decisions and no lesson.
+  - Not: Saving lessons without asking
+  - Scope: Memory
+  - Source: pull request #30
+- 2026-12-20 · Give each page its own scroll
+  - Decision: Now, Structure, Git, Tests and Memory are five separate pages, and only a click in the navigation changes the page.
+  - Why: "Independent pages": each one answers a different question, and scrolling past the end of one page should not open the next.
+  - Not: One long page with all five parts (no clicks, but no clear place for anything)
+  - Scope: Navigation
+  - Source: conversation
+  - Replaces: 2026-12-20 · Now, Structure, Git, Tests and Memory share one scrolling page
+  - Details: Every page keeps its scroll position, filters and open rows while the app is open; `go`, `leave` and `arriveAt` in `panel/app.js`.
+- 2026-12-20 · Keep navigation, project and connection in a fixed sidebar
+  - Decision: The sidebar holds the project, the five pages, the connection state and About; a bar at the top names the page and says when it was updated.
+  - Why: The project button was too large, and the connection message took space from what needs attention.
+  - Not: The navigation under a large project button (kept only on narrow screens, in a smaller form)
+  - Scope: Navigation
+  - Source: conversation
+  - Details: From 1000px wide. Narrower, the pages are a row at the top, and the connection state and About are at the bottom.

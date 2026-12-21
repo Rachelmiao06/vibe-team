@@ -16,8 +16,10 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
+from home import here
+
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-SHOTS = os.path.expanduser('~/dev/vibe-team/panel/shots')
+SHOTS = here('panel', 'shots')
 LINKS = os.path.expanduser('~/dev/link-menu/links.json')
 
 
@@ -138,7 +140,7 @@ class Browser:
             self.chrome.wait()
 
 
-def photograph(browser, url, draft, size):
+def photograph(browser, url, draft, size, is_evidence=False):
     width, height, scale = SIZES[size]
     target = browser.say('Target.createTarget', url='about:blank')['targetId']
     browser.session = browser.say('Target.attachToTarget', targetId=target, flatten=True)['sessionId']
@@ -159,6 +161,9 @@ def photograph(browser, url, draft, size):
     page = browser.say('Runtime.evaluate', expression=LOOK, returnByValue=True)['result'].get('value')
     if not page:
         return 'it could not be read'
+    # A test shows what was seen: a login or an error is then the very thing to show.
+    if is_evidence:
+        return save(draft, picture)
     if page['isLogin'] or page['status'] in (401, 403):
         return 'it asks for a login'
     if page['status'] in (404, 410):
@@ -170,20 +175,24 @@ def photograph(browser, url, draft, size):
     asked = re.sub(r'^https?://[^/?#]+|[?#].*$', '', url).strip('/')
     if asked and page['path'].strip('/') == '':
         return 'it sent the visitor to the front page instead'
+    return save(draft, picture)
+
+
+def save(draft, picture):
     with open(draft, 'wb') as out:
         out.write(base64.b64decode(picture))
     return ''
 
 
-def take(url, draft, size='desktop'):
-    """Saves a picture of an address as a stranger sees it. '' when it worked, else why there is none."""
+def take(url, draft, size='desktop', is_evidence=False):
+    """Saves a picture of an address as a stranger sees it. '' when it worked, else why there is none. As evidence, whatever came up."""
     if not os.path.exists(CHROME):
         return 'Chrome is not on this computer'
     profile = tempfile.mkdtemp(prefix='vibe-shot-')
     browser = None
     try:
         browser = Browser(profile, 45)
-        return photograph(browser, url, draft, size)
+        return photograph(browser, url, draft, size, is_evidence)
     except TimeoutError:
         return 'it took too long to open'
     except (OSError, ValueError, KeyError):

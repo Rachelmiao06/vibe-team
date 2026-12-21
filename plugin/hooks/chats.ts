@@ -1,6 +1,6 @@
 // What each open chat is doing. The page shows all of them, so one chat's answer never hides another's work.
 import type { EngineInterface } from 'claude-code'
-import type { ChatWork } from '../types'
+import type { ChatWork, SharedWith } from '../types'
 
 // $.store key: every open chat's work, by the chat's id.
 const CHATS = 'chats'
@@ -22,5 +22,28 @@ export async function keepChat($: EngineInterface, id: string, work: Omit<ChatWo
     const { [id]: _, ...others } = alive(held.value)
     const all = work ? { ...others, [id]: { ...work, at: Date.now() } } : others
     if ((await $.store.set(CHATS, all, { ifVersion: held.version })).isSet) return
+  }
+}
+
+// $.store key: which past decisions each of the last chats was given, by project. The page shows it.
+const sharedKey = (project: string) => `shared:${project}`
+
+export async function sharedIn($: EngineInterface, project: string): Promise<SharedWith[]> {
+  const held = await $.store.get(sharedKey(project)).catch(() => null)
+  return Array.isArray(held) ? (held as SharedWith[]) : []
+}
+
+/** Adds to what this chat was given. An entry it already had keeps its place; a new reason replaces the old one. */
+export async function keepShared($: EngineInterface, project: string, chat: string, ask: string, given: SharedWith['items']) {
+  for (let turn = 0; turn < 5; turn += 1) {
+    const held = await $.store.get(sharedKey(project), { isVersioned: true })
+    const all = Array.isArray(held.value) ? (held.value as SharedWith[]) : []
+    const was = all.find(one => one.chat === chat)
+    const items = [
+      ...(was?.items ?? []).map(old => { const now = given.find(one => one.id === old.id); return now ? { ...old, why: now.why || old.why, words: now.words.length > 0 ? now.words : old.words } : old }),
+      ...given.filter(one => !was?.items.some(old => old.id === one.id)),
+    ].slice(-12)
+    const next = [{ chat, at: Date.now(), ask: ask || (was?.ask ?? ''), items }, ...all.filter(one => one.chat !== chat)].slice(0, 5)
+    if ((await $.store.set(sharedKey(project), next, { ifVersion: held.version })).isSet) return
   }
 }

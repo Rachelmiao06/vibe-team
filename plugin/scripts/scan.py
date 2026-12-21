@@ -18,12 +18,13 @@ from datetime import datetime, timezone
 sys.dont_write_bytecode = True
 import command  # noqa: E402
 import proof  # noqa: E402
+from home import here  # noqa: E402
 from kinds import Saved, kind_of, parts_of, starts_as_website  # noqa: E402
 from structure import structure  # noqa: E402
 
 
 # What GitHub said last time, per project.
-LAST = os.path.expanduser('~/dev/vibe-team/panel/last')
+LAST = here('panel', 'last')
 
 
 def run(argv, cwd, timeout=40):
@@ -196,19 +197,98 @@ def check_word(checks):
     return 'running' if any(s in unfinished for s in states) else 'passed' if states else 'none'
 
 
-def decided(line):
-    """One line of the log, "- date · what · why · not: what was rejected", or None when it is not one."""
-    parts = [part.strip() for part in line[2:].split(' · ')]
-    if len(parts) < 2 or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', parts[0]) or not parts[1]:
+# A decision may be this long before it is cut; the whole text is in the file.
+DECISION_MAX = 2000
+# The lines under an entry, as plugin/guides/decisions.md asks for them.
+DECISION_FIELD = re.compile(r'^\s+[-*]\s+(decision|why|not|scope|source|replaces|status|key|details|original):\s*(.*)$', re.I)
+DECISION_HEAD = re.compile(r'^- (\d{4}-\d{2}-\d{2})(?: \([^)]*\))?(?::| ·)\s+(\S.*)$')
+
+
+def short_title(text):
+    """A title for an entry that has none: its first clause, and whether anything was left out."""
+    text = re.sub(r'\s+', ' ', re.sub(r'[`*]', '', text)).strip()
+    if len(text) <= 70:
+        return text.rstrip('.;:,'), False
+    # What stands in brackets is detail, most often a file name.
+    bare, was = re.sub(r'\s*\([^()]*\)', '', text), text
+    while bare != was:
+        bare, was = re.sub(r'\s*\([^()]*\)', '', bare), bare
+    # Never inside a quotation or an open bracket.
+    is_whole = lambda part: part.count('(') == part.count(')') and part.count('"') % 2 == 0
+    ends = lambda mark, least: [found.start() for found in re.finditer(mark, bare) if least <= found.start() <= 70 and is_whole(bare[:found.start()])]
+    clauses = ends(r'[.;:] | — ', 12)
+    if clauses:
+        return bare[:clauses[0]].rstrip('.;:,'), True
+    if len(bare) <= 70:
+        return bare.rstrip('.;:,'), True
+    # No clause ends in time: cut at a comma or between words, never on a word that only leads on, and show that it goes on.
+    commas = ends(r', ', 24)
+    cut = bare[:commas[0]] if commas else bare[:68].rsplit(' ', 1)[0]
+    while re.search(r' (a|an|the|and|or|in|on|of|at|to|by|for|from|with|is|are|that|which|only)$', cut):
+        cut = cut.rsplit(' ', 1)[0]
+    return cut.rstrip('.;:,') + '…', True
+
+
+def old_parts(text):
+    """The parts of an entry on one line: what · why · not: what was rejected."""
+    parts = [part.strip() for part in text.split(' · ')]
+    rejected = [part[4:].strip() for part in parts[1:] if part.lower().startswith('not:')]
+    why = ' · '.join(part for part in parts[1:] if not part.lower().startswith('not:'))
+    what = parts[0]
+    # Some lines name their reason in the sentence itself.
+    named = None if why else re.search(r'(?<=[.;]) (?:Why|Reason): (.+)$', what)
+    if named:
+        what, why = what[:named.start()].strip(), named[1]
+    return what, why, rejected
+
+
+def decided(lines):
+    """One entry of the log, its first line and the lines under it, or None when it has no date. Nothing is filled in: a part
+    that was not recorded is empty."""
+    head = DECISION_HEAD.match(lines[0])
+    if not head:
         return None
-    rest = parts[2:]
-    rejected = [part[4:].strip() for part in rest if part.lower().startswith('not:')]
-    return {'date': parts[0], 'what': parts[1][:200], 'why': ' · '.join(part for part in rest if not part.lower().startswith('not:'))[:400],
-            'not': (rejected[0] if rejected else '')[:200]}
+    held, last = {}, None
+    text = head[2]
+    for line in lines[1:]:
+        field = DECISION_FIELD.match(line)
+        if field:
+            last = field[1].lower()
+            held.setdefault(last, []).append(field[2].strip())
+        elif last:
+            held[last][-1] += ' ' + re.sub(r'^[-*]\s+', '', line.strip())
+        else:
+            text += ' ' + re.sub(r'^[-*]\s+', '', line.strip())
+    first = lambda name: (held.get(name) or [''])[0][:DECISION_MAX]
+    what, why, rejected = old_parts(text)
+    _, old_why, old_rejected = old_parts(first('original')) if first('original') else ('', '', [])
+    title, is_cut = short_title(what)
+    why = first('why') or why or old_why
+    return {
+        'date': head[1], 'title': title, 'isCut': is_cut, 'what': first('decision') or ('' if held.get('original') else what[:DECISION_MAX]),
+        'why': '' if why.lower().strip(' ."') == 'reason not given' else why[:DECISION_MAX],
+        'not': [one[:DECISION_MAX] for one in held.get('not') or rejected or old_rejected if one][:8],
+        'scope': first('scope')[:60], 'source': first('source')[:200], 'replaces': first('replaces')[:300], 'status': first('status')[:200],
+        'details': first('details'), 'isKey': first('key').lower().rstrip('.') == 'yes', 'original': first('original'),
+    }
+
+
+def entries_of(text):
+    """The entries of a log: each line that starts with "- ", with the indented lines under it."""
+    found = []
+    for line in text.splitlines():
+        if line.startswith('- '):
+            found.append([line])
+        elif found and found[-1] and re.match(r'\s+\S', line):
+            found[-1].append(line)
+        elif line.strip():
+            # Any other text ends the entry above it.
+            found.append([])
+    return [one for one in (decided(lines) for lines in found if lines) if one]
 
 
 def decisions(project, base, on_github):
-    """The project's decision log: how many lines main holds, where to read it, and its lines (newest first, up to 40).
+    """The project's decision log: how many entries main holds, where to read it, and the entries (newest first, up to 200).
     None when there is none."""
     for path in ('docs/DECISIONS.md', 'DECISIONS.md'):
         code, text = run(['git', 'show', f'{base}:{path}'], project)
@@ -216,10 +296,13 @@ def decisions(project, base, on_github):
             continue
         origin = run(['git', 'remote', 'get-url', 'origin'], project)[1].strip()
         repo = re.search(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$', origin)
-        entries = [one for one in (decided(line) for line in text.splitlines() if line.startswith('- ')) if one]
+        entries = entries_of(text)
+        # Most logs grow at the end, so of one day the last line is the newest.
+        if entries and entries[0]['date'] <= entries[-1]['date']:
+            entries.reverse()
         return {'count': len(re.findall(r'^- ', text, re.M)), 'path': path,
                 'url': f'https://github.com/{repo.group(1)}/blob/main/{path}' if on_github and repo else '',
-                'entries': sorted(entries, key=lambda one: one['date'], reverse=True)[:40]}
+                'entries': sorted(entries, key=lambda one: one['date'], reverse=True)[:200]}
     return None
 
 
@@ -395,7 +478,7 @@ def stages_of(found, is_site, is_planned, total, closed):
         judged = [part['facts'] for part in found['parts'] if part['facts'] is not None]
         is_ready = is_open and all(fact['is'] is True for facts in judged for fact in facts)
         # A site people can open is past planning and building, whatever file is missing. It stays at Online until every part is ready.
-        path = [('Plan', is_planned or is_open), ('Build', is_open), ('Shared' if is_shared else 'Online', is_ready), ('Ready for many people', is_ready)]
+        path = [('Plan', is_planned or is_open), ('Build', is_open), ('Shared' if is_shared else 'Online', is_ready), ('Production ready', is_ready)]
     else:
         is_built = total > 0 and closed == total
         path = [('Plan', is_planned), ('Build', is_built), ('Finished', is_built)]
@@ -413,29 +496,29 @@ def gate_items(stage, has, scan, colours):
     found = scan.get('structure')
     is_site = scan['kind']['kind'] == 'website'
     if stage == 'Plan':
-        return [('Write the plan', False), ('Who it is for, and the one thing they come to do', None),
-                ('Does it save anything, or need accounts?', None), ('What you will look at to know it is done', None)]
+        return [('Write the plan', False), ('Target user and their main task', None),
+                ('Whether it needs saved data or accounts', None), ('How you will confirm it is finished', None)]
     if stage == 'Build':
         left = [task for task in scan['tasks'] if not task['isDone']]
-        tasks = [('Tasks written as a list', scan['issues']['total'] > 0),
+        tasks = [('Tasks listed as GitHub issues', scan['issues']['total'] > 0),
                  # Tasks that all name their files are sorted by the page itself.
-                 *([] if left and all(task['touches'] for task in left) else [('Which tasks can run at the same time', None)])]
+                 *([] if left and all(task['touches'] for task in left) else [('Tasks that can run in parallel', None)])]
         if not is_site:
-            return [('Rules written down', has('CLAUDE.md')), *([('A look picked from two or three directions', None)] if scan['kind']['kind'] in ('game', 'phone') else []), *tasks]
+            return [('Project rules in CLAUDE.md', has('CLAUDE.md')), *([('Visual direction chosen from two or three options', None)] if scan['kind']['kind'] in ('game', 'phone') else []), *tasks]
         is_offered = scan['where'] == 'live' and bool(found)
-        return [*([] if is_offered else [('Vercel connected', has('.vercel')), ('One change already seen live', None)]),
-                ('Rules written down', has('CLAUDE.md')), ('Automatic checks on every change', has('.github/workflows')),
-                ('A look picked from two or three directions', None),
-                ('Colours set once, not typed by hand' + (f' ({colours} still are)' if colours > 10 else ''), colours <= 10),
+        return [*([] if is_offered else [('Vercel connected', has('.vercel')), ('One change confirmed in production', None)]),
+                ('Project rules in CLAUDE.md', has('CLAUDE.md')), ('Automated checks on every pull request', has('.github/workflows')),
+                ('Visual direction chosen from two or three options', None),
+                ('Colors defined as design tokens' + (f' ({colours} hard-coded)' if colours > 10 else ''), colours <= 10),
                 *tasks]
     if stage == 'Shared':
-        return [('Tried by someone who has never seen it', None), *((fact['text'], None) for part in found['parts'] for fact in part['facts'] or [] if fact['is'] is None)]
+        return [('Tested by a first-time user', None), *((fact['text'], None) for part in found['parts'] for fact in part['facts'] or [] if fact['is'] is None)]
     if stage == 'Online':
         goes_live = [fact['is'] for fact in part_facts(found, 'hosting')[1:2]] == [True]
         # What code cannot show keeps a site at Online too, so it is asked here: otherwise nothing would say why.
         unknown = [fact['text'] for part in found['parts'] if part['id'] != 'hosting' for fact in part['facts'] or [] if fact['is'] is None]
-        return [*([] if has(*PLANS) else [('A written plan', False)]), *([] if has('CLAUDE.md') else [('Rules written down', False)]),
-                *([] if goes_live else [('One change already seen live', None)]), ('Looked at on a phone', None), *((text, None) for text in unknown)]
+        return [*([] if has(*PLANS) else [('Written plan', False)]), *([] if has('CLAUDE.md') else [('Project rules in CLAUDE.md', False)]),
+                *([] if goes_live else [('One change confirmed in production', None)]), ('Checked on a phone', None), *((text, None) for text in unknown)]
     return []
 
 
@@ -682,6 +765,8 @@ def main():
                     continue
                 styled += 1
                 colours += len(re.findall(r'#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b(?![0-9a-fA-F])|rgba?\(', text))
+    # What says what the project must do: the Tests page offers these to draft a checklist from.
+    result['planFiles'] = [name for name in ('README.md', *PLANS) if name != 'CLAUDE.md' and has(name)]
     result['hardCodedColours'] = colours
     result['hasStyles'] = styled > 0
 
@@ -725,7 +810,7 @@ def main():
 
     # The newest picture of the live site, when shot.py has taken one.
     try:
-        result['shot'] = json.loads(read_text(os.path.expanduser(f'~/dev/vibe-team/panel/shots/{name}.json')) or 'null')
+        result['shot'] = json.loads(read_text(here('panel', 'shots', f'{name}.json')) or 'null')
     except ValueError:
         result['shot'] = None
 
@@ -734,7 +819,7 @@ def main():
         pr['proof'] = proof.read(name, pr['pr'] if 'pr' in pr else pr['number'])
 
     # What the consultant can draw on: her techniques library.
-    library = os.path.expanduser('~/dev/vibe-team/library/techniques.md')
+    library = here('library', 'techniques.md')
     try:
         text = open(library, encoding='utf-8').read()
     except OSError:

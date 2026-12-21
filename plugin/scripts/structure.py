@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
 from command import run  # noqa: E402
+from scenes import add_scenes  # noqa: E402
 
 CODE = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.py']
 # This file holds the very words it looks for, so it is left out.
@@ -46,6 +47,31 @@ RELEASED = ['gh', 'api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', 
             'query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ref(qualifiedName: "refs/heads/main") '
             '{ target { ... on Commit { history(first: 20) { nodes { status { contexts { context state } } } } } } } } }',
             '--jq', '[.data.repository.ref.target.history.nodes[]?.status.contexts[]?|select(.context|startswith("Vercel"))|select(.state=="SUCCESS")]|length']
+
+
+def found_in(files, paths):
+    """Those of these files and folders that are really in the project, each once."""
+    return [path for path in dict.fromkeys(paths) if any(f == path or f.startswith(path + '/') for f in files)]
+
+
+def web_address(project):
+    """Where main of this project is read on GitHub, or '' when it is not there."""
+    repo = re.search(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$', run(['git', 'remote', 'get-url', 'origin'], project)[1].strip())
+    return f'https://github.com/{repo.group(1)}/blob/main/' if repo else ''
+
+
+def with_checks(parts, project, base):
+    """Fills in what the code alone cannot show from docs/CHECKS.md, where a chat writes what it tried:
+    - 2026-12-20 · Saved data is preserved after updates · passed · opened version 5 with the data of version 4"""
+    tried = {}
+    for line in run(['git', 'show', f'{base}:docs/CHECKS.md'], project)[1].splitlines():
+        date, *rest = [one.strip() for one in line[2:].split(' · ', 3)]
+        if line.startswith('- ') and re.fullmatch(r'\d{4}-\d{2}-\d{2}', date) and len(rest) == 3 and rest[1].lower() in ('passed', 'failed'):
+            tried[rest[0].lower()] = (rest[1].lower() == 'passed', date, rest[2])
+    for one in (fact for part in parts for fact in part['facts'] or [] if fact['is'] is None and fact['text'].lower() in tried):
+        passed, date, how = tried[one['text'].lower()]
+        one.update({'is': passed, 'note': f'{"Passed" if passed else "Failed"} on {date}: {how[:200]}', **({'verified': date} if passed else {})})
+    return parts
 
 
 def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
@@ -101,18 +127,24 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
         return {'text': text, 'is': isTrue, 'note': note.strip()}
 
     parts, links = [], []
+    address = web_address(project)
 
-    def add(key, name, about, facts=None, base_level=1, paths=()):
-        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': base_level, 'paths': list(paths)})
+    def add(key, name, about, facts=None, base_level=1, paths=(), where=None):
+        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': base_level, 'paths': list(paths), 'where': found_in(files, paths if where is None else where)})
+
+    def users(kind):
+        """The files that bring in one of the packages this part is made with."""
+        names = '|'.join(name.replace('.', '[.]') for name in uses[kind])
+        return grep(rf'''['"]({names})(/[^'"]*)?['"]''') if names else []
 
     count = lambda number, word: f'{number} {word}{"" if number == 1 else "s"}'
-    add('screens', 'Screens', f'What people see and touch. {count(len(pages), "page")}.', [
-        fact('A page of its own when something crashes', any(ERROR_PAGE.search(f) for f in files), waiting(ERROR_PAGE)),
-        fact('A page of its own for a wrong address', any(LOST_PAGE.search(f) for f in files), waiting(LOST_PAGE)),
+    add('screens', 'User interface', f'Pages and controls people use. {count(len(pages), "page")}.', [
+        fact('Crashes show an error page', any(ERROR_PAGE.search(f) for f in files), waiting(ERROR_PAGE)),
+        fact('Unknown addresses show a not-found page', any(LOST_PAGE.search(f) for f in files), waiting(LOST_PAGE)),
     ], 1, ['src/app', 'src/features', 'src/components', 'app', 'components', 'public'])
 
     if server:
-        add('server', 'Server', f'Works behind the screens, like a kitchen. {count(len(set(server)), "job")} it can do.', None, 1, ['src/app/api', 'app/api', 'src/lib', 'lib'])
+        add('server', 'Backend', f'Server code that handles requests from the user interface. {count(len(set(server)), "file")}.', None, 1, ['src/app/api', 'app/api', 'src/lib', 'lib'], sorted(set(server)))
 
     # Keys are kept by name only; a name that reaches the browser is the one thing that can be seen from here.
     code, raw = got['repo']
@@ -121,32 +153,34 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
     except ValueError:
         repo = {}
     scanning = ((repo.get('security_and_analysis') or {}).get('secret_scanning') or {}).get('status')
-    safety = [fact('Browser protections sent with every page', bool(got['headers']))]
+    safety = [fact('Browser security headers are sent with every page', bool(got['headers']))]
     if server:
         safety.insert(0, fact('Secret keys stay on the server', not got['loose']))
-        safety.append(fact('A limit on how often one person can ask', bool(got['limits'] or uses['limits'])))
-    safety.append(fact('GitHub warns if a key is saved by mistake', None if scanning is None else scanning == 'enabled',
+        safety.append(fact('Requests are rate limited', bool(got['limits'] or uses['limits'])))
+    safety.append(fact('GitHub scans for committed secret keys', None if scanning is None else scanning == 'enabled',
                        'GitHub does not say for this project.' if scanning is None else ''))
-    add('safety', 'Safety', 'The door between the screens and everything behind them.' if server else 'What protects the people who open a page.', safety, 0, ['middleware.ts', 'proxy.ts', 'next.config.ts'])
+    add('safety', 'Security', 'Protects the app and its secret keys from misuse.' if server else 'Protects the people who open a page.', safety, 0, ['middleware.ts', 'proxy.ts', 'next.config.ts'],
+        got['headers'] + got['limits'] + users('limits'))
 
     if server and uses['data']:
-        add('data', 'Saved data', 'The records: who wrote what, and when. It is still there tomorrow.',
-            [fact('A backup that has been tried once', None, 'Only the database account can show this.')], 1,
-            [f for f in files if re.search(r'schema|migrations|(^|/)db\.[jt]s$', f)][:6])
+        add('data', 'Saved data', 'The database: records that are kept between visits.',
+            [fact('A database backup has been restored as a test', None, 'Only the database account can show this.')], 1,
+            [f for f in files if re.search(r'schema|migrations|(^|/)db\.[jt]s$', f)][:6], users('data'))
     if ai and server:
-        add('ai', 'AI', 'The AI model the server asks. Whether it answers well is seen in AI quality.', None)
+        add('ai', 'AI', 'The AI model that the backend calls. AI evaluation shows how good its answers are.', None,
+            where=grep(r'''['"](openai|@anthropic-ai/sdk|@google/genai|@google/generative-ai|ai|@ai-sdk/[a-z-]+)['"]|^(import|from) (openai|anthropic)'''))
     if uses['login'] or got['signin']:
-        add('login', 'Login', 'Knows who someone is, so their things are theirs on any device.',
-            [fact('Each person sees only their own things', None, 'Needs a test with two accounts.')])
+        add('login', 'Authentication', 'Sign-in and identity.',
+            [fact('Each account can open only its own data', None, 'Needs a test with two accounts.')], where=users('login') + got['signin'])
     if uses['payments']:
-        add('payments', 'Payments', 'Takes money. The card number stays with the payment company.',
-            [fact('The app checks that a payment message is real', bool(got['webhook']))])
+        add('payments', 'Payments', 'Takes payments through a payment company, which keeps the card numbers.',
+            [fact('Payment messages are verified', bool(got['webhook']))], where=users('payments') + got['webhook'])
     if uses['email']:
-        add('email', 'Email', 'Letters the app sends by itself, such as a password reset.',
-            [fact('Letters arrive, and not as spam', None, 'Needs a real letter to a real inbox.')])
+        add('email', 'Email', 'Emails the app sends automatically, such as a password reset.',
+            [fact('Emails arrive in the inbox, not in spam', None, 'Needs a real email to a real inbox.')], where=users('email'))
     if uses['files'] or got['uploads']:
-        add('files', 'File storage', 'The photos, videos and PDFs themselves. Saved data only notes where each one is.',
-            [fact('Private files open only for their owner', None, 'Needs a test with two accounts.')])
+        add('files', 'File storage', 'Uploaded photos, videos and documents. Saved data only records where each one is.',
+            [fact('Private files open only for their owner', None, 'Needs a test with two accounts.')], where=users('files') + got['uploads'])
 
     hosts = set()
     if server:
@@ -155,57 +189,60 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
         hosts = {line.replace('https://', '') for line in raw.splitlines()}
     names = sorted({KNOWN.get(host, host) for host in hosts} - {None})
     if names:
-        add('outside', 'Outside services', f'Made by others and asked for help: {", ".join(names[:5])}. If one stops, the app must still stand.', None)
+        add('outside', 'External services', f'APIs run by others: {", ".join(names[:5])}. The app should keep working if one of them stops.', None)
 
     timed = {f: text for f, text in workflows.items() if re.search(r'^\s*(-\s*)?cron:', text, re.M)}
     crons = '"crons"' in show('vercel.json') if 'vercel.json' in files else False
     if timed or crons:
         # A step that ends in "|| echo" is marked as fine even when it failed.
         hides = any(re.search(r'\|\|\s*(echo|true)\b', text) for text in timed.values())
-        add('jobs', 'Background jobs', 'Work that runs on a clock, even when nobody is using the app.',
-            [fact('A run that failed says so', False if hides else None, 'It reports success even when the site is down.' if hides else 'Cannot be seen from the code.')], 1, list(timed))
+        add('jobs', 'Background jobs', 'Tasks that run on a schedule, without anyone using the app.',
+            [fact('Failed background jobs are reported', False if hides else None, 'It reports success even when the site is down.' if hides else 'The code does not show it.')], 1, list(timed))
 
     # Vercel marks each version of main that it put live. When GitHub cannot be asked, nobody knows.
     released = got['released'][0] == 0 and got['released'][1] not in ('', '0')
     is_unknown = got['released'][0] != 0 and base == 'origin/main'
     if is_live or released:
-        add('hosting', 'Hosting', 'Keeps the app open to the world. If it stops, everything inside stops.',
-            [fact('It is open to the world', True), fact('A saved change goes live by itself', released or None, '' if released else 'Cannot be seen from here.')], 1, ['vercel.json'])
+        add('hosting', 'Hosting', 'Serves the app at a public address. If it stops, the whole app is offline.',
+            [fact('It is publicly accessible', True), fact('Merged changes are deployed automatically', released or None, '' if released else 'GitHub does not show this.')], 1, ['vercel.json'])
     elif is_unknown:
-        add('hosting', 'Hosting', 'Keeps the app open to the world.', [fact('It is open to the world', None, 'GitHub could not be asked.')], 1)
+        add('hosting', 'Hosting', 'Serves the app at a public address.', [fact('It is publicly accessible', None, 'GitHub could not be reached.')], 1)
     else:
-        add('hosting', 'Hosting', 'Keeps the app open to the world.', [fact('It is open to the world', False, 'No public address was found.')], 0)
+        add('hosting', 'Hosting', 'Serves the app at a public address.', [fact('It is publicly accessible', False, 'No public address was found.')], 0)
 
     main_code, main = got['main']
     rules_code, rules = got['rules']
     guarded = None if main_code != 0 else main == 'true' or (rules_code == 0 and rules not in ('', '0'))
-    add('checks', 'Checks', 'Stand between a change and the live app.', [
-        fact('Every change is built and checked by itself', bool(re.search(r'\bbuild\b', on_change))),
+    add('checks', 'Automated checks', 'Tests and other checks that run before a change is merged.', [
+        fact('Every change is built automatically', bool(re.search(r'\bbuild\b', on_change))),
         fact('Tests run on every change', bool(tests) and bool(re.search(r'\b(test|vitest|jest|playwright|pytest)\b', on_change)),
-             waiting(TEST) if not tests else f'{count(len(tests), "test file")} exist, but nothing runs them by itself.' if not re.search(r'\b(test|vitest|jest|playwright|pytest)\b', on_change) else ''),
-        fact('A change that fails cannot go live', guarded,
-             'GitHub could not be asked.' if guarded is None else 'GitHub offers this for private projects only on a paid plan.' if not guarded and repo.get('private') and rules_code != 0 else ''),
+             waiting(TEST) if not tests else f'{count(len(tests), "test file")} exist, but they do not run automatically.' if not re.search(r'\b(test|vitest|jest|playwright|pytest)\b', on_change) else ''),
+        fact('Failed checks block merging', guarded,
+             'GitHub could not be reached.' if guarded is None else 'GitHub offers this for private projects only on a paid plan.' if not guarded and repo.get('private') and rules_code != 0 else ''),
     ], 0, ['.github', 'vitest.config.mts', 'tests', 'e2e'])
+    for one, word in zip(parts[-1]['facts'], (r'\bbuild\b', r'\b(test|vitest|jest|playwright|pytest)\b')):
+        if one['is'] and (path := next((f for f, text in workflows.items() if text in on_change and re.search(word, text)), None)) and address:
+            one['url'] = address + path
     if ai:
         evals = [f for f in files if re.search(r'(^|/)evals?(/|\.)', f)]
-        add('quality', 'AI quality', 'Real answers are read, the mistakes are grouped and counted. This is error analysis.', [
-            fact('Answers read and sorted into good and bad', is_read),
-            fact('The common mistakes are checked by themselves', bool(evals)),
+        add('quality', 'AI evaluation', 'Real AI answers are reviewed, and the mistakes are grouped and counted (error analysis).', [
+            fact('AI answers have been reviewed', is_read),
+            fact('Common AI mistakes are tested automatically', bool(evals)),
         ], 1, ['evals'])
-    add('watching', 'Watching', 'Looks at the live app and tells you when something breaks.', [
-        fact('You are told when it breaks', bool(uses['alerts'])),
-        fact('You can see how many people use it', bool(uses['visitors'] or got['visitors'])),
-    ], 0)
+    add('watching', 'Monitoring', 'Error alerts and usage numbers for the live app.', [
+        fact('Errors send an alert', bool(uses['alerts'])),
+        fact('Usage is measured', bool(uses['visitors'] or got['visitors'])),
+    ], 0, where=users('alerts') + users('visitors') + got['visitors'])
 
     have = {part['id'] for part in parts}
-    for start, end, verb in [('checks', 'hosting', 'lets it in'), ('screens', 'safety', 'asks'), ('safety', 'server', 'lets in'), ('server', 'data', 'saves'), ('server', 'ai', 'asks'),
-                             ('server', 'login', 'asks who'), ('server', 'payments', 'charges'), ('server', 'email', 'sends'), ('server', 'files', 'stores'),
-                             ('server', 'outside', 'asks'), ('jobs', 'data', 'refreshes'), ('hosting', 'watching', 'shows what happens'), ('ai', 'quality', 'answers')]:
+    for start, end, verb in [('checks', 'hosting', 'before merge'), ('screens', 'safety', 'asks'), ('safety', 'server', 'allows'), ('server', 'data', 'saves'), ('server', 'ai', 'asks'),
+                             ('server', 'login', 'identifies'), ('server', 'payments', 'charges'), ('server', 'email', 'sends'), ('server', 'files', 'stores'),
+                             ('server', 'outside', 'asks'), ('jobs', 'data', 'refreshes'), ('hosting', 'watching', 'reports'), ('ai', 'quality', 'answers')]:
         if start in have and end in have:
             links.append([start, end, verb])
     if 'jobs' in have and 'data' not in have and 'server' in have:
-        links.append(['jobs', 'server', 'wakes'])
-    return {'parts': parts, 'links': links}
+        links.append(['jobs', 'server', 'starts'])
+    return {'parts': add_scenes(with_checks(parts, project, base), 'website'), 'links': links, 'source': address}
 
 
 if __name__ == '__main__':

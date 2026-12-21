@@ -1,0 +1,5 @@
+body { font: 16px/1.5 system-ui; max-width: 640px; margin: 0 auto; padding: 16px; }
+nav a { margin-right: 12px; }
+ul { list-style: none; padding: 0; }
+li { display: flex; justify-content: space-between; align-items: center; padding: 12px 0; border-bottom: 1px solid #ddd; }
+.btn { display: inline-block; padding: 10px 16px; border-radius: 8px; background: #234; color: #fff; cursor: pointer; }

@@ -104,6 +104,8 @@ export type Scan = {
   shot?: { url: string; at: string; sha: string; file: string } | null
   /** Whether there were style files to count colours in. */
   hasStyles?: boolean
+  /** README and plan files that exist. Absent in a scan from before 2026-12-21. */
+  planFiles?: string[]
   cleanup: { laptopBranches: number; githubBranches: number; worktrees: number }
   hardCodedColours: number
   issues: { total: number; closed: number }
@@ -116,12 +118,14 @@ export type Scan = {
   steps: { name: string; isDone: boolean }[]
   library: { total: number; drafts: number }
   /** The project's decision log as main holds it; url is empty when it is not on GitHub, null when there is no log. Absent in a scan kept from before this field. */
-  decisions?: { count: number; path: string; url: string; entries?: { date: string; what: string; why: string; not: string }[] } | null
+  decisions?: { count: number; path: string; url: string; entries?: LoggedDecision[] } | null
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
   /** The parts of the project and how they connect; null for a website with no pages. isForOthers is set only when it is not a website: whether others are meant to have it. Absent in a scan kept from before this field. */
   structure?: {
-    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string }[] | null; why?: string }[]
+    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string; url?: string; verified?: string }[] | null; label?: string; why?: string; where?: string[]; scenes?: Scenario[] }[]
+    /** Where main is read on GitHub, '' when it is not there. */
+    source?: string
     links: [string, string, string][]
     isForOthers?: boolean
     isWriting?: boolean
@@ -131,9 +135,51 @@ export type Scan = {
   lastSeen?: number
 }
 
+/** One entry of docs/DECISIONS.md. A part that was not recorded is empty. */
+export type LoggedDecision = {
+  date: string
+  title: string
+  /** The title was cut from a longer line, because the entry has none of its own. */
+  isCut: boolean
+  what: string
+  why: string
+  not: string[]
+  scope: string
+  source: string
+  replaces: string
+  status: string
+  isKey: boolean
+  /** How it was built: files, parameters. The page folds it away. */
+  details?: string
+  /** The whole old text, when the entry was given a title later. */
+  original: string
+}
+
+/** Past decisions and lessons one chat was given for what she asked, newest chat first in the store under "shared:<project>". */
+export type SharedWith = {
+  chat: string
+  at: number
+  /** Her last message that brought one of them, shortened. */
+  ask: string
+  /** `words` are those her message shares with the entry; `why` is the chat's own sentence, when it wrote one. */
+  items: { id: string; words: string[]; why: string }[]
+}
+
 export type Role = 'coordinator' | 'consultant' | 'checker'
 
 /** One message in the panel: a report, a decision for Rachel, or a note to notice. */
+/** What experience taught, as one row of panel/lessons.json holds it. */
+export type Lesson = {
+  title: string
+  /** Where it was learned: a goal, a test, a correction. */
+  goal: string
+  wrong: string
+  worked?: string
+  change: string
+  /** The title of the decision it is about. */
+  decision?: string
+}
+
 export type Post = {
   id: string
   role: Role
@@ -153,8 +199,18 @@ export type Post = {
   detail?: string
   /** For a question asked at the end of a turn: the whole answer from the chat, so she can decide on the page. */
   full?: string
+  /** The run of the Consultant or Checker this came from. Without one, a post under their name is the main agent's own. */
+  by?: string
+  /** For the Consultant's advice: the next step it offers. */
+  next?: Step
+  /** Who gives the advice, when that is not who asks: the card "Merge it?" carries the Checker's word. */
+  adviceBy?: Role
+  /** What it belongs to: the goal or task the chat was on when it asked. */
+  about?: string
   /** True when a rule made it from the project's state, false when a session posted it. */
   isFromRules: boolean
+  /** A lesson suggested to her. It is saved only when she presses Save lesson. */
+  lesson?: Lesson
   /** What Rachel answered for this post: the option's label or "Do it" pressed on the web page, or the choice she gave in the chat. Absent while it is open. */
   answered?: string
   /** The plain explanation shown under it on the web page, written when she pressed Explain. */
@@ -171,6 +227,72 @@ export type TestTester = {
   method: string
   status: 'waiting' | 'running' | 'done' | 'could-not-test'
   found: number
+  /** The kind of test this tester ran. Absent in reports from before 2026-12-20. */
+  kind?: TestKind
+}
+
+/** The kinds of test a chat can run and write down. */
+export type TestKind = 'browser' | 'accessibility' | 'ai' | 'manual' | 'agreed'
+
+/** How much a finding matters to one person who meets it, however many did. */
+export type Impact = 'blocker' | 'major' | 'minor' | 'suggestion'
+
+/** Found, Fixing, Retesting, Verified; "fixed" is a fix nobody has tried again yet. "later" and "dismissed" are hers. */
+export type FindingStatus = 'found' | 'fixing' | 'retesting' | 'fixed' | 'verified' | 'needs-you' | 'later' | 'dismissed'
+
+/** What happened when the steps of a finding were done again after its fix. */
+export type Retest = { result: 'passed' | 'failed'; by: string; how: string; at: string }
+
+/** One thing that was agreed, and what happened when it was tried on the product. Its words come from the project's plan or from the "Done when" of a task. */
+export type Criterion = {
+  id: string
+  title: string
+  result: 'passed' | 'failed' | 'not-tested'
+  /** What should happen, and what did. A result without what was seen is not taken. */
+  expected: string
+  observed: string
+  steps: string[]
+  /** Who or what tried it: "Signed-out browser". */
+  by: string
+  at: string
+  /** The version of main at that moment; empty when that is not known. */
+  on: string
+  task?: number
+  picture?: string
+  /** For one that failed: what to look at or do first. */
+  next?: string
+  /** She wrote or changed it: a chat does not reword it. */
+  isHers?: boolean
+}
+
+/** The last time one kind of test was run. */
+export type TestRun = {
+  kind: TestKind
+  target: string
+  /** What was really done, one short line. */
+  did: string
+  at: string
+  /** The pull requests it tried, by number, with the commit each was at. */
+  prs: Record<string, string>
+  /** Where the tested version ran. Absent when that was not said. */
+  place?: 'local' | 'preview' | 'live'
+}
+
+/** Why, who said so, and when. "consultant" only when that helper really ran. */
+export type Advice = { why: string; by: 'consultant' | 'coordinator'; at: string }
+/** What several findings have in common. `name` is the `pattern` those findings carry. */
+export type Cause = Advice & {
+  name: string
+  fix: string
+  /** The same in the words of the code. */
+  technical?: string
+  /** Absent: only suspected. `proof` says what was seen, or for "unclear" what is still missing. */
+  status?: 'confirmed' | 'ruled-out' | 'unclear'
+  proof?: string
+  /** What was seen when each finding of the group was tried by itself. */
+  tried?: { id: string; holds: boolean; how: string }[]
+  /** The cheapest way to find out whether the suspicion is right. */
+  check?: Advice & { title: string; detail: string }
 }
 
 /** One problem the testers met, merged across testers. */
@@ -183,9 +305,46 @@ export type TestFailure = {
   testers: string[]
   example: string
   where: string
-  severity: 'high' | 'medium' | 'low'
-  status: 'found' | 'fixing' | 'fixed' | 'needs-you'
+  /** Only in reports from before 2026-12-20, or when a chat gave no impact. Never turned into one. */
+  severity?: 'high' | 'medium' | 'low'
+  impact?: Impact
+  status: FindingStatus
+  /** What was or will be done about it. */
   fix: string
+  /** The rest is there only when it was written down. */
+  expected?: string
+  steps?: string[]
+  evidence?: string
+  recommend?: string
+  /** The cause it shares with other findings, in a few words. */
+  pattern?: string
+  /** She put it in this group, or in none: an analysis does not move it. */
+  isGroupHers?: boolean
+  // What it costs the person who meets it, and what nobody could try because of it.
+  effect?: string
+  untested?: string
+  // Which test met it: the test users, or the check of the requirements. The plugin knows it from the kind of run.
+  source?: 'users' | 'requirements'
+  /** What stops it from coming back: something the computer decides, or a written rule. */
+  guard?: {
+    kind: 'check' | 'rule'
+    what: string
+    /** The proof of a check: what it said on the original mistake, and on the fixed version. Without both it is shown as not proven. */
+    failedOn?: string
+    passedOn?: string
+  }
+  /** A check or rule somebody advises and nobody has made yet. */
+  proposal?: Advice & { kind: 'check' | 'rule'; verifies: string }
+  /** She wants no check or rule for this one. */
+  noGuard?: boolean
+  /** The next step, and who can take it: with "you" only she can, so the page offers no "Ask for a fix". */
+  action?: { who: 'you' | 'agent'; title: string; why: string; steps: string[] }
+  /** A picture taken with plugin/scripts/evidence.py, inside panel/shots. */
+  picture?: string
+  retest?: Retest
+  /** How many testers there were when it was found, and when that was. */
+  of?: number
+  foundAt?: string
 }
 
 /** One exchange with the site's AI: what a tester typed and what came back. */
@@ -198,7 +357,7 @@ export type TestTrace = {
   note: string
 }
 
-/** The latest test report. The Coordinator sends all of it but ranAt, which the mod adds. */
+/** The test report. A finding stays until the chat drops it; testers and runs are those of the last run of each kind. */
 export type Tests = {
   target: string
   testers: TestTester[]
@@ -206,7 +365,16 @@ export type Tests = {
   traces: TestTrace[]
   /** What nobody tried. Reports from before 2026-12-20 do not have it. */
   notChecked?: string[]
-  /** ISO time the report was last written. */
+  /** What was agreed, each with its last result. */
+  criteria?: Criterion[]
+  /** The last run of each kind. Absent in reports from before 2026-12-20. */
+  runs?: TestRun[]
+  /** The suspected causes, and when the findings were last read for them. */
+  causes?: Cause[]
+  analyzedAt?: string
+  /** Ids of requirements she took out: a chat does not bring them back. */
+  removed?: string[]
+  /** ISO time of the last run. */
   ranAt: string
 }
 
@@ -219,13 +387,73 @@ export type Verdict = {
   agent?: string
 }
 
+/** What one agent was last seen doing. Each is there only when it was really seen; times are in milliseconds. */
+export type AgentFacts = {
+  since?: number
+  at?: number
+  /** The last thing it did, in plain words. */
+  last?: string
+  /** The files it changed, the last one at the end. */
+  files?: string[]
+  /** What it was refused and has not got past yet. */
+  waits?: string
+  /** The same command failed this many times with no success in between. */
+  stuck?: { what: string; times: number }
+  /** The question its last turn ended with, by post id. */
+  asked?: string
+}
+
+/** A question she typed on the page, with the answer once there is one. */
+export type Ask = {
+  id: string
+  tab: 'now' | 'structure' | 'git' | 'tests' | 'review'
+  text: string
+  at: number
+  answer?: string
+  answeredAt?: number
+  /** What the answer came with: handed over with it when she asks for work on it. */
+  reason?: string
+  source?: string
+  files?: string
+  next?: Step
+  /** Consultant only when that helper really ran for it. */
+  by?: 'consultant' | 'coordinator'
+}
+
+/** The one next step a recommendation offers (hooks/handoff.js). */
+export type Step = 'investigate' | 'review' | 'plan' | 'dependencies' | 'test' | 'fix' | 'lesson' | 'act'
+
+/** Something she asked for on the page, and how far it came. "copied" and "sent" are known only to the page. */
+export type Request = {
+  id: string
+  at: number
+  /** What it was pressed on: the id of the tip, post or question. */
+  from: string
+  /** A step, or the kind of button. */
+  step: string
+  label: string
+  about: string
+  state: 'received' | 'started' | 'completed' | 'blocked' | 'approval' | 'ended'
+  /** The chat that took it, by its short name. */
+  chat: string
+  startedAt?: number
+  endedAt?: number
+  /** The result, in the Main agent's words. */
+  note?: string
+  /** The id of the question it waits for. */
+  asks?: string
+}
+
 /** A helper the session started, with the exact prompt it was given. */
-export type Helper = {
+export type Helper = AgentFacts & {
   id: string
   name: string
   type: string
   prompt: string
   isDone: boolean
+  /** How its run ended, and when. Absent while it runs. */
+  end?: 'completed' | 'failed' | 'stopped'
+  endedAt?: number
   /** The project it was started for. */
   project?: string
 }
@@ -238,6 +466,74 @@ export type GoalPart = { name: string; note: string; status: 'next' | 'doing' | 
 
 /** Something big she wants, in parts. Not agreed yet, it is an idea. It belongs to the project and outlives the chat that wrote it down. */
 export type Goal = { id: string; title: string; isAgreed: boolean; parts: GoalPart[] }
+
+/** What happens under one combination of conditions: `when` holds the option picked for each condition, by its place. */
+export type Outcome = { when: number[]; is: 'works' | 'fails' | 'unknown'; title: string; text: string; where: string }
+
+/** A small simulation on the Structure page: a question, conditions to change, and what happens for each combination. */
+export type Scenario = {
+  question: string
+  conditions: { name: string; options: string[] }[]
+  outcomes: Outcome[]
+  /** What it takes for granted, '' when nothing. */
+  assumes: string
+  /** The change it suggests previewing. */
+  change: { label: string; wish: string } | null
+}
+
+/** A question she asked about one component, and the simulation a chat made from the code. */
+export type Explore = { id: string; part: string; ask: string; at: number; sha: string; status: 'asked' | 'ready'; scenario: Scenario | null }
+
+/** A change she typed on the Structure page, and a chat's estimate of what it would touch. Nothing of it is built. */
+/** One moment in a preview. acts: the change does something in it; want: what she would like to happen, each answer with the options that fit it. */
+export type Moment = {
+  name: string
+  story: string
+  today: { icon: string; title: string; text: string }
+  results: { icon: string; title: string; text: string; acts: boolean }[]
+  note: string
+  want: { ask: string; answers: { text: string; fits: number[] }[] } | null
+  where: string
+}
+
+export type Preview = {
+  id: string
+  /** Her own words. */
+  wish: string
+  /** When she asked, and which version of main it was about. */
+  at: number
+  sha: string
+  status: 'asked' | 'ready'
+  doneAt?: number
+  /** Parts on the map that would change; isGone: it would be taken out; where: the file the estimate rests on, '' when it is inferred. */
+  changed: { part: string; note: string; why: string; where?: string; isGone: boolean }[]
+  /** Parts the project does not have yet; `from` is the part on the map that would use it, '' when none was named. */
+  added: { name: string; note: string; why: string; from: string; place: string; verb?: string }[]
+  /** Parts it may touch, where the code does not say; missing in previews from before this was added. */
+  unknown?: { part: string; why: string }[]
+  /** What else the chat could not tell, about no part in particular. */
+  unsure: string
+  /** source: the technique the advice comes from, with "(draft)" when she has not approved it; '' when none fits. */
+  question: { text: string; advice: string; source: string; options: string[] } | null
+  answers: { question: string; choice: string }[]
+  /** The change in a few words, for the title. */
+  title?: string
+  /** The simulation she was exploring when she asked, as the project behaves today. */
+  scene?: Scenario | null
+  /** What changes in two sentences, and the heading of the side with the change: "With alerts". */
+  summary?: string
+  after?: string
+  /** Real moments in the product, each with a result for every option of the question. */
+  scenarios?: Moment[]
+  /** The few steps the change touches, in order. */
+  flow?: { name: string; kind: 'same' | 'changed' | 'new'; icon: string }[]
+  /** Choices of hers that can wait until the plan. */
+  undecided?: string[]
+  /** By its usual name, what is really touched; only in an estimate the page's server made itself. */
+  affected?: { name: string; kind: string; part: string; what: string; where: string }[]
+  /** What to weigh before building it. */
+  needs?: { name: string; why: string }[]
+}
 
 export type PanelState = {
   status: 'idle' | 'loading' | 'ready' | 'failed'
@@ -252,7 +548,7 @@ export type PanelState = {
   explained?: Record<string, string>
   /** Ids of rule posts whose explanation is being written. */
   explaining?: string[]
-  /** The latest test report, replaced whole by the test_report tool. */
+  /** The test report, written by the test_report tool and by her presses on a finding. */
   tests?: Tests
   /** The Checker's latest verdict on each open pull request, by its number. */
   verdicts?: Record<string, Verdict>
@@ -262,6 +558,14 @@ export type PanelState = {
   goals?: Goal[]
   /** How many goals the project ever had, so the id of a dropped one is never given again. */
   goalCount?: number
+  /** Her last questions to the Consultant. */
+  asks?: Ask[]
+  /** What she asked for on the page, the newest last. */
+  requests?: Request[]
+  /** The change she is previewing on the Structure page. Only the last one is kept. */
+  preview?: Preview | null
+  /** Her questions about how the project behaves, the newest first. */
+  explores?: Explore[]
   /** True while the Coordinator is in a turn. */
   isWorking?: boolean
   /** What she asked while it was working, until its task list is written again. */
@@ -284,6 +588,8 @@ export type ChatWork = {
   /** The goal it took up, as "shop:g1", or ''. */
   onGoal: string
   plan: PlanStep[]
+  /** What the main agent of the chat was last seen doing. Absent from a chat opened with an older version. */
+  main?: AgentFacts
   helpers: Helper[]
   queued: string[]
 }
@@ -302,22 +608,35 @@ export type ProjectMemory = {
   goals: Goal[]
   /** How many goals the project ever had, so the id of a dropped one is never given again. */
   goalCount?: number
+  asks?: Ask[]
+  requests?: Request[]
+  preview?: Preview | null
+  explores?: Explore[]
 }
 
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'memory' | 'watch' | 'read' | 'preview' | 'explore'
+  /** For kind "regroup": the findings she moves, each to a group ("cause.dead-links") or to "none". */
+  moves?: Record<string, string>
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */
   project?: string
+  /** What she typed. For kind "ask": her question, and the part of the page she asked it on. For "preview": the change. */
+  text?: string
+  tab?: string
+  /** For kind "handoff": which step she asked for. */
+  step?: string
   /** The project her page showed at the press. Absent from a page opened by an older version. */
   shown?: string
+  /** With "Draft a plan": the estimate, when the page's server made it and no chat has seen it. */
+  preview?: Preview
 }
 
 declare module 'claude-code' {
   interface PluginState {
-    'vibe-team': { panel: Shaped<PanelState> }
+    'vibe-team': { panel: Shaped<PanelState>; awake: Shaped<boolean> }
   }
 }

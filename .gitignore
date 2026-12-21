@@ -5,4 +5,7 @@ panel/shots/
 panel/last/
 panel/overnight.json
 panel/lessons.json
+panel/readings.json
+panel/readings.json.tmp
+panel/lessons.json.*
 __pycache__/
