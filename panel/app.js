@@ -1421,8 +1421,7 @@ document.addEventListener('change', event => {
 document.addEventListener('keydown', event => {
   if (event.key.toLowerCase() === 'k' && (isMac ? event.metaKey : event.ctrlKey) && !event.shiftKey && !event.altKey && isSheets()) {
     event.preventDefault()
-    go('review', 'top')
-    document.querySelector('[data-mem-search]')?.focus({ preventScroll: true })
+    go('review', 'top', () => document.querySelector('[data-mem-search]')?.focus({ preventScroll: true }))
   }
   if (event.key === 'Escape') {
     const menu = document.querySelector('.mem-more[open]')
@@ -3010,8 +3009,8 @@ function clickExplore(target) {
     smooth(() => {
       setView('preview')
       document.querySelector('.structure')?.scrollIntoView({ block: 'start', behavior: 'instant' })
+      if (!isThere) void askWish(wishNow, fromScene)
     })
-    if (!isThere) void askWish(wishNow, fromScene)
     return true
   }
   const narrow = target.closest('[data-map-focus]')
@@ -4519,7 +4518,7 @@ document.addEventListener('click', async event => {
     send(button)
     skipped.add(button.dataset.skip)
     localStorage.setItem(`skipped:${scope}`, JSON.stringify([...skipped]))
-    if (lastState) draw(lastState)
+    if (lastState) smooth(() => draw(lastState), page() === 'now')
     return
   }
   if (!button.dataset.copy) return
@@ -4668,10 +4667,11 @@ function arriveAt() {
   aim = ''
   restAsk()
 }
-function go(name, at = '') {
+function go(name, at = '', then = () => {}) {
   aim = at
   if (location.hash !== `#${addressOf(name)}`) history.pushState(null, '', `#${addressOf(name)}`)
-  if (lastState) smooth(() => draw(lastState))
+  // What needs the new page, like the focus, comes in `then`: the page is drawn a moment later.
+  if (lastState) smooth(() => { draw(lastState); then() })
 }
 window.addEventListener('pagehide', () => {
   hold()

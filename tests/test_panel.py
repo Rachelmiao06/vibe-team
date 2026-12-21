@@ -1118,6 +1118,27 @@ class Panel(unittest.TestCase):
         return out
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_search_shortcut_works_from_another_page(self):
+        out = self.play(self.serve(), self.logged(*self.LOG), """
+            document.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: isMac, ctrlKey: !isMac, bubbles: true, cancelable: true }))
+            await until(() => document.activeElement?.matches('[data-mem-search]')); out.at = location.hash; out.isFocused = Boolean(document.activeElement?.matches('[data-mem-search]'))""", 'git')
+        self.assertTrue(out['at'].startswith('#review'), out)
+        self.assertTrue(out['isFocused'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_smooth_change_always_happens_once_and_the_last_press_wins(self):
+        out = self.play(self.serve(), self.logged(*self.LOG), """
+            const start = document.startViewTransition, wait = ms => new Promise(done => setTimeout(done, ms))
+            const ran = []; smooth(() => ran.push('first')); smooth(() => ran.push('second')); await until(() => ran.length === 2 && !turning); out.both = ran.join(); out.isOver = turning === null
+            go('git'); go('structure'); await until(() => !document.querySelector('#sheet-structure').hidden); await wait(100)
+            out.open = [...document.querySelectorAll('.sheet')].filter(one => !one.hidden).map(one => one.dataset.sheet).join()
+            let times = 0, isCut = false, late; document.startViewTransition = change => { late = change; return { ready: Promise.resolve(), finished: Promise.resolve(), skipTransition: () => { isCut = true } } }
+            smooth(() => { times += 1 }); out.before = times; await wait(250); late(); out.after = times; out.isCut = isCut
+            let asked = 0; document.startViewTransition = () => { asked += 1 }; Object.defineProperty(isCalm, 'matches', { value: true, configurable: true })
+            smooth(() => { times += 1 }); out.calm = [times, asked].join(); document.startViewTransition = start""")
+        self.assertEqual(out, {'both': 'first,second', 'isOver': True, 'open': 'structure', 'before': 0, 'after': 1, 'isCut': True, 'calm': '2,0'})
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_memory_shows_decisions_newest_first_and_marks_the_replaced_one(self):
         page = self.look(self.serve(), self.logged(*self.LOG), 'review', 'review/history')
         words = page['review']
