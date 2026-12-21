@@ -390,6 +390,11 @@ class Panel(unittest.TestCase):
         page = {}
         with ThreadPoolExecutor(max_workers=2) as pool:
             for name, html in zip(names, pool.map(draw, names)):
+                # The parts are one long page: each tab's page is its own section of it.
+                mark = f'id="sheet-{name}"'
+                if mark in html:
+                    head, rest = html.split('id="body"', 1)
+                    html = f'{head}id="body"{rest.split(mark, 1)[1].split("<section class=\"sheet\"", 1)[0].split("<script", 1)[0]}'
                 self.html[name] = html
                 body = html.split('id="body"', 1)[-1].split('<script', 1)[0]
                 # A button without its text to copy does nothing when pressed.

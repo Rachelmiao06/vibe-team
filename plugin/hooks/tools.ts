@@ -84,7 +84,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         role: { type: 'string', enum: ['coordinator', 'consultant', 'checker'] },
         kind: { type: 'string', enum: ['report', 'decision', 'note'] },
         text: { type: 'string', description: 'A short plain headline: what happened, the question to decide, or the advice in a few words. Say what it means for her site, not its ticket number; put numbers and file names in detail' },
-        options: { type: 'array', items: { type: 'string' }, description: 'For a decision: 2 or 3 short choices' },
+        options: { type: 'array', items: { type: 'string' }, description: 'For a decision: 2 or 3 short choices, each a whole phrase of a few words (40 letters at most)' },
         context: { type: 'string', description: 'One plain sentence under the headline: what is going on. No ticket numbers or file names' },
         advice: { type: 'string', description: 'For a decision: the recommendation as a short headline, e.g. "Consultant recommends updating first"' },
         reason: { type: 'string', description: 'For a decision: why, in one sentence' },

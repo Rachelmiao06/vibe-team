@@ -13,3 +13,5 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · The chat works out by itself what must never break before a full test · "these things should be right by yourself or in another agent" · not: asking Rachel for the list
 - 2026-12-20 · Claude decides which rules a chat needs · "you know more about what kind of autonomy you have and what kind of context would give you enough useful information"
 - 2026-12-20 · Vibe Team is the one entrance; what was valuable in the vibe-coach and vibe-project skills moves into it · they overlap with it and felt outdated · not: three things side by side
+- 2026-12-20 · Now, Structure, Git, Tests and Review are one long page; the tabs stay at the top, glide to a part and follow the scroll · Git, Tests and Review were each nearly empty, and she asked whether the pages could be laid one under another · not: a left sidebar (the tabs stay where she knows them)
+- 2026-12-20 · Button words and notes are cut at a word, never inside one · buttons read "Plan the blog in a new c" · not: a longer cut in the middle of a word

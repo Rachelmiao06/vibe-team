@@ -60,6 +60,11 @@ const page = () => {
   const name = location.hash.slice(1).split('/')[0]
   return PAGES.includes(name) || name === 'why' ? name : name === 'project' ? 'git' : 'now'
 }
+// One long page: each part is a section under the last, and the tabs follow where she is.
+// Why I built this and the full map stay pages of their own.
+const isSheets = () => page() !== 'why' && !isFull()
+const SHEETS = PAGES.map(name => `<section class="sheet" id="sheet-${name}" data-sheet="${name}"></section>`).join('')
+let shown = 'now'
 
 // A new item fades in once; one already shown stays put.
 const fresh = id => (seen.has(id) ? '' : ' fade')
@@ -133,7 +138,7 @@ function strip(scan, stepNote, projects) {
   const saved = `${scan.versions ?? 0} version${scan.versions === 1 ? '' : 's'} saved${scan.current?.uncommitted ? ` · ${scan.current.uncommitted} file${scan.current.uncommitted === 1 ? '' : 's'} changed since` : ''}`
   const offline = scan.lastSeen === undefined ? '' : scan.lastSeen ? ` · No connection to GitHub: its part is from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ' · No connection to GitHub: pull requests and tasks are unknown'
   // The Structure page shows the same path larger, so the small one rests there.
-  const isOwnPath = page() === 'structure'
+  const isOwnPath = page() === 'structure' && !isSheets()
   const note = !stages.length ? saved : now < 0 ? `All ${stages.length} stages done` : `Stage ${now + 1} of ${stages.length} · ${esc(stepNote || stages[now].name)}`
   return `
     <div class="top">
@@ -152,7 +157,7 @@ function markTab(isNew) {
   const line = document.querySelector('.tab-line')
   document.querySelectorAll('.tabs a').forEach(link => {
     // Why I built this is opened from Review, and has no tab of its own.
-    const isOn = link.hash === `#${page() === 'why' ? 'review' : page()}`
+    const isOn = link.hash === `#${isSheets() ? shown : page() === 'why' ? 'review' : page()}`
     link.classList.toggle('on', isOn)
     if (isOn) link.setAttribute('aria-current', 'page')
     else link.removeAttribute('aria-current')
@@ -245,7 +250,7 @@ function decision(post) {
     <div class="card">
       <div class="q">${esc(post.text)}</div>
       ${post.context ? `<div class="ctx">${esc(post.context)}</div>` : ''}
-      ${post.full ? `<div class="full">${plain(post.full)}</div>` : ''}
+      ${post.full ? `<div class="full" data-full="${esc(`full-${post.id}`)}">${plain(post.full)}</div>` : ''}
       ${proofBlock(prOf(post))}
       ${recommend}
       <div class="choices">${choices}<button class="btn ghost"${explainOff(post, isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">${icon('help')}Explain</button></div>
@@ -1322,32 +1327,45 @@ function draw(state) {
   }
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
-  const body = {
+  const views = {
     now: () => nowPage(state, posts),
     structure: () => structurePage(state, posts),
     git: () => shotBlock(scan.shot, scan.live) + project(scan, state.copy, focusPr) + checksBlock(state.checks),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
     review: () => historyBlock(state, posts),
     why: () => whyPage(reviews['vibe-team']),
-  }[page()]()
+  }
   // A redraw while she is looking at older history must not throw her back to the newest end.
   const before = document.querySelector('.stage')
   const looked = before && before.scrollLeft + before.clientWidth < before.scrollWidth - 4 && drawnFor === scan.project ? before.scrollLeft : null
   const isOther = drawnFor !== null && drawnFor !== scan.project
-  const isTurned = drawnPage !== null && drawnPage !== page()
+  const view = isSheets() ? 'sheets' : page()
+  const isTurned = drawnPage !== null && drawnPage !== view
   drawnFor = scan.project
-  drawnPage = page()
+  drawnPage = view
   fill('top', strip(scan, state.stepNote, state.projects ?? []))
   markTab(fill('tabs', tabs(counts)))
   // Where she had moved the map to on a narrow screen stays.
   const slid = document.querySelector('.map')?.scrollLeft ?? 0
-  const isDrawn = fill('body', body)
+  let isDrawn = false
+  let isGitDrawn = false
+  if (isSheets()) {
+    const isLaid = fill('body', SHEETS)
+    if (isLaid) PAGES.forEach(name => delete filled[`sheet-${name}`])
+    const drawn = Object.fromEntries(PAGES.map(name => [name, fill(`sheet-${name}`, views[name]())]))
+    isDrawn = drawn.structure
+    isGitDrawn = drawn.git
+    if (isLaid) land()
+  } else {
+    isDrawn = fill('body', views[page()]())
+  }
+  fold()
   if (isDrawn && slid && !isOther) document.querySelector('.map')?.scrollTo({ left: slid, behavior: 'instant' })
   if (isOther) rise(document.querySelector('.live'))
-  if (isOther || isTurned) rise(document.querySelector('#body > .review > section') ?? document.getElementById('body'))
+  if (isOther || (isTurned && !isSheets())) rise(document.querySelector('#body > .review > section') ?? document.getElementById('body'))
   arrive()
   remember(posts.map(post => post.id))
-  if (page() === 'tests' && state.tests) {
+  if (isSheets() && state.tests) {
     const ids = (kind, list) => (list ?? []).map((item, index) => keyOf(kind, item, index))
     remember([...ids('tester', state.tests.testers), ...ids('fail', state.tests.failures), ...ids('trace', state.tests.traces)])
   }
@@ -1355,7 +1373,7 @@ function draw(state) {
   state.posts.filter(post => post.answered).forEach(post => sent.delete(post.id))
   // The chat took the part up: if it is left again, the button works again.
   if (state.isWorking) for (const goal of openGoals(state)) goal.parts.forEach((part, index) => part.status === 'doing' && sent.delete(`goal-${goal.id}:${index + 1}`))
-  if (page() === 'git' && isDrawn) {
+  if (isGitDrawn) {
     if (picked) pick(picked)
     // Start at the newest end; older history is a scroll to the left.
     const stage = document.querySelector('.stage')
@@ -1418,7 +1436,11 @@ document.addEventListener('toggle', event => {
 
 window.addEventListener('resize', () => markTab(true))
 document.fonts?.ready.then(() => markTab(true))
-window.addEventListener('hashchange', () => lastState && draw(lastState))
+window.addEventListener('hashchange', () => {
+  if (!lastState) return
+  draw(lastState)
+  if (isSheets()) go(page(), false)
+})
 
 // Tell the Coordinator which button was pressed. True only when a chat is there to take it.
 async function send(button) {
@@ -1572,3 +1594,101 @@ async function checkVersion() {
 }
 checkVersion()
 setInterval(checkVersion, 5000)
+
+// Moving through the one long page. A tab, or a link to one of its parts, glides there instead of
+// swapping the page; the line under the tabs follows whatever part is in view.
+let isHeldSpy = 0
+function go(name, isSmooth) {
+  const sheet = document.getElementById(`sheet-${name}`)
+  if (!sheet) return
+  shown = name
+  markTab(false)
+  isHeldSpy = performance.now() + 1200
+  const behavior = isSmooth && !isCalm.matches ? 'smooth' : 'instant'
+  if (name === PAGES[0]) window.scrollTo({ top: 0, behavior })
+  else sheet.scrollIntoView({ behavior, block: 'start' })
+}
+
+// The page was laid out again: land on the part the address names, then let the parts below rise into view.
+const reveal = new IntersectionObserver(entries => entries.forEach(entry => {
+  if (!entry.isIntersecting) return
+  reveal.unobserve(entry.target)
+  rise(entry.target)
+}), { rootMargin: '0px 0px -10% 0px' })
+function land() {
+  go(page(), false)
+  requestAnimationFrame(() => document.querySelectorAll('.sheet').forEach(sheet => sheet.getBoundingClientRect().top > innerHeight && reveal.observe(sheet)))
+}
+
+function spy() {
+  if (!isSheets() || performance.now() < isHeldSpy) return
+  const line = document.getElementById('tabs').getBoundingClientRect().bottom + 90
+  let found = PAGES[0]
+  for (const name of PAGES) if ((document.getElementById(`sheet-${name}`)?.getBoundingClientRect().top ?? Infinity) <= line) found = name
+  if (found === shown) return
+  shown = found
+  markTab(false)
+  history.replaceState(null, '', `#${found}`)
+}
+let isSpyQueued = false
+window.addEventListener('scroll', () => {
+  if (isSpyQueued) return
+  isSpyQueued = true
+  requestAnimationFrame(() => {
+    isSpyQueued = false
+    spy()
+  })
+}, { passive: true })
+window.addEventListener('scrollend', () => {
+  isHeldSpy = 0
+  spy()
+})
+
+document.addEventListener('click', event => {
+  const link = event.target.closest?.('a[href^="#"]')
+  if (!link || event.metaKey || event.ctrlKey || event.shiftKey) return
+  const name = link.getAttribute('href').slice(1)
+  if (!PAGES.includes(name) || !lastState) return
+  event.preventDefault()
+  if (isSheets()) {
+    history.replaceState(null, '', `#${name}`)
+    return go(name, true)
+  }
+  // From a page of its own back into the long page.
+  history.pushState(null, '', `#${name}`)
+  draw(lastState)
+  go(name, false)
+})
+
+// A long answer is shown in part, with a fade, instead of in a box that scrolls inside the page.
+const FOLD_PX = 300
+function fold() {
+  document.querySelectorAll('.full[data-full]:not([data-measured])').forEach(box => {
+    box.dataset.measured = '1'
+    if (box.scrollHeight <= FOLD_PX + 60) return
+    const key = box.dataset.full
+    const isOpen = opened.has(key)
+    box.classList.add('long')
+    box.classList.toggle('open', isOpen)
+    if (isOpen) box.style.maxHeight = 'none'
+    box.insertAdjacentHTML('afterend', `<button class="link more-full" data-fold="${esc(key)}" aria-expanded="${isOpen}">${isOpen ? 'Show less' : 'Show all'}</button>`)
+  })
+}
+document.addEventListener('click', event => {
+  const button = event.target.closest?.('[data-fold]')
+  if (!button) return
+  event.stopPropagation()
+  const key = button.dataset.fold
+  const box = button.previousElementSibling
+  const isOpen = !opened.has(key)
+  if (isOpen) opened.add(key)
+  else opened.delete(key)
+  button.textContent = isOpen ? 'Show less' : 'Show all'
+  button.setAttribute('aria-expanded', isOpen)
+  box.classList.toggle('open', isOpen)
+  // Height cannot glide to "auto", so it glides to the measured height and is then let go.
+  box.style.maxHeight = `${isOpen ? FOLD_PX : box.scrollHeight}px`
+  requestAnimationFrame(() => (box.style.maxHeight = `${isOpen ? box.scrollHeight : FOLD_PX}px`))
+  if (isOpen) box.addEventListener('transitionend', () => opened.has(key) && (box.style.maxHeight = 'none'), { once: true })
+  else box.closest('.card')?.scrollIntoView({ block: 'nearest', behavior: isCalm.matches ? 'instant' : 'smooth' })
+}, true)

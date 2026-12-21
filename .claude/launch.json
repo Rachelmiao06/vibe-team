@@ -1,6 +1,24 @@
 {
   "version": "0.0.1",
   "configurations": [
-    { "name": "vibe-team-panel", "runtimeExecutable": "python3", "runtimeArgs": ["panel/server.py"], "port": 8770 }
+    {
+      "name": "vibe-team-panel",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "panel/server.py"
+      ],
+      "port": 8770
+    },
+    {
+      "name": "vibe-team-panel-worktree",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "panel/server.py"
+      ],
+      "port": 8771,
+      "env": {
+        "PORT": "8771"
+      }
+    }
   ]
 }

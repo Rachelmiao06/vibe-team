@@ -2,6 +2,13 @@
 import type { Goal, LaptopBranch, PanelState, PlanStep, Post, PullRequest, Scan, Verdict } from '../types'
 
 export const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
+// Cut at a word, never inside one, and show that it was cut. Text without spaces is cut where it must be.
+export const cut = (text: string, max: number) => {
+  if (text.length <= max) return text
+  const part = text.slice(0, max - 1)
+  const space = part.lastIndexOf(' ')
+  return (space > max * 0.6 ? part.slice(0, space) : part).replace(/[\s,;:.(–-]+$/, '') + '…'
+}
 
 // "2026-12-17" -> "Dec 17"
 export const day = (date: string) => {

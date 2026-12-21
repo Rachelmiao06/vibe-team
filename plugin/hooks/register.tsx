@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
+import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
@@ -340,7 +340,7 @@ async function mirrorAsk($: EngineInterface, input: Record<string, unknown>, id:
   // The Coordinator already put this turn's question on the page itself.
   if (text === '' || options.length === 0 || askedNow !== '') return
   askedNow = `${ASK}${id}`
-  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: String(input.recap ?? '').slice(0, 300), isFromRules: false }
+  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: cut(String(input.recap ?? ''), 300), isFromRules: false }
   await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
   await publish($)
 }
@@ -1171,10 +1171,10 @@ export const register: Register = on => {
       role: input.role ?? 'coordinator',
       kind: input.kind ?? 'report',
       text: String(input.text ?? '').slice(0, 400),
-      options: (input.options ?? []).slice(0, 3).map(option => String(option).slice(0, 24)),
-      advice: String(input.advice ?? '').slice(0, 300),
-      context: String(input.context ?? '').slice(0, 300),
-      reason: String(input.reason ?? '').slice(0, 300),
+      options: (input.options ?? []).slice(0, 3).map(option => cut(String(option), 40)),
+      advice: cut(String(input.advice ?? ''), 300),
+      context: cut(String(input.context ?? ''), 300),
+      reason: cut(String(input.reason ?? ''), 300),
       source: String(input.source ?? '').slice(0, 120),
       detail: String(input.detail ?? '').slice(0, 400),
       isFromRules: false,

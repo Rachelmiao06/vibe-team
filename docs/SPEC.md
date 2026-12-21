@@ -52,6 +52,7 @@ Claude 桌面 app 里聊天旁边的一个面板，是 Rachel 在 vibe coding �
 ## Pages (19 December)
 
 Now (Needs you, The whole picture) · Git (the live picture, branches with what is wrong on each, checks of the whole project) · Tests · Review (what is over in this project: finished tasks and her decisions). A page of its own, "Why I built this", opens from the foot of Review and has no tab: her reasons, what she borrowed (`panel/why.md`) and whether Vibe Team is worth it, because that is about the tool and not about the project on show (Rachel, 20 December). The lists of finished agents and the library count are gone: nothing to do with them. Error analysis is a part of Tests and appears only for a project with AI output. The judgement of the tool lives in panel/reviews.json under "vibe-team".
+The tabs are parts of one long page, one under another (20 December). The tab bar stays at the top; a tab glides to its part, and the line under the tabs follows the part in view. The address keeps the part, so a reload lands there. Why I built this and Full structure stay pages of their own. A long answer in a card shows its first part with a fade and "Show all", never a box that scrolls inside the page.
 Only the part of the page that changed is drawn again, and never while something is pressed.
 
 ## Asleep until asked (19 December)
