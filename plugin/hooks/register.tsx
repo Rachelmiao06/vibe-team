@@ -4,11 +4,11 @@ import type { EngineInterface, Register } from 'claude-code'
 import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
-import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
-import { keepChat, openChats } from './chats'
+import { GOAL_TOOL, HELPERS, POST_TOOL, RECALL_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
+import { keepChat, keepShared, openChats, sharedIn } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
-import { askOf, entriesOf } from './memory.js'
+import { askOf, entriesOf, entryNamed, lineOf, olderText, relatedText, relatedTo } from './memory.js'
 import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
@@ -186,6 +186,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     doIt: post.kind === 'note' && !post.id.endsWith(RUNNING) ? say.doNote(scan, post) : '',
     explain: say.explain(post),
   })
+  const open = Object.keys({ [me]: mine, ...others })
   const payload = {
     updatedAt: Date.now(),
     scan,
@@ -197,6 +198,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     projects: state.projects ?? [scan.project],
     plan: chats.flatMap(chat => chat.plan),
     goals: state.goals ?? [],
+    shared: (await sharedIn($, scan.project)).map(({ chat, ...one }) => ({ ...one, isOpen: open.includes(chat) })),
     isWorking: chats.some(chat => chat.isWorking),
     queued: chats.flatMap(chat => chat.queued),
     checks: chips(scan),
@@ -270,7 +272,7 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   if (post.advice !== '') await logAdvice($, post.advice, `Chose "${choice}" (in the chat)`)
   if (isAway) await changeMine($, was => ({ ...was, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: choice } : one)) }))
   else await markAnswered($, post, choice)
-  return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${keepReason(post, choice)}` }
+  return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${askReason(post, choice)}` }
 }
 
 // Keeps the verdict in a Checker's report, with the commit it read and the run that gave it. A new verdict reopens that
@@ -532,13 +534,13 @@ async function handleClick($: EngineInterface, line: string) {
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     await markAnswered($, post, option)
     await publish($)
-    return submitClick($, option, say.pick(scan, post, option) + keepReason(post, option))
+    return submitClick($, option, say.pick(scan, post, option) + askReason(post, option))
   }
   if (click.kind === 'do') {
     if (post.role === 'consultant') await logAdvice($, post.text, 'Do it')
     await markAnswered($, post, 'Do it')
     await publish($)
-    return submitClick($, 'Do it', say.doNote(scan, post) + keepReason(post, 'Do it'))
+    return submitClick($, 'Do it', say.doNote(scan, post) + askReason(post, 'Do it'))
   }
 }
 
@@ -1005,7 +1007,48 @@ async function decided($: EngineInterface) {
   // Not read (too slow, or stopped): said, and tried again with the next message. No file is an answer too.
   if (ran?.exitCode !== 0) return `- The decisions made before in ${project} could not be read just now: look in docs/DECISIONS.md before reversing anything.`
   decidedFor = project
-  return decidedLines(ran.stdout, project)
+  return [decidedLines(ran.stdout, project), olderText(await recorded($))].filter(line => line !== '').join('\n')
+}
+
+// The decisions and lessons of the project this chat works on. Empty while the page shows another one: its scan is not about this chat's work.
+async function recorded($: EngineInterface) {
+  const { scan } = await read($, panel)
+  if (!scan || (workOn !== '' && workOn !== scan.project)) return []
+  return entriesOf({ scan, lessons: await lessonsOf($, scan.project) })
+}
+
+// What this chat was given already is not sent twice.
+const given = new Set<string>()
+let lastAsk = ''
+
+// Past decisions that share words with what she just asked, in full, and noted for the page.
+async function related($: EngineInterface, asked: string) {
+  const entries = await recorded($)
+  lastAsk = clip(asked.replace(/\s+/g, ' ').trim(), 80)
+  const found = relatedTo(asked, entries).filter(({ entry }) => !given.has(entry.id))
+  if (found.length === 0) return ''
+  const project = (await read($, panel)).scan?.project ?? ''
+  await keepShared($, project, await $.session.id(), lastAsk, found.map(({ entry, words }) => ({ id: entry.id, words, why: '' }))).catch(() => null)
+  for (const { entry } of found) given.add(entry.id)
+  void publish($)
+  return relatedText(found)
+}
+
+// Her choice that may belong in the decision log, until the log is changed. Said once with her next message, so a reason is not lost.
+let owed = ''
+const unrecorded = () => {
+  const text = owed === '' ? '' : `- Not in the decision log yet: the choice "${owed}". If it changed direction, add it to docs/DECISIONS.md with this work. If not, leave it and do not mention this.`
+  owed = ''
+  return text
+}
+// Remembers that the reason was asked for.
+const askReason = (post: Post, choice: string) => {
+  const text = keepReason(post, choice)
+  if (text !== '') owed = `${cut(post.text, 120)}: ${choice}`
+  return text
+}
+const noteLogged = (input: unknown) => {
+  if (owed !== '' && JSON.stringify(input).includes('DECISIONS.md')) owed = ''
 }
 
 // A chat that opens Vibe Team gets them whatever was told before.
@@ -1112,14 +1155,14 @@ export const register: Register = on => {
       const state = await read($, panel)
       const own = await mine($)
       const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(own.scan?.project ?? '', one) === onGoal)
-      const told = [await decided($), await otherWork($), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
+      const told = [await decided($), await related($, e.text), unrecorded(), await otherWork($), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
     if (!opensPanel(e.text)) return next(e)
     const needsRules = wasComposedAsleep
     await wake($, true)
-    const told = `${needsRules ? `${rules($)}\n\n` : ''}${await standing($)}\n${HELPERS_NEXT}`
+    const told = `${needsRules ? `${rules($)}\n\n` : ''}${[await standing($), await related($, e.text)].filter(line => line !== '').join('\n')}\n${HELPERS_NEXT}`
 
     return next({ ...e, context: [...(e.context ?? []), told] })
   }).catch(($, e, next) => next(e))
@@ -1251,6 +1294,23 @@ export const register: Register = on => {
     return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
+  // The chat reads past decisions in full, and says why they matter now.
+  on('tool.run', { tool: RECALL_TOOL }, async ($, e) => {
+    await catchUp($)
+    const asked = (e as unknown as { decisions?: unknown }).decisions
+    const rows = (Array.isArray(asked) ? asked : []).slice(0, 6) as ({ title?: unknown; why?: unknown } | null)[]
+    const entries = await recorded($)
+    const found = rows.map(row => ({ title: String(row?.title ?? ''), why: cut(String(row?.why ?? '').replace(/\s+/g, ' ').trim(), 300), entry: entryNamed(String(row?.title ?? ''), entries) }))
+    const known = found.flatMap(({ entry, why }) => (entry ? [{ entry, why }] : []))
+    if (known.length > 0) {
+      await keepShared($, (await read($, panel)).scan?.project ?? '', await $.session.id(), lastAsk, known.map(({ entry, why }) => ({ id: entry.id, words: [], why })))
+      for (const { entry } of known) given.add(entry.id)
+      await publish($)
+    }
+    const missing = found.filter(({ entry }) => !entry).map(({ title }) => `"${title}"`)
+    return { result: [...known.map(({ entry }) => lineOf(entry)), missing.length > 0 ? `Not found by that title: ${missing.join(', ')}. Read docs/DECISIONS.md.` : ''].filter(line => line !== '').join('\n') || 'Nothing was asked for.' }
+  })
+
   // Rachel asked in the chat for another project: the panel moves to it.
   on('tool.run', { tool: WATCH_TOOL }, async ($, e) => {
     const input = e as unknown as { project?: unknown }
@@ -1330,6 +1390,7 @@ export const register: Register = on => {
   // A commit, a push, a pull request: by the Coordinator or by a helper, the panel follows by itself.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const typed = String((e as unknown as { command?: unknown }).command ?? '')
+    noteLogged(typed)
     const guard = await guardMerge($, typed)
     if (guard.deny !== undefined) return { deny: guard.deny }
     const result = await next(guard.command === undefined ? e : ({ ...e, command: guard.command } as typeof e))
@@ -1368,6 +1429,7 @@ export const register: Register = on => {
     on('tool.call', { tool }, async ($, e, next) => {
       const file = String((e as unknown as { file_path?: unknown }).file_path ?? '')
       if (!(await isAwake($))) return next(e)
+      noteLogged(file)
       const why = await whyWait($, file, e.agentId ?? 'main', tool === 'Write' && !(await exists($, file)))
       if (why !== '') return { deny: why }
       const result = await next(e)

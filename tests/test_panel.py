@@ -432,7 +432,7 @@ class Panel(unittest.TestCase):
                                             'Browser protections sent with every page not yet', 'saved by mistake cannot tell from here'),
                               'git': ('Add the cart', 'Add the search · conflict, checks failed', 'only-here · laptop only', 'Touches the same files as "Add the search"'),
                               'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
-                              'review': ('Memory What was decided', 'Decisions 0', 'Completed 1', 'Add decision', 'Why I built Vibe Team')}.items():
+                              'review': ('Memory Vibe Team records decisions', 'Decisions 0', 'Completed 1', 'Add decision', 'Why I built Vibe Team')}.items():
             for words in phrases:
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
@@ -599,10 +599,8 @@ class Panel(unittest.TestCase):
     def test_memory_shows_decisions_newest_first_and_marks_the_replaced_one(self):
         page = self.look(self.serve(), self.logged(*self.LOG), 'review', 'review/history')
         words = page['review']
-        # Nothing is marked as key, so nothing is called key.
-        self.assertNotIn('Key decisions', words)
-        for part in ('Decisions 2', 'No decision is marked as key, so all are shown.', 'Replaces Build our own form', 'The decision Report opens the city form.', 'Why It reaches the city.',
-                     'Alternatives considered Our own', 'Pull request #27', 'Use this in Claude', 'Copy context', 'Open the full decision log (3)'):
+        for part in ('Decisions 2', 'Replaces Build our own form', 'Decision Report opens the city form.', 'Why It reaches the city.', 'Active · Reporting · Mar 3, 2020',
+                     'Option ruled out Our own', 'View pull request #27', 'Use this in Claude', 'Copy context', 'Open the full decision log (3)'):
             self.assertIn(part, words)
         self.assertRegex(words, r'Use the city form.*No accounts.*Build our own form.*Replaced')
         self.assertNotIn('<i>form', self.html['review'])
@@ -610,16 +608,29 @@ class Panel(unittest.TestCase):
             self.assertIn(part, page['review/history'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
-    def test_memory_shows_key_decisions_only_when_some_are_marked(self):
-        page = self.look(self.serve(), self.logged(self.LOG[0], {**self.LOG[1], 'isKey': True}, self.LOG[2]), 'review')['review']
-        self.assertIn('Key decisions 1', page)
-        self.assertIn('Decisions you marked as key.', page)
-        self.assertNotIn('Use the city form', page)
+    def test_memory_shows_what_a_chat_was_given_and_why(self):
+        shared = [{'isOpen': True, 'at': 2, 'ask': 'Let people log in', 'items': [{'id': 'ID1', 'words': ['login'], 'why': ''}, {'id': 'd-gone', 'words': [], 'why': 'x'}]},
+                  {'isOpen': False, 'at': 1, 'ask': 'Change the form', 'items': [{'id': 'ID0', 'words': [], 'why': 'You asked for a <b>new</b> form.'}]}]
+        # The page and the plugin name an entry the same way, so the test asks the page's own code for the names.
+        out = self.play(self.serve(), self.logged(*self.LOG, shared=shared), """
+            const ids = entriesIn(lastState, []).filter(one => one.kind === 'decision').map(one => one.id)
+            lastState.shared[0].items[0].id = ids[1]; lastState.shared[1].items[0].id = ids[0]; drawMemory()
+            const text = at => $(at)?.textContent.replace(/\\s+/g, ' ').trim()
+            out.head = text('.mem-given h3'); out.first = text('.mem-given .mem-row'); out.why = text('.mem-why'); out.other = text('.mem-top h3')
+            type('[data-mem-choose=chat]', '1', 'change'); out.last = text('.mem-given h3'); out.said = text('.mem-why'); out.bold = document.querySelectorAll('.mem-why b').length
+            document.querySelectorAll('.mem-given ~ .mem-list [data-mem-pick]')[0].click(); out.none = $('.mem-why')""")
+        self.assertEqual(out['head'], 'Shared with this chat1')
+        self.assertIn('No accounts', out['first'])
+        self.assertIn('Your message mentions “login”: “Let people log in”', out['why'])
+        self.assertEqual(out['other'], 'Other decisions2')
+        self.assertEqual(out['last'], 'Shared with your last chat1')
+        self.assertIn('You asked for a <b>new</b> form.', out['said'])
+        self.assertEqual((out['bold'], out['none']), (0, None))
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_memory_says_what_is_missing(self):
         page = self.look(self.serve(), self.state_of({**self.script('scan.py', '~/dev/shop'), 'decisions': None}), 'review', 'review/lessons')
-        self.assertIn('No decisions recorded. Add the first one with its reason', page['review'])
+        self.assertIn('No decisions recorded. The chat adds one, with its reason, when you choose a direction.', page['review'])
         self.assertIn('No lessons recorded.', page['review/lessons'])
         out = self.play(self.serve(), self.logged(*self.LOG), "document.querySelectorAll('[data-mem-pick]')[1].click(); out.why = $('.mem-body').textContent; out.ask = $('[data-mem-act^=why]').textContent")
         self.assertIn('WhyNot recorded.', out['why'])
@@ -632,7 +643,7 @@ class Panel(unittest.TestCase):
             type('[data-mem-search]', 'skeleton', 'input'); out.none = titles(); out.elsewhere = $('.mem-side .empty').textContent
             $('.mem-side .empty button').click(); out.there = titles()
             type('[data-mem-search]', '', 'input'); $('.mem-view[data-mem-view=decisions]').click()
-            type('[data-mem-scope]', 'Reporting', 'change'); out.scope = titles()
+            $('[data-mem-filter]').click(); type('[data-mem-choose=scope]', 'Reporting', 'change'); out.scope = titles()
             $('.mem-swap button').click(); out.old = $('.mem-detail').textContent""")
         self.assertEqual(out['found'], ['Use the city form'])
         self.assertEqual(out['none'], [])
@@ -648,7 +659,7 @@ class Panel(unittest.TestCase):
             $('[data-mem-copy]').click(); await until(() => copied.length === 2)
             $('[data-mem-act=add]').click(); await until(() => copied.length === 3); out.copied = copied""")
         use, context, add = out['copied']
-        for words in ('/dev/shop: Use this in what we do next.', 'Decision (2020-03-03): Use the city form', 'Why: It reaches the city.', 'Alternatives considered: Our own', 'Start nothing now'):
+        for words in ('/dev/shop: Use this in what we do next.', 'Decision (2020-03-03): Use the city form', 'Why: It reaches the city.', 'Ruled out: Our own', 'Start nothing now'):
             self.assertIn(words, use)
         self.assertTrue(context.startswith('Context from the project memory of shop.'))
         self.assertIn('save it only when I say yes', add)

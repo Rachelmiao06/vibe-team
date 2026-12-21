@@ -445,17 +445,19 @@
   .mem-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: none; font: inherit; color: var(--ink); } .mem-search input:focus-visible { outline: none; }
   .mem-search input::placeholder { color: var(--ink-soft); }
   .mem-search kbd { font: inherit; font-size: 12px; line-height: 18px; padding: 1px 7px; border-radius: 6px; background: var(--quiet-fill); color: var(--ink-soft); }
-  .mem-views { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; padding: 5px; border: 1px solid var(--line); border-radius: var(--radius-bubble); margin-bottom: 28px; }
+  .mem-bar { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 22px; margin-bottom: 30px; } .mem-bar > .btn { position: relative; } .mem-bar > .btn::before { content: ''; position: absolute; left: -12px; top: 4px; bottom: 4px; width: 1px; background: var(--line); }
+  .mem-views { display: inline-flex; flex-wrap: wrap; gap: 4px; max-width: 100%; padding: 5px; border: 1px solid var(--line); border-radius: var(--radius-bubble); }
   .mem-view { display: inline-flex; align-items: center; gap: 8px; border: 0; background: none; padding: 8px 16px; border-radius: var(--radius-box); color: var(--ink-soft); font-weight: 500;
               transition: background .2s var(--ease), color .2s var(--ease); }
-  .mem-view :is(b, i) { font: inherit; } .mem-view span { font-variant-numeric: tabular-nums; } .mem-view:hover { color: var(--ink); background: var(--quiet-fill); }
+  .mem-view span { font-variant-numeric: tabular-nums; } .mem-view:hover { color: var(--ink); background: var(--quiet-fill); }
   .mem-view.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
   .mem-cols { display: grid; grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr); gap: 36px; align-items: start; } .mem-cols.mem-single { grid-template-columns: minmax(0, 1fr); }
-  .mem-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; } .mem-top h3 { margin: 0 0 3px; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--ink); letter-spacing: -0.02em; } .mem-top p { margin: 0; text-wrap: pretty; }
+  .mem-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; } .mem-side h3 { margin: 0 0 3px; font-size: 18px; line-height: 25px; font-weight: 600; color: var(--ink); letter-spacing: -0.02em; } .mem-side h3 > span { margin-left: 10px; font-weight: 500; color: var(--ink-soft); } .mem-top p { margin: 0; text-wrap: pretty; }
   .memory .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; flex: none; } .memory .btn .icon { width: 16px; height: 16px; }
   .mem-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 12px; }
-  .mem-keys { display: inline-flex; gap: 2px; } .mem-keys button { border: 0; background: none; padding: 5px 11px; border-radius: var(--radius-full); font-size: 13px; line-height: 18px; color: var(--ink-soft); } .mem-keys span { margin-left: 6px; }
-  .mem-keys button[aria-pressed="true"] { background: var(--quiet-fill); color: var(--ink); font-weight: 600; }
+  .mem-given { margin-bottom: 34px; } .mem-chat { position: relative; display: flex; align-items: center; gap: 10px; margin: 0; padding: 8px 0 12px; border-bottom: 1px solid var(--line); margin-bottom: 12px; color: var(--ink-body); }
+  .mem-chat .icon { flex: none; width: 18px; height: 18px; color: var(--ink-soft); } .mem-chat :is(select, span) { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .mem-chat select { appearance: none; border: 0; background: none; font: inherit; color: inherit; padding: 0 22px 0 0; } .mem-chat .chev { position: absolute; right: 2px; width: 14px; height: 14px; pointer-events: none; }
+  .mem-why { display: flex; gap: 12px; padding: 14px 16px; border-radius: var(--radius-box); background: var(--accent-soft); } .mem-why .icon { flex: none; width: 20px; height: 20px; margin-top: 1px; color: var(--accent); } .mem-body .mem-why h4 { color: var(--accent); }
   .mem-scope { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--ink-soft); min-width: 0; } .mem-scope select { font: inherit; color: var(--ink); min-width: 0; padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--white); }
   .mem-list, .mem-day > ul { list-style: none; margin: 0; padding: 0; }
   .mem-day h4 { margin: 22px 0 4px; font-size: 13px; line-height: 18px; font-weight: 600; color: var(--ink-soft); } .mem-day:first-child h4 { margin-top: 4px; }
@@ -468,14 +470,14 @@
   .mem-title > span { display: block; font-size: 13px; line-height: 19px; color: var(--ink-soft); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .mem-when { font-size: 13px; color: var(--ink-soft); white-space: nowrap; } .mem-row .chev { color: var(--ink-faint); transform: rotate(-90deg); }
   .mem-row.old .mem-mark { color: var(--ink-faint); } .mem-row.old b { font-weight: 500; color: var(--ink-soft); }
-  .mem-rest { margin-top: 16px; }
+  .mem-rest { display: inline-block; margin-top: 16px; }
   .mem-hint { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: 22px; } .mem-hint p { margin: 0; }
   .mem-detail { min-width: 0; padding: 22px var(--pad-card) var(--pad-card); background: var(--white); border: 1px solid var(--line); border-radius: var(--radius-card); }
   .mem-cols > .mem-detail { position: sticky; top: 28px; }
-  .mem-detail header { display: flex; align-items: flex-start; gap: 12px; } .mem-detail header .mem-mark { width: 30px; height: 30px; border-radius: 9px; background: var(--quiet-fill); } .mem-detail header .of-decision { background: var(--accent-soft); }
-  .mem-detail h3 { flex: 1; min-width: 0; margin: 2px 0 0; font-size: 18px; line-height: 25px; font-weight: 600; color: var(--ink); letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: pretty; }
-  .mem-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 12px; margin-top: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--ink-soft); }
-  .mem-kind { padding: 3px 11px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--accent); font-weight: 600; } .mem-kind.old { background: var(--quiet-fill); color: var(--ink-soft); }
+  .mem-detail header { display: flex; align-items: flex-start; gap: 14px; padding-bottom: 18px; border-bottom: 1px solid var(--line); } .mem-name { flex: 1; min-width: 0; } .mem-detail header .mem-mark { width: 40px; height: 40px; border-radius: var(--radius-box); background: var(--quiet-fill); } .mem-detail header .of-decision { background: var(--accent-soft); }
+  .mem-detail h3 { flex: 1; min-width: 0; margin: 0; font-size: 18px; line-height: 25px; font-weight: 600; color: var(--ink); letter-spacing: -0.02em; overflow-wrap: anywhere; text-wrap: pretty; }
+  .mem-facts { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 9px; margin-top: 3px; font-size: 13px; line-height: 20px; color: var(--ink-body); } .mem-facts i { font-style: normal; color: var(--ink-soft); }
+  .mem-status.active::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: var(--radius-full); background: var(--done); }
   .mem-body section { margin-top: 20px; } .mem-body h4 { margin: 0 0 4px; font-size: 14px; line-height: 21px; font-weight: 600; color: var(--ink); }
   .mem-body p { margin: 0; overflow-wrap: anywhere; } .mem-body ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; } .mem-body .btn { margin-top: 8px; } .mem-swap { margin-top: 16px !important; } .mem-swap .link { padding: 0; margin: 0; font-size: inherit; text-align: left; }
   .mem-body .mem-reuse { list-style: none; padding: 0; } .mem-reuse li { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); } .mem-reuse li > span:first-child { flex: 1 1 190px; font-size: 13px; line-height: 19px; } .mem-reuse .btn { margin: 0; } .mem-reuse + p { margin-top: 10px; }
@@ -484,8 +486,8 @@
   .mem-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; } .mem-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 0; border-radius: var(--radius-full); background: var(--quiet-fill); color: var(--ink-body); font-size: 13px; line-height: 18px; font-weight: 500; text-decoration: none; } .mem-pill .icon { width: 15px; height: 15px; }
   :is(a, button).mem-pill { background: var(--accent-soft); color: var(--accent); }
   .mem-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-top: 24px; padding-top: 18px; border-top: 1px solid var(--line); }
-  .btn.mem-main { background: var(--accent); border-color: var(--accent); color: var(--white); font-weight: 600; } .btn.mem-main:hover:not(:disabled) { background: var(--accent); border-color: var(--accent); filter: brightness(.94); }
-  .mem-more { position: relative; margin-left: auto; } .mem-more > summary { list-style: none; cursor: pointer; padding-inline: 11px; } .mem-more > summary::-webkit-details-marker { display: none; }
+  .mem-acts > .link { display: inline-flex; align-items: center; gap: 8px; margin: 0; padding: 4px 0; } .mem-acts > .link .icon { width: 17px; height: 17px; } .mem-source { font-size: 13px; color: var(--ink-soft); }
+  .mem-more { position: relative; margin-left: auto; } .mem-more > summary { display: grid; place-items: center; width: 40px; height: 36px; margin-right: -10px; border-radius: var(--radius-box); list-style: none; cursor: pointer; color: var(--ink-body); } .mem-more > summary:hover { background: var(--quiet-fill); } .mem-more .icon { width: 20px; height: 20px; } .mem-more > summary::-webkit-details-marker { display: none; }
   .mem-menu { position: absolute; z-index: 5; right: 0; bottom: calc(100% + 8px); width: max-content; max-width: 260px; padding: 6px; background: var(--white); border-radius: var(--radius-box); box-shadow: var(--shadow-float); }
   .mem-menu > * { display: block; width: 100%; padding: 8px 12px; border: 0; border-radius: 9px; background: none; color: var(--ink); font: inherit; text-align: left; text-decoration: none; } .mem-menu > :hover { background: var(--quiet-fill); }
   .mem-note { margin: 12px 0 0; font-size: 13px; line-height: 19px; color: var(--ink-body); } .mem-side > .mem-note { margin: 0 0 12px; }
@@ -494,7 +496,7 @@
     .mem-head { flex-wrap: wrap; } .mem-search { flex-basis: 100%; } .mem-row .chev { transition: transform .2s var(--ease); } .mem-row.on .chev { transform: none; }
     .mem-row .mem-detail { padding: 4px 0 24px; border: 0; background: none; } .mem-row.on > button { margin-bottom: 14px; }
     /* the row above already says the title */
-    .mem-row .mem-detail { position: relative; } .mem-row .mem-detail header { position: absolute; right: 0; top: 0; } .mem-row header :is(.mem-mark, h3) { display: none; } .mem-row .mem-facts { margin-top: 8px; min-height: 48px; padding-right: 90px; }
+    .mem-row header :is(.mem-mark, h3) { display: none; } .mem-row .mem-detail header { align-items: center; padding-bottom: 12px; } .mem-row .mem-facts { margin-top: 0; }
     .mem-title > span { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   }
   /* on a wide screen the tabs are a list down the left, the parts scroll beside it */
@@ -532,8 +534,8 @@
   }
   /* on a phone all five tabs fit on one line */
   @media (max-width: 520px) {
-    .mem-views { display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 0; padding: 4px; } .mem-view { padding: 7px 7px; gap: 5px; font-size: 13px; } .mem-view :is(.icon, i), .mem-search kbd { display: none; }
-    .mem-acts { gap: 7px; } .mem-acts > .btn { flex: 1 1 auto; padding-inline: 8px; font-size: 13px; gap: 6px; } .mem-row > button { gap: 10px; }
+    .mem-views { display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 0; padding: 4px; } .mem-view { padding: 7px 7px; gap: 5px; font-size: 13px; } .mem-bar > .btn::before, .mem-view .icon, .mem-search kbd { display: none; }
+    .mem-views { flex-basis: 100%; } .mem-row > button { gap: 10px; }
     .tabs { gap: 0; } .tabs a { padding-left: 8px; padding-right: 8px; font-size: 14px; } .tabs a:first-child { padding-left: 0; }
     .f-grid, .t-grid { grid-template-columns: minmax(0, 1fr) auto; }
   }
@@ -562,6 +564,8 @@
   <symbol id="i-copy" viewBox="0 0 20 20"><rect x="7" y="7" width="9.500" height="9.500" rx="2.200" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M13 4.800V4.500c0-.900-.7-1.600-1.600-1.600H5.100c-.9 0-1.600.7-1.600 1.600v6.300c0 .9.7 1.600 1.600 1.600h.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
   <symbol id="i-search" viewBox="0 0 20 20"><circle cx="9" cy="9" r="5.200" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="m13 13 3.800 3.800" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
   <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4.500v11M4.500 10h11" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 20 20"><path d="M3 6.5h7M15 6.5h2M3 13.5h2M10 13.5h7" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="12.5" cy="6.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/><circle cx="7.5" cy="13.5" r="2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+  <symbol id="i-chat" viewBox="0 0 20 20"><path d="M4.5 3.5h11a1.5 1.5 0 0 1 1.5 1.5v7a1.5 1.5 0 0 1-1.5 1.5H9.5L6 16.5v-3H4.5A1.5 1.5 0 0 1 3 12V5a1.5 1.5 0 0 1 1.5-1.5Z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
   <symbol id="i-pencil" viewBox="0 0 20 20"><path d="m4 16 .8-3.300 8.700-8.700a1.500 1.500 0 0 1 2.100 0l.4.400a1.500 1.500 0 0 1 0 2.100L7.300 15.200 4 16Zm8-10.500 2.500 2.500" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></symbol>
   <symbol id="i-dots" viewBox="0 0 20 20"><path d="M5 10h.01M10 10h.01M15 10h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></symbol>
   <symbol id="i-clock" viewBox="0 0 20 20"><circle cx="10" cy="10" r="7.200" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 5.800V10l2.800 1.700" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>

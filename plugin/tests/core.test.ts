@@ -90,7 +90,7 @@ describe('asleep until she asks', () => {
     test(`"${text}" wakes it`, async ($, on) => {
       const at = world(on)
       await says($, text)
-      expect(at.tools).toEqual(['post', 'test_report', 'goal', 'watch'])
+      expect(at.tools).toEqual(['post', 'test_report', 'goal', 'recall', 'watch'])
     })
   }
 

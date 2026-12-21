@@ -100,6 +100,16 @@ export type LoggedDecision = {
   original: string
 }
 
+/** Past decisions and lessons one chat was given for what she asked, newest chat first in the store under "shared:<project>". */
+export type SharedWith = {
+  chat: string
+  at: number
+  /** Her last message that brought one of them, shortened. */
+  ask: string
+  /** `words` are those her message shares with the entry; `why` is the chat's own sentence, when it wrote one. */
+  items: { id: string; words: string[]; why: string }[]
+}
+
 export type Role = 'coordinator' | 'consultant' | 'checker'
 
 /** One message in the panel: a report, a decision for Rachel, or a note to notice. */

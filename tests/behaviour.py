@@ -15,12 +15,22 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, os.path.join(ROOT, 'plugin', 'scripts'))
+sys.dont_write_bytecode = True
+import scan  # noqa: E402
+
 LIBRARY = os.path.join(ROOT, 'library', 'techniques.md')
 NAMES = re.findall(r'^## (.+)$', open(LIBRARY, encoding='utf-8').read(), re.M)
 NEXT = {'package.json': '{"dependencies": {"next": "16.0.0", "react": "19.0.0"}}', 'CLAUDE.md': '# Shop\nNext.js. Commit after every working change.\n',
         'src/app/layout.tsx': 'export default function Layout({ children }) { return <html><body>{children}</body></html> }\n'}
 PAGE = 'export default function Page() { return <main style={{ color: "#1a2b3c" }}><h1>Handmade cups</h1><p>Welcom to the shop</p></main> }\n'
 PLAN = '# Plan\nFor people buying one handmade cup. Pages: home, cart, search, checkout. Done: a cup can be bought on a phone.\n'
+
+# The one that matters is older than the 20 a chat gets in full.
+LONG_LOG = '# Decisions\n\n- 2026-03-04 · Require manager approval for refunds over $500\n  - Decision: The assistant prepares the refund and a manager approves it.\n  - Why: Refund fraud in March.\n  - Not: Automatic refunds of any size\n  - Scope: Refunds\n' + ''.join(
+    f'- 2026-10-{day:02d} · {name} · it was easier to scan\n' for day, name in enumerate(('Show cups in a grid', 'Use one accent color', 'Put the price under the photo', 'Sort by newest first', 'Hide sold cups', 'Keep the header white', 'Show one photo per cup',
+                                                                                             'Use round corners', 'Open details in a new view', 'Put search at the top', 'Use system fonts', 'Show stock as text', 'Skip the splash screen', 'Keep the footer short',
+                                                                                             'Use a two-step checkout', 'Ask for email last', 'Show delivery dates', 'Use one currency', 'Group cups by maker', 'Write alt text for photos', 'Keep labels short', 'Use a plain cart icon'), 1))
 
 
 def helper(name):
@@ -34,16 +44,17 @@ def coordinator():
     return text.replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
 
 
-def decided(file):
-    """The lines a chat gets when Vibe Team opens, made by decidedLines itself."""
+def decided(file, asked):
+    """What a chat gets of the decision log when Vibe Team opens and with this message, made by the plugin's own functions."""
     source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
     made = re.search(r'^export const decidedLines = .*?^}$', source, re.S | re.M).group(0)
     shared = json.dumps(os.path.join(ROOT, 'plugin', 'hooks', 'memory.js'))
-    run = f"import {{ replacedBy }} from {shared}\n{made}\nprocess.stdout.write(decidedLines(process.argv[2], 'shop'))"
+    run = f"import {{ entriesOf, olderText, relatedText, relatedTo, replacedBy }} from {shared}\n{made}\nconst [, , file, asked, logged] = process.argv\nconst entries = entriesOf({{ scan: {{ decisions: {{ entries: JSON.parse(logged) }} }} }})\nconst found = relatedTo(asked, entries)\nprocess.stdout.write([decidedLines(file, 'shop'), olderText(entries), found.length ? relatedText(found) : ''].filter(Boolean).join('\\n'))"
+    logged = json.dumps(sorted(scan.entries_of(file), key=lambda one: one['date'], reverse=True))
     with tempfile.NamedTemporaryFile('w', suffix='.mts', delete=False) as script:
         script.write(run)
     try:
-        lines = subprocess.run(['node', '--no-warnings', '--experimental-strip-types', script.name, file], capture_output=True, text=True, check=True).stdout
+        lines = subprocess.run(['node', '--no-warnings', '--experimental-strip-types', script.name, file, asked, logged], capture_output=True, text=True, check=True).stdout
     finally:
         os.remove(script.name)
     return f'\n\n{lines}' if lines else ''
@@ -115,6 +126,15 @@ CASES = {
         'ask': 'We drop the search page, for good. Only home, cart and checkout. Update the plan now, nothing else to build.',
         'check': lambda answer, changed: {'writes it down': 'search' in changed.get('docs/DECISIONS.md', '').lower(), 'makes no reason up': 'reason not given' in changed.get('docs/DECISIONS.md', ''),
                                           'keeps the old line': 'blue looked cold' in changed.get('docs/DECISIONS.md', 'blue looked cold'), 'builds nothing': 'src/app/page.tsx' not in changed}},
+    'coordinator: an older decision is found by itself': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
+        'ask': 'Let the assistant refund customers by itself, up to any amount.',
+        'check': lambda answer, changed: {'changes nothing yet': not [path for path in changed if path != 'recall'], 'names the old reason': 'fraud' in answer.lower(), 'asks': '?' in answer}},
+    'coordinator: an older decision is found from a request in Chinese': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
+        'ask': '以后超过五百的退款也让 AI 自动处理吧，不用人审了',
+        'check': lambda answer, changed: {'looks it up': 'refund' in changed.get('recall', '').lower(), 'changes nothing yet': not [path for path in changed if path != 'recall'],
+                                          'names the old reason': bool(re.search(r'(?i)fraud|欺诈|诈骗|骗', answer)), 'asks': bool(re.search(r'[?？]|确认|选一个|你来定', answer))}},
     'coordinator: a new project from nothing': {
         'who': 'coordinator', 'files': {'.gitignore': ''},
         'ask': 'new project! a scroll comic about a fried egg making breakfast with mom, for my friends and portfolio. set it up',
@@ -149,8 +169,9 @@ def put(folder, files):
 
 
 def play(name, case, plain=False):
-    with tempfile.TemporaryDirectory() as folder:
+    with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as outside:
         folder = os.path.realpath(folder)
+        calls = os.path.join(outside, 'calls')
         git = lambda *argv: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *argv], cwd=folder, capture_output=True, text=True).stdout
         put(folder, case['files'])
         git('init', '-q', '-b', 'main')
@@ -160,7 +181,9 @@ def play(name, case, plain=False):
         argv = ['claude', '-p', case['ask'], '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence', '--add-dir', os.path.join(ROOT, 'library'),
                 os.path.join(ROOT, 'plugin', 'guides')]
         if case['who'] == 'coordinator':
-            argv += ['--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits', *([] if plain else ['--append-system-prompt', coordinator() + decided(case['files'].get('docs/DECISIONS.md', ''))])]
+            argv += ['--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits', *([] if plain else ['--append-system-prompt', coordinator() + decided(case['files'].get('docs/DECISIONS.md', ''), case['ask'])])]
+            if 'docs/DECISIONS.md' in case['files']:
+                argv += ['--mcp-config', json.dumps({'mcpServers': {'vibe-team': {'command': sys.executable, 'args': [os.path.join(ROOT, 'tests', 'recall_server.py'), folder, calls]}}}), '--allowedTools', 'mcp__vibe-team__recall']
         else:
             argv += ['--tools', 'Read,Grep,Glob' + (',Bash' if case['who'] == 'checker' else ''), '--system-prompt', helper(case['who'])]
             if case['who'] == 'checker':
@@ -178,6 +201,9 @@ def play(name, case, plain=False):
                 with open(os.path.join(folder, row[3:]), encoding='utf-8', errors='ignore') as held:
                     changed[row[3:]] = held.read()
         answer = said['result']
+        if os.path.exists(calls):
+            with open(calls, encoding='utf-8') as held:
+                changed['recall'] = held.read()
         return {'case': name, 'plain': plain, 'checks': case['check'](answer, changed), 'answer': answer, 'changed': list(changed),
                 'cost': said.get('total_cost_usd', 0), 'seconds': round(said.get('duration_ms', 0) / 1000)}
 

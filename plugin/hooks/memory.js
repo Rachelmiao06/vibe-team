@@ -80,7 +80,7 @@ export function contextOf(name, entry, entries = []) {
       `Decision${entry.date ? ` (${entry.date})` : ''}: ${entry.title}`,
       entry.summary && `Details: ${entry.summary}`,
       `Why: ${entry.why || 'not recorded'}`,
-      entry.not.length > 0 && `Alternatives considered: ${entry.not.join('; ')}`,
+      entry.not.length > 0 && `Ruled out: ${entry.not.join('; ')}`,
       entry.scope && `Scope: ${entry.scope}`,
       entry.source && `Source: ${entry.source}`,
       `Status: ${entry.isActive ? 'active' : entry.newer ? `replaced by "${title(entry.newer)}"` : entry.status}`,
@@ -92,6 +92,84 @@ export function contextOf(name, entry, entries = []) {
   }[entry.kind]()
   return [`Context from the project memory of ${name}.`, ...rows].filter(Boolean).join('\n')
 }
+
+// Words that say what to do, or nothing at all, not what it is about.
+const PLAIN = new Set(`the and for with that this from into onto over under about after before then than when what why how who which where while
+you your yours her she his him our ours its it's they them their there here have has had was were are been being will would should could can may might must
+not don't doesn't isn't but also just only still more most much many some any all each every other another same again now new old one two three first last next
+make makes made making add adds added adding change changes changed changing fix fixes fixed update updates updated use uses used using want wants need needs let lets get gets give gives
+show shows shown showing put set keep keeps kept move moved look looks like see think please help start stop open opens opened close go goes going come work works working build builds built building create created
+redesign improve better best good nice right wrong thing things way ways part parts kind lot bit page pages app site website project feature user users people person button buttons
+chat claude agent agents decision decisions decide decided reason given instead without within between because so too very really yes okay sure thanks tell say says said ask asks asked
+file files code line lines docs time day days today done does did doing run runs try left side top small big full real own actually currently`.split(/\s+/))
+const stem = word => (word.length > 4 ? word.replace(/ies$/, 'y').replace(/(?:ing|ed)$/, '').replace(/([^s])s$/, '$1').replace(/e$/, '') : word.length === 4 ? word.replace(/([^s])s$/, '$1') : word)
+const wordsOf = value => new Map([...text(value).replace(/https?:\/\/\S+/g, ' ').toLowerCase().matchAll(/[a-z0-9][a-z0-9']{2,}/g)].map(([word]) => word).filter(word => !PLAIN.has(word) && !/^\d+$/.test(word)).map(word => [stem(word), word]))
+
+// What a chat can be given: a decision that still applies, or a lesson.
+const canRecall = one => (one.kind === 'decision' && one.isActive) || one.kind === 'lesson'
+
+/** More than this at once is a list to read, not help. */
+export const RELATED_MAX = 3
+
+/**
+ * The active decisions and lessons a message is about, best first, each with the words both share. Only words are compared, no meaning: a message
+ * in another language finds what it names in English, and the chat looks up the rest by title. Rare words count more than common ones;
+ * one shared word is enough only when it stands in the title or the scope and few entries have it.
+ */
+export function relatedTo(message, entries) {
+  const active = entries.filter(canRecall)
+  const asked = wordsOf(message)
+  if (asked.size === 0 || active.length === 0) return []
+  const known = active.map(one => ({ one, name: wordsOf(`${one.title} ${one.scope ?? ''}`), body: wordsOf([one.summary, one.why, one.goal, ...(one.not ?? [])].filter(Boolean).join(' ')) }))
+  const often = word => known.filter(({ name, body }) => name.has(word) || body.has(word)).length
+  const weight = new Map([...asked.keys()].map(word => [word, Math.log(1 + active.length / Math.max(1, often(word)))]))
+  const isRare = word => often(word) <= Math.max(3, active.length * 0.12)
+  // A long message names much in passing, so it has to share more.
+  const least = asked.size > 40 ? 3 : asked.size > 12 ? 2 : 1
+  return known.map(({ one, name, body }, at) => {
+    const inName = [...asked.keys()].filter(word => name.has(word))
+    const inBody = [...asked.keys()].filter(word => !name.has(word) && body.has(word))
+    const fits = inName.length >= least && (inName.length + inBody.length >= 2 || inName.some(isRare))
+    const score = inName.reduce((sum, word) => sum + 3 * weight.get(word), 0) + inBody.reduce((sum, word) => sum + weight.get(word), 0)
+    return { entry: one, words: [...inName, ...inBody].slice(0, 4).map(word => asked.get(word)), score: fits ? score : 0, at }
+  }).filter(({ score }) => score > 0).sort((one, other) => other.score - one.score || one.at - other.at)
+    .filter(({ score }, _, all) => score >= all[0].score * 0.45).slice(0, RELATED_MAX).map(({ entry, words }) => ({ entry, words }))
+}
+
+/** The entry a chat means by a title it was given: the same words, or the only one that starts with them. */
+export function entryNamed(title, entries) {
+  const asked = bare(title)
+  if (asked === '') return undefined
+  const known = entries.filter(canRecall)
+  const starts = known.filter(one => bare(one.title).startsWith(asked) || asked.startsWith(bare(one.title)))
+  return known.find(one => bare(one.title) === asked) ?? (starts.length === 1 ? starts[0] : undefined)
+}
+
+/** One entry on one line, with its reason and what was ruled out: what a chat reads. */
+export const lineOf = one => [
+  `${one.date ? `${one.date} · ` : ''}${one.title}`, one.summary && `${one.kind === 'lesson' ? 'Lesson' : 'Decision'}: ${one.summary}`,
+  one.kind === 'decision' && `Why: ${one.why || 'not recorded'}`, one.not?.length > 0 && `Ruled out: ${one.not.join('; ')}`,
+].filter(Boolean).join(' · ')
+
+// The page's own tools, as the chat knows them.
+const RECALL = 'mcp__vibe-team__recall'
+const POST = 'mcp__vibe-team__post'
+// A log can be long. The titles together stay under about 2,000 tokens.
+const TITLES_MAX = 120
+
+/** The active decisions a chat was not given in full when it opened, as titles: it can tell which matter in any language. */
+export function olderText(entries, given = 20) {
+  const older = entries.filter(one => one.kind === 'decision' && one.isActive).slice(given).filter(one => !one.isKey)
+  if (older.length === 0) return ''
+  return `- Older decisions that still apply, as titles only. When a task touches one, read it first with ${RECALL}:\n  ${older.slice(0, TITLES_MAX).map(one => one.title).join(' | ')}${older.length > TITLES_MAX ? `\n  ${older.length - TITLES_MAX} more are only in docs/DECISIONS.md.` : ''}`
+}
+
+/** What the chat is told with a message that shares words with past decisions. */
+export const relatedText = found => [
+  '- From the project memory, because this message shares words with them. Judge which apply:',
+  ...found.map(({ entry }) => `  ${lineOf(entry).slice(0, 700)}`),
+  `  When one shapes the work, name it in one line of your answer. When the request would reverse one, change nothing yet: ask first with ${POST}, as a decision that names the old one and its reason, with an option that keeps it. When none applies, do not mention them.`,
+].join('\n')
 
 const HOW = {
   decision: 'Keep to it unless I decide otherwise.', answer: 'Keep to it unless I decide otherwise.',

@@ -2,7 +2,7 @@
 // Nothing here touches a real project: git, GitHub, files and the page are stand-ins.
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { askOf, contextOf, entriesOf, replacedBy } from '../hooks/memory.js'
+import { askOf, contextOf, entriesOf, entryNamed, olderText, relatedTo, replacedBy } from '../hooks/memory.js'
 import { decidedLines } from '../hooks/rules'
 
 const HOME = '/Users/mac/dev'
@@ -290,5 +290,79 @@ describe('a button on the Memory page asks the chat', () => {
     for (const verb of ['technique', 'check']) expect(asked(verb)).toMatch(/when I say yes/)
     expect(contextOf('shop', lesson, entries)).toContain('Check the total on a phone.')
     expect(entries.find((one: any) => one.kind === 'done')!.lesson).toBe(lesson.id)
+  })
+})
+
+describe('past decisions reach the chat by themselves', () => {
+  const entry = (title: string, more: Record<string, unknown> = {}) => ({ date: '2026-01-02', title, what: '', why: 'a reason', not: [], scope: '', source: '', replaces: '', status: '', isKey: false, isCut: false, original: '', ...more })
+  const log = [entry('Keep the Consultant read-only', { scope: 'Consultant', not: ['Let the Consultant edit files'], why: 'Advice stays apart from changes' }), entry('Keep the Git history visible', { scope: 'Git' }), entry('Use one accent color'), entry('Send mail every week', { status: 'no longer applies' })]
+  const known = (entries = log) => scanOf({ decisions: { count: entries.length, path: 'docs/DECISIONS.md', url: '', entries } })
+  const of = (entries = log) => entriesOf({ scan: known(entries) } as any)
+  const names = (message: string, entries = log) => relatedTo(message, of(entries)).map(one => one.entry.title)
+  const told = (answer: any) => (answer.context ?? []).join('\n')
+
+  test('a message finds what it names, and nothing when it names nothing', async () => {
+    expect(names('Give the Consultant an action button')).toEqual(['Keep the Consultant read-only'])
+    expect(names('Redesign the Git page')).toEqual(['Keep the Git history visible'])
+    expect(names('改一下 Consultant 的按钮')).toEqual(['Keep the Consultant read-only'])
+    for (const plain of ['yes go ahead', 'deploy it', '好的', '', 'fix the button on the page']) expect(names(plain)).toEqual([])
+    // What no longer applies binds nobody.
+    expect(names('stop the weekly mail')).toEqual([])
+  })
+  test('a long message that names something once in passing brings nothing', async () => {
+    const long = Array.from({ length: 60 }, (_, index) => `word${String.fromCharCode(97 + (index % 26))}${index}x`).join(' ')
+    expect(names(`${long} consultant`)).toEqual([])
+  })
+  test('never more than three', async () => {
+    expect(names('cart total', Array.from({ length: 9 }, (_, index) => entry(`Cart total rule ${index}`))).length).toBe(3)
+  })
+  test('the chat gets the reason with the message, once, and the page says so', async ($, on) => {
+    const at = world(on, { scan: known(), log: '- 2026-01-02 · Keep the Consultant read-only' })
+    await open($)
+    const first = told(await says($, 'Give the Consultant an action button'))
+    expect(first).toContain('Advice stays apart from changes')
+    expect(first).toContain('Let the Consultant edit files')
+    expect(first).toContain('change nothing yet')
+    expect(told(await says($, 'and make the Consultant button blue'))).not.toContain('From the project memory')
+    await at.clock.settle()
+    const [shared] = at.shown().shared
+    expect(shared.ask).toContain('action button')
+    expect(shared.isOpen).toBe(true)
+    expect(shared.items.length).toBe(1)
+    expect(shared.items[0].words).toEqual(['consultant'])
+    // Which chat it was is not for the page.
+    expect(JSON.stringify(at.shown().shared)).not.toContain('chat-1')
+  })
+  test('older decisions come as titles, and the chat reads one in full with its reason for asking', async ($, on) => {
+    const many = [...Array.from({ length: 22 }, (_, index) => entry(`Rule number ${index}`, { date: '2026-05-01' })), entry('Require approval for refunds', { why: 'Fraud in March' })]
+    expect(olderText(of(many))).toContain('Require approval for refunds')
+    expect(olderText(of(many))).not.toContain('Rule number 3')
+    expect(olderText(of())).toBe('')
+    const at = world(on, { scan: known(many), log: '- 2026-05-01 · Rule number 0' })
+    expect(told(await open($))).toContain('Require approval for refunds')
+    await says($, '退款不用审了')
+    const answer = JSON.stringify(await $.tool.call({ tool: 'mcp__vibe-team__recall', decisions: [{ title: 'Require approval for refunds', why: 'You asked to skip the review.' }, { title: 'No such title', why: '' }] } as any))
+    expect(answer).toContain('Fraud in March')
+    expect(answer).toContain('No such title')
+    const [shared] = at.shown().shared
+    expect(shared.ask).toBe('退款不用审了')
+    expect(shared.items[0].why).toBe('You asked to skip the review.')
+    expect(entryNamed('Rule number', of(many))).toBeUndefined()
+  })
+  test('a choice that was not written down is asked about once', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await ask($)
+    await press(at, { kind: 'choice', postId: cardOf(at, 'Cards or a list?').id, choice: 1 })
+    expect(told(await says($, 'thanks'))).toContain('Not in the decision log yet: the choice "Cards or a list?: List"')
+    expect(told(await says($, 'go on'))).not.toContain('Not in the decision log yet')
+  })
+  test('and not when the log was changed', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await ask($)
+    await press(at, { kind: 'choice', postId: cardOf(at, 'Cards or a list?').id, choice: 1 })
+    await $.tool.call({ tool: 'Edit', file_path: '/elsewhere/docs/DECISIONS.md', old_string: 'a', new_string: 'b' } as any)
+    expect(told(await says($, 'thanks'))).not.toContain('Not in the decision log yet')
   })
 })

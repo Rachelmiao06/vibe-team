@@ -26,3 +26,9 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Memory
   - Source: conversation
   - Replaces: 2026-12-20 · Review becomes Memory
+- 2026-12-20 · Give chats related decisions without being asked
+  - Decision: With each request, the chat gets the past decisions it relates to, and Memory shows which ones and why. "Use this in Claude" moves to the More menu.
+  - Why: The product exists to reduce the work of managing AI. Managing its memory by hand would be one more task.
+  - Not: Choosing decisions by hand for each chat
+  - Scope: Memory
+  - Source: pull request #30

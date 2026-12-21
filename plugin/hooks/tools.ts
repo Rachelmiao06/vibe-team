@@ -11,6 +11,8 @@ export const WATCH_TOOL = 'mcp__vibe-team__watch'
 
 export const GOAL_TOOL = 'mcp__vibe-team__goal'
 
+export const RECALL_TOOL = 'mcp__vibe-team__recall'
+
 // What the tester may use: reading tools, and the browser pane's tools by name. No tool that edits a file.
 export const TESTER_TOOLS = [
   'Read',
@@ -211,6 +213,30 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         },
         drop: { type: 'boolean', description: 'true only when she said she does not want it any more' },
       },
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'recall',
+    description:
+      'Read past decisions and lessons of the project in full: what was decided, why, and what was ruled out. When Vibe Team opens you get the newest decisions in full and the older ones as titles. Before work on a feature, call this once with every title that has to do with it, whatever language the request is in. Also call it for a decision you already have when it shapes this task: the Memory page then shows which decisions this chat uses and why. Not for a small fix.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        decisions: {
+          type: 'array',
+          description: 'At most 6',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', description: 'The title exactly as you were given it' },
+              why: { type: 'string', description: 'One or two sentences to the reader as "you": what was asked, and what this decision means for it. "You asked for an action button. It can send a request to the main agent while the Consultant stays read-only."' },
+            },
+            required: ['title', 'why'],
+          },
+        },
+      },
+      required: ['decisions'],
     },
     isDeferred: false,
   },

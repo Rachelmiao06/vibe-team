@@ -14,5 +14,11 @@ export const LESSON_GOALS: { verb: 'rule' | 'technique' | 'check'; label: string
 export function idOf(kind: string, ...words: string[]): string
 export function replacedBy(entries: Logged[]): Map<number, number>
 export function entriesOf(known: { scan: Scan; posts?: { id: string; kind: string; text: string; answered?: string }[]; goals?: Goal[]; lessons?: unknown[] }): MemoryEntry[]
+export const RELATED_MAX: number
+export function relatedTo(message: string, entries: MemoryEntry[]): { entry: MemoryEntry; words: string[] }[]
+export function entryNamed(title: string, entries: MemoryEntry[]): MemoryEntry | undefined
+export const lineOf: (entry: MemoryEntry) => string
+export function olderText(entries: MemoryEntry[], given?: number): string
+export const relatedText: (found: { entry: MemoryEntry; words: string[] }[]) => string
 export function contextOf(name: string, entry: MemoryEntry, entries?: MemoryEntry[]): string
 export function askOf(post: string | null | undefined, known: { scan: Scan; entries: MemoryEntry[] }): { label: string; text: string } | null
