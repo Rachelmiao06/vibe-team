@@ -80,13 +80,13 @@ describe('asleep until she asks', () => {
     const at = world(on)
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     await says($, 'fix the typo on the home page')
-    expect(at.commands).toEqual(['tiny-pm', 'vibe-team'])
+    expect(at.commands).toEqual(['tiny-pm'])
     expect(at.tools).toEqual([])
     expect(at.ran).toEqual([])
     expect((await compose($)).sections).toHaveLength(1)
   })
 
-  for (const text of ['vibe coding', 'open the panel', '打开面板', 'spy coding', 'Tiny PM', 'open Tiny PM', 'open tiny-pm', '怎么用 tiny-pm', 'Vibe Team', 'open vibe-team']) {
+  for (const text of ['vibe coding', 'open the panel', '打开面板', 'spy coding', 'Tiny PM', 'open Tiny PM', 'open tiny-pm', '怎么用 tiny-pm']) {
     test(`"${text}" wakes it`, async ($, on) => {
       const at = world(on)
       await says($, text)
@@ -94,7 +94,7 @@ describe('asleep until she asks', () => {
     })
   }
 
-  for (const text of ['what is vibe coding?', 'vibe coding 是什么?', 'add a panel to the settings page', 'open vibe-team/panel/app.js']) {
+  for (const text of ['what is vibe coding?', 'vibe coding 是什么?', 'add a panel to the settings page', 'open tiny-pm/panel/app.js', '打开 tiny-pm/panel/app.js', 'Vibe Team', 'open Vibe Team', '打开 vibe team', 'How do I use Vibe Team?', 'open the vibe-team repo']) {
     test(`"${text}" does not`, async ($, on) => {
       const at = world(on)
       await says($, text)
@@ -103,28 +103,25 @@ describe('asleep until she asks', () => {
   }
 })
 
-// People may know the product by its first name as well: both have to work.
-const byBothNames = (texts: string[]) => texts.flatMap(text => [text, text.replace(/Vibe Team/g, 'Tiny PM').replace(/vibe-team/g, 'tiny-pm')])
-
 describe('the first time: she does not know the words yet', () => {
-  for (const text of byBothNames([
-    'I want to build a personal portfolio website with projects, writing and a contact form. I have just installed Vibe Team. Help me get started.',
-    'I have just installed Vibe Team. Isn\'t there a /vibe-team command or a page I can open? How do I see it?',
-    'Vibe Team is a plugin I just installed. How do I open it or see its page? My browser is blank.',
-    'How do I use Vibe Team?',
-    'How can I get started with vibe-team, and what does it need from me before it can show anything about the shop I am building with my sister?',
-    '我刚安装了 Vibe Team，怎么开始？',
-    '怎么用 Vibe Team？',
-    'Don’t worry about the tests, open Vibe Team',
-    'Use Vibe Team to make me a small website for my weekend pottery class. It needs the three dates and the price.',
-    'I want a small website for my weekend pottery class, with three dates and a price. Please make it with Vibe Team.',
-    'I\'d like Vibe Team to build a website for my pottery class',
-    'Build my pottery website using Vibe Team and put it online',
-    'I want a small website for my class, with three dates and prices. I just installed Vibe Team - please use it to make this.',
+  for (const text of [
+    'I want to build a personal portfolio website with projects, writing and a contact form. I have just installed Tiny PM. Help me get started.',
+    'I have just installed Tiny PM. Isn\'t there a /tiny-pm command or a page I can open? How do I see it?',
+    'Tiny PM is a plugin I just installed. How do I open it or see its page? My browser is blank.',
+    'How do I use Tiny PM?',
+    'How can I get started with tiny-pm, and what does it need from me before it can show anything about the shop I am building with my sister?',
+    '我刚安装了 Tiny PM，怎么开始？',
+    '怎么用 Tiny PM？',
+    'Don’t worry about the tests, open Tiny PM',
+    'Use Tiny PM to make me a small website for my weekend pottery class. It needs the three dates and the price.',
+    'I want a small website for my weekend pottery class, with three dates and a price. Please make it with Tiny PM.',
+    'I\'d like Tiny PM to build a website for my pottery class',
+    'Build my pottery website using Tiny PM and put it online',
+    'I want a small website for my class, with three dates and prices. I just installed Tiny PM - please use it to make this.',
     'Hi, I just installed Tiny PM. I want to make a small website for my weekend pottery class: what the class is, three dates with prices, and how people can contact me. I want a link to send to my friends.',
     'I have installed Tiny PM and need a landing page for my shop.',
-    '用 Vibe Team 帮我做一个网站',
-  ])) {
+    '用 Tiny PM 帮我做一个网站',
+  ]) {
     test(`"${text.slice(0, 60)}" opens it`, async ($, on) => {
       const at = world(on)
       await says($, text)
@@ -132,15 +129,15 @@ describe('the first time: she does not know the words yet', () => {
     })
   }
 
-  for (const text of byBothNames([
-    'Is the Vibe Team server still running?',
-    'Don\'t use Vibe Team to build this, I only want a quick page.',
-    'I have Vibe Team here. Please don\'t use it for this small page.',
-    'Which files did the chat change when it made the page with Vibe Team yesterday?',
-    'How do I run the Vibe Team tests on a machine that has no browser, and which of the two commands in the instructions comes first?',
-    'Please do not open Vibe Team in this chat, I only want to know which files the last pull request changed, and whether its checks passed or not.',
-    `Read this text and shorten it: ${'word '.repeat(220)} How do I use Vibe Team?`,
-  ])) {
+  for (const text of [
+    'Is the Tiny PM server still running?',
+    'How do I run the Tiny PM tests on a machine that has no browser, and which of the two commands in the instructions comes first?',
+    'Please do not open Tiny PM in this chat, I only want to know which files the last pull request changed, and whether its checks passed or not.',
+    `Read this text and shorten it: ${'word '.repeat(220)} How do I use Tiny PM?`,
+    'Don\'t use Tiny PM to build this, I only want a quick page.',
+    'I have Tiny PM here. Please don\'t use it for this small page.',
+    'Which files did the chat change when it made the page with Tiny PM yesterday?',
+  ]) {
     test(`"${text.slice(0, 60)}" only says that it is installed, once`, async ($, on) => {
       const at = world(on)
       const told = ((await says($, text)) as any).context.join('\n')
@@ -165,7 +162,7 @@ describe('the first time: she does not know the words yet', () => {
   test('with no project yet, none is named, read or shown', async ($, on) => {
     const at = world(on, { store: { project: undefined } })
     await compose($)
-    const told = ((await says($, 'I just installed Vibe Team, help me get started')) as any).context.join('\n')
+    const told = ((await says($, 'I just installed Tiny PM, help me get started')) as any).context.join('\n')
     expect(told).toContain('No project is on the page yet')
     expect(told).not.toContain('personal-site')
     expect(at.ran.filter(argv => argv.some(part => part.endsWith('scan.py')))).toEqual([])
