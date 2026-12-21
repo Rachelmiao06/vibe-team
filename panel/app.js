@@ -599,13 +599,23 @@ async function loadLessons() {
   }
 }
 
-// Memory: what this project chose and why, what it learned, and what it finished, newest first, so a week away
-// costs one look. Each entry opens to its reasons and can be handed to a new chat.
-const memory = { kind: 'all', words: '', typed: '' }
-const MEMORY_KINDS = [['all', 'All'], ['decision', 'Decisions'], ['lesson', 'Lessons'], ['done', 'Completed']]
-const KIND_WORD = { decision: 'Decision', lesson: 'Lesson', done: 'Completed' }
-const KIND_ICON = { decision: 'branch', lesson: 'bulb', done: 'done' }
+// Memory: what this project decided and why, what it learned, and what it finished. A list with one entry open beside it;
+// on a narrow screen the entry opens in its place. What an entry holds and what a button asks is in memory.js, shared with the plugin.
+let recall = null
+import('./memory.js').then(found => {
+  recall = found
+  if (lastState && !isHeld()) draw(lastState)
+}, () => null)
+const VIEWS = ['decisions', 'lessons', 'completed', 'history']
+const askedView = location.hash.split('/')[1]
+const memory = { project: null, view: VIEWS.includes(askedView) ? askedView : 'decisions', typed: '', words: '', scope: '', id: '', isAll: false, isLong: false, note: null }
+const KIND_WORD = { decision: 'Decision', answer: 'Answer', lesson: 'Lesson', done: 'Completed' }
+const KIND_ICON = { decision: 'layers', answer: 'help', lesson: 'bulb', done: 'done' }
 const UNDATED = 'Date not recorded'
+// More rows than this wait behind a button.
+const LONG_LIST = 12
+const isWideMemory = matchMedia('(min-width: 900px)')
+isWideMemory.addEventListener('change', () => drawMemory())
 
 function dayLabel(date) {
   if (!date) return UNDATED
@@ -615,71 +625,163 @@ function dayLabel(date) {
   if (days === 1) return 'Yesterday'
   return at.toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', ...(at.getFullYear() === new Date().getFullYear() ? {} : { year: 'numeric' }) })
 }
+const shortDate = date => (date ? `${day(date)}${date.startsWith(String(new Date().getFullYear())) ? '' : `, ${date.slice(0, 4)}`}` : '')
+const entriesIn = (state, posts) => recall.entriesOf({ scan: state.scan, posts, goals: state.goals ?? [], lessons: lessonsOf(state.scan.project) })
+const findable = entry => (entry.find ??= Object.values(entry).flat(3).filter(value => typeof value === 'string').join(' ').toLowerCase())
+const isFound = entry => memory.words.split(/\s+/).every(word => findable(entry).includes(word))
 
-function memoryEntries(state, posts) {
-  const { scan } = state
-  const name = scan.project
-  const facts = rows => rows.filter(([, value]) => value).map(([label, value]) => `<dt>${label}</dt><dd>${esc(value)}</dd>`).join('')
-  const entries = []
-  for (const one of scan.decisions?.entries ?? []) {
-    entries.push({ kind: 'decision', date: one.date, title: one.what, body: facts([['Reason', one.why && one.why !== 'reason not given' ? one.why : 'Not recorded'], ['Rejected', one.not]]),
-      copy: `Context from ${name}'s memory: on ${one.date} we decided "${one.what}". Reason: ${one.why && one.why !== 'reason not given' ? one.why : 'not recorded'}.${one.not ? ` Rejected: ${one.not}.` : ''} Keep to it unless I say otherwise.` })
+// The rows of one view. "Key" is only what was marked as key in the decision log; without a mark every active decision is shown.
+function inView(entries) {
+  const decided = entries.filter(entry => entry.kind === 'decision')
+  const active = decided.filter(entry => entry.isActive)
+  const key = active.filter(entry => entry.isKey)
+  const isKeyOnly = key.length > 0 && !memory.isAll
+  const scopes = [...new Set(decided.map(entry => entry.scope).filter(Boolean))].sort((one, other) => one.localeCompare(other))
+  const scope = scopes.includes(memory.scope) || (memory.scope === '-' && scopes.length) ? memory.scope : ''
+  const isOfScope = entry => !scope || (scope === '-' ? !entry.scope : entry.scope === scope)
+  return {
+    decided, active, key, isKeyOnly, scopes, scope,
+    decisions: [...(isKeyOnly ? key : active), ...(isKeyOnly ? [] : decided.filter(entry => !entry.isActive))].filter(isOfScope),
+    lessons: entries.filter(entry => entry.kind === 'lesson'),
+    completed: entries.filter(entry => entry.kind === 'done'),
+    history: entries,
   }
-  for (const post of posts.filter(one => one.kind === 'decision' && one.answered)) {
-    entries.push({ kind: 'decision', date: '', title: post.answered, ask: post.text,
-      body: facts([['Question', post.text], ['Context', post.context], ['Recommendation', [post.advice, post.reason].filter(Boolean).join(': ')]]),
-      copy: `Context from ${name}'s memory: to "${post.text}" I answered "${post.answered}".${post.context ? ` ${post.context}` : ''} Keep to it unless I say otherwise.` })
-  }
-  for (const one of lessonsOf(name)) {
-    const said = LESSON_SAID.filter(([key]) => one[key]).map(([key, label]) => `${label}: ${one[key]}`).join('. ')
-    entries.push({ kind: 'lesson', date: String(one.at ?? '').slice(0, 10), title: one.goal, body: facts(LESSON_SAID.map(([key, label]) => [label, one[key]])),
-      copy: `Context from ${name}'s memory, a lesson from "${one.goal}". ${said}. Keep it in mind.`,
-      rule: one.change ? `In ${scan.path}: make this lesson permanent, so the mistake does not happen again: "${one.change}". Tell me whether it should be a line in the project's rules or an automatic check, then do it when I say yes.` : '' })
-  }
-  for (const goal of (state.goals ?? []).filter(goal => !isOpenGoal(goal))) {
-    entries.push({ kind: 'done', date: '', title: goal.title, body: facts([['Parts', goal.parts.map(part => part.name).join(', ')]]),
-      copy: `Context from ${name}'s memory: the goal "${goal.title}" is finished (${goal.parts.map(part => part.name).join(', ')}). Build on it rather than doing it again.` })
-  }
-  for (const task of (scan.tasks ?? []).filter(task => task.isDone)) {
-    entries.push({ kind: 'done', date: task.doneOn ?? '', title: task.title, body: facts([['Done when', task.doneWhen], ['Task', `#${task.number} on GitHub`]]),
-      copy: `Context from ${name}'s memory: task #${task.number} "${task.title}" is finished.${task.doneWhen ? ` It was done when: ${task.doneWhen}` : ''} Build on it rather than doing it again.` })
-  }
-  // Newest first; what has no date comes last, and says so.
-  return entries.sort((one, other) => (other.date || '0').localeCompare(one.date || '0'))
 }
 
-const isShown = entry => (memory.kind === 'all' || memory.kind === entry.kind) && (!memory.words || entry.find.includes(memory.words))
+const memoryButton = (post, words, look = '', mark = '') => {
+  const isSent = memory.note?.post === post && memory.note.isSent
+  return `<button class="btn ${look}"${off(isSent)} data-mem-act="${esc(post)}">${mark && icon(mark)}${isSent ? 'Sent' : words}</button>`
+}
+const memoryNote = post => (memory.note?.post === post || memory.note?.post.endsWith(`:${post}`) ? `<p class="mem-note" role="status">${esc(memory.note.text)}</p>` : '')
+
+// The log is Markdown: its marks for code and bold are not shown as signs.
+const said = value => esc(value.replace(/`|\*\*/g, ''))
+// The line under a title. A title cut from the text would be followed by the same words again: then the reason stands there, or nothing.
+const under = entry => (entry.isCut ? entry.why : entry.summary)
+
+// What an entry is connected to, only where that is written down.
+function relatedTo(entry, scan) {
+  const repo = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+/.exec(scan.decisions?.url ?? '')?.[0]
+  const pillLink = (href, mark, words, isOut) => `<a class="mem-pill" href="${esc(href)}"${isOut ? ' target="_blank" rel="noopener"' : ''}>${icon(mark)}${esc(words)}</a>`
+  const part = entry.scope && scan.structure?.parts.find(one => one.name.toLowerCase() === entry.scope.toLowerCase())
+  const found = part ? [pillLink('#structure', 'layers', `Structure: ${part.name}`)] : []
+  const numbers = [...(entry.source ?? '').matchAll(/(pull request|PR|task|issue)\s+#(\d{1,6})/gi)].map(one => [/^(task|issue)$/i.test(one[1]) ? 'Task' : 'Pull request', one[2]])
+  if (entry.number) numbers.push(['Task', entry.number])
+  for (const [kind, number] of numbers) {
+    const words = `${kind} #${number}`
+    found.push(repo ? pillLink(`${repo}/${kind === 'Task' ? 'issues' : 'pull'}/${number}`, kind === 'Task' ? 'done' : 'branch', `${words} ↗`, true) : `<span class="mem-pill">${icon(kind === 'Task' ? 'done' : 'branch')}${words}</span>`)
+  }
+  if (entry.lesson) found.push(`<button class="mem-pill" data-mem-open="${entry.lesson}">${icon('bulb')}Lesson</button>`)
+  if (entry.source && !numbers.length) found.push(`<span class="mem-pill">${esc(entry.source)}</span>`)
+  return found
+}
+
+function memoryDetail(entry, entries, scan) {
+  const { id, kind } = entry
+  const part = (title, html) => (html ? `<section><h4>${title}</h4>${html}</section>` : '')
+  const words = value => (value ? `<p>${said(value)}</p>` : '')
+  const link = (to, before) => { const other = entries.find(one => one.id === to); return other ? `<p class="mem-swap">${before} <button class="link go" data-mem-open="${to}">${esc(other.title)}</button></p>` : '' }
+  const isOld = kind === 'decision' && !entry.isActive
+  const body = {
+    decision: () => [
+      isOld && !entry.newer ? `<p class="mem-swap">${esc(entry.status)}</p>` : link(entry.newer, 'Replaced by'),
+      entry.replaces && (link(entry.older, 'Replaces') || `<p class="mem-swap">Replaces ${esc(entry.replaces)}</p>`),
+      part('The decision', words(entry.summary)),
+      part('Why', entry.why ? words(entry.why) : `<p class="soft">Not recorded.${entry.isCut ? ' The decision text may mention it.' : ''}</p>${memoryButton(`why:${id}`, 'Ask why', 'small', 'help')}`),
+      part('Alternatives considered', entry.not.length ? `<ul>${entry.not.map(one => `<li>${said(one)}</li>`).join('')}</ul>` : ''),
+      part('Original text', words(entry.original)),
+    ],
+    answer: () => [part('Your answer', words(entry.answer)), part('Context', words(entry.context)), part('Recommendation', words(entry.advice))],
+    lesson: () => [entry.goal === entry.title ? '' : part('Learned from', words(entry.goal)), ...entry.parts.map(([label, value]) => part(label, words(value))),
+      entry.change ? part('Reuse this lesson', `<ul class="mem-reuse">${recall.LESSON_GOALS.map(goal => `<li><span>${esc(goal.where)}</span>${entry.became.includes(goal.verb) ? `<span class="mem-became">${icon('check')}${goal.done}</span>` : memoryButton(`${goal.verb}:${id}`, goal.label, 'small')}</li>`).join('')}</ul><p class="soft">Nothing is saved until you approve the wording in the chat.</p>`) : ''],
+    done: () => [entry.number ? part('Done when', words(entry.summary)) : part('Parts', entry.parts.length ? `<ul>${entry.parts.map(one => `<li>${esc(one)}</li>`).join('')}</ul>` : '')],
+  }[kind]().filter(Boolean).join('')
+  const related = relatedTo(entry, scan)
+  const log = kind === 'decision' && /^https:\/\/github\.com\//.test(scan.decisions?.url ?? '') ? `<a href="${esc(scan.decisions.url)}" target="_blank" rel="noopener">Open the decision log ↗</a>` : ''
+  const item = (verb, label) => `<button data-mem-act="${verb}:${id}">${label}</button>`
+  const items = kind !== 'decision' ? '' : `${entry.isActive ? (entry.isKey ? item('unkey', 'Remove the key mark') : item('key', 'Mark as key')) + item('replace', 'Replace this decision') : ''}${log}`
+  const more = items && `<details class="mem-more"><summary class="btn" aria-label="More actions">${icon('dots')}</summary><div class="mem-menu">${items}</div></details>`
+  const facts = [entry.date ? shortDate(entry.date) : UNDATED, entry.scope].filter(Boolean).map(esc).join(' · ')
+  return `<article class="mem-detail" aria-label="${esc(entry.title)}">
+      <header><i class="mem-mark of-${kind}">${icon(KIND_ICON[kind])}</i><h3>${esc(entry.title)}</h3>${kind === 'decision' || kind === 'lesson' ? memoryButton(`edit:${id}`, 'Edit', 'small', 'pencil') : ''}</header>
+      <div class="mem-facts"><span class="mem-kind${isOld ? ' old' : ''}">${isOld ? (entry.newer ? 'Replaced decision' : 'Inactive decision') : entry.isKey ? 'Key decision' : KIND_WORD[kind]}</span><span>${facts}</span></div>
+      <div class="mem-body">${body}${part('Related', related.length ? `<div class="mem-pills">${related.join('')}</div>` : '')}</div>
+      <div class="mem-acts">${memoryButton(`use:${id}`, 'Use this in Claude', 'mem-main', 'star')}<button class="btn" data-mem-copy="${id}">${icon('copy')}Copy context</button>${more}</div>
+      ${memoryNote(id)}
+    </article>`
+}
 
 function memoryBlock(state, posts) {
   const { scan } = state
-  const entries = memoryEntries(state, posts).map((entry, index) => ({ ...entry, key: `mem-${entry.kind}-${index}-${entry.title.slice(0, 40)}`,
-    find: `${entry.title} ${entry.ask ?? ''} ${entry.body.replace(/<[^>]+>/g, ' ')}`.toLowerCase() }))
-  const count = kind => entries.filter(entry => kind === 'all' || entry.kind === kind).length
-  const filters = MEMORY_KINDS.map(([kind, label]) => `<button class="mem-filter${memory.kind === kind ? ' on' : ''}" data-mem-kind="${kind}" aria-pressed="${memory.kind === kind}">${label}<span>${count(kind)}</span></button>`).join('')
-  const row = entry => `
-    <details class="mem-row" data-mem="${entry.kind}" data-find="${esc(entry.find)}" ${keep(entry.key)}${isShown(entry) ? '' : ' hidden'}>
-      <summary><i class="mem-mark ${entry.kind}">${icon(KIND_ICON[entry.kind])}</i><span class="mem-title"><b>${esc(entry.title)}</b>${entry.ask ? `<span class="soft">${esc(entry.ask)}</span>` : ''}</span><span class="mem-kind">${KIND_WORD[entry.kind]}</span>${chev}</summary>
-      <div class="mem-body">
-        ${entry.body ? `<dl>${entry.body}</dl>` : ''}
-        <div class="mem-acts"><button class="btn small mem-copy" data-mem-copy="${esc(entry.copy)}">${icon('copy')}Copy for Claude</button>${entry.rule ? `<button class="btn small ghost" data-mem-copy="${esc(entry.rule)}">${icon('shield')}Copy request for a rule or check</button>` : ''}</div>
-      </div>
-    </details>`
-  const days = []
-  for (const entry of entries) {
-    const label = dayLabel(entry.date)
-    if (days.at(-1)?.label !== label) days.push({ label, rows: [] })
-    days.at(-1).rows.push(entry)
+  if (!recall) return '<section class="memory"><p class="empty">Loading memory…</p></section>'
+  if (memory.project !== scan.project) Object.assign(memory, { scope: '', id: '', isAll: false, isLong: false, note: null, typed: memory.project ? '' : memory.typed, words: memory.project ? '' : memory.words, project: scan.project })
+  const entries = entriesIn(state, posts)
+  const views = inView(entries)
+  const { view, words } = memory
+  const rows = views[view].filter(isFound)
+  const isLong = rows.length > LONG_LIST && !memory.isLong && !words
+  const listed = isLong ? rows.slice(0, LONG_LIST) : rows
+  const open = listed.find(entry => entry.id === memory.id) ?? (isWideMemory.matches ? listed[0] : undefined)
+  const detail = open ? memoryDetail(open, entries, scan) : ''
+  const label = { decisions: views.key.length ? 'Key decisions' : 'Decisions', lessons: 'Lessons', completed: 'Completed', history: 'History' }
+  const totals = { decisions: (views.isKeyOnly || views.key.length ? views.key : views.active).length, lessons: views.lessons.length, completed: views.completed.length, history: '' }
+  const marks = { decisions: 'layers', lessons: 'bulb', completed: 'done', history: 'clock' }
+  const tabList = VIEWS.map(name => `<button class="mem-view${view === name ? ' on' : ''}" data-mem-view="${name}" aria-pressed="${view === name}">${icon(marks[name])}<b>${label[name].replace(' decisions', '<i> decisions</i>')}</b>${totals[name] === '' ? '' : `<span>${totals[name]}</span>`}</button>`).join('')
+
+  const row = entry => {
+    const isOpen = entry === open
+    const isOld = entry.kind === 'decision' && !entry.isActive
+    return `<li class="mem-row${isOpen ? ' on' : ''}${isOld ? ' old' : ''}"><button data-mem-pick="${entry.id}" aria-expanded="${isOpen}"><i class="mem-mark of-${entry.kind}">${icon(KIND_ICON[entry.kind])}</i><span class="mem-title"><b>${esc(entry.title)}</b>${under(entry) ? `<span>${said(under(entry))}</span>` : ''}</span><span class="mem-when">${view === 'history' ? KIND_WORD[entry.kind] : isOld ? (entry.newer ? 'Replaced' : 'Inactive') : esc(shortDate(entry.date))}</span>${chev}</button>${isOpen && !isWideMemory.matches ? detail : ''}</li>`
   }
-  const list = days.map(day => `<div class="mem-day"${day.rows.some(isShown) ? '' : ' hidden'}><h3>${esc(day.label)}</h3>${day.rows.map(row).join('')}</div>`).join('')
-  const none = entries.length ? `<p class="empty mem-none"${entries.some(isShown) ? ' hidden' : ''}>No matching entries.</p>` : '<p class="empty">No entries yet. Decisions, lessons and completed tasks appear here.</p>'
+  let body = listed.map(row).join('')
+  if (view === 'history') {
+    const days = []
+    for (const entry of listed) {
+      const name = dayLabel(entry.date)
+      if (days.at(-1)?.name !== name) days.push({ name, rows: '' })
+      days.at(-1).rows += row(entry)
+    }
+    body = days.map(one => `<li class="mem-day"><h4>${esc(one.name)}</h4><ul>${one.rows}</ul></li>`).join('')
+  }
+
+  const canReview = views.completed.length > 0
+  const review = canReview ? memoryButton('review', 'Review completed work', 'small', 'bulb') : ''
+  const untitled = views.decided.filter(entry => entry.isCut).length
+  const unread = (scan.decisions?.count ?? 0) - views.decided.length
+  const about = {
+    decisions: !views.decided.length ? '' : views.isKeyOnly ? 'Decisions you marked as key.' : views.key.length ? 'Every decision, active ones first.' : 'What was chosen, and why. No decision is marked as key, so all are shown.',
+    lessons: views.lessons.length ? 'What worked, what went wrong, and what to do differently.' : '',
+    completed: canReview ? 'Finished goals and tasks. Review them to record what to repeat and what to change.' : '',
+    history: entries.length ? 'Decisions, answers, lessons and completed work by date.' : '',
+  }[view]
+  const head = `<div class="mem-top"><div><h3>${view === 'decisions' && !views.isKeyOnly ? 'Decisions' : label[view]}</h3>${about ? `<p class="soft">${about}</p>` : ''}</div>${view === 'decisions' ? memoryButton('add', 'Add decision', 'small', 'plus') : view === 'completed' || (view === 'lessons' && views.lessons.length) ? review : ''}</div>`
+  const chooseKey = view === 'decisions' && views.key.length ? `<div class="mem-keys" role="group" aria-label="Decisions shown"><button data-mem-all="" aria-pressed="${!memory.isAll}">Key<span>${views.key.length}</span></button><button data-mem-all="1" aria-pressed="${memory.isAll}">All<span>${views.decided.length}</span></button></div>` : ''
+  const of = name => views.decided.filter(entry => (name === '-' ? !entry.scope : entry.scope === name)).length
+  const chooseScope = view === 'decisions' && views.scopes.length ? `<label class="mem-scope">Feature<select data-mem-scope><option value="">All</option>${[...views.scopes, ...(of('-') ? ['-'] : [])].map(name => `<option value="${esc(name)}"${name === views.scope ? ' selected' : ''}>${name === '-' ? 'Not recorded' : esc(name)} (${of(name)})</option>`).join('')}</select></label>` : ''
+  const elsewhere = view === 'history' ? 0 : entries.filter(isFound).length
+  const none = rows.length ? '' : words
+    ? `<div class="empty"><p>No matching entries.</p>${elsewhere ? `<button class="link go" data-mem-view="history">Show ${elsewhere === 1 ? '1 match' : `${elsewhere} matches`} in History</button>` : ''}</div>`
+    : `<div class="empty"><p>${{
+      decisions: views.decided.length ? 'No decisions for this feature.' : (scan.decisions?.count ? 'The decision log has no entries with a date, so none can be listed.' : 'No decisions recorded. Add the first one with its reason: that starts the decision log.'),
+      lessons: canReview ? 'No lessons recorded. Review completed work to record what worked, what went wrong and what to do differently.' : 'No lessons recorded. They come from reviewing completed work, and none is completed.',
+      completed: 'No completed goals or tasks.',
+      history: 'No entries. Decisions, lessons and completed tasks appear here.',
+    }[view]}</p>${view === 'lessons' ? review : ''}</div>`
+  const foot = view !== 'decisions' || words ? '' : [
+    untitled ? `<div class="mem-hint"><p class="soft">${untitled} of ${views.decided.length} entries ${untitled === 1 ? 'has' : 'have'} no short title. The list shows the start of the original text.</p>${memoryButton('titles', 'Suggest titles', 'small')}</div>` : '',
+    unread > 0 && views.decided.length ? `<p class="soft">${unread} more ${unread === 1 ? 'is' : 'are'} only in the log: no date, or older than the newest 200.</p>` : '',
+    scan.decisions ? decisionLog(scan.decisions).join('') : '',
+  ].join('')
+  const general = ['add', 'titles', 'review'].includes(memory.note?.post) ? memoryNote(memory.note.post) : ''
   return `<section class="memory">
-    <div class="mem-head"><h2>Project memory</h2><label class="mem-search">${icon('search')}<input type="search" data-mem-search placeholder="Search memory" value="${esc(memory.typed)}" aria-label="Search memory"></label></div>
-    ${entries.length ? `<div class="mem-filters" role="group" aria-label="Show">${filters}</div>` : ''}
-    <div class="mem-list">${list}</div>${none}
-    ${decisionLog(scan.decisions).join('')}
+    <div class="mem-head"><i class="mem-book">${icon('book')}</i><div><h2>Memory</h2><p>What was decided, what was built and what was learned.</p></div><label class="mem-search">${icon('search')}<input type="search" data-mem-search placeholder="Search memory" value="${esc(memory.typed)}" aria-label="Search memory"><kbd>${isMac ? '⌘' : 'Ctrl'} K</kbd></label></div>
+    <div class="mem-views" role="group" aria-label="Memory views">${tabList}</div>
+    <div class="mem-cols${detail && isWideMemory.matches ? '' : ' mem-single'}"><div class="mem-side">${head}${general}${chooseKey || chooseScope ? `<div class="mem-tools">${chooseKey}${chooseScope}</div>` : ''}
+      <ul class="mem-list">${body}</ul>${isLong ? `<button class="btn small mem-rest" data-mem-rest>Show all ${rows.length}</button>` : ''}${none}${foot}</div>${isWideMemory.matches ? detail : ''}</div>
     <p class="about"><a class="link" href="#why">Why I built Vibe Team</a></p>
   </section>`
 }
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform)
 
 // Some browsers, the one inside the Claude app among them, refuse the clipboard to a page: then the older way is tried.
 async function copyText(text) {
@@ -699,44 +801,139 @@ async function copyText(text) {
   }
 }
 
-// Filtering and searching act on what is drawn, so typing never redraws the page under her.
-function applyMemory() {
-  document.querySelectorAll('.mem-filter').forEach(one => {
-    const isOn = one.dataset.memKind === memory.kind
-    one.classList.toggle('on', isOn)
-    one.setAttribute('aria-pressed', isOn)
-  })
-  const fits = row => (memory.kind === 'all' || row.dataset.mem === memory.kind) && (!memory.words || row.dataset.find.includes(memory.words))
-  document.querySelectorAll('.mem-row').forEach(row => (row.hidden = !fits(row)))
-  document.querySelectorAll('.mem-day').forEach(day => (day.hidden = !day.querySelector('.mem-row:not([hidden])')))
-  const none = document.querySelector('.mem-none')
-  if (none) none.hidden = Boolean(document.querySelector('.mem-row:not([hidden])'))
+// Only Memory is drawn again, never the page around it, and the search box keeps its place while she types.
+function drawMemory(focus) {
+  const box = document.getElementById('sheet-review')
+  if (!lastState || !box) return
+  const typing = document.activeElement?.matches?.('[data-mem-search]') ? document.activeElement.selectionStart : null
+  fill('sheet-review', memoryBlock(lastState, lastState.posts.filter(post => !skipped.has(post.id))))
+  if (typing !== null) {
+    const search = box.querySelector('[data-mem-search]')
+    search?.focus({ preventScroll: true })
+    search?.setSelectionRange(typing, typing)
+  } else if (focus) box.querySelector(focus)?.focus({ preventScroll: true })
+  holdDetail()
 }
+// The open entry stays in view beside a long list. One taller than the window scrolls until its end shows, then stays.
+function holdDetail() {
+  const detail = document.querySelector('.mem-cols > .mem-detail')
+  if (detail) detail.style.top = `${Math.min(isSide() ? 28 : 72, innerHeight - detail.offsetHeight - 28)}px`
+}
+window.addEventListener('resize', holdDetail)
+
 document.addEventListener('input', event => {
   if (!event.target.matches?.('[data-mem-search]')) return
   memory.typed = event.target.value
   memory.words = event.target.value.trim().toLowerCase()
-  applyMemory()
+  drawMemory()
 })
-document.addEventListener('click', async event => {
-  const filter = event.target.closest?.('[data-mem-kind]')
-  if (filter) {
-    event.stopPropagation()
-    memory.kind = filter.dataset.memKind
-    return applyMemory()
+document.addEventListener('change', event => {
+  if (!event.target.matches?.('[data-mem-scope]')) return
+  Object.assign(memory, { scope: event.target.value, id: '', isLong: false })
+  drawMemory('[data-mem-scope]')
+})
+document.addEventListener('keydown', event => {
+  if (event.key.toLowerCase() === 'k' && (isMac ? event.metaKey : event.ctrlKey) && !event.shiftKey && !event.altKey && isSheets()) {
+    event.preventDefault()
+    go('review', false)
+    document.querySelector('[data-mem-search]')?.focus({ preventScroll: true })
   }
-  const button = event.target.closest?.('[data-mem-copy]')
-  if (!button) return
+  if (event.key === 'Escape') {
+    const menu = document.querySelector('.mem-more[open]')
+    if (menu) {
+      menu.open = false
+      menu.querySelector('summary').focus()
+    }
+  }
+})
+
+function openEntry(id) {
+  if (!lastState || !recall) return
+  const entries = entriesIn(lastState, lastState.posts.filter(post => !skipped.has(post.id)))
+  const isListed = inView(entries)[memory.view].some(entry => entry.id === id && isFound(entry))
+  // An entry this view does not list is in History, which holds them all.
+  if (!isListed) Object.assign(memory, { view: 'history', typed: '', words: '' })
+  Object.assign(memory, { id, isLong: true, note: null })
+  drawMemory(`[data-mem-pick="${id}"]`)
+  document.querySelector(`[data-mem-pick="${id}"]`)?.scrollIntoView({ block: 'nearest' })
+}
+
+// Sends a press to the chat; with no chat there, the same words are copied.
+async function pressMemory(button) {
+  const post = button.dataset.memAct
+  if (!lastState || !recall || button.classList.contains('sending') || switcher.pending) return
+  const { scan } = lastState
+  const entries = entriesIn(lastState, lastState.posts)
+  const asked = recall.askOf(post, { scan, entries })
+  if (!asked) return
+  button.classList.add('sending')
+  sending += 1
+  const isSent = await send({ dataset: { act: 'memory', post } })
+  sending -= 1
+  const isCopied = isSent || (await copyText(WAKE + asked.text))
+  const goesToMain = /^(edit:d|why|key|unkey|replace|add|titles)/.test(post)
+  memory.note = { post, isSent, text: `${isSent ? (lastState?.isWorking ? SENT_BUSY : SENT) : isCopied ? NO_CHAT : 'No chat is connected, and the browser refused to copy the request. Open a chat and try again.'}${isSent && goesToMain ? ' The change shows here once you approve it and it is merged into main.' : ''}` }
+  const { note } = memory
+  drawMemory()
+  setTimeout(() => {
+    if (memory.note !== note) return
+    memory.note = null
+    drawMemory()
+  }, 12_000)
+}
+
+document.addEventListener('click', async event => {
+  const at = name => event.target.closest?.(`[data-mem-${name}]`)
+  const menu = document.querySelector('.mem-more[open]')
+  if (menu && !event.target.closest('.mem-more')) menu.open = false
+  const view = at('view')
+  if (view) {
+    event.stopPropagation()
+    Object.assign(memory, { view: view.dataset.memView, id: '', isLong: false, note: null })
+    history.replaceState(null, '', `#review/${memory.view}`)
+    return drawMemory(`.mem-view[data-mem-view="${memory.view}"]`)
+  }
+  const all = at('all')
+  if (all) {
+    event.stopPropagation()
+    Object.assign(memory, { isAll: all.dataset.memAll === '1', id: '', isLong: false })
+    return drawMemory(`[data-mem-all="${all.dataset.memAll}"]`)
+  }
+  const row = at('pick')
+  if (row) {
+    event.stopPropagation()
+    const id = row.dataset.memPick
+    Object.assign(memory, { id: !isWideMemory.matches && memory.id === id ? '' : id, note: null })
+    return drawMemory(`[data-mem-pick="${id}"]`)
+  }
+  const other = at('open')
+  if (other) {
+    event.stopPropagation()
+    return openEntry(other.dataset.memOpen)
+  }
+  if (at('rest')) {
+    event.stopPropagation()
+    memory.isLong = true
+    return drawMemory()
+  }
+  const act = at('act')
+  if (act) {
+    event.stopPropagation()
+    if (!act.disabled) await pressMemory(act)
+    return
+  }
+  const button = at('copy')
+  if (!button || button.dataset.isBusy || !lastState) return
   event.stopPropagation()
-  if (button.dataset.isBusy) return
+  const entries = entriesIn(lastState, lastState.posts)
+  const entry = entries.find(one => one.id === button.dataset.memCopy)
+  if (!entry) return
   button.dataset.isBusy = '1'
-  const isCopied = await copyText(button.dataset.memCopy)
+  const isCopied = await copyText(recall.contextOf(lastState.scan.project, entry, entries))
   const was = button.innerHTML
-  button.textContent = isCopied ? 'Copied. Paste it into a chat' : 'Couldn’t copy'
-  button.classList.toggle('done-copy', isCopied)
+  button.textContent = isCopied ? 'Copied' : 'Couldn’t copy'
   setTimeout(() => {
     button.innerHTML = was
-    button.classList.remove('done-copy')
     delete button.dataset.isBusy
   }, 1800)
 }, true)
@@ -1497,6 +1694,7 @@ function draw(state) {
       box?.focus({ preventScroll: true })
       box?.setSelectionRange(typing, typing)
     }
+    if (drawn.review) holdDetail()
     if (isLaid) land()
   } else {
     isDrawn = fill('body', views[page()]())
@@ -1580,6 +1778,8 @@ window.addEventListener('resize', () => markTab(true))
 document.fonts?.ready.then(() => markTab(true))
 window.addEventListener('hashchange', () => {
   if (!lastState) return
+  const view = location.hash.split('/')[1]
+  if (page() === 'review' && VIEWS.includes(view)) memory.view = view
   draw(lastState)
   if (isSheets()) go(page(), false)
 })
@@ -1726,7 +1926,7 @@ setInterval(loadLessons, 5000)
 let version = null
 async function checkVersion() {
   try {
-    const marks = await Promise.all(['app.js', 'index.html'].map(async file => (await fetch(file, { method: 'HEAD', cache: 'no-store' })).headers.get('last-modified')))
+    const marks = await Promise.all(['app.js', 'index.html', 'memory.js'].map(async file => (await fetch(file, { method: 'HEAD', cache: 'no-store' })).headers.get('last-modified')))
     const found = marks.join('|')
     if (version !== null && found !== version && !isHeld() && !switcher.isOpen && !switcher.pending) return location.reload()
     version ??= found

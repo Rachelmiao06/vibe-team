@@ -252,7 +252,7 @@ export const keepReason = (post: Post, choice: string) => {
   if (post.isFromRules) return ''
   const others = post.options.filter(option => option.toLowerCase() !== choice.toLowerCase())
   return [
-    ` If this changes direction, add one line to the project's docs/DECISIONS.md, on the branch of the work: date · what · why${others.length > 0 ? ` · not: ${others.join(', ')}` : ''}.`,
+    ` If this changes direction, add an entry to the project's docs/DECISIONS.md, on the branch of the work, in the format of guides/decisions.md: a short title, then Decision, Why, Scope and Source${others.length > 0 ? `, and ${others.map(option => `"Not: ${option}"`).join(', ')}` : ''}.`,
     post.reason ? `The card's reason was "${post.reason}": use it only if she followed that advice.` : '',
     'Her own words come first; if she gave no reason, write "reason not given", not "she preferred it".',
   ].filter(part => part !== '').join(' ')

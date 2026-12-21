@@ -1,6 +1,6 @@
 # What was decided, and why
 
-One line for each decision that changed direction: date · what · why · not: what was rejected. The reason is what Rachel said, in quotes when word for word; where none was given it says so. Lines are shown on the Memory page, so they follow `plugin/guides/writing.md`. Lines before 20 December's last one were collected later from the notes of those days.
+One entry for each decision that changed direction, in the format of `plugin/guides/decisions.md`; entries before 20 December's last one are on one line: date · what · why · not: what was rejected. The reason is what Rachel said, in quotes when word for word; where none was given it says so. Entries are shown on the Memory page, so they follow `plugin/guides/writing.md`. The oldest were collected later from the notes of those days.
 
 - 2026-12-19 · The web page is the main view · The side panel was too narrow to read comfortably · not: a panel beside the chat
 - 2026-12-19 · The interface is in English · reason not given
@@ -18,3 +18,11 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · Review becomes Memory: a timeline of decisions, lessons and completed tasks · After a week away, you need what was finished, why, what not to repeat, and a way to bring it into a new chat · not: an activity log
 - 2026-12-20 · Redesigned pages stay grounded in the existing frameworks · Requested for all redesigns: use the sources in panel/why.md and library/techniques.md, and name the one behind each recommendation · not: new frameworks
 - 2026-12-20 · All interface text follows one writing guide, plugin/guides/writing.md · The text sounded unnatural and oversimplified, and avoiding technical terms made the product harder to understand · not: plain words at any cost
+- 2026-12-20 · Organize Memory by kind and feature, not by date
+  - Decision: Memory opens on decisions with short titles, beside separate views for lessons, completed work and history. Every entry can be used in a chat.
+  - Why: The timeline read like an activity log: long titles, every decision equally important, and people remember the feature they worked on, not the day.
+  - Not: Rewriting old entries by hand (the format they are written in is what had to change)
+  - Not: Tags or a knowledge graph
+  - Scope: Memory
+  - Source: conversation
+  - Replaces: 2026-12-20 · Review becomes Memory

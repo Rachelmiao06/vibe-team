@@ -56,15 +56,43 @@ class Decisions(unittest.TestCase):
         self.write(LOG + '- 2026-12-08 · Draft · not merged.\n')
         self.assertEqual(scan.decisions(self.at, 'main', False)['count'], 2)
 
-
-    def test_each_line_keeps_its_date_what_why_and_what_was_rejected(self):
-        self.write('# Log\n\n- 2026-12-01 · Use cards · easier to scan · not: a table\n- not a decision line\n- 2026-12-09 · Dark mode later · reason not given\n')
+    def entries(self, text):
+        self.write(text)
         self.git('add', '-A')
         self.git('commit', '-qm', 'log')
-        self.assertEqual(scan.decisions(self.at, 'main', False)['entries'], [
-            {'date': '2026-12-09', 'what': 'Dark mode later', 'why': 'reason not given', 'not': ''},
-            {'date': '2026-12-01', 'what': 'Use cards', 'why': 'easier to scan', 'not': 'a table'},
-        ])
+        return scan.decisions(self.at, 'main', False)['entries']
+
+    def test_an_old_line_keeps_its_date_what_why_and_what_was_rejected(self):
+        dark, cards = self.entries('# Log\n\n- 2026-12-01 · Use cards · easier to scan · not: a table\n- not a decision line\n- 2026-12-09 · Dark mode later · reason not given\n')
+        self.assertEqual({key: cards[key] for key in ('date', 'title', 'isCut', 'what', 'why', 'not')},
+                         {'date': '2026-12-01', 'title': 'Use cards', 'isCut': False, 'what': 'Use cards', 'why': 'easier to scan', 'not': ['a table']})
+        # What was not recorded is empty, never filled in.
+        self.assertEqual({key: dark[key] for key in ('title', 'why', 'not', 'scope', 'source', 'replaces', 'status', 'isKey', 'original')},
+                         {'title': 'Dark mode later', 'why': '', 'not': [], 'scope': '', 'source': '', 'replaces': '', 'status': '', 'isKey': False, 'original': ''})
+
+    def test_an_entry_with_separate_fields_is_read_field_by_field(self):
+        found, = self.entries('- 2026-12-20 · Send reports through Boston 311\n  - Decision: The report button opens the 311 form,\n    with the text filled in.\n  - Why: They reach the right people.\n'
+                              '  - Not: Our own form (more upkeep)\n  - Not: A plain link\n  - Scope: Reporting\n  - Source: pull request #27\n  - Key: yes\n  - Replaces: 2026-11-21 · Build our own\n')
+        self.assertEqual(found, {'date': '2026-12-20', 'title': 'Send reports through Boston 311', 'isCut': False, 'what': 'The report button opens the 311 form, with the text filled in.',
+                                 'why': 'They reach the right people.', 'not': ['Our own form (more upkeep)', 'A plain link'], 'scope': 'Reporting', 'source': 'pull request #27',
+                                 'replaces': '2026-11-21 · Build our own', 'status': '', 'isKey': True, 'original': ''})
+
+    def test_a_long_old_line_gets_a_short_title_and_loses_no_word(self):
+        long = ('Report\'s main action now opens the category\'s own form on 311.boston.gov (`src/report/open.ts`), with the description filled in through the link, '
+                'because the description box is the only thing a link can fill')
+        found, = self.entries(f'- 2026-11-22 · {long} · Two buttons confused people\n')
+        self.assertTrue(found['isCut'])
+        self.assertLessEqual(len(found['title']), 71)
+        self.assertNotIn('open.ts', found['title'])
+        self.assertEqual(found['what'], long)
+
+    def test_an_approved_title_keeps_the_original_text_and_its_reason(self):
+        found, = self.entries('- 2026-11-22 · Open the city form\n  - Scope: Reporting\n  - Original: The report now opens the form of the city · Two buttons confused people · not: a copy button\n')
+        self.assertEqual((found['title'], found['isCut'], found['why'], found['not']), ('Open the city form', False, 'Two buttons confused people', ['a copy button']))
+        self.assertIn('The report now opens the form of the city', found['original'])
+
+    def test_of_one_day_the_last_line_is_the_newest(self):
+        self.assertEqual([one['title'] for one in self.entries('- 2026-12-01 · First\n- 2026-12-02 · Second\n- 2026-12-02 · Third\n')], ['Third', 'Second', 'First'])
 
 
 if __name__ == '__main__':

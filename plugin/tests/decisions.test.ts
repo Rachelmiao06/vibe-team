@@ -2,6 +2,7 @@
 // Nothing here touches a real project: git, GitHub, files and the page are stand-ins.
 import { describe, expect, mock, test } from 'claude-code/testing'
 
+import { askOf, contextOf, entriesOf, replacedBy } from '../hooks/memory.js'
 import { decidedLines } from '../hooks/rules'
 
 const HOME = '/Users/mac/dev'
@@ -94,7 +95,7 @@ describe('the reason is kept, not only the choice', () => {
     const told = at.prompts[at.prompts.length - 1] ?? ''
     expect(told).toContain('I choose "List"')
     expect(told).toContain('docs/DECISIONS.md')
-    expect(told).toContain('not: Cards')
+    expect(told).toContain('Not: Cards')
     // She did not follow the advice, so its reason must not pass for hers.
     expect(told).toContain('only if she followed that advice')
     expect(told).toContain('reason not given')
@@ -106,7 +107,7 @@ describe('the reason is kept, not only the choice', () => {
     await ask($)
     const done = (await $.tool.call({ tool: 'mcp__vibe-team__post', answers: { match: 'cards or a list', choice: 'Cards' } } as any)) as any
     expect(JSON.stringify(done)).toContain('docs/DECISIONS.md')
-    expect(JSON.stringify(done)).toContain('not: List')
+    expect(JSON.stringify(done)).toContain('Not: List')
   })
 
   test('merging is routine: nothing to write down', async ($, on) => {
@@ -170,6 +171,25 @@ describe('an old decision is looked at before it is changed', () => {
     expect(decidedLines(mixed, 'nine')).toContain('There is more')
     expect(decidedLines('One line each.\n\n1. No 3D map.\n', 'nine')).not.toContain('There is more')
   })
+  test('an entry with separate fields is read whole, a replaced one is left out, and a key one is always kept', async () => {
+    const entry = (date: string, title: string, ...fields: string[]) => [`- ${date} · ${title}`, ...fields.map(field => `  - ${field}`)].join('\n')
+    const old = entry('2026-01-01', 'Build our own form', 'Why: more control')
+    const now = entry('2026-01-02', 'Use the city form', 'Decision: Report opens it.', 'Why: it reaches the city', 'Not: our own', 'Scope: Reporting', 'Source: pull request #27', 'Replaces: 2026-01-01 · Build our own form')
+    const told = decidedLines([old, now].join('\n'), 'shop')
+    expect(told).toContain('Use the city form · Decision: Report opens it. · Why: it reaches the city · Not: our own')
+    expect(told).not.toContain('Build our own form')
+    expect(told).not.toContain('Source:')
+    expect(decidedLines(entry('2026-01-01', 'Weekly mail', 'Status: no longer applies'), 'shop')).toBe('')
+    const many = Array.from({ length: 25 }, (_, index) => entry(`2026-02-${String(index + 1).padStart(2, '0')}`, `thing ${index + 1}`, ...(index === 0 ? ['Key: yes'] : [])))
+    expect(decidedLines(many.join('\n'), 'shop')).toContain('· thing 1\n')
+    expect(decidedLines(many.join('\n'), 'shop')).not.toContain('· thing 2\n')
+  })
+  test('a replacement is linked only when it names one entry', async () => {
+    const all = [{ date: '2026-01-03', title: 'City form', replaces: '2026-01-01 · Build our own' }, { date: '2026-01-01', title: 'Build our own form' }, { date: '2026-01-01', title: 'White page' }]
+    expect([...replacedBy(all)]).toEqual([[1, 0]])
+    expect([...replacedBy([{ ...all[0], replaces: '2026-01-01' }, all[1], all[2]])]).toEqual([])
+    expect([...replacedBy([{ ...all[0], replaces: 'something else' }, all[1]])]).toEqual([])
+  })
   test('a project without the file: nothing is said about old decisions', async ($, on) => {
     world(on)
     await compose($)
@@ -222,5 +242,53 @@ describe('Start on the Structure page sends the one thing it names', () => {
     await open($)
     await press(at, { kind: 'part', postId: 'part-safety:0' })
     expect(at.prompts.length).toBe(0)
+  })
+})
+
+describe('a button on the Memory page asks the chat', () => {
+  const entry = { date: '2026-01-02', title: 'Use the city form', what: 'Report opens it.', why: '', not: ['Our own form'], scope: 'Reporting', source: '', replaces: '', status: '', isKey: false, isCut: false, original: '' }
+  const scan = () => scanOf({ decisions: { count: 1, path: 'docs/DECISIONS.md', url: '', entries: [entry] }, tasks: [{ number: 7, title: 'Cart page', isDone: true, doneWhen: 'the total is right', touches: [], after: [], needsYou: false }] })
+  const idOfEntry = () => entriesOf({ scan: scan() } as any).find((one: any) => one.kind === 'decision')!.id
+
+  test('the press names an entry; the plugin finds its words', async ($, on) => {
+    const at = world(on, { scan: scan() })
+    await open($)
+    await press(at, { kind: 'memory', postId: `use:${idOfEntry()}` })
+    const told = at.prompts.join()
+    expect(told).toContain('Use the city form')
+    expect(told).toContain('Why: not recorded')
+    expect(told).toContain('Start nothing now')
+  })
+  test('a missing reason is asked for, never suggested', async ($, on) => {
+    const at = world(on, { scan: scan() })
+    await open($)
+    await press(at, { kind: 'memory', postId: `why:${idOfEntry()}` })
+    expect(at.prompts.join()).toContain('Do not suggest a reason of your own')
+    expect(at.prompts.join()).toContain('save it only when I say yes')
+  })
+  test('completed work is reviewed as finish.md says', async ($, on) => {
+    const at = world(on, { scan: scan() })
+    await open($)
+    await press(at, { kind: 'memory', postId: 'review' })
+    expect(at.prompts.join()).toContain('"Cart page"')
+    expect(at.prompts.join()).toContain('finish.md')
+  })
+  test('an entry that is gone, or a button that does not fit it, sends nothing', async ($, on) => {
+    const at = world(on, { scan: scan() })
+    await open($)
+    await press(at, { kind: 'memory', postId: 'use:d-gone' })
+    await press(at, { kind: 'memory', postId: `unkey:${idOfEntry()}` })
+    await press(at, { kind: 'memory', postId: `rule:${idOfEntry()}` })
+    expect(at.prompts.length).toBe(0)
+  })
+  test('every use of a lesson says where it goes and waits for a yes', async () => {
+    const entries = entriesOf({ scan: scan(), lessons: [{ at: '2026-01-03', goal: 'Cart page', change: 'Check the total on a phone.', became: ['rule'] }] } as any)
+    const lesson = entries.find((one: any) => one.kind === 'lesson')!
+    const asked = (verb: string) => askOf(`${verb}:${lesson.id}`, { scan: scan(), entries } as any)?.text ?? ''
+    expect(asked('rule')).toBe('')
+    expect(asked('technique')).toContain('library/techniques.md')
+    for (const verb of ['technique', 'check']) expect(asked(verb)).toMatch(/when I say yes/)
+    expect(contextOf('shop', lesson, entries)).toContain('Check the total on a phone.')
+    expect(entries.find((one: any) => one.kind === 'done')!.lesson).toBe(lesson.id)
   })
 })

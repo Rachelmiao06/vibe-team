@@ -32,7 +32,7 @@ For a website. setup.md builds it; when Rachel asks "is it organized?", compare 
 ├─ public/assets/<feature>/   images, sprite frames, sounds, per feature
 ├─ docs/
 │  ├─ SPEC.md                 what and why; for a big idea also look, assets, effects
-│  ├─ DECISIONS.md            one line per decision: date, what, why, not: what was rejected
+│  ├─ DECISIONS.md            one entry per decision: a short title, then why (format: decisions.md)
 │  └─ TEAM.md                 owners and the loop (team projects)
 ├─ .github/
 │  ├─ pull_request_template.md  what changed · screenshots · closes #
@@ -54,7 +54,7 @@ The layout stays the same as the project grows; folders are added, never reshuff
 - Reuse `components/ui/` and `components/shared/` before creating a component; promote a part to `shared/` only when two features need it.
 - Text, timings and settings live in the feature's `content.ts`, so changing copy or pacing doesn't touch logic.
 - Outside services only through `lib/`. Keys only on the server (`app/api/`), never in the browser.
-- Every decision that a future session might undo goes in `docs/DECISIONS.md`.
+- Every decision that a future session might undo goes in `docs/DECISIONS.md`, with its reason.
 
 ## Shared files (the collision list)
 

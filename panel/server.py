@@ -20,7 +20,9 @@ PORT = int(os.environ.get("PORT", 8770))
 INBOX = os.path.join(HERE, 'inbox.jsonl')
 INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
-NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version')
+NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'memory')
+# A press on the Memory page: a verb for one entry, or for the whole log. The words come from plugin/hooks/memory.js.
+MEMORY_ID = re.compile(r'(use|edit|why|key|unkey|replace|rule|technique|check):[dplgt]-[A-Za-z0-9_-]{1,40}|add|titles|review')
 NO_POST = ('sync', 'tidy')
 # A project's folder name inside ~/dev: what "watch" may carry. The mod checks that the folder exists.
 PROJECT = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')
@@ -44,7 +46,7 @@ def action(body):
     if 'shown' in body and (not isinstance(shown, str) or not PROJECT.fullmatch(shown) or '..' in shown):
         return None
     if kind in NEEDS_POST:
-        if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id):
+        if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id) or kind == 'memory' and not MEMORY_ID.fullmatch(post_id):
             return None
     elif kind in NO_POST:
         if 'postId' in body:

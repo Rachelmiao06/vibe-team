@@ -23,7 +23,7 @@ The work itself goes into GitHub issues, written as stages.md says, so the page 
 - Two or three directions with a name ("warm editorial like Kinfolk", "Swiss grid, serious", "playful like an old Nintendo manual"), never three variants of one. Show them side by side as pictures, each with a palette, a pair of fonts and a reference.
 - Places to look: Mobbin for real app screens, Dribbble and Pinterest for direction, Godly for standout sites, Codrops for effects. Places to explore: Claude Design, or Google Stitch.
 - A picture she gives is the reference itself: look at it, do not work from a description of it.
-- She picks one. Write the pick and her reason into docs/DECISIONS.md, then turn it into tokens before more pages. Copy the mood and the layout, not the code.
+- She picks one. Add the pick and her reason to docs/DECISIONS.md (format: decisions.md beside this file), then turn it into tokens before more pages. Copy the mood and the layout, not the code.
 
 ## Draw it when she wants to see it
 One drawing for one question, plain labels, shown in the chat: a map of the screens with arrows, the journey with what the person feels at each step, or the looks side by side. How the project's parts connect is already on the Structure page: send her there.

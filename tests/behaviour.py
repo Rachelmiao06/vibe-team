@@ -38,7 +38,8 @@ def decided(file):
     """The lines a chat gets when Vibe Team opens, made by decidedLines itself."""
     source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
     made = re.search(r'^export const decidedLines = .*?^}$', source, re.S | re.M).group(0)
-    run = f"{made}\nprocess.stdout.write(decidedLines(process.argv[2], 'shop'))"
+    shared = json.dumps(os.path.join(ROOT, 'plugin', 'hooks', 'memory.js'))
+    run = f"import {{ replacedBy }} from {shared}\n{made}\nprocess.stdout.write(decidedLines(process.argv[2], 'shop'))"
     with tempfile.NamedTemporaryFile('w', suffix='.mts', delete=False) as script:
         script.write(run)
     try:

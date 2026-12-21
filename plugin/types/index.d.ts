@@ -67,7 +67,7 @@ export type Scan = {
   steps: { name: string; isDone: boolean }[]
   library: { total: number; drafts: number }
   /** The project's decision log as main holds it; url is empty when it is not on GitHub, null when there is no log. Absent in a scan kept from before this field. */
-  decisions?: { count: number; path: string; url: string; entries?: { date: string; what: string; why: string; not: string }[] } | null
+  decisions?: { count: number; path: string; url: string; entries?: LoggedDecision[] } | null
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
   /** The parts of the project and how they connect; null for a website with no pages. isForOthers is set only when it is not a website: whether others are meant to have it. Absent in a scan kept from before this field. */
@@ -80,6 +80,24 @@ export type Scan = {
   scannedAt: string
   /** Set only when GitHub could not be reached: when its part was last read, 0 when never. */
   lastSeen?: number
+}
+
+/** One entry of docs/DECISIONS.md. A part that was not recorded is empty. */
+export type LoggedDecision = {
+  date: string
+  title: string
+  /** The title was cut from a longer line, because the entry has none of its own. */
+  isCut: boolean
+  what: string
+  why: string
+  not: string[]
+  scope: string
+  source: string
+  replaces: string
+  status: string
+  isKey: boolean
+  /** The whole old text, when the entry was given a title later. */
+  original: string
 }
 
 export type Role = 'coordinator' | 'consultant' | 'checker'
@@ -258,7 +276,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'memory' | 'watch' | 'read'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */

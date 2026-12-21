@@ -12,5 +12,7 @@ Rachel does this one herself. Do not send a test user in her place; that is only
 
 ## Learn from it: live, and her record is there
 1. Draft it from her record and what happened in the work. Without a record, ask for it; never make one up. No real lesson: say so in one line and write nothing.
-2. Show her the draft in the chat. On her yes, add it to ~/dev/vibe-team/panel/lessons.json, under the project's folder name, newest first, and keep every other row: {"at": "2026-12-20", "goal": the goal's name, "record": what she tried and saw, "worked", "wrong", "change"}. Each is one precise English sentence, as writing.md beside this file says; leave out what is empty. It shows on the Memory page within 5 seconds. The file stays on this Mac.
-3. At most one change. When a computer can decide it, offer it as a check; otherwise a written rule, or a technique for the library. Build it on her yes.
+2. Show her the draft in the chat. On her yes, add it to ~/dev/vibe-team/panel/lessons.json, under the project's folder name, newest first, and keep every other row: {"at": "2026-12-20", "title": the lesson in at most 8 words, as an action ("Preserve the existing design system"), "goal": the goal's name, "record": what she tried and saw, "worked", "wrong", "change"}. Each is one precise English sentence, as writing.md beside this file says; leave out what is empty. It shows on the Memory page within 5 seconds. The file stays on this Mac.
+3. At most one change. When a computer can decide it, offer it as an automated check in the project; otherwise a rule in the project's CLAUDE.md, or a technique for all projects in ~/dev/vibe-team/library/techniques.md. Say where it will apply. Build it on her yes, then add "became": ["check"], ["rule"] or ["technique"] to the lesson, so the Memory page shows it.
+
+"Review completed work" on the Memory page starts here, also for a finished task: name the one most worth reviewing, and ask what she tried and what happened.

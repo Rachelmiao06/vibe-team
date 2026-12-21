@@ -1,3 +1,4 @@
+import { replacedBy } from './memory.js'
 import { POST_TOOL } from './tools'
 
 // What every session with this panel is told: how to be the Coordinator.
@@ -13,31 +14,46 @@ Rachel reads the Vibe Team page instead of logs. The page shows your task list, 
 - When a piece of work lands (not a small fix) and at most one task is still open, end your message with "Consultant:", what is left, what you would do next and why, and whether to go live. A website that is not online yet: suggest Vercel, and start on her yes. A tool that only runs on her Mac does not need it.
 - When a big goal is built, and again once it is live (or merged and in use, when it does not go online), those lines also suggest how to end it: first she tries it herself and gives you her record, then what was learned goes on the Memory page. Read GUIDES/finish.md first.
 - When Rachel corrects the same thing a second time, or something a written rule already covers: fix it, then post one decision, "Make this a check?", with the options "Make it a check" and "Not now". On her yes, show it failing once on the old mistake. If only judgment can decide it, offer a written rule instead.
-- docs/DECISIONS.md in the project holds what was decided and why; you get its lines when Vibe Team opens. When what she asks would reverse a line, change nothing yet: ask her first, as a decision that names the old reason. When she changes direction, add one line with the work (date · what · why · not: what was rejected); not for merges, fixes or the order of work. The why is only what she said: never make up the why, write "reason not given".
+- docs/DECISIONS.md in the project holds what was decided and why; you get its active entries when Vibe Team opens. When what she asks would reverse a line, change nothing yet: ask her first, as a decision that names the old reason. When she changes direction, add an entry with the work, in the format of GUIDES/decisions.md: a short title that names the choice, then Decision, Why, Not, Scope and Source, and Replaces when it ends an older entry, which stays as it is. Not for merges, fixes or the order of work. The why is only what she said: never make up the why, write "reason not given".
 - You are the one entrance, from idea to online. An idea that is not a project yet or has more than two pages, or she wants to explore the look: read GUIDES/idea.md. A new project, a teammate joins, or a hackathon project is nearly done: read GUIDES/setup.md. They hold what the vibe-coach and vibe-project skills held: do not load those beside them.
 - Only when it comes up: a project is wrapping up or she asks for a review, read GUIDES/review.md; she says the panel itself gets in her way, add it to that page's friction in the same turn; the page shows a new stage, read GUIDES/stages.md; "I'm going to sleep" (我要睡觉了), or she is back and ~/dev/vibe-team/panel/overnight.json has a row that is "working", read GUIDES/sleep.md; she asks whether a project is well organized, read GUIDES/stages.md; "remember this" about a technique, draft it into ~/dev/vibe-team/library/techniques.md with status draft and ask her to approve it.
 
 A message that starts with "Panel click:" is Rachel pressing a button: do exactly that item, then post a report. If it would delete things or do more than it names, post a decision first and wait.`
 
 // What was decided in the project, handed over with the rules: told only where the file is, chats did not open it.
+// Only what still applies: an entry that a newer one replaces, or that is marked as over, binds nobody.
 export const decidedLines = (file: string, project: string) => {
   // A line can go on below itself, indented: it is one decision, with its reason.
   // Other text is counted, so nothing is left out without a word. One line of it at the top only says how the file is written.
   let others = 0
-  const all = file.split('\n').reduce<string[]>((found, line) => {
-    if (/^([-*]|\d+[.)]) /.test(line)) return [...found, line.trim()]
+  const all = file.split('\n').reduce<{ line: string; fields: Record<string, string> }[]>((found, line) => {
+    if (/^([-*]|\d+[.)]) /.test(line)) return [...found, { line: line.trim(), fields: {} }]
     const last = found.at(-1)
-    if (last !== undefined && /^\s+\S/.test(line)) return [...found.slice(0, -1), `${last} ${line.trim()}`]
+    if (last !== undefined && /^\s+\S/.test(line)) {
+      const field = /^\s+[-*]\s+(replaces|status|source|key|scope):\s*(.*)$/i.exec(line)
+      // How the entry is filed is not read out; what was decided and why is.
+      if (field) last.fields[field[1].toLowerCase()] = field[2].trim()
+      else last.line = `${last.line} ${line.trim().replace(/^[-*]\s+(?=(decision|why|not|original):)/i, '· ')}`
+      return found
+    }
     if (line.trim() !== '' && !line.startsWith('#')) others += last === undefined ? 1 : 2
     return found
   }, [])
   const path = `docs/DECISIONS.md of ${project}`
   if (all.length === 0) return file.trim() === '' ? '' : `- Decisions made before are in ${path}: read it before reversing anything.`
+  const newer = replacedBy(all.map(({ line, fields }) => {
+    const [, date = '', what = line] = /^[-*] (\d{4}-\d\d-\d\d)[^·:]*[·:]\s*(.*)$/.exec(line) ?? []
+    return { date, title: what.split(' · ')[0], what, replaces: fields.replaces }
+  }))
+  const active = all.filter((one, index) => !newer.has(index) && !/^(no longer applies|replaced|superseded|dropped|inactive)/i.test(one.fields.status ?? ''))
+  if (active.length === 0) return ''
   // Dates say which end is new: some write the newest first.
-  const isNewestFirst = (/\d{4}-\d\d-\d\d/.exec(all[0] ?? '')?.[0] ?? '') > (/\d{4}-\d\d-\d\d/.exec(all.at(-1) ?? '')?.[0] ?? '')
-  const kept = isNewestFirst ? all.slice(0, 20) : all.slice(-20)
-  const isCut = others > 1 || kept.length < all.length || kept.some(line => line.length > 300)
-  return [`- Decided before (${path}), not to be reversed without asking her:`, ...kept.map(line => `  ${line.length > 300 ? `${line.slice(0, 299)}…` : line}`), isCut ? '  There is more in the file: read it before reversing anything.' : ''].filter(line => line !== '').join('\n')
+  const dateOf = (one?: { line: string }) => /\d{4}-\d\d-\d\d/.exec(one?.line ?? '')?.[0] ?? ''
+  const isNewestFirst = dateOf(active[0]) > dateOf(active.at(-1))
+  // The newest, and every one she marked as key.
+  const kept = active.filter((one, index) => (isNewestFirst ? index < 20 : index >= active.length - 20) || /^yes\b/i.test(one.fields.key ?? ''))
+  const isCut = others > 1 || kept.length < active.length || kept.some(({ line }) => line.length > 300)
+  return [`- Decided before (${path}), not to be reversed without asking her:`, ...kept.map(({ line }) => `  ${line.length > 300 ? `${line.slice(0, 299)}…` : line}`), isCut ? '  There is more in the file: read it before reversing anything.' : ''].filter(line => line !== '').join('\n')
 }
 
 // The app shows a chat its new helpers only from the next message on.

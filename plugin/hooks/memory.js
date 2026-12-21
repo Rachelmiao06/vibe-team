@@ -1,0 +1,162 @@
+// What the Memory part of the page holds, and what the chat is asked when a button there is pressed.
+// Plain JavaScript, because the browser reads it too (panel/memory.js is a link to it): the page shows and copies exactly what
+// the plugin sends. A press carries only a verb and an id; every word is worked out here. Nothing here writes a file.
+
+const text = value => (typeof value === 'string' ? value.trim() : '')
+const bare = value => text(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+const list = value => (Array.isArray(value) ? value : value ? [value] : []).map(text).filter(Boolean)
+
+// Short, and the same for the same words: how the page and the plugin name one entry to each other.
+export function idOf(kind, ...words) {
+  let sum = 0x811c9dc5
+  for (const char of words.join('|')) sum = Math.imul(sum ^ (char.codePointAt(0) ?? 0), 0x01000193) >>> 0
+  return `${kind}-${sum.toString(36)}`
+}
+
+/**
+ * Which entry replaced which, only where the newer one names the older in its "Replaces" line: its date, its first words, or both.
+ * A name that fits no entry, or more than one, connects nothing. Answers a map from the old entry's place to the new one's.
+ */
+export function replacedBy(entries) {
+  const found = new Map()
+  entries.forEach((one, at) => {
+    const said = text(one.replaces)
+    if (said === '') return
+    const date = /\d{4}-\d\d-\d\d/.exec(said)?.[0] ?? ''
+    const words = bare(said.replace(date, ''))
+    const fits = entries.flatMap((old, index) => {
+      if (index === at || (date !== '' && old.date !== date)) return []
+      const names = [old.title, old.what, old.original].map(bare).filter(Boolean)
+      return (words === '' ? date !== '' : names.some(name => name === words || (words.length >= 8 && name.startsWith(words)))) ? [index] : []
+    })
+    if (fits.length === 1) found.set(fits[0], at)
+  })
+  return found
+}
+
+const isOver = one => /^(no longer applies|replaced|superseded|dropped|inactive)/i.test(text(one.status))
+
+const LESSON_PARTS = [['record', 'What you tested'], ['worked', 'What worked'], ['wrong', 'What went wrong'], ['change', 'What to change']]
+
+/** Every entry of Memory, newest first; one without a date comes last. Nothing is guessed: a part that is empty was not recorded. */
+export function entriesOf({ scan, posts = [], goals = [], lessons = [] }) {
+  // A scan from before the separate fields has only date, what, why and not.
+  const logged = (scan?.decisions?.entries ?? []).map(one => ({ ...one, title: text(one.title) || text(one.what), not: list(one.not), why: text(one.why) === 'reason not given' ? '' : text(one.why) }))
+  const ids = logged.map(one => idOf('d', one.date, one.title, one.what, one.original ?? ''))
+  const newer = replacedBy(logged)
+  const older = new Map([...newer].map(([old, by]) => [by, old]))
+  const decided = logged.map((one, at) => ({
+    id: ids[at], kind: 'decision', date: one.date, title: one.title,
+    // The title is not said a second time as the decision.
+    summary: bare(one.what) === bare(one.title) ? '' : text(one.what),
+    why: one.why, not: one.not, scope: text(one.scope), source: text(one.source), original: text(one.original),
+    isCut: one.isCut === true, isKey: one.isKey === true, isActive: !newer.has(at) && !isOver(one), status: text(one.status),
+    replaces: text(one.replaces), newer: newer.has(at) ? ids[newer.get(at)] : '', older: older.has(at) ? ids[older.get(at)] : '',
+  }))
+  const answered = posts.filter(post => post?.kind === 'decision' && post.answered).map(post => ({
+    id: idOf('p', post.id), kind: 'answer', date: '', title: text(post.text), summary: `You answered: ${text(post.answered)}`, answer: text(post.answered),
+    context: text(post.context), advice: [text(post.advice), text(post.reason)].filter(Boolean).join(': '),
+  }))
+  const learned = lessons.filter(one => one && typeof one.goal === 'string').map(one => ({
+    id: idOf('l', String(one.at ?? ''), one.goal), kind: 'lesson', date: String(one.at ?? '').slice(0, 10), title: text(one.title) || text(one.goal), goal: text(one.goal),
+    summary: text(one.change) || text(one.wrong) || text(one.worked), change: text(one.change), became: list(one.became),
+    parts: LESSON_PARTS.map(([key, label]) => [label, text(one[key])]).filter(([, value]) => value),
+  }))
+  const lessonOf = title => learned.find(one => bare(one.goal) === bare(title))?.id ?? ''
+  const finished = [
+    ...goals.filter(goal => goal.parts?.length > 0 && goal.parts.every(part => part.status === 'done'))
+      .map(goal => ({ id: `g-${goal.id}`, kind: 'done', date: '', title: text(goal.title), summary: goal.parts.map(part => part.name).join(', '), parts: goal.parts.map(part => text(part.name)), lesson: lessonOf(goal.title) })),
+    ...(scan?.tasks ?? []).filter(task => task.isDone)
+      .map(task => ({ id: `t-${task.number}`, kind: 'done', date: text(task.doneOn), title: text(task.title), summary: text(task.doneWhen), number: task.number, parts: [], lesson: lessonOf(task.title) })),
+  ]
+  return [...decided, ...answered, ...learned, ...finished].sort((one, other) => (other.date || '0').localeCompare(one.date || '0'))
+}
+
+/** One entry as context for any chat: only what is recorded, and what is not says so. */
+export function contextOf(name, entry, entries = []) {
+  const title = id => entries.find(one => one.id === id)?.title ?? ''
+  const rows = {
+    decision: () => [
+      `Decision${entry.date ? ` (${entry.date})` : ''}: ${entry.title}`,
+      entry.summary && `Details: ${entry.summary}`,
+      `Why: ${entry.why || 'not recorded'}`,
+      entry.not.length > 0 && `Alternatives considered: ${entry.not.join('; ')}`,
+      entry.scope && `Scope: ${entry.scope}`,
+      entry.source && `Source: ${entry.source}`,
+      `Status: ${entry.isActive ? 'active' : entry.newer ? `replaced by "${title(entry.newer)}"` : entry.status}`,
+      entry.original && `Original text: ${entry.original}`,
+    ],
+    answer: () => [`Question: ${entry.title}`, `Answer: ${entry.answer}`, entry.context && `Context: ${entry.context}`],
+    lesson: () => [`Lesson from "${entry.goal}": ${entry.title}`, ...entry.parts.map(([label, value]) => `${label}: ${value}`)],
+    done: () => [`Completed${entry.date ? ` (${entry.date})` : ''}: ${entry.title}${entry.number ? ` (task #${entry.number})` : ''}`, entry.number && entry.summary && `Done when: ${entry.summary}`, entry.parts.length > 0 && `Parts: ${entry.parts.join(', ')}`],
+  }[entry.kind]()
+  return [`Context from the project memory of ${name}.`, ...rows].filter(Boolean).join('\n')
+}
+
+const HOW = {
+  decision: 'Keep to it unless I decide otherwise.', answer: 'Keep to it unless I decide otherwise.',
+  lesson: 'Apply it where it fits.', done: 'Build on it instead of doing it again.',
+}
+const GUIDE = '~/dev/vibe-team/plugin/guides'
+const LESSONS = '~/dev/vibe-team/panel/lessons.json'
+const SAVE = 'Show me the entry first and save it only when I say yes.'
+
+/** Where a lesson can go, and what each choice means. The page shows this beside the button. */
+export const LESSON_GOALS = [
+  { verb: 'rule', label: 'Make it a project rule', done: 'Project rule', where: 'Applies to this project. Added to CLAUDE.md, which every chat here reads.' },
+  { verb: 'technique', label: 'Save it as a technique', done: 'Technique', where: 'Applies to all your projects. Added to your techniques library.' },
+  { verb: 'check', label: 'Make it an automated check', done: 'Automated check', where: 'Applies to this project. A test that fails when the mistake happens again.' },
+]
+
+// What each button asks. `on` is the kind of entry it belongs to; without it the button is about the whole log.
+const ASKS = {
+  use: { label: 'Use this in Claude', on: ['decision', 'answer', 'lesson', 'done'],
+    ask: (one, all, name) => `${one.isActive === false ? 'This decision no longer applies. Use it only as background.' : `Use this in what we do next. ${HOW[one.kind]}`} Start nothing now: confirm in one line. No report is needed.\n\n${contextOf(name, one, all)}` },
+  edit: { label: 'Edit', on: ['decision', 'lesson'],
+    ask: one => one.kind === 'lesson'
+      ? `I want to change the lesson "${one.title}" (from "${one.goal}") in ${LESSONS}. Ask me what to change. ${SAVE}`
+      : `I want to change the entry ${named(one)} in the decision log. Ask me what to change. Follow ${GUIDE}/decisions.md. ${SAVE}` },
+  why: { label: 'Ask why', on: ['decision'], fits: one => one.why === '',
+    ask: one => `The decision log has no reason for ${named(one)}. Ask me for it in one question. Do not suggest a reason of your own; if I don't know, change nothing. Follow ${GUIDE}/decisions.md. ${SAVE}` },
+  key: { label: 'Mark as key', on: ['decision'], fits: one => !one.isKey,
+    ask: one => `Mark ${named(one)} as a key decision in the decision log, with the line "Key: yes". Follow ${GUIDE}/decisions.md. ${SAVE}` },
+  unkey: { label: 'Remove the key mark', on: ['decision'], fits: one => one.isKey,
+    ask: one => `Remove the line "Key: yes" from ${named(one)} in the decision log. Change nothing else in it. ${SAVE}` },
+  replace: { label: 'Replace this decision', on: ['decision'], fits: one => one.isActive,
+    ask: one => `I want to replace ${named(one)}. Ask me what I want instead and why. Keep the old entry and add a new one with a "Replaces:" line, as ${GUIDE}/decisions.md says. ${SAVE} Change no code before that.` },
+  ...Object.fromEntries(LESSON_GOALS.map(goal => [goal.verb, { label: goal.label, on: ['lesson'], fits: one => one.change !== '' && !one.became.includes(goal.verb), ask: one => {
+    const mark = `Then add "${goal.verb}" to the "became" list of this lesson in ${LESSONS}.`
+    const from = `The lesson "${one.title}" (from "${one.goal}") says: "${one.change}".`
+    return {
+      rule: `${from} Make it a rule of this project. Propose one line for its CLAUDE.md and add it only when I say yes. ${mark}`,
+      technique: `${from} Make it a technique for all my projects. Draft it for ~/dev/vibe-team/library/techniques.md in the format of that file and show it to me. Add it, as approved, only when I say yes. ${mark}`,
+      check: `${from} Make it an automated check in this project. First say whether a computer can decide it; if not, say so and suggest a project rule. Otherwise describe the check, build it when I say yes, and show it failing once on the old mistake. ${mark}`,
+    }[goal.verb]
+  } }])),
+  add: { label: 'Add decision', ask: () => `I want to record a decision. Ask me in one message what I decided, why, what else I considered and which feature it applies to. Then write the entry as ${GUIDE}/decisions.md says. ${SAVE}` },
+  titles: { label: 'Suggest titles', fits: all => untitled(all).length > 0,
+    ask: all => `${untitled(all).length} entries in the decision log have no short title. Propose a title and a scope for each, as "Suggest titles" in ${GUIDE}/decisions.md says. Keep the original text and save only the rows I approve.` },
+  review: { label: 'Review completed work', fits: all => all.some(one => one.kind === 'done'),
+    ask: all => {
+      const open = all.filter(one => one.kind === 'done' && !one.lesson)
+      const names = open.slice(0, 12).map(one => `"${one.title}"`).join(', ')
+      return `Review completed work with me. ${open.length ? `Completed, without a lesson yet: ${names}${open.length > 12 ? ` and ${open.length - 12} more` : ''}.` : 'All of it has a lesson already, so ask me what I want to look at again.'} Follow "Learn from it" in ${GUIDE}/finish.md: suggest the one most worth reviewing and ask what I tried and what happened. Save a lesson only when I say yes.`
+    } },
+}
+
+const named = one => `"${one.title}" (${one.date})`
+const untitled = all => all.filter(one => one.kind === 'decision' && one.isCut)
+
+/**
+ * What a press asks the chat: `post` is "use:d-1abc" for one entry, "add" for the whole log. Null when the button does not fit what is
+ * recorded now, so a press about something that is gone does nothing.
+ */
+export function askOf(post, { scan, entries }) {
+  const [verb, id] = String(post ?? '').split(/:(.*)/s)
+  const button = Object.hasOwn(ASKS, verb) ? ASKS[verb] : undefined
+  if (!button || !scan?.path) return null
+  const entry = button.on ? entries.find(one => one.id === id) : entries
+  if (!entry || (button.on ? !button.on.includes(entry.kind) : id !== undefined)) return null
+  if (button.fits && !button.fits(entry)) return null
+  return { label: button.label, text: `In ${scan.path}: ${button.ask(entry, entries, scan.project)}` }
+}

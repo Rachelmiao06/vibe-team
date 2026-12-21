@@ -18,10 +18,10 @@ The test for every feature: **"Does this help me see what needs me, or act on it
 | **Andrej Karpathy**, his list of the parts a real app needs | Know what an app is made of, beyond its screens | Structure: the parts on the map |
 | **Simon Brown**, C4: draw software as boxes and the links between them | One simple map instead of reading code | Structure: how the map is drawn |
 | **Vercel, Supabase and Google** launch checklists | "It works" and "ready for many people" are different things | Structure: how far along each part is |
-| **PhotoCraft**, an app whose way of working is public: every task says when it is done | Write "Done when" before starting | Tasks on the Now page |
+| **PhotoCraft**, an app whose way of working is public: every task says when it is done | Write "Done when" before starting | Tasks on the Now page. Memory: each completed task keeps its "Done when" |
 | **Squadra**, a tool for running a team of AI agents | Whoever builds it never reviews it; questions for me come with options and a recommendation | The Checker, and the cards under "Needs you" |
-| **The Bun rewrite**, six rules for working with AI agents | Plan first, try a small piece, use a fresh reviewer, no fake fixes | The techniques library, the Checker |
-| **Lauren Tan**, "All Code Is Slop (Except Mine)" | When a mistake happens twice, make it an automatic check | The offer to "make this a check". Memory: a lesson copies a request to make it a check or a rule |
+| **The Bun rewrite**, six rules for working with AI agents | Plan first and write it down, try a small piece, use a fresh reviewer, no fake fixes | The techniques library, the Checker. Memory: decisions are kept in a file with their reasons, and any chat can use them |
+| **Lauren Tan**, "All Code Is Slop (Except Mine)" | When a mistake happens twice, make it an automatic check | The offer to "make this a check". Memory: an approved lesson becomes a project rule, a technique or an automated check |
 | **My vibe-coding course** | Connect Vercel on day one; set colours once, in one place | The checklist for each stage |
 | **Attio**, its website | White, flat and quiet | The look of every page |
 

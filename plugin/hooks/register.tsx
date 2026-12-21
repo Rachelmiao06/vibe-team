@@ -8,6 +8,7 @@ import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL 
 import { keepChat, openChats } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
+import { askOf, entriesOf } from './memory.js'
 import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
@@ -33,6 +34,7 @@ const CHANGES_PROJECT = /\bgit\b[^|;&]*\b(commit|push|merge|pull|rebase|checkout
 const EXPLAIN_MODEL = 'haiku'
 // Where the web page's server writes each button press, one JSON line per click.
 const INBOX = '/Users/mac/dev/vibe-team/panel/inbox.jsonl'
+const LESSONS = '/Users/mac/dev/vibe-team/panel/lessons.json'
 const STATE_FILE = '/Users/mac/dev/vibe-team/panel/state.json'
 // $.store key: how many bytes of the inbox have been handled. Kept between sessions and reloads.
 const INBOX_OFFSET = 'inboxOffset'
@@ -408,6 +410,13 @@ async function clearPendingExplains($: EngineInterface) {
   }))
 }
 
+// What was learned in a project, as the page reads it. The file is only on this Mac.
+async function lessonsOf($: EngineInterface, project: string): Promise<unknown[]> {
+  const held = await $.fs.read(LESSONS).then(text => JSON.parse(text) as Record<string, unknown> | null, () => null).catch(() => null)
+  const found = held?.[project]
+  return Array.isArray(found) ? found : []
+}
+
 // One line of the inbox. Malformed lines, unknown posts and stale or repeated clicks are dropped.
 async function handleClick($: EngineInterface, line: string) {
   if (line.trim() === '') return
@@ -492,6 +501,12 @@ async function handleClick($: EngineInterface, line: string) {
     const [, pr, version] = /^version-(\d{1,6}):(\d{1,2})$/.exec(click.postId ?? '') ?? []
     if (pr && version) await submitClick($, `Go back to version ${version}`, say.version(scan, Number(pr), Number(version)))
     return
+  }
+  if (click.kind === 'memory') {
+    const asked = askOf(click.postId, { scan, entries: entriesOf({ scan, posts: allPosts(state, scan), goals: state.goals ?? [], lessons: await lessonsOf($, scan.project) }) })
+    // The entry was changed or is gone since her page drew it.
+    if (!asked) return unlock()
+    return submitClick($, asked.label, asked.text)
   }
   const post = allPosts(state, scan).find(one => one.id === click.postId)
   if (!post) return
