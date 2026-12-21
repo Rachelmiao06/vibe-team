@@ -34,7 +34,7 @@ export const stepReason = (scan: Scan) => {
 export const chips = (scan: Scan): { text: string; tone: 'ok' | 'bad' }[] =>
   scan.hasStyles === false
     ? []
-    : [scan.hardCodedColours > 0 ? { text: `${scan.hardCodedColours} hand-typed colours`, tone: 'bad' } : { text: 'all colours use tokens', tone: 'ok' }]
+    : [scan.hardCodedColours > 0 ? { text: `${scan.hardCodedColours} hard-coded colours`, tone: 'bad' } : { text: 'All colours use design tokens', tone: 'ok' }]
 
 
 // The end of the id of a post that only tells her something: it has no "Do it".
@@ -225,9 +225,9 @@ export const say = {
   explain: (post: Post) =>
     `Explain: ${post.advice !== '' ? `${post.advice}. ${post.reason ?? ''}` : whole(post)} Explain the reason in plain words, with one example from my own project.`,
   branch: (scan: Scan, item: LaptopBranch) =>
-    `In ${scan.path}: the branch ${item.branch} ${item.isOnGitHub ? 'is on GitHub with no pull request' : 'exists only on my laptop'}. Tell me in plain words what it did and whether it is still useful, and whether to open a pull request or drop it. Change nothing yet.`,
+    `In ${scan.path}: the branch ${item.branch} ${item.isOnGitHub ? 'is on GitHub but has no pull request' : 'exists only on this Mac'}. Explain what it changes and whether it is still needed. Recommend opening a pull request or deleting the branch. Do not change anything yet.`,
   draft: (scan: Scan, pr: PullRequest) =>
-    `In ${scan.path}: tell me in plain words what pull request #${pr.number} (${pr.title}) did, whether it is still useful, and whether to keep it, continue it or close it. Change nothing yet.`,
+    `In ${scan.path}: explain what draft pull request #${pr.number} (${pr.title}) changes and whether it is still needed. Recommend finishing it, keeping it as a draft or closing it. Do not change anything yet.`,
   task: (scan: Scan, task: { number: number; title: string; doneWhen: string }) =>
     `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen === '' ? '' : ` It is done when: ${task.doneWhen}`} In your own task list, begin each of its steps with "Task ${task.number}: ". When it is done, close it on GitHub.`,
   // Part 0: an idea that has no parts yet.

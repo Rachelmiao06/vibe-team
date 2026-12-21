@@ -127,9 +127,9 @@ describe('a merge that is not ready', () => {
     const at = world(on)
     await open($)
     await verdict($, 'fix-first')
-    expect(await why($, at)).toContain('asked for fixes')
+    expect(await why($, at)).toContain('requested changes')
     await verdict($, 'could-not-check')
-    expect(await why($, at)).toContain('could not check it')
+    expect(await why($, at)).toContain('could not be completed')
   })
 
   test('something was pushed after the Checker looked', async ($, on) => {
@@ -137,7 +137,7 @@ describe('a merge that is not ready', () => {
     await open($)
     await verdict($, 'safe')
     at.pr!.head = NEWER
-    expect(await why($, at)).toContain('newest version')
+    expect(await why($, at)).toContain('latest commit')
   })
 
   test('GitHub cannot be read, or reading it breaks', async ($, on) => {
@@ -168,7 +168,7 @@ describe('ways around it', () => {
       const at = world(on)
       await open($)
       await verdict($, 'safe')
-      expect(await why($, at, command)).toContain('did not run')
+      expect(await why($, at, command)).toContain('Merge blocked')
     })
   }
 })
@@ -244,9 +244,9 @@ describe('other tools that could merge', () => {
     const at = world(on)
     await open($)
     await verdict($, 'safe')
-    expect(await call($, at, { tool: 'mcp__terminal__run_in_terminal', command: MERGE })).toContain('did not run')
-    expect(await call($, at, { tool: 'Monitor', command: 'until gh pr merge 12; do sleep 5; done', description: 'x', timeout_ms: 1000 })).toContain('did not run')
-    expect(await call($, at, { tool: 'mcp__ccd_pr__set_auto_merge', enabled: true, url: 'https://github.com/me/shop/pull/12' })).toContain('without the Checker')
+    expect(await call($, at, { tool: 'mcp__terminal__run_in_terminal', command: MERGE })).toContain('Merge blocked')
+    expect(await call($, at, { tool: 'Monitor', command: 'until gh pr merge 12; do sleep 5; done', description: 'x', timeout_ms: 1000 })).toContain('Merge blocked')
+    expect(await call($, at, { tool: 'mcp__ccd_pr__set_auto_merge', enabled: true, url: 'https://github.com/me/shop/pull/12' })).toContain('skip the Checker review')
   })
   test('their ordinary use is not', async ($, on) => {
     const at = world(on)
@@ -308,7 +308,7 @@ describe('"merge 12 anyway"', () => {
 })
 
 describe("the verdict is the Checker's own", () => {
-  const closed = async ($: any, at: any) => expect(await why($, at)).toContain('has not reviewed its newest version')
+  const closed = async ($: any, at: any) => expect(await why($, at)).toContain('has not reviewed its latest commit')
 
   test('its report opens the merge, and the chat is told what was kept', async ($, on) => {
     const at = world(on)
@@ -343,7 +343,7 @@ describe("the verdict is the Checker's own", () => {
     await open($)
     await verdict($, 'safe')
     await verdict($, 'fix-first')
-    expect(await why($, at)).toContain('asked for fixes')
+    expect(await why($, at)).toContain('requested changes')
   })
   test('a project that is not on show keeps its own verdict', async ($, on) => {
     const at = world(on)

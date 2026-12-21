@@ -243,7 +243,7 @@ class Panel(unittest.TestCase):
             state = json.load(file)
         self.assertEqual(state['copy'], {name: scan['say'][name] for name in ('syncMain', 'tidy')})
         self.assertEqual(state['posts'][0]['doIt'], f"In {scan['path']}. Follow this advice: Name the {{colours}} once. Tell me your plan first and wait for my OK.")
-        self.assertIn(f"In {scan['path']}: main on my laptop is {scan['laptopMain']['behind']} steps behind", scan['say']['syncMain'])
+        self.assertIn(f"In {scan['path']}: local main is {scan['laptopMain']['behind']} commit", scan['say']['syncMain'])
 
     def test_with_no_chat_the_page_does_not_keep_asking_for_what_is_settled(self):
         old = self.script('scan.py', '~/dev/shop')
@@ -429,7 +429,7 @@ class Panel(unittest.TestCase):
         page = self.look(server, state)
         for name, phrases in {'structure': ('Build You are here', '1 of 6 tasks is done.', 'Next How should the cart be built? Open it on Now', 'how to read the map',
                                             'Browser protections sent with every page not yet', 'saved by mistake cannot tell from here'),
-                              'git': ('#12 Add the cart Ready for review', '#13 Add the search Needs fixes', 'Conflicts with main: both changed the same lines', 'Automatic checks failed',
+                              'git': ('#12 Add the cart Ready for review', '#13 Add the search Blocked', 'Conflicts with main: both edit the same lines', 'Automated checks failed',
                                       '1 file also changed in #13: possible overlap', 'Only on this Mac only-here An idea'),
                               'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
                               'review': ('Project memory', 'Skeleton Completed', 'Warm Which look? Decision', 'Copy for Claude', 'Why I built Vibe Team')}.items():
@@ -680,13 +680,13 @@ class Panel(unittest.TestCase):
         checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hand-typed colours', 'tone': 'bad'}]
         page = self.look(self.serve(), self.state_of(scan, checks=checks), 'git')['git']
         drawing, rest = self.html['git'].split('<svg class="graph"', 1)[1].split('</svg>', 1)
-        self.assertIn('Old search Needs fixes', self.words(drawing))
+        self.assertIn('Old search Blocked', self.words(drawing))
         rest = self.words(rest.split('<script', 1)[0])
-        self.assertEqual((rest.count('Conflicts with main:'), rest.count('Automatic checks failed')), (1, 1))
+        self.assertEqual((rest.count('Conflicts with main:'), rest.count('Automated checks failed')), (1, 1))
         self.assertEqual(rest.count('Merge review'), 8)
         self.assertNotIn('Branches that need attention', page)
         self.assertNotIn('#30 checks passed', rest)
-        self.assertIn('Checks 14 hand-typed colours', rest)
+        self.assertIn('Project checks 14 hand-typed colours', rest)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_git_calls_ready_only_what_the_merge_guard_would_let_through(self):
@@ -694,10 +694,10 @@ class Panel(unittest.TestCase):
         fine, head = scan['prs'][1], 'c' * 40
         safe = {'result': 'safe', 'head': head, 'agent': 'checker-1'}
         cases = [({}, safe, 'Ready to merge'), ({'checks': 'none'}, safe, 'Ready to merge'), ({}, None, 'Ready for review'),
-                 ({}, {**safe, 'head': 'd' * 40}, 'Ready for review'), ({}, {**safe, 'agent': ''}, 'Ready for review'), ({'checks': 'running'}, safe, 'Checks running'),
-                 ({'checks': 'failed'}, safe, 'Needs fixes'), ({}, {**safe, 'result': 'fix-first'}, 'Needs fixes'), ({'checks': 'odd'}, safe, 'Not known yet'),
-                 ({'hasConflict': True, 'conflict': 'yes'}, safe, 'Needs fixes'), ({'conflict': 'unknown'}, safe, 'Not known yet'), ({'isDraft': True}, safe, 'In progress'),
-                 ({'into': 'cart'}, safe, 'Waits for #12')]
+                 ({}, {**safe, 'head': 'd' * 40}, 'Ready for review'), ({}, {**safe, 'agent': ''}, 'Ready for review'), ({'checks': 'running'}, safe, 'Waiting for checks'),
+                 ({'checks': 'failed'}, safe, 'Blocked'), ({}, {**safe, 'result': 'fix-first'}, 'Blocked'), ({'checks': 'odd'}, safe, 'Unknown'),
+                 ({'hasConflict': True, 'conflict': 'yes'}, safe, 'Blocked'), ({'conflict': 'unknown'}, safe, 'Unknown'), ({'isDraft': True}, safe, 'In progress'),
+                 ({'into': 'cart'}, safe, 'Waiting for #12')]
         scan['prs'] = [{**fine, 'number': 40 + n, 'branch': f'change-{n}', 'title': 'Change', 'head': head, 'task': 2, **more} for n, (more, _, _) in enumerate(cases)] + [scan['prs'][1]]
         # The change built on #12 shares its files, which is no overlap; the first two share one with each other.
         scan['collisions'] = [{'a': 40 + len(cases) - 1, 'b': 12, 'files': ['x'], 'count': 1}, {'a': 40, 'b': 41, 'files': ['x'], 'count': 1}]
@@ -707,16 +707,16 @@ class Panel(unittest.TestCase):
         self.look(self.serve(), self.state_of(scan, verdicts=verdicts, posts=merge), 'git')
         for n, (more, held, word) in enumerate(cases):
             card = self.html['git'].split(f'data-for="pr-{40 + n}"', 1)[1].split('data-for=', 1)[0]
-            self.assertIn(f'Change {word} ', self.words(card).replace('Open preview ↗', ''), (more, held))
-            self.assertEqual('Merge it' in card, word == 'Ready to merge', (more, held))
+            self.assertIn(f'Change {word} ', self.words(card), (more, held))
+            self.assertEqual('Merge pull request</button>' in card, word == 'Ready to merge', (more, held))
         words = self.words(self.html['git'])
-        self.assertIn('Changed after the Checker looked', words)
+        self.assertIn('Checker review is out of date', words)
         self.assertIn('Done when the total is right', words)
         self.assertEqual(words.count('possible overlap'), 2)
         # Advice names only techniques she really has and has agreed to.
         with open(os.path.join(ROOT, 'library', 'techniques.md'), encoding='utf-8') as library:
             agreed = set(re.findall(r'^## (.+)\n- Status: approved', library.read(), re.M))
-        named = set(re.findall(r'From your techniques: ([^<]+)', self.html['git']))
+        named = set(re.findall(r'Technique: ([^<]+)', self.html['git']))
         self.assertEqual(named, {'Have a fresh helper review it', 'No fake fixes', 'Skeleton first, features in parallel after'})
         with open(os.path.join(ROOT, 'panel', 'app.js'), encoding='utf-8') as page:
             offered = re.findall(r"'([^']+)'", re.search(r'const TECHNIQUES = \{(.+)\}', page.read())[1])
@@ -734,7 +734,10 @@ class Panel(unittest.TestCase):
             send = re.search(r'<button[^>]*data-act="undo"[^>]*>', card(letter))[0]
             self.assertIn(f'data-post="undo-{letter * 40}"', send)
             self.assertIn(letter * 40, re.search(r'data-copy="([^"]*)', send)[1])
-        self.assertIn('Later work changed the same lines: see #9', self.words(card('b')))
+        self.assertIn('Conflicts with later changes: #9', self.words(card('b')))
+        # What a conflict may cost is not promised away.
+        self.assertIn('The later change may need edits', self.words(card('b')))
+        self.assertNotIn('keeps all later ones', card('b'))
         for letter in 'cd':
             self.assertNotIn('undo-', card(letter))
 
@@ -745,8 +748,8 @@ class Panel(unittest.TestCase):
         hosting = next(part for part in scan['structure']['parts'] if part['id'] == 'hosting')
         hosting['facts'][0]['is'] = True
         sha = scan['recentMerges'][0]['sha']
-        for more, words in (({'where': 'live', 'online': None}, 'Live cannot tell which version'), ({'where': 'live', 'online': {'sha': sha, 'behind': 0, 'newest': 'online'}}, 'the latest version'),
-                            ({'where': 'live', 'online': {'sha': sha, 'behind': 2, 'newest': 'failed'}}, '2 versions behind, the latest did not go online')):
+        for more, words in (({'where': 'live', 'online': None}, 'Live version unknown'), ({'where': 'live', 'online': {'sha': sha, 'behind': 0, 'newest': 'online'}}, 'Live up to date with main'),
+                            ({'where': 'live', 'online': {'sha': sha, 'behind': 2, 'newest': 'failed'}}, '2 changes behind main, latest deployment failed')):
             self.assertIn(words, self.look(self.serve(), self.state_of({**scan, **more}), 'git')['git'])
         tool = {**scan, 'kind': {**scan['kind'], 'kind': 'tool'}, 'where': 'github', 'online': None}
         self.look(self.serve(), self.state_of(tool), 'git')

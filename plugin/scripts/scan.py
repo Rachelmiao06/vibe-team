@@ -642,9 +642,9 @@ def main():
 
     # What these buttons say, written once: the chat's plugin and the page's server both read it here.
     result['say'] = {
-        'syncMain': f"In {project}: main on my laptop is {result['laptopMain']['behind']} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.",
-        'tidy': f'In {project}: list the branches already merged into main and the unused worktrees (which are on the laptop, which on GitHub). Delete only after I say yes, and touch nothing that is not merged.',
-        'undo': f'In {project}: undo one change on main and keep everything built after it: {{what}}. On a new branch from the newest main, take out only what that version brought (git revert; for a merge, against its first parent), check that the rest still works, and open a pull request that says in plain words what goes away. If later work changed the same lines, tell me first what would have to give and wait. Never reset main or force-push, and do not merge: the Checker and the checks come first, as always.',
+        'syncMain': f"In {project}: local main is {result['laptopMain']['behind']} commit{'' if result['laptopMain']['behind'] == 1 else 's'} behind GitHub. Confirm that it has no local commits that would be lost, then update it to match GitHub.",
+        'tidy': f'In {project}: list the branches already merged into main and the unused worktrees, and say which are on this Mac and which are on GitHub. Delete them only after I approve the list. Do not touch unmerged branches.',
+        'undo': f'In {project}: revert one change on main and keep every later change: {{what}}. Create a branch from the latest main, revert only that commit (for a merge commit, use its first parent), run the tests, and open a pull request that says what is removed. If the revert conflicts with later changes, explain the options and wait for my decision. Never reset main or force-push. Do not merge: the pull request needs automated checks and a Checker review first.',
         'doNote': f'In {project}. Follow this advice: {{advice}} Tell me your plan first and wait for my OK.',
     }
 

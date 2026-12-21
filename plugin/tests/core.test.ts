@@ -128,7 +128,7 @@ describe('better structured: the chat knows how to work', () => {
     const at = world(on, { scan: scanOf({ prs: [pull({ checks: 'failed', hasConflict: true })], hardCodedColours: 3 }) })
     await open($)
     expect(at.shown().stepNote).toBe('1 of 2 agreed tasks done')
-    expect(at.shown().checks).toEqual([{ text: '3 hand-typed colours', tone: 'bad' }])
+    expect(at.shown().checks).toEqual([{ text: '3 hard-coded colours', tone: 'bad' }])
   })
 
   test('consultant, checker and tester are there, and the consultant cannot change anything', async ($, on) => {

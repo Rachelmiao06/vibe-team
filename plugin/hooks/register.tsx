@@ -459,7 +459,7 @@ async function handleClick($: EngineInterface, line: string) {
     await unlock()
     return submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`)
   }
-  if (click.kind === 'sync') return submitClick($, 'Update laptop main', say.syncMain(scan))
+  if (click.kind === 'sync') return submitClick($, 'Update local main', say.syncMain(scan))
   if (click.kind === 'tidy') return submitClick($, 'Clean up old branches', say.tidy(scan))
   if (click.kind === 'task') {
     const task = scan.tasks?.find(one => `task-${one.number}` === click.postId && !one.isDone)
@@ -499,7 +499,7 @@ async function handleClick($: EngineInterface, line: string) {
     const point = scan.recentMerges.find(one => one.sha && `undo-${one.sha}` === click.postId && one.undo !== 'first' && one.undo !== 'gone')
     if (!point) return
     if (!scan.say?.undo) return unlock()
-    return submitClick($, `Undo ${point.pr ? `#${point.pr}` : point.title ?? point.branch}`, say.undo(scan, point))
+    return submitClick($, `Revert ${point.pr ? `#${point.pr}` : point.title ?? point.branch}`, say.undo(scan, point))
   }
   const post = allPosts(state, scan).find(one => one.id === click.postId)
   if (!post) return
@@ -921,8 +921,8 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
 // --- The merge guard: a merge typed as a command follows the same rules as the Merge button on the page ---
 
 const PLAIN_SHAPE = 'Run the merge with Bash, as a command of its own, with the number written out: cd <project folder> && gh pr merge 12 --merge.'
-const MERGE_UNCHECKED = 'Vibe Team could not check this merge, so it did not run it. Tell Rachel.'
-const refuseMerge = (why: string) => ({ deny: `Vibe Team did not run this merge. ${why} Do not look for another way to merge it.` })
+const MERGE_UNCHECKED = 'Merge blocked: Vibe Team couldn\'t check this pull request. Report this in the chat.'
+const refuseMerge = (why: string) => ({ deny: `Merge blocked by Vibe Team. ${why} Do not merge it another way.` })
 // Pull request number -> the commit that was refused, and those she then let through.
 const refusedMerges = new Map<string, string>()
 const anyway = new Map<string, string>()
@@ -936,12 +936,12 @@ function hearAnyway(text: string) {
 // Why a merge waits, for each answer of the one test in ready.js.
 const MERGE_WAITS: Record<Waits, string> = {
   '': '',
-  'checks-failed': 'its automatic checks failed. Fix the cause.',
-  'checks-running': 'its automatic checks are still running. Wait for them to finish.',
-  'checks-unread': 'its automatic checks could not be read.',
-  'fix-first': 'the Checker asked for fixes.',
-  'could-not-check': 'the Checker could not check it.',
-  'not-reviewed': 'the Checker has not reviewed its newest version. Have the vibe-team:checker helper review it; its verdict is kept by itself.',
+  'checks-failed': 'Its automated checks failed. Fix the cause.',
+  'checks-running': 'Its automated checks are still running. Wait for them to finish.',
+  'checks-unread': 'Its automated checks could not be read. Check them on GitHub, then try again.',
+  'fix-first': 'The Checker requested changes. Fix its findings, then run another Checker review.',
+  'could-not-check': 'The Checker review could not be completed. Run it again.',
+  'not-reviewed': 'The Checker has not reviewed its latest commit. Run the vibe-team:checker agent on it; the result is recorded automatically.',
 }
 
 // What to do with a command: leave it alone, refuse it, or run it pinned to the commit that was checked.
@@ -962,7 +962,7 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
     pr = {}
   }
   const head = pr.head ?? ''
-  if (pr.ok !== true || !/^[0-9a-f]{7,40}$/.test(head)) return refuseMerge('GitHub could not be read, so nobody knows whether it is ready. Check the number and the folder, then try again.')
+  if (pr.ok !== true || !/^[0-9a-f]{7,40}$/.test(head)) return refuseMerge('The pull request could not be read from GitHub, so its status is unknown. Check the number and the folder, then try again.')
   // Already merged or closed: GitHub answers that itself. Still tied, in case the shell stands in another project.
   if (pr.state !== 'OPEN') return { command: pinned(typed, head) }
 
@@ -975,7 +975,7 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
     const why = MERGE_WAITS[waitsFor(pr.checks, verdict)]
     if (why !== '') {
       refusedMerges.set(number, head)
-      return refuseMerge(`#${number} is not ready: ${why} Tell Rachel why it waits. If she still wants it, she types "merge ${number} anyway".`)
+      return refuseMerge(`Pull request #${number} is not ready to merge. ${why} Explain this in the chat. Only the project owner can override it, by typing "merge ${number} anyway" as the whole message.`)
     }
   }
   return { command: pinned(typed, head) }
@@ -1350,7 +1350,7 @@ export const register: Register = on => {
   }
   on('tool.call', { tool: 'mcp__ccd_pr__set_auto_merge' }, async ($, e, next) =>
     (e as unknown as { enabled?: unknown }).enabled !== false && (await isAwake($))
-      ? refuseMerge('Auto-merge would land it without the Checker. If Rachel wants it, she turns it on in the app.')
+      ? refuseMerge('Auto-merge would skip the Checker review. Only the project owner can turn it on, in the app.')
       : next(e),
   ).catch(($, e, next) => (next.called || (e as unknown as { enabled?: unknown }).enabled === false ? next(e) : { deny: MERGE_UNCHECKED }))
 
