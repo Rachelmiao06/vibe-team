@@ -30,11 +30,14 @@ TESTS_POST = {
     'finding': re.compile(r'(?:fix|retest|later|dismiss|reopen|guard|rule|propose|noguard|reguard|steps):[A-Za-z0-9_.-]{1,60}'),
     'test': re.compile(r'(?:{0})(?:\.(?:{0})){{0,2}}|agreed:[A-Za-z0-9_.-]{{1,60}}|extract:(?:readme|plan|tasks)(?:\.(?:readme|plan|tasks)){{0,2}}|'.format('browser|accessibility|ai|manual|fixes|agreed|again|extract|causes|checks|review|shots') + CAST),
     'trial': re.compile(CAST),
-    'pattern': re.compile(r'(?:investigate|assign):(?:cause|page)\.[A-Za-z0-9_.-]{1,60}'),
+    'pattern': re.compile(r'(?:investigate:page|(?:investigate|gather|reanalyze|assign|retest|prevent|guard):cause)\.[A-Za-z0-9_.-]{1,60}'),
+    'regroup': re.compile(r'cause\.[A-Za-z0-9_.-]{1,60}'),
     'require': re.compile(r'(?:remove:)?[A-Za-z0-9_.-]{1,60}'),
 }
 # The presses that carry words she typed. Everything else is a button, and takes none.
-TYPED = ('trial', 'require')
+TYPED = ('trial', 'require', 'regroup')
+# With a new name for a group: the findings that move, each to another group or to none.
+MOVE = re.compile(r'none|cause\.[A-Za-z0-9_.-]{1,60}')
 # Also the length of the box on the page.
 WISH_MAX = 300
 # A project's folder name inside ~/dev: what "watch" may carry. The mod checks that the folder exists.
@@ -52,7 +55,7 @@ def wish(text):
 
 def action(body):
     """The one inbox line for a button press, or None if the body is not exactly a known action."""
-    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown', 'text'}:
+    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown', 'text', 'moves'}:
         return None
     kind, post_id, choice = body.get('kind'), body.get('postId'), body.get('choice')
     # Words are taken for these presses only. Taking a requirement out needs none.
@@ -61,6 +64,10 @@ def action(body):
         return None
     said = wish(body['text']) if typed else None
     if typed and said is None:
+        return None
+    moves = body.get('moves')
+    if 'moves' in body and (kind != 'regroup' or not isinstance(moves, dict) or len(moves) > 40 or not all(
+            re.fullmatch(r'[A-Za-z0-9_.-]{1,60}', one) and isinstance(to, str) and MOVE.fullmatch(to) for one, to in moves.items())):
         return None
     if kind == 'watch':
         # Switch the panel to another project: a folder name and nothing else.
@@ -90,7 +97,7 @@ def action(body):
             return None
     elif 'choice' in body:
         return None
-    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {}), **({'text': said} if said else {})}
+    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {}), **({'text': said} if said else {}), **({'moves': moves} if moves else {})}
 
 
 SCRIPTS = os.path.join(HERE, '..', 'plugin', 'scripts')

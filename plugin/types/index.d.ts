@@ -178,7 +178,19 @@ export type TestRun = {
 /** Why, who said so, and when. "consultant" only when that helper really ran. */
 export type Advice = { why: string; by: 'consultant' | 'coordinator'; at: string }
 /** What several findings have in common. `name` is the `pattern` those findings carry. */
-export type Cause = Advice & { name: string; fix: string }
+export type Cause = Advice & {
+  name: string
+  fix: string
+  /** The same in the words of the code. */
+  technical?: string
+  /** Absent: only suspected. `proof` says what was seen, or for "unclear" what is still missing. */
+  status?: 'confirmed' | 'ruled-out' | 'unclear'
+  proof?: string
+  /** What was seen when each finding of the group was tried by itself. */
+  tried?: { id: string; holds: boolean; how: string }[]
+  /** The cheapest way to find out whether the suspicion is right. */
+  check?: Advice & { title: string; detail: string }
+}
 
 /** One problem the testers met, merged across testers. */
 export type TestFailure = {
@@ -203,6 +215,13 @@ export type TestFailure = {
   recommend?: string
   /** The cause it shares with other findings, in a few words. */
   pattern?: string
+  /** She put it in this group, or in none: an analysis does not move it. */
+  isGroupHers?: boolean
+  // What it costs the person who meets it, and what nobody could try because of it.
+  effect?: string
+  untested?: string
+  // Which test met it: the test users, or the check of the requirements. The plugin knows it from the kind of run.
+  source?: 'users' | 'requirements'
   /** What stops it from coming back: something the computer decides, or a written rule. */
   guard?: {
     kind: 'check' | 'rule'
@@ -353,9 +372,11 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'watch' | 'read'
-  /** For kinds "trial" and "require": what she typed. */
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'watch' | 'read'
+  /** For kinds "trial", "require" and "regroup": what she typed. */
   text?: string
+  /** For kind "regroup": the findings she moves, each to a group ("cause.dead-links") or to "none". */
+  moves?: Record<string, string>
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */

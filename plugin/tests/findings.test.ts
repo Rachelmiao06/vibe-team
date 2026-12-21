@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { editRequirements, findingPress, patternPress, sayFinding, sayPattern, sayTests, takeReport } from '../hooks/findings'
+import { editGroup, editRequirements, findingPress, patternPress, sayFinding, sayPattern, sayTests, takeReport } from '../hooks/findings'
 
 const scan = { path: '/p/shop', prs: [{ number: 12, title: 'Add the cart', head: 'b'.repeat(40), isDraft: false }], live: { sha: 'abc1234' }, tasks: [{ number: 5, title: 'Cart', doneWhen: 'A cup can be bought.', isDone: true }] } as any
 const maya = { id: 'm', name: 'Maya', status: 'done' }
@@ -113,7 +113,10 @@ describe('a press on the Tests page', () => {
 describe('what a press says when it needs more than one finding', () => {
   const tests = first(finding('a', { pattern: 'Dead buttons', where: 'Home' }), finding('b', { pattern: 'Dead buttons', where: 'Home, About' }), finding('c', { where: 'About' }))
   test('a group is found by its cause or its page, and a fix is asked for once', () => {
-    const group = patternPress('assign:cause.dead-buttons', tests)!
+    // Nothing is fixed on a suspicion.
+    expect(patternPress('assign:cause.dead-buttons', tests)).toBeNull()
+    const sure = { ...tests, causes: [{ name: 'Dead buttons', why: 'x', fix: 'y', by: 'coordinator' as const, at: '', status: 'confirmed' as const, proof: 'z' }] }
+    const group = patternPress('assign:cause.dead-buttons', sure)!
     expect(group.list.map(one => one.id)).toEqual(['a', 'b'])
     expect(sayPattern(scan, group)).toMatch(/shared cause[\s\S]*once[\s\S]*Problem a[\s\S]*Problem b/)
     expect(patternPress('investigate:page.about', tests)!.list.map(one => one.id)).toEqual(['b', 'c'])
@@ -161,5 +164,87 @@ describe('her own requirements', () => {
     const back = take(gone, { criteria: [{ id, title: 'x', result: 'not-tested' }] })
     expect(back.tests.criteria).toEqual([])
     expect(back.notes.join(' ')).toContain('she removed')
+  })
+})
+
+describe('a suspected cause', () => {
+  const grouped = () => take(first(finding('a', { pattern: 'Dead buttons', where: 'Home' }), finding('b', { pattern: 'Dead buttons', where: 'Contact' }), finding('c', { pattern: 'Lost focus' })),
+    { patterns: [{ name: 'Dead buttons', why: 'One handler', fix: 'Fix it once', by: 'coordinator', check: { title: 'Read both', why: 'Same code, one fix', by: 'coordinator' } }, { name: 'Lost focus', why: 'x', fix: 'y', by: 'coordinator' }], analyzed: true }).tests
+  const cause = (tests: ReturnType<typeof grouped>, name = 'Dead buttons') => tests.causes!.find(one => one.name === name)
+  test('is confirmed only by what was seen', () => {
+    const said = (more: object) => take(grouped(), { patterns: [{ name: 'dead buttons', why: '', fix: '', by: 'coordinator', ...more }] })
+    expect(cause(grouped())!.check!.title).toBe('Read both')
+    expect(said({ status: 'confirmed' }).tests.causes!.at(-1)!.status).toBeUndefined()
+    expect(said({ status: 'confirmed' }).notes.join(' ')).toContain('still shown as suspected')
+    // One finding that was tried says nothing about the other.
+    const one = said({ status: 'confirmed', proof: 'Both use ui.js', tried: [{ id: 'a', holds: true, how: 'Pressed it' }] })
+    expect(one.tests.causes!.at(-1)!.status).toBeUndefined()
+    expect(one.notes.join(' ')).toContain('send tried for b')
+    const both = [{ id: 'a', holds: true, how: 'Pressed it' }, { id: 'b', holds: true, how: 'Pressed it too' }]
+    expect(said({ status: 'confirmed', proof: 'Both use ui.js', tried: both }).tests.causes!.at(-1)).toMatchObject({ status: 'confirmed', proof: 'Both use ui.js', why: 'One handler', tried: both })
+    // The one with another cause leaves the group.
+    const split = said({ status: 'confirmed', proof: 'x', tried: [both[0], { ...both[1], holds: false }] }).tests
+    expect(split.failures.map(finding => finding.pattern)).toEqual(['Dead buttons', undefined, 'Lost focus'])
+    expect(said({ status: 'confirmed', proof: 'x', tried: both.map(each => ({ ...each, holds: false })) }).notes.join(' ')).toContain('no finding holds it')
+    expect(said({ status: 'unclear', proof: 'No access to the logs' }).tests.causes!.at(-1)).toMatchObject({ status: 'unclear', proof: 'No access to the logs' })
+  })
+  test('stays ruled out, and its findings wait to be analyzed again', () => {
+    const { tests, notes } = take(grouped(), { patterns: [{ name: 'Dead buttons', why: '', fix: '', by: 'coordinator', status: 'ruled-out', proof: 'Two files' }] })
+    expect(tests.failures.map(one => one.pattern)).toEqual(['Dead buttons', 'Dead buttons', 'Lost focus'])
+    expect(notes).toEqual([])
+    expect(cause(take(tests, { patterns: [{ name: 'Dead buttons', why: 'Again', fix: '', by: 'coordinator', status: 'suspected' }] }).tests)!.status).toBe('ruled-out')
+    expect(sayPattern(scan, patternPress('reanalyze:cause.dead-buttons', tests)!)).toContain('was ruled out')
+    const again = take(tests, { patterns: [{ name: 'Old cache', why: 'x', fix: 'y', by: 'coordinator' }], update: [{ id: 'a', pattern: 'Old cache' }, { id: 'b', pattern: 'Old cache' }] }).tests
+    expect(Object.fromEntries(again.causes!.map(one => [one.name, one.status]))).toEqual({ 'Dead buttons': 'ruled-out', 'Lost focus': undefined, 'Old cache': undefined })
+    expect(sayTests(scan, 'causes', tests)).toContain('Already ruled out: "Dead buttons" (Two files)')
+  })
+  test('keeps the group she corrected, whatever a later analysis says', () => {
+    const confirmed = take(grouped(), { patterns: [{ name: 'Dead buttons', why: '', fix: '', by: 'coordinator', status: 'confirmed', proof: 'Same file', tried: ['a', 'b'].map(id => ({ id, holds: true, how: 'Read it' })) }] }).tests
+    const edited = editGroup(confirmed, 'cause.dead-buttons', 'Buttons without an action', { b: 'cause.lost-focus' })!
+    expect(edited.failures.map(one => one.pattern)).toEqual(['Buttons without an action', 'Lost focus', 'Lost focus'])
+    // What was seen was about the old group.
+    expect(cause(edited, 'Buttons without an action')!.status).toBeUndefined()
+    const later = take(edited, { update: [{ id: 'b', pattern: 'Dead buttons' }] })
+    expect(later.tests.failures[1]!.pattern).toBe('Lost focus')
+    expect(later.notes.join(' ')).toContain('Rachel grouped it herself')
+    expect(sayTests(scan, 'causes', edited)).toContain('a ("Buttons without an action"), b ("Lost focus")')
+    const alone = editGroup(edited, 'cause.lost-focus', 'Lost focus', { b: 'none', c: 'none' })!
+    expect(alone.failures.slice(1).map(one => one.pattern)).toEqual([undefined, undefined])
+    expect(alone.causes!.map(one => one.name)).toEqual(['Buttons without an action'])
+    expect(editGroup(edited, 'cause.gone', 'x', {})).toBe(edited)
+  })
+})
+
+describe('what the first run with a real chat showed', () => {
+  test('a requirement nobody could try this time keeps what was seen before', () => {
+    const seen = take(undefined, { criteria: [{ id: 'saves', title: 'Saves', result: 'failed', observed: 'Nothing happened.' }] }).tests
+    expect(take(seen, { criteria: [{ id: 'saves', title: 'Saves', result: 'not-tested' }] }).tests.criteria).toEqual(seen.criteria)
+  })
+  test('a new test is told what is on the page, so one problem stays one finding', () => {
+    const tests = first(finding('save-dead', { where: 'Home' }), finding('old', { status: 'dismissed' }))
+    for (const press of ['agreed', 'with:maya']) expect(sayTests(scan, press, tests)).toMatch(/On the page already: save-dead \("Problem save-dead", Home\)\. When the same problem/)
+    expect(sayTests(scan, 'extract', tests)).not.toContain('On the page already')
+  })
+  test('an analysis leaves the last test and its test users alone, and takes causes that explain nothing away', () => {
+    const was = take(undefined, { target: 'local', did: 'Walked it', testers: [{ id: 'm', name: 'Maya', status: 'done' }], failures: [finding('a', { pattern: 'Old name' })], patterns: [{ name: 'Old name', why: 'x', fix: 'y', by: 'coordinator' }] }).tests
+    const { tests, isRun } = take(was, { target: 'the findings', did: 'Read the code', failures: [], analyzed: true, update: [{ id: 'a', pattern: 'New name' }], patterns: [{ name: 'New name', why: 'x', fix: 'y', by: 'coordinator' }] })
+    expect(isRun).toBe(false)
+    expect(tests.runs).toEqual(was.runs)
+    expect(tests.testers).toEqual(was.testers)
+    expect(tests.causes!.map(one => one.name)).toEqual(['New name'])
+  })
+  test('long text ends at a sentence or a word', () => {
+    const why = (text: string) => take(first(finding('a', { pattern: 'P' })), { patterns: [{ name: 'P', why: text, fix: 'y', by: 'coordinator' }] }).tests.causes![0]!.why
+    expect(why(`${'One sentence here. '.repeat(40)}`)).toMatch(/here\.$/)
+    expect(why('word '.repeat(200))).toMatch(/word…$/)
+  })
+  test('what the test users saw is not mixed with what the check of the requirements saw', () => {
+    const save = (more: object) => ({ kind: 'browser', target: 'local', failures: [finding('save', more)] })
+    const users = take(undefined, { ...save({ testers: ['Maya', 'Ivy'], example: 'Save does nothing.', effect: 'Nothing is kept.', untested: 'Removing a cup' }), testers: [{ id: 'm', name: 'Maya', status: 'done' }, { id: 'i', name: 'Ivy', status: 'done' }] }).tests
+    const both = take(users, { ...save({ testers: ['Requirements tester'], example: 'Save and Remove do nothing.' }), kind: 'agreed' }).tests.failures[0]!
+    expect(both).toMatchObject({ source: 'users', testers: ['Maya', 'Ivy'], of: 2, example: 'Save does nothing.', untested: 'Removing a cup' })
+    const checked = take(undefined, { ...save({ testers: ['Requirements tester'] }), kind: 'agreed' }).tests
+    expect(checked.failures[0]!.source).toBe('requirements')
+    expect(take(checked, save({ testers: ['Maya'], example: 'Seen by Maya.' })).tests.failures[0]).toMatchObject({ source: 'users', testers: ['Maya'], example: 'Seen by Maya.' })
   })
 })

@@ -24,3 +24,5 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · Requirements are drafted from the project plan, and you confirm the list before any test runs · Verification should answer at a glance whether the agent delivered what you asked for · not: testing the main agent's own list
 - 2026-12-20 · Findings are grouped by suspected cause only after an analysis; until then by page · "Findings grouped by cause" above "Grouped by page" contradicted itself · not: presenting a page as a cause
 - 2026-12-20 · A check can be created only for a fix that passed its retest, and shows what it verifies first · A fix that was not retested may not work · not: offering a check for every fixed finding
+- 2026-12-20 · A suspected cause is investigated before a fix can be assigned, and you can correct the groups · AI-generated groups can be wrong · not: assigning a fix to a suspicion
+- 2026-12-20 · Error analysis starts with what to fix first, and a cause can be ruled out and analyzed again · A guess must look different from evidence, and the AI must be able to overturn its own conclusion · not: a list of groups without an order

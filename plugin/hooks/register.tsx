@@ -5,7 +5,7 @@ import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
-import { editRequirements, findingPress, HER_WORD, isAsk, patternPress, sayFinding, sayPattern, sayTests, takeReport } from './findings'
+import { editGroup, editRequirements, findingPress, HER_WORD, isAsk, PATTERN_LABELS, patternPress, sayFinding, sayPattern, sayTests, takeReport } from './findings'
 import { keepChat, openChats } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
@@ -496,7 +496,7 @@ async function handleClick($: EngineInterface, line: string) {
   }
   if (click.kind === 'finding') {
     const pressed = findingPress(click.postId, state.tests)
-    if (!pressed) return
+    if (!pressed) return unlock()
     const { verb, finding } = pressed
     const asks = { fix: 'Ask for a fix', retest: 'Retest', guard: 'Create a check', rule: 'Save as a rule', propose: 'Recommend a check', steps: 'Get next steps' }
     if (isAsk(verb)) return submitClick($, `${asks[verb]}: ${finding.title}`, sayFinding(scan, verb, finding))
@@ -507,7 +507,14 @@ async function handleClick($: EngineInterface, line: string) {
   }
   if (click.kind === 'pattern') {
     const pressed = patternPress(click.postId, state.tests)
-    if (pressed) await submitClick($, `${pressed.verb === 'assign' ? 'Assign fix' : 'Investigate'}: ${pressed.name}`, sayPattern(scan, pressed))
+    // Renamed or settled since the page showed it: the button works again, instead of saying "sent" about nothing.
+    if (!pressed) return unlock()
+    await submitClick($, `${PATTERN_LABELS[pressed.verb]}: ${pressed.name}`, sayPattern(scan, pressed))
+    return
+  }
+  if (click.kind === 'regroup') {
+    await update($, panel, (was): PanelState => ({ ...was, tests: editGroup(was.tests, click.postId ?? '', typeof click.text === 'string' ? click.text : '', click.moves ?? {}) }))
+    await publish($)
     return
   }
   if (click.kind === 'require') {

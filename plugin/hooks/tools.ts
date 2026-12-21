@@ -34,7 +34,7 @@ const IMPACT = {
   description: 'blocker: someone cannot do what they came for. major: they can, but with real trouble, or are told something wrong. minor: a small annoyance. suggestion: nothing is broken, it could be better',
 } as const
 const STATUS = { type: 'string', enum: ['found', 'fixing', 'retesting', 'fixed', 'verified', 'needs-you', 'later', 'dismissed'], description: 'later and dismissed only when she said so' } as const
-const PATTERN = { type: 'string', description: 'The name of the pattern it shares with other findings, in the same words for each: "Interactive elements do not respond". Left out when it stands alone' } as const
+const PATTERN = { type: 'string', description: 'The name of the pattern it shares with other findings, in the same words for each: "Interactive elements do not respond"' } as const
 const GUARD = {
   type: 'object',
   description: 'What now stops it from coming back, once that exists and was seen failing on the old mistake',
@@ -148,16 +148,18 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             type: 'object',
             properties: {
               id: { type: 'string', description: 'Short words and dashes, e.g. "login-screen". The same finding keeps its id in every call, also when a later run meets it again' },
-              title: { type: 'string', description: 'A short statement of the problem, with the component named: "Visitors hit a login screen", "Mobile tap targets are too small", "Invalid URLs show a blank page"' },
+              title: { type: 'string', description: 'What fails for the person, one thing they try to do, no code: "Saving a product fails", "Visitors hit a login screen", "Mobile tap targets are too small". Two things that fail are two findings, also with one cause' },
               seen: { type: 'number', description: 'How many times it was seen across testers' },
-              testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it' },
-              example: { type: 'string', description: 'One concrete case: what a tester did and what happened' },
+              testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it themselves. Never one who could not get that far' },
+              example: { type: 'string', description: 'What happened, one or two short sentences: "Clicking Save does nothing. The Saved page remains empty."' },
               where: { type: 'string', description: 'The page' },
               impact: IMPACT,
               expected: { type: 'string', description: 'What should have happened, one sentence' },
+              effect: { type: 'string', description: 'What it costs the person, one sentence: "Visitors cannot save products for later."' },
+              untested: { type: 'string', description: 'What nobody could try because of it: "Removing a saved product". Left out when nothing was blocked' },
               steps: { type: 'array', items: { type: 'string' }, description: 'The exact steps to see it again' },
-              evidence: { type: 'string', description: 'What a tester saw that proves it: the words on the page, an error, a size' },
-              recommend: { type: 'string', description: 'The fix you recommend, one plain sentence' },
+              evidence: { type: 'string', description: 'What proves it: the words on the page, an error, a size. File names and code belong here' },
+              recommend: { type: 'string', description: 'The fix you recommend, one plain sentence without code: "Make the Save button respond to clicks and to the keyboard."' },
               action: ACTION,
               picture: PICTURE,
               pattern: PATTERN,
@@ -180,14 +182,37 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         },
         patterns: {
           type: 'array',
-          description: 'Error analysis: what several findings have in common. Each of those findings carries the same name in pattern',
+          description: 'Error analysis: one entry for each cause. The findings it explains carry the same name in pattern',
           items: {
             type: 'object',
             properties: {
-              name: { type: 'string', description: 'What fails, in a few words, not a page: "Interactive elements do not respond"' },
-              why: { type: 'string', description: 'The suspected cause, and what points to it' },
-              fix: { type: 'string', description: 'The one fix you recommend for all of them' },
+              name: { type: 'string', description: 'What goes wrong, in a few words, not a page and no code: "Buttons aren\'t connected to their actions"' },
+              why: { type: 'string', description: 'The suspected cause, one or two short sentences without code words: "Save, Remove and Copy look like buttons, but the code that handles clicks skips them." Never a tag, a function or a file name' },
+              technical: { type: 'string', description: 'The same in the words of the code: files, lines, selectors' },
+              fix: { type: 'string', description: 'The one fix you recommend for all of them, one or two short sentences' },
               by: BY,
+              status: { type: 'string', enum: ['suspected', 'confirmed', 'ruled-out', 'unclear'], description: 'suspected: grouped from the findings. The others only after it was investigated, with proof; confirmed also needs tried for every open finding of the group. unclear: it could not be settled' },
+              tried: {
+                type: 'array',
+                description: 'What was seen when each finding was tried by itself',
+                items: {
+                  type: 'object',
+                  properties: { id: { type: 'string' }, holds: { type: 'boolean', description: 'true: this cause explains this finding. false: it has another cause' }, how: { type: 'string', description: 'What was done and seen, one sentence: "Called directly, Remove emptied the list; pressed, nothing happened."' } },
+                  required: ['id', 'holds', 'how'],
+                },
+              },
+              proof: { type: 'string', description: 'What was seen that settles it, at most two sentences. For unclear: what is still missing to know' },
+              check: {
+                type: 'object',
+                description: 'The cheapest way to find out whether the suspected cause is right, before anything is fixed. Left out when nothing is left to find out',
+                properties: {
+                  title: { type: 'string', description: 'The question the check answers, without code words: "Check whether these buttons share the same problem"' },
+                  why: { type: 'string', description: 'What the answer decides, one or two sentences: "Test each action by itself. If the actions work, fixing how the buttons trigger them may resolve all three."' },
+                  detail: { type: 'string', description: 'How it is tested, step by step in one to three sentences, for every finding of the group and not only the first' },
+                  by: BY,
+                },
+                required: ['title', 'why', 'by'],
+              },
             },
             required: ['name', 'why', 'fix', 'by'],
           },
