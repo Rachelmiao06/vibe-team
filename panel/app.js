@@ -1970,9 +1970,9 @@ function draw(state) {
 // While something is pressed or being sent, the page waits; it catches up right after. So it does while a Chinese character is being
 // put together in the search box: a new box would keep the letters typed so far.
 let isPressing = false
-let isComposing = false
+let composing = null
 let sending = 0
-const isHeld = () => isPressing || isComposing || sending > 0
+const isHeld = () => isPressing || Boolean(composing?.isConnected) || sending > 0
 
 function release() {
   if (!isPressing) return
@@ -1989,9 +1989,10 @@ window.addEventListener('pointercancel', release)
 document.addEventListener('keydown', event => { if (event.key === ' ' || event.key === 'Enter') press(event) })
 window.addEventListener('keyup', release)
 window.addEventListener('blur', release)
-document.addEventListener('compositionstart', () => { isComposing = true })
+// The box itself is kept: once it is off the page its end never arrives, and it holds nothing back any more.
+document.addEventListener('compositionstart', event => { composing = event.target })
 document.addEventListener('compositionend', () => {
-  isComposing = false
+  composing = null
   // The box takes the finished character first.
   setTimeout(refresh, 50)
 })

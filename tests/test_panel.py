@@ -606,9 +606,11 @@ class Panel(unittest.TestCase):
         server = self.serve()
         self.after(server, '''const box = document.querySelector('[data-mem-search]'); box.focus()
             const says = kind => box.dispatchEvent(new CompositionEvent(kind, { bubbles: true }))
-            says('compositionstart'); const held = isHeld(); says('compositionend'); document.body.dataset.seen = [held, isHeld()].join()''')
+            says('compositionstart'); const held = isHeld(); says('compositionend'); const after = isHeld()
+            // Left half way: the box goes with its page, and the page must not wait for it for ever.
+            says('compositionstart'); location.hash = 'why'; setTimeout(() => { document.body.dataset.seen = [held, after, isHeld()].join() }, 300)''')
         self.look(server, self.state_of(self.script('scan.py', '~/dev/shop')), 'review')
-        self.assertIn('data-seen="true,false"', self.html['review'])
+        self.assertIn('data-seen="true,false,false"', self.html['review'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_memory_shows_what_was_learned_in_this_project_only(self):
