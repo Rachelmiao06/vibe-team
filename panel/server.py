@@ -342,7 +342,7 @@ def still_true(post, was, scan):
     if not str(post.get('id')).startswith('rule-'):
         return True
     found = re.match(r'rule-pr-(\d+)(?!\d)', str(post.get('id')))
-    same = lambda held: next(((pr.get('head'), pr.get('checks'), pr.get('hasConflict')) for pr in held.get('prs') or [] if found and pr.get('number') == int(found[1])), None)
+    same = lambda held: next(((pr.get('head'), pr.get('checks'), pr.get('hasConflict'), bool(pr.get('inMain'))) for pr in held.get('prs') or [] if found and pr.get('number') == int(found[1])), None)
     return same(scan) is not None and same(was) == same(scan)
 
 

@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { handoffWords } from '../hooks/handoff.js'
 import { adviceFor, isAsked, placeOf } from '../hooks/advice.js'
+import { derive } from '../hooks/cards'
 import { isWork } from '../hooks/requests'
 
 const HOME = '/Users/r/dev'
@@ -277,6 +278,23 @@ describe('advice from rules', () => {
     const both = (one: object, other: object) => ids({ scan: scanOf({ prs: [pull(12, one), pull(13, other)], collisions: [{ a: 13, b: 12, files: ['a/cart.ts'], count: 1 }] }) })
     expect(both({ hasConflict: true }, {})).toEqual([])
     expect(both({}, { into: 'b12' })).toEqual([])
+  })
+  test('a pull request that main already holds is never reviewed, compared or merged: closing it is all that is left', () => {
+    // #28 and #29 went into main through #32 and stayed open on GitHub.
+    const inMain = { how: 'commits', by: 32 }
+    const both = [pull(29, { inMain, into: 'old-base' }), pull(28, { inMain, into: 'old-base', checks: 'failed', hasConflict: true })]
+    const collisions = [{ a: 29, b: 28, files: ['panel/app.js'], count: 14 }]
+    expect(ids({ scan: scanOf({ prs: both, collisions }) })).toEqual([])
+    expect(ids({ scan: scanOf({ prs: [...both, pull(12), pull(13)], collisions }) })).toEqual([])
+    const safe = { 29: { result: 'safe', head: head(29), agent: 'a' } } as any
+    for (const pr of both) expect(placeOf(pr, safe, both)).toEqual({ place: 'in-main', why: 'Already in main through #32' })
+    const posts = derive(scanOf({ prs: both, collisions }), safe)
+    expect(posts.filter(one => one.id.startsWith('rule-pr-')).map(one => [one.id, one.options[0]])).toEqual([['rule-pr-29-close', 'Close pull request'], ['rule-pr-28-close', 'Close pull request']])
+    expect(JSON.stringify(posts)).not.toMatch(/Request review|Merge pull request|Update branch/)
+    // One still to merge beside them keeps its own card.
+    expect(derive(scanOf({ prs: [...both, pull(12)], collisions })).map(one => one.id)).toContain('rule-pr-12-review')
+    // Built on one of them: it needs main as its target, not that one merged first.
+    expect(placeOf(pull(30, { into: 'b29' }), { 30: { result: 'safe', head: head(30), agent: 'a' } } as any, both)).toEqual({ place: 'waiting', why: 'Change its target to main: #29 is already there' })
   })
   test('three changes in the same files are one piece of advice, about the two that share the most', () => {
     const clash = (a: number, b: number, count: number) => ({ a, b, files: ['a/cart.ts'], count })

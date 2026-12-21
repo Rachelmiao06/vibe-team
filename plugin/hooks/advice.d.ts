@@ -18,6 +18,7 @@ export type Tip = {
   goal?: string
 }
 export const MOST: number
-export function placeOf(pr: PullRequest, verdicts?: Record<string, Verdict>, prs?: PullRequest[]): { place: 'merge' | 'review' | 'blocked' | 'waiting' | 'draft' | 'unknown'; why: string }
+export function inMainWords(pr: PullRequest): string
+export function placeOf(pr: PullRequest, verdicts?: Record<string, Verdict>, prs?: PullRequest[]): { place: 'merge' | 'review' | 'blocked' | 'waiting' | 'in-main' | 'draft' | 'unknown'; why: string }
 export function adviceFor(known: { scan: Scan; goals?: Goal[]; verdicts?: Record<string, Verdict>; chats?: { id?: string; main?: AgentFacts | null; helpers?: Helper[] }[]; learned?: string[] }): Tip[]
 export function isAsked(tip: Pick<Tip, 'id' | 'title'> & Partial<Tip> & { advice?: string }, posts: { id: string; text: string; advice?: string }[]): boolean

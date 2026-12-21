@@ -60,13 +60,13 @@ In a second terminal, open Claude Code in your project with the plugin loaded.
 claude --plugin-dir ~/dev/vibe-team/plugin
 ```
 
-Send this message in Claude Code.
+Type this command in Claude Code.
 
 ```text
-Vibe coding, open the panel.
+/tiny-pm
 ```
 
-Open [localhost:8770](http://localhost:8770). Repeat the phrase in each chat you want to connect.
+Open [localhost:8770](http://localhost:8770). Type `/tiny-pm` in each chat you want to connect.
 
 ## What's in the dashboard
 

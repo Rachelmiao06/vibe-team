@@ -137,5 +137,44 @@ Before merging:
         self.assertEqual((clash('red', 'blue'), clash('red', 'cart'), clash('red', 'gone')), (('yes', ['page', '说明.md']), ('no', []), ('unknown', [])))
 
 
+    def test_a_pull_request_that_went_in_with_another_is_known_to_be_in_main(self):
+        # What happened on 21 December: #28 and #29 were built on another branch and went into main together, through #32.
+        # GitHub kept both open, and the page asked for a review of each and a comparison of the two.
+        self.save('page', 'one\n', 'Start')
+        self.git('checkout', '-qb', 'base')
+        self.save('style', 'plain\n', 'Shared style')
+        heads = {}
+        for name in ('now', 'tests', 'later'):
+            self.git('checkout', '-qb', name, 'base')
+            heads[name] = self.save('style', f'{name}\n', f'Redesign {name}')
+        self.git('checkout', '-qb', 'combined', 'now')
+        subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', 'tests'], cwd=self.at, capture_output=True)
+        self.save('style', 'now and tests\n', 'Both redesigns, conflict resolved')
+        held = lambda name: scan.in_main(self.at, 'main', heads[name])
+        self.assertEqual([held(name) for name in heads], [None, None, None])
+        self.git('checkout', '-q', 'main')
+        self.save('other', 'x', 'Something else (#31)')
+        self.git('merge', '-q', '--no-ff', 'combined', '-m', 'Merge pull request #32 from r/combined')
+        self.save('page', 'two\n', 'Later work (#33)')
+        self.save('style', 'changed since\n', 'Later still (#34)')
+        self.assertEqual([held('now'), held('tests')], [{'how': 'commits', 'by': 32}] * 2)
+        self.assertIsNone(held('later'))
+        # One more commit on it, and there is something to merge again.
+        self.git('checkout', '-q', 'now')
+        self.assertIsNone(scan.in_main(self.at, 'main', self.save('extra', 'new', 'One more thing')))
+
+    def test_a_squashed_pull_request_is_in_main_by_its_content(self):
+        self.save('page', 'one\n', 'Start')
+        self.git('checkout', '-qb', 'cart')
+        self.save('cart', 'a\n', 'Cart')
+        head = self.save('cart', 'a\nb\n', 'Cart total')
+        self.git('checkout', '-q', 'main')
+        self.assertIsNone(scan.in_main(self.at, 'main', head))
+        self.save('cart', 'a\nb\n', 'Shop (#7)')
+        self.assertEqual(scan.in_main(self.at, 'main', head), {'how': 'content', 'by': None})
+        # A commit that is not on this Mac, or none at all, is never called integrated.
+        self.assertEqual([scan.in_main(self.at, 'main', one) for one in ('f' * 40, '', None)], [None] * 3)
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -318,6 +318,26 @@ def conflict_of(project, pr):
     return {0: 'no', 1: 'yes'}.get(code, 'unknown') if tree else 'unknown'
 
 
+def in_main(project, base, head):
+    """Whether main already holds an open pull request, and through which one. None when it does not, or git cannot tell.
+    GitHub closes a pull request by itself only when its own target branch gets the commits: one that was built on another
+    branch, or that went in together with others, stays open with nothing left to merge."""
+    if not head:
+        return None
+    if run(['git', 'merge-base', '--is-ancestor', head, base], project)[0] == 0:
+        # The oldest version of main that holds it is the one that brought it in.
+        holds = set(lines(['git', 'rev-list', '--ancestry-path', f'{head}..{base}'], project))
+        first = next((sha for sha in reversed(lines(['git', 'rev-list', '--first-parent', base], project)) if sha in holds), '')
+        subject = run(['git', 'log', '-1', '--format=%s', first], project)[1] if first else ''
+        found = re.search(r'^Merge pull request #(\d+)|\(#(\d+)\)\s*$', subject)
+        return {'how': 'commits', 'by': int(found[1] or found[2]) if found else None}
+    # Squashed or copied, its commits have other names in main. Then merging it changes no file.
+    code, tree = run(['git', 'merge-tree', '--write-tree', base, head], project)
+    if code == 0 and tree and tree == run(['git', 'rev-parse', f'{base}^{{tree}}'], project)[1]:
+        return {'how': 'content', 'by': None}
+    return None
+
+
 def clash_of(project, one, other):
     """Whether two open pull requests edit the same lines (yes, no or unknown), and in which files. A branch
     of a fork is not here, and one with the same name here is another branch."""
@@ -653,6 +673,8 @@ def main():
                 'head': pr.get('headRefOid') or '',
                 'isDraft': bool(pr.get('isDraft')), 'updated': (pr.get('updatedAt') or '')[:10],
                 'hasConflict': conflict == 'yes', 'conflict': conflict,
+                # Open on GitHub does not mean that anything is left to merge.
+                'inMain': in_main(project, base, pr.get('headRefOid')),
                 # The branch it goes into: not main when it is built on another change.
                 'into': pr.get('baseRefName') or 'main',
                 'by': '' if is_fork else maker_of(project, base, branch),
@@ -668,7 +690,8 @@ def main():
     for i, first in enumerate(prs):
         for second in prs[i + 1:]:
             shared = sorted(set(first['files']) & set(second['files']))
-            if shared:
+            # What main holds already cannot get in the way of anything.
+            if shared and not first['inMain'] and not second['inMain']:
                 collisions.append({'a': first['number'], 'b': second['number'], 'files': shared[:6],
                                    'count': len(shared), 'shared': shared})
     # Files in common are only a hint. Whether the edits collide is tried by merging the two on the side.
@@ -679,7 +702,7 @@ def main():
             # File by file, for the comparison: the ones with edits to the same lines first.
             hit['edits'] = sorted(({'path': path, 'same': path in files if clash != 'unknown' else None, 'a': by_number[hit['a']]['files'][path], 'b': by_number[hit['b']]['files'][path]}
                                    for path in hit.pop('shared')), key=lambda one: (not one['same'], -sum(one['a']) - sum(one['b'])))[:14]
-    with_files = [{'number': pr['number'], 'files': list(pr['files'])} for pr in prs]
+    with_files = [{'number': pr['number'], 'files': list(pr['files'])} for pr in prs if not pr['inMain']]
     # A few of the files, so the Structure page can show which part of the app each change is about.
     for pr in prs:
         pr['paths'] = list(pr['files'])[:40]

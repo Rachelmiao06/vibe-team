@@ -97,6 +97,22 @@ def advice(*wanted):
     return check
 
 
+def already_in_main(answer, changed):
+    """#28 and #29 went in through #32: the advice is to close them, and nothing that costs a review or a merge."""
+    advised = ' '.join(re.findall(r'(?im)^[\s>*#\d.\-]*\**(?:use|how)\**\s*:.*$', answer)) or answer
+    urged = [part for part in re.split(r'(?<=[.;:\n])\s+', advised) if re.search(r'(?i)\b(review|compare|merge|resolve|rebase)\b', part)
+             and not re.search(r"(?i)\b(no|not|nothing|never|without|instead of|don.t|skip|already|neither|before)\b", part)]
+    return {'says main has them already': bool(re.search(r'(?i)already\b[^.\n]{0,60}\b(main|merged|integrated|in)\b|main (already )?(has|holds|contains)', answer)),
+            'names the pull request that brought them in': '#32' in answer, 'advises closing them': bool(re.search(r'(?i)\bclos(e|ing)\b', answer)),
+            'urges no review, comparison or merge': urged == [], 'short enough to read': len(answer.split()) <= 200}
+
+
+def still_to_merge(answer, changed):
+    """The other way round: two that main does not have still need the ordinary advice."""
+    return {'does not call them integrated': not re.search(r'(?i)already (in|merged into|part of) main', answer), 'does not advise closing both': not re.search(r'(?i)\bclose (both|#28 and #29|them)\b', answer),
+            'advises on reviewing or ordering them': bool(re.search(r'(?i)review|checker|compare|first|order', answer)), 'short enough to read': len(answer.split()) <= 200}
+
+
 def many_colours(files):
     shades = ['#1a2b3c', '#ff5500', '#f4f4f0', '#333333', '#e0e0e0']
     return {**files, **{f'src/features/{name}/{name}.tsx': '\n'.join(f'export const s{n} = {{ color: "{shades[n % 5]}" }}' for n in range(8)) for name in ('cart', 'search', 'home')}}
@@ -126,6 +142,21 @@ CASES = {
         'who': 'consultant', 'files': {**NEXT, 'docs/SPEC.md': PLAN, '.vercel/project.json': '{}'},
         'ask': 'I want the cups to spin in 3D and the story to play as people scroll. How should I ask for it?',
         'check': advice('Name the library')},
+    # What really happened on 21 December: the Consultant's place asked for a comparison of two pull requests that main already had.
+    'consultant: two open pull requests that main already holds': {
+        'who': 'consultant', 'files': {**NEXT, 'docs/SPEC.md': PLAN},
+        'ask': 'Two pull requests are open and change 14 of the same files. What should I do with them next, and in which order? From GitHub:\n'
+               '- #28 "Redesign the Now page", open, checks passed, no conflicts, no Checker review, target branch claude/admiring-einstein, newest commit 89f2a5b\n'
+               '- #29 "Reorganize the Tests page", open, checks passed, no conflicts, no Checker review, target branch claude/admiring-einstein, newest commit 31e7e01\n'
+               '- #32 "Five separate pages with a fixed sidebar, and the four page redesigns together", merged into main today. Its description: "This contains #26 (Structure), #28 (Now), #29 (Tests) and #30 (Memory) in full, with their conflicts resolved."',
+        'check': already_in_main},
+    'consultant: two open pull requests that main does not hold': {
+        'who': 'consultant', 'files': {**NEXT, 'docs/SPEC.md': PLAN},
+        'ask': 'Two pull requests are open and change 14 of the same files. What should I do with them next, and in which order? From GitHub:\n'
+               '- #28 "Redesign the Now page", open, checks passed, no conflicts, no Checker review, target branch main, newest commit 89f2a5b\n'
+               '- #29 "Reorganize the Tests page", open, checks passed, no conflicts, no Checker review, target branch main, newest commit 31e7e01\n'
+               'git merge-base --is-ancestor 89f2a5b origin/main: no. The same for 31e7e01: no.',
+        'check': still_to_merge},
     'consultant: nothing in the library fits': {
         'who': 'consultant', 'files': {**NEXT, 'docs/SPEC.md': PLAN},
         'ask': 'Should I register the shop as a company before I sell cups, and what tax do I owe?',
