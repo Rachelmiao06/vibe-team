@@ -296,6 +296,13 @@ describe('advice from rules', () => {
     // Built on one of them: it needs main as its target, not that one merged first.
     expect(placeOf(pull(30, { into: 'b29' }), { 30: { result: 'safe', head: head(30), agent: 'a' } } as any, both)).toEqual({ place: 'waiting', why: 'Change its target to main: #29 is already there' })
   })
+  test('a pull request whose changes main lost is never offered for closing', () => {
+    const pr = pull(29, { inMain: { how: 'gone', by: 32 } })
+    expect(placeOf(pr, {}, [pr])).toEqual({ place: 'blocked', why: 'Merged through #32, but changes are missing from main' })
+    const posts = derive(scanOf({ prs: [pr] })).filter(one => one.id.startsWith('rule-pr-'))
+    expect(posts.map(one => [one.id, one.options])).toEqual([['rule-pr-29-missing', ['Compare it with main', 'Later']]])
+    expect(placeOf(pull(30, { into: 'b29' }), { 30: { result: 'safe', head: head(30), agent: 'a' } } as any, [pr]).why).toBe('Waiting for #29')
+  })
   test('three changes in the same files are one piece of advice, about the two that share the most', () => {
     const clash = (a: number, b: number, count: number) => ({ a, b, files: ['a/cart.ts'], count })
     const found = adviceFor({ scan: scanOf({ prs: [pull(12), pull(13), pull(14)], collisions: [clash(12, 13, 2), clash(12, 14, 9), clash(13, 14, 4)] }) } as any)

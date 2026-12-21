@@ -137,6 +137,71 @@ Before merging:
         self.assertEqual((clash('red', 'blue'), clash('red', 'cart'), clash('red', 'gone')), (('yes', ['page', '说明.md']), ('no', []), ('unknown', [])))
 
 
+    def held(self, head, into='main'):
+        self.git('update-ref', 'refs/remotes/origin/main', 'main')
+        return scan.in_main(self.at, 'origin/main', head, into)
+
+    def went_in(self, *, dropped=False):
+        """A change of the file "cart" that went into main through #32."""
+        self.save('page', 'one\n', 'Start')
+        self.git('checkout', '-qb', 'cart')
+        head = self.save('cart', 'cart\n', 'Cart')
+        self.git('checkout', '-qb', 'combined')
+        self.save('extra', 'x\n', 'More')
+        if dropped:
+            self.git('rm', '-q', 'cart')
+            self.git('commit', '-qm', 'Resolve conflicts')
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', '--no-ff', 'combined', '-m', 'Merge pull request #32 from r/combined')
+        return head
+
+    def test_work_that_main_took_back_or_left_out_is_not_called_integrated(self):
+        head = self.went_in()
+        self.assertEqual(self.held(head)['how'], 'commits')
+        self.git('revert', '-m', '1', '--no-edit', 'HEAD')
+        self.assertEqual(self.held(head), {'how': 'gone', 'by': 32})
+        # Edited after the revert, the file is not as it was before: the message of the revert still tells.
+        self.save('cart', 'another cart\n', 'New cart')
+        self.assertEqual(self.held(head)['how'], 'gone')
+
+    def test_a_revert_that_was_reverted_counts_for_nothing(self):
+        head = self.went_in()
+        for _ in 'ab':
+            self.git('revert', *(['-m', '1'] if _ == 'a' else []), '--no-edit', 'HEAD')
+        self.assertEqual(self.held(head)['how'], 'commits')
+
+    def test_work_left_out_while_conflicts_were_resolved_is_not_called_integrated(self):
+        self.assertEqual(self.held(self.went_in(dropped=True)), {'how': 'gone', 'by': 32})
+
+    def test_only_the_main_branch_and_a_merged_target_count(self):
+        head = self.went_in()
+        # Compared with whatever is checked out, everything would be merged.
+        self.held(head)
+        self.assertIsNone(scan.in_main(self.at, 'HEAD', head))
+        self.git('update-ref', 'refs/remotes/origin/base', 'combined')
+        self.git('update-ref', 'refs/remotes/origin/production', 'combined')
+        self.git('update-ref', 'refs/remotes/origin/follows', 'main~1')
+        self.git('checkout', '-qb', 'v1')
+        self.git('update-ref', 'refs/remotes/origin/v1', self.save('fix', 'x', 'Only in v1'))
+        self.assertEqual([bool(self.held(head, one)) for one in ('main', 'base', 'production', 'follows', 'v1', 'unknown')], [True, True, False, False, False, False])
+        # A release: main itself, on its way to another branch.
+        self.assertIsNone(self.held(self.git('rev-parse', 'main'), 'base'))
+
+    def test_a_pull_request_without_a_change_is_only_begun(self):
+        self.save('page', 'one\n', 'Start')
+        self.git('checkout', '-qb', 'begun')
+        self.git('commit', '-q', '--allow-empty', '-m', 'Begin')
+        self.assertIsNone(self.held(self.git('rev-parse', 'HEAD')))
+
+    def test_commits_pushed_straight_to_main_name_no_other_pull_request(self):
+        self.save('page', 'one\n', 'Start')
+        self.git('checkout', '-qb', 'cart')
+        head = self.save('cart', 'cart\n', 'Cart')
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', '--ff-only', 'cart')
+        self.save('page', 'two\n', 'Unrelated (#45)')
+        self.assertIsNone(self.held(head))
+
     def test_a_pull_request_that_went_in_with_another_is_known_to_be_in_main(self):
         # What happened on 21 December: #28 and #29 were built on another branch and went into main together, through #32.
         # GitHub kept both open, and the page asked for a review of each and a comparison of the two.
@@ -150,7 +215,7 @@ Before merging:
         self.git('checkout', '-qb', 'combined', 'now')
         subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', 'tests'], cwd=self.at, capture_output=True)
         self.save('style', 'now and tests\n', 'Both redesigns, conflict resolved')
-        held = lambda name: scan.in_main(self.at, 'main', heads[name])
+        held = lambda name: self.held(heads[name])
         self.assertEqual([held(name) for name in heads], [None, None, None])
         self.git('checkout', '-q', 'main')
         self.save('other', 'x', 'Something else (#31)')
@@ -161,7 +226,7 @@ Before merging:
         self.assertIsNone(held('later'))
         # One more commit on it, and there is something to merge again.
         self.git('checkout', '-q', 'now')
-        self.assertIsNone(scan.in_main(self.at, 'main', self.save('extra', 'new', 'One more thing')))
+        self.assertIsNone(self.held(self.save('extra', 'new', 'One more thing')))
 
     def test_a_squashed_pull_request_is_in_main_by_its_content(self):
         self.save('page', 'one\n', 'Start')
@@ -169,11 +234,11 @@ Before merging:
         self.save('cart', 'a\n', 'Cart')
         head = self.save('cart', 'a\nb\n', 'Cart total')
         self.git('checkout', '-q', 'main')
-        self.assertIsNone(scan.in_main(self.at, 'main', head))
+        self.assertIsNone(self.held(head))
         self.save('cart', 'a\nb\n', 'Shop (#7)')
-        self.assertEqual(scan.in_main(self.at, 'main', head), {'how': 'content', 'by': None})
+        self.assertEqual(self.held(head), {'how': 'content', 'by': None})
         # A commit that is not on this Mac, or none at all, is never called integrated.
-        self.assertEqual([scan.in_main(self.at, 'main', one) for one in ('f' * 40, '', None)], [None] * 3)
+        self.assertEqual([self.held(one) for one in ('f' * 40, '', None)], [None] * 3)
 
 
 if __name__ == '__main__':

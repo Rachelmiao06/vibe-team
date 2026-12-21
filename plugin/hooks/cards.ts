@@ -1,5 +1,5 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
-import { inMainWords, placeOf, type Tip } from './advice.js'
+import { inMainWords, isGone, placeOf, type Tip } from './advice.js'
 import { verdictFor } from './ready.js'
 import type { Goal, LaptopBranch, Lesson, PanelState, PlanStep, Point, Post, PullRequest, Scan, Verdict } from '../types'
 
@@ -79,19 +79,27 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
       first
         ? `${ready.length === 1 ? 'One pull request is' : `${ready.length} pull requests are`} open. Start with "${pr_name(first)}".`
         : held.length > 0
-          ? `${held.length === 1 ? 'One open pull request is' : `${held.length} open pull requests are`} already in main.`
+          ? `${held.length === 1 ? 'One open pull request is' : `${held.length} open pull requests are`} already merged into main with other work.`
           : standing,
     ),
   )
   for (const pr of held) {
     posts.push(
-      rule(`pr-${pr.number}-close`, 'coordinator', 'decision', `Close "${pr_name(pr)}"?`, {
-        context: `${inMainWords(pr)}. ${pr.inMain?.how === 'content' ? 'Merging it would change no file' : 'Main has all of its commits'}, so nothing is left to review or merge.`,
-        options: ['Close pull request', 'Later'],
-        advice: 'Close it without merging',
-        reason: 'Closing it loses no work. An open pull request with nothing to merge looks like unfinished work.',
-        detail: `#${pr.number} · ${pr.title} · keep its branch`,
-      }),
+      isGone(pr)
+        ? rule(`pr-${pr.number}-missing`, 'coordinator', 'decision', `Find what main is missing from "${pr_name(pr)}"?`, {
+            context: `${inMainWords(pr)}. They were reverted or left out, and merging this pull request again would not bring them back.`,
+            options: ['Compare it with main', 'Later'],
+            advice: 'Compare it with main first',
+            reason: 'Leaving them out may have been intended. If not, they need a new pull request.',
+            detail: `#${pr.number} · ${pr.title} · change nothing, report what is missing and why`,
+          })
+        : rule(`pr-${pr.number}-close`, 'coordinator', 'decision', `Close "${pr_name(pr)}"?`, {
+            context: `${inMainWords(pr)}. ${pr.inMain?.how === 'content' ? 'Merging it would change no file' : 'Main has all of its commits'}, so nothing is left to merge.`,
+            options: ['Close pull request', 'Later'],
+            advice: 'Close it without merging',
+            reason: 'An open pull request with nothing to merge looks like unfinished work. Its branch is kept, so you can reopen it.',
+            detail: `#${pr.number} · ${pr.title} · keep its branch`,
+          }),
     )
   }
   for (const pr of ready) {
@@ -215,7 +223,7 @@ export function verdictOn(verdicts: Record<string, Verdict>, pr: PullRequest): V
 }
 
 // The ids of the rule posts one pull request can have, whatever the verdict.
-export const prPostIds = (pr: number) => [`rule-pr-${pr}`, `rule-pr-${pr}-fix`, `rule-pr-${pr}-review`, `rule-pr-${pr}-checks`, `rule-pr-${pr}-close`, `rule-pr-${pr}${RUNNING}`]
+export const prPostIds = (pr: number) => [`rule-pr-${pr}`, `rule-pr-${pr}-fix`, `rule-pr-${pr}-review`, `rule-pr-${pr}-checks`, `rule-pr-${pr}-close`, `rule-pr-${pr}-missing`, `rule-pr-${pr}${RUNNING}`]
 
 // Every post the panel shows: the rule posts, each with the answer she already gave, then the session's own.
 export const allPosts = (state: PanelState, scan: Scan): Post[] => {

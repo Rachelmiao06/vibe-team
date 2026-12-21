@@ -318,20 +318,58 @@ def conflict_of(project, pr):
     return {0: 'no', 1: 'yes'}.get(code, 'unknown') if tree else 'unknown'
 
 
-def in_main(project, base, head):
-    """Whether main already holds an open pull request, and through which one. None when it does not, or git cannot tell.
-    GitHub closes a pull request by itself only when its own target branch gets the commits: one that was built on another
-    branch, or that went in together with others, stays open with nothing left to merge."""
-    if not head:
+# Branches that work is released or collected through: a pull request into one is not finished by reaching main.
+LASTING = re.compile(r'^(dev|develop|development|next|staging|stage|prod|production|live|release|releases|gh-pages)([/.-]|$)', re.I)
+
+
+def is_undone(project, head, base, shas, number):
+    """Whether a later commit on main says that it reverts one of these commits or that pull request, and was not reverted itself."""
+    _, raw = run(['git', 'log', f'{head}..{base}', '--format=%x1e%H%x1f%s%x1f%b'], project)
+    undone = set()
+    for row in [one for one in raw.split('\x1e') if one.strip()]:  # Newest first.
+        sha, subject, body = (row.strip().split('\x1f') + ['', ''])[:3]
+        own = re.search(r'^Merge pull request #(\d+)|\(#(\d+)\)\s*$', subject)
+        if sha not in undone and not (own and int(own[1] or own[2]) in undone):
+            undone.update(re.findall(r'This reverts commit ([0-9a-f]{40})', body))
+            undone.update(int(one) for one in re.findall(r'^Reverts \S*#(\d+)', body, re.M))
+    return bool(undone & {*shas, number})
+
+
+def in_main(project, base, head, into='main'):
+    """Whether main already holds an open pull request, and through which one. None when it does not, or when that is not certain:
+    the page advises closing what this names. GitHub closes a pull request by itself only when its own target branch gets the
+    commits: one that was built on another branch, or went in together with others, stays open.
+    how: "commits" main has its commits; "content" merging it changes no file; "gone" main has its commits, but not (all) its changes."""
+    if not head or base != 'origin/main' or run(['git', 'cat-file', '-e', f'{head}^{{commit}}'], project)[0] != 0:
         return None
-    if run(['git', 'merge-base', '--is-ancestor', head, base], project)[0] == 0:
+    trunk = lines(['git', 'rev-list', '--first-parent', base], project)
+    contains = lambda one: run(['git', 'merge-base', '--is-ancestor', one, base], project)[0] == 0
+    if into != 'main':
+        # Only a branch that went into main itself: not one for releases, and not one that follows main.
+        code, target = run(['git', 'rev-parse', '-q', '--verify', f'origin/{into}'], project)
+        if code != 0 or LASTING.match(into) or target in trunk or not contains(target):
+            return None
+    names = lambda one, other: set(run(['git', 'diff', '--name-only', '--no-renames', '-z', one, other], project)[1].split('\0')) - {''}
+    if contains(head):
+        # A version of main itself brings main somewhere else; nothing was merged.
+        if head in trunk:
+            return None
         # The oldest version of main that holds it is the one that brought it in.
         holds = set(lines(['git', 'rev-list', '--ancestry-path', f'{head}..{base}'], project))
-        first = next((sha for sha in reversed(lines(['git', 'rev-list', '--first-parent', base], project)) if sha in holds), '')
-        subject = run(['git', 'log', '-1', '--format=%s', first], project)[1] if first else ''
-        found = re.search(r'^Merge pull request #(\d+)|\(#(\d+)\)\s*$', subject)
-        return {'how': 'commits', 'by': int(found[1] or found[2]) if found else None}
-    # Squashed or copied, its commits have other names in main. Then merging it changes no file.
+        first = next((sha for sha in reversed(trunk) if sha in holds), '')
+        code, fork = run(['git', 'merge-base', head, f'{first}^1'], project) if first else (1, '')
+        if code != 0:
+            return None
+        found = re.search(r'^Merge pull request #(\d+)|\(#(\d+)\)\s*$', run(['git', 'log', '-1', '--format=%s', first], project)[1])
+        by = int(found[1] or found[2]) if found else None
+        # A file it changed that main has as it was before: left out when conflicts were resolved, or taken back later.
+        missing = (names(fork, head) & names(f'{first}^1', head)) - names(f'{first}^1', base)
+        shas = [first, *lines(['git', 'rev-list', f'{fork}..{head}'], project)]
+        return {'how': 'gone' if missing or is_undone(project, head, base, shas, by) else 'commits', 'by': by}
+    # Squashed or copied, its commits have other names in main. Then merging it changes no file. One without any change is just begun.
+    code, fork = run(['git', 'merge-base', head, base], project)
+    if code != 0 or not names(fork, head):
+        return None
     code, tree = run(['git', 'merge-tree', '--write-tree', base, head], project)
     if code == 0 and tree and tree == run(['git', 'rev-parse', f'{base}^{{tree}}'], project)[1]:
         return {'how': 'content', 'by': None}
@@ -674,7 +712,7 @@ def main():
                 'isDraft': bool(pr.get('isDraft')), 'updated': (pr.get('updatedAt') or '')[:10],
                 'hasConflict': conflict == 'yes', 'conflict': conflict,
                 # Open on GitHub does not mean that anything is left to merge.
-                'inMain': in_main(project, base, pr.get('headRefOid')),
+                'inMain': in_main(project, base, pr.get('headRefOid'), pr.get('baseRefName') or 'main'),
                 # The branch it goes into: not main when it is built on another change.
                 'into': pr.get('baseRefName') or 'main',
                 'by': '' if is_fork else maker_of(project, base, branch),

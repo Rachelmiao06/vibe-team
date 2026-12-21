@@ -10,7 +10,12 @@ const BIG = 4
 const SMALL_FIRST = /\b(try|tries|small|smallest|first version|one page|prototype|skeleton|sketch|mvp)\b|试|小/i
 
 /** "Already in main through #32": how main got the work of an open pull request, for every place that says so. */
-export const inMainWords = pr => `Already in main${pr.inMain.by && pr.inMain.by !== pr.number ? ` through #${pr.inMain.by}` : ''}`
+export const inMainWords = pr => {
+  const through = pr.inMain.by && pr.inMain.by !== pr.number ? ` through #${pr.inMain.by}` : ''
+  return isGone(pr) ? `Merged${through}, but changes are missing from main` : `Already in main${through}`
+}
+/** Main has its commits but not all of its changes: they were reverted or left out. Nothing to merge, and nothing to close yet. */
+export const isGone = pr => pr?.inMain?.how === 'gone'
 
 const conflictOf = pr => pr.conflict ?? (pr.hasConflict ? 'yes' : 'no')
 
@@ -20,7 +25,7 @@ const conflictOf = pr => pr.conflict ?? (pr.hasConflict ? 'yes' : 'no')
  */
 export function placeOf(pr, verdicts = {}, prs = []) {
   // Before anything else: no review, comparison, conflict or merge matters for what main holds already.
-  if (pr.inMain) return { place: 'in-main', why: inMainWords(pr) }
+  if (pr.inMain) return { place: isGone(pr) ? 'blocked' : 'in-main', why: inMainWords(pr) }
   const waits = waitsFor(pr.checks, verdictFor(verdicts[pr.number], pr.head))
   const conflict = conflictOf(pr)
   const blocked = conflict === 'yes' ? 'Merge conflict' : waits === 'checks-failed' ? 'Checks failed' : waits === 'fix-first' ? 'Checker requested changes' : ''
@@ -35,7 +40,7 @@ export function placeOf(pr, verdicts = {}, prs = []) {
   if (pr.into && pr.into !== 'main') {
     const base = prs.find(one => one.branch === pr.into)
     // Its target has nothing left to merge, so waiting for it would never end.
-    if (base?.inMain) return { place: 'waiting', why: `Change its target to main: #${base.number} is already there` }
+    if (base?.inMain && !isGone(base)) return { place: 'waiting', why: `Change its target to main: #${base.number} is already there` }
     return { place: 'waiting', why: `Waiting for ${base ? `#${base.number}` : pr.into}` }
   }
   return { place: 'merge', why: '' }

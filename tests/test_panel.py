@@ -1814,6 +1814,12 @@ print({json.dumps(answer)!r})
             self.assertIn('Nothing left to merge Already in main through #32', card)
             self.assertNotRegex(card, 'Run Checker review|Merge pull request|Blocked|Still open|Request screenshots')
         self.assertIn('Close pull request</button>', self.html['git'])
+        gone = {**held, 'number': 27, 'title': 'Lost work', 'inMain': {'how': 'gone', 'by': 32}}
+        self.look(self.serve(), self.state_of({**scan, 'prs': [gone], 'collisions': []}), 'now', 'git')
+        self.assertRegex(self.words(self.html['now']), r'Lost work Merged through #32, but changes are missing from main')
+        self.assertIn('Changes missing from main', self.words(self.html['git']))
+        self.assertNotIn('Close this pull request', self.html['git'])
+        self.look(self.serve(), self.state_of(scan, posts=close), 'git')
         # Git opens on what is still to merge, not on what is only to close.
         self.assertNotIn('Close this pull request', self.html['git'].split('aria-label="Consultant"', 1)[1].split('</aside', 1)[0])
         self.assertIn('#29 is already in main. Change the target branch to main.', self.words(self.html['git']))

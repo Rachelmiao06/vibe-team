@@ -880,7 +880,7 @@ function openWork(state, posts) {
   const rows = Array.isArray(overnight[scan.project]) ? overnight[scan.project] : []
   const isBack = one => one.status === 'ready' || one.status === 'stuck'
   const night = { back: rows.filter(isBack), away: rows.filter(one => !isBack(one)) }
-  const isStuck = pr => !pr.inMain && (pr.hasConflict || pr.checks === 'failed')
+  const isStuck = pr => pr.inMain?.how === 'gone' || !pr.inMain && (pr.hasConflict || pr.checks === 'failed')
   // What already stands under "Needs you" is not listed again. First what can move now, then what is stuck, then drafts.
   const prs = scan.prs.filter(pr => ![...decisions, ...notes].some(post => new RegExp(`^rule-pr-${pr.number}(\\D|$)`).test(post.id)))
     .sort((one, other) => one.isDraft - other.isDraft || isStuck(one) - isStuck(other) || one.mergesSince - other.mergesSince)
@@ -1567,6 +1567,7 @@ import('./ready.js').then(rule => {
 
 const conflictOf = pr => pr.conflict ?? (pr.hasConflict ? 'yes' : 'no')
 const parentOf = (scan, pr) => scan.prs.find(one => one.branch === pr.into)
+const isMerged = pr => Boolean(pr?.inMain) && pr.inMain.how !== 'gone'
 const targetOf = (scan, pr) => ((pr.into ?? 'main') === 'main' ? 'main' : parentOf(scan, pr) ? `#${parentOf(scan, pr).number}` : shortBranch(pr.into))
 
 // Other open changes in the same files. The one it is built on is not among them: it holds that work already.
@@ -1579,14 +1580,15 @@ function standing(state, pr) {
   const verdict = mergeRule?.verdictFor(state.verdicts?.[pr.number], pr.head) ?? 'none'
   const waits = mergeRule?.waitsFor(pr.checks, verdict)
   const conflict = conflictOf(pr)
-  const isBad = !pr.inMain && (conflict === 'yes' || waits === 'checks-failed' || waits === 'fix-first')
-  const [word, look] = pr.inMain ? ['Already in main', 'done'] : pr.isDraft ? ['In progress', isBad ? 'needs' : 'done']
+  const isGone = pr.inMain?.how === 'gone'
+  const isBad = isGone || !pr.inMain && (conflict === 'yes' || waits === 'checks-failed' || waits === 'fix-first')
+  const [word, look] = isGone ? ['Blocked: changes missing', 'needs'] : pr.inMain ? ['Already in main', 'done'] : pr.isDraft ? ['In progress', isBad ? 'needs' : 'done']
     : isBad ? [conflict === 'yes' ? 'Blocked: conflict' : waits === 'checks-failed' ? 'Blocked: checks failed' : 'Blocked: changes requested', 'needs']
     : waits === undefined || waits === 'checks-unread' ? ['Unknown', 'done']
     : waits === 'checks-running' ? ['Waiting for checks', 'done']
     : waits !== '' ? ['Ready for Checker review', 'fixing']
     : conflict === 'unknown' ? ['Unknown', 'done']
-    : targetOf(state.scan, pr) !== 'main' ? [parentOf(state.scan, pr)?.inMain ? 'Needs main as its target' : `Waiting for ${targetOf(state.scan, pr)}`, 'done']
+    : targetOf(state.scan, pr) !== 'main' ? [isMerged(parentOf(state.scan, pr)) ? 'Needs main as its target' : `Waiting for ${targetOf(state.scan, pr)}`, 'done']
     : ['Ready to merge', 'fixing']
   return { verdict, waits, conflict, isBad, word, look, isReady: word === 'Ready to merge' }
 }
@@ -1615,6 +1617,7 @@ function mergeReview(state, pr, now) {
   const needs = []
   const facts = []
   const notes = []
+  if (pr.inMain?.how === 'gone') return `<h4 class="verdict bad">Changes missing from main</h4>${reviewLines([['bad', placeOf(state, pr).why, 'They were reverted or left out. Merging this pull request again would not bring them back.']])}`
   if (pr.inMain) return `<h4 class="verdict">Nothing left to merge</h4>${reviewLines([['ok', placeOf(state, pr).why, pr.inMain.how === 'content' ? 'Merging it would change no file.' : 'Main has all of its commits.']])}`
   if (pr.isDraft) needs.push(['wait', 'Still a draft', 'It has not been marked as finished.'])
   if (now.conflict === 'yes') needs.push(['bad', `Conflicts with ${target}`, 'Both edit the same lines. Update this branch and choose which edits to keep.'])
@@ -1630,7 +1633,7 @@ function mergeReview(state, pr, now) {
     : now.verdict === 'could-not-check' ? ['wait', 'The Checker review could not be completed', 'Run it again.']
     : held?.agent && held.head !== pr.head ? ['wait', 'The Checker review is out of date', 'Commits were added after it. Run a new review.']
     : ['wait', 'Checker review pending', 'An independent agent has not reviewed the latest commit yet.'])
-  if (target !== 'main') needs.push(['wait', `Built on ${target}`, parentOf(scan, pr)?.inMain ? `${target} is already in main. Change the target branch to main.` : `Merge ${target} first.`])
+  if (target !== 'main') needs.push(['wait', `Built on ${target}`, isMerged(parentOf(scan, pr)) ? `${target} is already in main. Change the target branch to main.` : `Merge ${target} first.`])
   for (const said of pr.before ?? []) needs.push(['note', 'Noted in its description', said])
   for (const [clash, line] of [
     ['yes', (who, hits) => [`Conflicts with ${who}`, hits.length > 1 ? 'A trial merge found edits to the same lines.' : `A trial merge found edits to the same lines in ${count(hits[0].clashFiles || 1, 'file')}.`]],
@@ -1657,7 +1660,8 @@ function nextStep(state, pr, now) {
   const { scan } = state
   const shares = overlapsOf(scan, pr)
   const target = targetOf(scan, pr)
-  if (pr.inMain) return 'Close this pull request without merging. Main already has its work.'
+  if (pr.inMain?.how === 'gone') return 'Compare this pull request with main. Some of its changes are missing there.'
+  if (pr.inMain) return 'Close this pull request without merging. Main already has its changes.'
   if (now.waits === undefined) return 'Merge status is loading.'
   if (pr.isDraft) return 'This is a draft. No action is needed yet.'
   if (now.conflict === 'yes') return `Update this branch from ${target} and resolve the conflicts. They block the merge.`
@@ -1669,7 +1673,7 @@ function nextStep(state, pr, now) {
   if (now.waits) return 'Run a Checker review before merging. The latest commit has no independent review.'
   if (now.conflict === 'unknown') return `Wait for the conflict check. It is not known yet whether this merges cleanly into ${target}.`
   if (pr.before?.length && target === 'main') return 'Settle the notes in its description, then merge.'
-  if (parentOf(scan, pr)?.inMain) return `Change the target branch to main. ${target} is already in main.`
+  if (isMerged(parentOf(scan, pr))) return `Change the target branch to main. ${target} is already in main.`
   if (target !== 'main') return `Merge ${target} first. This branch is built on it.`
   if (shares.length) return `Merge this pull request, then check ${allOf(shares)}, which change${shares.length === 1 ? 's' : ''} the same files.`
   return !pr.proof && /^https:/.test(pr.preview ?? '') ? 'Open the preview, then merge. There are no screenshots of this change.' : 'Merge this pull request. The Checker found no blocking problems.'
@@ -1686,9 +1690,9 @@ function techniqueOf(scan, pr, now) {
 }
 
 // What the first button of a pull request's card does. Told by the card's id, so its own words may change.
-const stepOf = (post, pr) => (post.id.endsWith('-review') ? 'Run Checker review' : post.id.endsWith('-checks') ? 'Fix failed checks' : post.id.endsWith('-close') ? 'Close pull request' : pr.hasConflict ? 'Update branch' : 'Merge pull request')
+const stepOf = (post, pr) => (post.id.endsWith('-review') ? 'Run Checker review' : post.id.endsWith('-checks') ? 'Fix failed checks' : post.id.endsWith('-close') ? 'Close pull request' : post.id.endsWith('-missing') ? 'Compare with main' : pr.hasConflict ? 'Update branch' : 'Merge pull request')
 function stepButton(state, pr, now) {
-  const post = state.posts.find(one => new RegExp(`^rule-pr-${pr.number}(-review|-checks|-close|-fix)?$`).test(one.id))
+  const post = state.posts.find(one => new RegExp(`^rule-pr-${pr.number}(-review|-checks|-close|-missing|-fix)?$`).test(one.id))
   if (!post) return ['', '']
   if (post.answered) return [`<span class="soft">You chose "${esc(post.answered)}"</span>`, '']
   const choice = post.choices?.[0]
@@ -3508,7 +3512,7 @@ function requirementRow(scan, one) {
 // What was looked at besides the running product: the code, the automated checks and pictures of the open pull requests. What is missing says how to get it.
 function reviewBlock(scan, run) {
   const prs = (scan.prs ?? []).filter(pr => !pr.isDraft && !pr.inMain)
-  if (!prs.length) return '<section><h2>Code review &amp; evidence</h2><p class="empty">No open pull requests.</p></section>'
+  if (!prs.length) return `<section><h2>Code review &amp; evidence</h2><p class="empty">${scan.prs?.some(pr => pr.inMain) ? 'No open pull request needs a review.' : 'No open pull requests.'}</p></section>`
   const verdicts = lastState?.verdicts ?? {}
   const tally = (list, words) => words.map(([look, word]) => [list.filter(one => one === look).length, word]).filter(([number]) => number).map(([number, word]) => (list.length === 1 || number === list.length ? word : `${number} ${word}`)).join(' · ')
   const read = prs.map(pr => (verdicts[pr.number]?.agent && verdicts[pr.number].head === pr.head ? verdicts[pr.number].result : ''))

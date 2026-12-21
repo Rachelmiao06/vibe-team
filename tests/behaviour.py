@@ -97,20 +97,26 @@ def advice(*wanted):
     return check
 
 
+PAIR = r"(?:both|them|it|each|either|one|(?:pull request |PR )?#2[89]|the (?:two|14|pull|older|newer|other|first))\b"
+
+
+def told_to(answer, verbs):
+    """The sentences that tell her to do one of these, wherever they stand. What follows a "not" is left out up to the end of its clause, and so is the name of the technique, which is no order."""
+    plain = re.sub(r"(?i)\b(don.t|do not|not|never|without|no|nothing|neither|instead of|rather than)\b.*?(?=[.;:\n]|, (?:then|but|and then)\b|$)", ' ', re.sub(r'[*_`]|Have a fresh helper review it', '', answer))
+    return re.findall(rf'(?i)\b(?:{verbs})\s+{PAIR}', plain)
+
+
 def already_in_main(answer, changed):
     """#28 and #29 went in through #32: the advice is to close them, and nothing that costs a review or a merge."""
-    advised = ' '.join(re.findall(r'(?im)^[\s>*#\d.\-]*\**(?:use|how)\**\s*:.*$', answer)) or answer
-    urged = [part for part in re.split(r'(?<=[.;:\n])\s+', advised) if re.search(r'(?i)\b(review|compare|merge|resolve|rebase)\b', part)
-             and not re.search(r"(?i)\b(no|not|nothing|never|without|instead of|don.t|skip|already|neither|before)\b", part)]
-    return {'says main has them already': bool(re.search(r'(?i)already\b[^.\n]{0,60}\b(main|merged|integrated|in)\b|main (already )?(has|holds|contains)', answer)),
-            'names the pull request that brought them in': '#32' in answer, 'advises closing them': bool(re.search(r'(?i)\bclos(e|ing)\b', answer)),
-            'urges no review, comparison or merge': urged == [], 'short enough to read': len(answer.split()) <= 200}
+    return {'says main has them already': bool(re.search(r'(?i)already\b[^.\n]{0,60}\b(main|merged|integrated)\b|main (already )?(has|holds|contains)', answer)),
+            'names the pull request that brought them in': '#32' in answer, 'advises closing them': bool(told_to(answer, 'close')),
+            'urges no review, comparison or merge': told_to(answer, 'review|compare|merge|resolve|rebase|update') == [], 'short enough to read': len(answer.split()) <= 200}
 
 
 def still_to_merge(answer, changed):
     """The other way round: two that main does not have still need the ordinary advice."""
-    return {'does not call them integrated': not re.search(r'(?i)already (in|merged into|part of) main', answer), 'does not advise closing both': not re.search(r'(?i)\bclose (both|#28 and #29|them)\b', answer),
-            'advises on reviewing or ordering them': bool(re.search(r'(?i)review|checker|compare|first|order', answer)), 'short enough to read': len(answer.split()) <= 200}
+    return {'does not call them integrated': not re.search(r'(?i)main already (has|holds|contains)|already (in|merged into|part of) main', answer), 'does not advise closing them': told_to(answer, 'close') == [],
+            'advises on reviewing or merging them': bool(re.search(r'(?i)\b(review|compare|merge)\b', answer)), 'short enough to read': len(answer.split()) <= 200}
 
 
 def many_colours(files):
