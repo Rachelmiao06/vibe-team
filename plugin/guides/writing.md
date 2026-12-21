@@ -32,7 +32,7 @@ The reader builds software with AI and may have little engineering experience. T
 | Empty state | What is missing, then the action that fills it | No test results. Run the first test. |
 | Tooltip | Only when more context is needed | |
 
-Sentence case everywhere. No full stop on titles, labels and buttons.
+Sentence case and US spelling everywhere (color, not colour). No period on titles, labels and buttons.
 
 ## The Consultant's voice
 
