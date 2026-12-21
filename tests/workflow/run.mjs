@@ -102,12 +102,13 @@ async function chat(name, sentence) {
 
 const sure = found => { if (!found) throw new Error('This button would not be on the page now'); return found }
 const closed = one => ['verified', 'fixed', 'dismissed', 'later'].includes(one.status)
-// The group with the most open findings, as the page would show it.
+// The group with the most findings that this button is for, as the page would show it.
 const group = verb => {
   const { tests } = state()
-  const names = [...new Set(tests.failures.filter(one => !closed(one) && one.pattern).map(one => one.pattern))]
-  const size = name => tests.failures.filter(one => !closed(one) && one.pattern === name).length
-  const name = names.sort((a, b) => size(b) - size(a))[0] ?? ''
+  const isFor = one => one.pattern && (verb === 'prevent' ? one.status === 'verified' && !one.guard : verb === 'guard' ? one.status === 'verified' && !one.guard && one.proposal : !closed(one))
+  const size = name => tests.failures.filter(one => isFor(one) && one.pattern === name).length
+  const name = [...new Set(tests.failures.filter(isFor).map(one => one.pattern))].sort((a, b) => size(b) - size(a))[0]
+  if (!name) return null
   const id = name.toLowerCase().trim().slice(0, 60).trim().replace(/[^A-Za-z0-9_.-]+/g, '-').replace(/^-+|-+$/g, '')
   return patternPress(`${verb}:cause.${id}`, tests)
 }

@@ -297,21 +297,21 @@ class Card(Made):
         self.make()
         html = self.draw({'number': 12, 'head': self.head, 'proof': proof.read('shop', 12)})
         self.assertEqual(html.count('<img'), 2)
-        self.assertNotIn('older version', html)
+        self.assertNotIn('earlier commit', html)
         self.assertIn('Safari', html)
 
     def test_older_proof(self):
         self.make()
-        self.assertIn('older version', self.draw({'number': 12, 'head': 'c' * 40, 'proof': proof.read('shop', 12)}))
+        self.assertIn('earlier commit', self.draw({'number': 12, 'head': 'c' * 40, 'proof': proof.read('shop', 12)}))
 
     def test_no_proof(self):
-        self.assertIn('No before and after pictures', self.draw({'number': 12, 'head': self.head, 'proof': None}))
+        self.assertIn('No screenshots', self.draw({'number': 12, 'head': self.head, 'proof': None}))
 
     def test_she_can_try_it_from_the_card(self):
         pr = {'number': 12, 'head': self.head, 'proof': None, 'checks': 'passed', 'preview': 'https://shop-git-new.vercel.app'}
         bare = self.draw(pr)
         self.assertIn('href="https://shop-git-new.vercel.app"', bare)
-        self.assertIn('the Checker only reads the code', bare)
+        self.assertIn('The Checker reviews code only', bare)
         self.make(page='/pricing')
         self.assertIn('href="https://shop-git-new.vercel.app/pricing"', self.draw({**pr, 'proof': proof.read('shop', 12)}))
 
@@ -326,7 +326,7 @@ class Card(Made):
         self.make()
         html = self.draw({'number': 12, 'head': self.head, 'proof': proof.read('shop', 12)})
         self.assertEqual(html.count('<img'), 1)
-        self.assertIn('No picture: it asks for a login.', html)
+        self.assertIn('No screenshot: it asks for a login.', html)
 
     def test_text_cannot_become_code(self):
         bad = '"><img src=x onerror=alert(1)><script>alert(1)</script>'
