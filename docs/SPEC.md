@@ -106,4 +106,5 @@ Only the part of the page that changed is drawn again, and never while something
 ## Tests (20 December)
 
 - On every push GitHub runs `claude plugin test plugin` (how a chat behaves) and `python3 -m unittest discover tests` (the project reader, the server, the page in a real browser). Both use a made-up project and touch nothing real.
+- A new chat for her work (Rachel, 20 December: the consultant says "a new chat", she presses Do it). When a chat with Vibe Team open starts one, the plugin begins its first message with "Vibe coding, open the panel.", the project, and the part of the goal it takes over, so it reports on the page. When the chat starts at once, the page says "Moved to a new chat", and the old chat is told to do none of that work. Her presses still go to the chat she last wrote in. Code: `plugin/hooks/handover.ts`.
 - `python3 tests/behaviour.py --compare` asks the real consultant, Coordinator and Checker, and plain Claude beside them. It uses her Claude plan (about $2.20 for a full run with two tries each), so it is run by hand, after a change to their instructions.

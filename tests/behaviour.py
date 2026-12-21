@@ -165,7 +165,8 @@ def play(name, case, plain=False):
             if case['who'] == 'checker':
                 argv += ['--allowedTools', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git log:*)', 'Bash(git show:*)']
         try:
-            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=420, stdin=subprocess.DEVNULL)
+            # Without the Vibe Team plugin: with it, a test chat could post to her real page.
+            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=420, stdin=subprocess.DEVNULL, env={**os.environ, 'CLAUDE_CODE_PLUGIN_DIRS': ''})
             said = json.loads(done.stdout)
         except (ValueError, subprocess.TimeoutExpired) as error:
             return {'case': name, 'error': str(error)[:300]}
