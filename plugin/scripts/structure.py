@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
 from command import run  # noqa: E402
+from scenes import add_scenes  # noqa: E402
 
 CODE = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.py']
 # This file holds the very words it looks for, so it is left out.
@@ -241,7 +242,7 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
             links.append([start, end, verb])
     if 'jobs' in have and 'data' not in have and 'server' in have:
         links.append(['jobs', 'server', 'starts'])
-    return {'parts': with_checks(parts, project, base), 'links': links}
+    return {'parts': add_scenes(with_checks(parts, project, base), 'website'), 'links': links, 'source': address}
 
 
 if __name__ == '__main__':

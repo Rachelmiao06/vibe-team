@@ -13,6 +13,31 @@ export const GOAL_TOOL = 'mcp__vibe-team__goal'
 
 export const IMPACT_TOOL = 'mcp__vibe-team__impact'
 
+export const EXPLORE_TOOL = 'mcp__vibe-team__explore'
+
+// A simulation, in the two tools that give one.
+const CONDITIONS = {
+  type: 'array',
+  description: 'One or two things she can change',
+  items: { type: 'object', properties: { name: { type: 'string', description: 'One to three words: "Device", "Automated checks"' }, options: { type: 'array', items: { type: 'string' }, description: '2 or 3 options of one to three words' } }, required: ['name', 'options'] },
+}
+const outcomesOf = (more: Record<string, unknown>) => ({
+  type: 'array',
+  description: 'What happens, one for every combination of the options',
+  items: {
+    type: 'object',
+    properties: {
+      when: { type: 'array', items: { type: 'string' }, description: 'The picked option of each condition, word for word and in the same order: ["Another Mac"]' },
+      is: { type: 'string', enum: ['works', 'fails', 'unknown'], description: 'Whether she gets what she wants. unknown when the code does not show it' },
+      title: { type: 'string', description: 'What she would see, two to four words: "Project unavailable"' },
+      text: { type: 'string', description: 'Why, in one sentence: "The file is on the original Mac."' },
+      where: { type: 'string', description: 'The one file that shows this. Leave it out when you infer it' },
+      ...more,
+    },
+    required: ['when', 'is', 'title', 'text'],
+  },
+})
+
 // What the tester may use: reading tools, and the browser pane's tools by name. No tool that edits a file.
 export const TESTER_TOOLS = [
   'Read',
@@ -265,6 +290,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
               why: { type: 'string', description: 'One sentence of at most 180 letters, without file or code names: why the change needs it' },
               from: { type: 'string', description: 'The id of the part on the map that would use it' },
               place: { type: 'string', description: 'Where it would run, in a word or two: "Cloud", "Your Mac"' },
+              verb: { type: 'string', description: 'The arrow to it, one word: "sync", "asks"' },
             },
             required: ['name', 'note', 'why'],
           },
@@ -281,10 +307,27 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             required: ['part', 'why'],
           },
         },
+        title: { type: 'string', description: 'The change in three to six words, begins with a verb: "Sync projects across devices"' },
+        explore: {
+          type: 'object',
+          description: 'How it behaves after the change. When the press gave a scenario, give only the outcomes, for the same conditions',
+          properties: {
+            question: { type: 'string', description: 'What she would ask: "Where can I open my project?"' },
+            conditions: CONDITIONS,
+            outcomes: outcomesOf({ today: { type: 'string', description: 'What happens without the change, two to four words. Leave it out when the press gave the scenario' } }),
+            assumes: { type: 'string', description: 'What the simulation takes for granted, one sentence' },
+          },
+          required: ['outcomes'],
+        },
+        needs: {
+          type: 'array',
+          description: 'Risks and requirements this change brings that the project does not have today, at most 4, the most serious first',
+          items: { type: 'object', properties: { name: { type: 'string', description: 'At most 60 letters: "Account recovery"' }, why: { type: 'string', description: 'One sentence: the consequence without it' } }, required: ['name', 'why'] },
+        },
         unsure: { type: 'string', description: 'Only for something not known that belongs to no part, or that nothing would change. One sentence' },
         question: {
           type: 'object',
-          description: 'The one choice of hers that would change this map most, if there is one',
+          description: 'The one choice of hers that would change this map most, if there is one. When there are two ways to reach what she wants, such as cloud sync or remote access, ask which',
           properties: {
             text: { type: 'string', description: 'e.g. "Which projects should sync?"' },
             advice: { type: 'string', description: 'The action, then a brief reason that fits this project, one or two short sentences: "Start with one project. It tests sync without risking the rest."' },
@@ -294,6 +337,26 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           required: ['text', 'advice', 'options'],
         },
       },
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'explore',
+    description:
+      'Show on the Structure page a small simulation of how something in the project behaves: she changes a condition and sees what happens. Call it when a press on the page asks for it (give its id), or when she asks in the chat what happens when something changes. It is about the project as it is; for a change use impact. Every outcome comes from code you read. English, by ~/dev/vibe-team/plugin/guides/writing.md, addressed to "you".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'The project it is about, as the press named it. Left out: the one you work on' },
+        id: { type: 'string', description: 'The id the press gave, e.g. "e1766…". Left out when she asked in the chat' },
+        part: { type: 'string', description: 'Without an id: the component on her map it is about, e.g. "data"' },
+        question: { type: 'string', description: 'Her question, short: "Where can I open my project?"' },
+        conditions: CONDITIONS,
+        outcomes: outcomesOf({}),
+        assumes: { type: 'string', description: 'What you simplified or inferred, one sentence' },
+        change: { type: 'object', description: 'A change worth previewing, when the simulation shows a weakness', properties: { label: { type: 'string', description: 'The button: "Preview cloud sync"' }, wish: { type: 'string', description: 'The change in one sentence' } }, required: ['label', 'wish'] },
+      },
+      required: ['question', 'conditions', 'outcomes'],
     },
     isDeferred: false,
   },

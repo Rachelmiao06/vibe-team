@@ -985,7 +985,11 @@ function withNewNames(state) {
   return state
 }
 const isFull = () => location.hash === '#structure/full'
+// The whole map with its colours is the first view. She can narrow it to what runs, and the page remembers that.
+const isFocused = () => !isFull() && localStorage.getItem('map-focus') === '1'
 let part = null
+// Kept for the preview, which begins at the component she was looking at.
+let lastPart = null
 
 // 0 not started, 1 demo, 1.5 on its way, 2 ready for real users. "Grown" cannot be proved from code, so it is never given.
 function levelOf(one) {
@@ -1127,24 +1131,87 @@ function whereInCode(scan, one, stand) {
   return `${one.where.slice(0, 3).map(path => `<span class="path">${esc(path)}</span>`).join('')}${more > 0 ? `<span class="soft">and ${more} more</span>` : ''}`
 }
 
-// The one card under the map: the part she picked, and nothing about the others. In a preview the Consultant's advice closes it.
-const card = (title, tag, end, body, foot = '') => `<div class="part-card" id="part-card"><div class="pc-head"><h3>${esc(title)}</h3>${tag}${end}</div>${body}${foot}</div>`
 const wishLink = (wish, label) => `<button class="link go" data-wish-for="${esc(wish)}">${label}</button>`
 
 const MARKS = { screens: 'window', server: 'code', data: 'data', safety: 'shield', checks: 'check', quality: 'flask', files: 'data', watching: 'bolt' }
 const markOf = (scan, id, stand) => (id === 'hosting' ? (stand === 'own' ? 'laptop' : 'cloud') : id === 'screens' && ['plugin', 'tool', 'library'].includes(scan.kind?.kind) ? 'terminal' : MARKS[id] ?? 'layers')
 const small = words => words[0].toLowerCase() + words.slice(1)
 
-// What a component is, and the first thing about it that is missing or unverified. The rest is one click further.
-function partCard(scan, real, id) {
+// The map's title and the way into Explore, by the component that is picked.
+const HOW = {
+  data: ['How data is saved', 'Explore how saving works'], checks: ['How changes are checked', 'Explore how the checks work'], safety: ['How requests are protected', 'Explore how protection works'],
+  login: ['How people sign in', 'Explore how sign-in works'], payments: ['How people pay', 'Explore how payments work'], jobs: ['How background jobs run', 'Explore how background jobs work'],
+  watching: ['How errors are reported', 'Explore how monitoring works'], quality: ['How AI answers are evaluated', 'Explore how evaluation works'], email: ['How emails are sent', 'Explore how email works'],
+  files: ['How files are stored', 'Explore how file storage works'], ai: ['How the AI is used', 'Explore how the AI works'],
+}
+// What a component does, in two or three words, for the map that shows only the running project. A status is one click away, on the full map.
+const DOES = { screens: 'Shows pages', safety: 'Filters requests', server: 'Handles requests', jobs: 'Run on a schedule', ai: 'Generates answers', outside: 'Provide data', login: 'Identifies people', payments: 'Charges customers', email: 'Sends emails', files: 'Stores uploads', data: 'Database', arts: 'Images and sounds' }
+const DOES_LOCAL = { screens: 'Start here', server: 'Runs the main logic', data: 'Local files' }
+const doesWord = (scan, one) => one.label || (!isSite(scan) && DOES_LOCAL[one.id]) || DOES[one.id] || ''
+// Questions to start from, when the scan has no simulation for a component.
+const ASKS = {
+  data: ['What happens if saving stops halfway?', 'What happens if saved data is damaged?'], server: ['What happens if two actions run at the same time?', 'What happens if a request fails?'],
+  screens: ['What happens if I lose the connection?'], checks: ['Can a change be merged after new edits?'], ai: ['What happens if the AI does not answer?'], outside: ['What happens if this service stops?'],
+  login: ['What happens when a session ends?'], payments: ['What happens if a payment fails?'], email: ['What happens if an email cannot be delivered?'], files: ['What happens if an upload stops halfway?'],
+}
+
+// Explore: a simulation she changes herself. The scan brings simple ones; for her own question a chat reads the code.
+const explore = { isOpen: false, isAsking: false, typed: null, note: '', copy: '', asked: null, scene: null, picks: new Map() }
+const scenesOf = (state, id) => [
+  ...(state.explores ?? []).filter(one => one.part === id && one.scenario).map(one => ({ key: `explore-${one.id}`, isByChat: true, isOld: Boolean(one.sha && state.scan.live?.sha && one.sha !== state.scan.live.sha), ...one.scenario })),
+  ...(state.scan.structure.parts.find(one => one.id === id)?.scenes ?? []).map((one, index) => ({ key: `scene-${id}:${index}`, ...one })),
+]
+const picksFor = scene => {
+  const held = explore.picks.get(scene.question) ?? []
+  return scene.conditions.map((one, index) => (held[index] < one.options.length ? held[index] : 0))
+}
+const BAND = { works: 'done', fails: 'info', unknown: 'help' }
+// The conditions and what happens under them. In a preview each outcome also says what happens today.
+function simulation(scene) {
+  const picks = picksFor(scene)
+  const found = scene.outcomes.find(one => one.when.join() === picks.join())
+  const isMany = scene.conditions.length > 1
+  const switches = scene.conditions.map((one, index) => `<div class="cond">${isMany ? `<span class="soft">${esc(one.name)}</span>` : ''}<div class="switch" role="group" aria-label="${esc(one.name)}">${one.options.map((name, at) => `<button data-cond="${index}:${at}" data-question="${esc(scene.question)}" aria-pressed="${picks[index] === at}">${esc(name)}</button>`).join('')}</div></div>`).join('')
+  const basis = [found?.where && `Based on ${found.where}.`, scene.assumes && `Assumes: ${scene.assumes}`, scene.isOld && 'The project has changed since.'].filter(Boolean).join(' ')
+  return `<h4>${esc(scene.question)}</h4><div class="conds">${switches}</div>
+    <div class="band ${found?.is ?? 'unknown'}" role="status">${icon(BAND[found?.is] ?? 'help')}<p><b>${esc(found?.title ?? 'Unknown')}</b> ${esc(found?.text ?? 'This combination was not simulated.')}${found?.today && found.today !== found.title ? `<span class="soft today">Today: ${esc(found.today)}</span>` : ''}</p></div>
+    ${basis ? `<p class="soft basis">${esc(basis)}</p>` : ''}`
+}
+const isWaitingAsk = (state, id) => explore.asked?.project === state.scan.project && explore.asked.part === id && !(state.explores ?? []).some(one => one.part === id && one.at >= explore.asked.at)
+// What to paste when no chat is there to ask.
+const askCopy = (scan, name, ask) => `In ${scan.path}: I want to explore how "${name}" behaves. My question: ${JSON.stringify(ask)}. Read the code, then call mcp__vibe-team__explore with project "${scan.project}". Change no file.`
+
+function exploreBlock(state, id, name) {
+  const scenes = scenesOf(state, id)
+  const scene = scenes.find(one => one.key === explore.scene) ?? scenes[0]
+  const pending = (state.explores ?? []).find(one => one.part === id && one.status === 'asked')
+  const isLate = isWaitingAsk(state, id) && Date.now() - explore.asked.at > TAKEN_MS
+  const waiting = isLate ? 'The open chat did not take this up. It may have been opened before Explore was added. Open a new chat, say “vibe coding, open the panel”, and ask again.'
+    : isWaitingAsk(state, id) ? 'Sent. The chat reads the code first, so this can take a minute.'
+      : pending ? (hasChat === false ? `The chat that was reading the code for “${esc(pending.ask)}” is closed. Ask again in a new one.` : `A chat is reading the code for “${esc(pending.ask)}”. The simulation appears here when it finishes.`) : ''
+  const others = scenes.filter(one => one !== scene).map(one => `<button class="link go" data-scene="${esc(one.key)}">${esc(one.question)}</button>`)
+  const isAsking = explore.isAsking || (!scene && !waiting)
+  const ideas = (ASKS[id] ?? ['What happens if this fails?']).filter(ask => !scenes.some(one => one.question === ask))
+  const form = !isAsking ? '' : `<form class="wish" data-ask-form="${id}">${icon('help')}<textarea data-ask rows="1" maxlength="${WISH_MAX}" aria-label="Your question about ${esc(name)}" placeholder="Ask what happens when something changes">${esc(explore.typed ?? '')}</textarea><button class="btn main" type="submit">Explore</button></form>
+    <div class="ideas">${ideas.map(ask => `<button class="link go" data-ask-idea="${esc(ask)}">${esc(ask)}</button>`).join('')}</div>${explore.note ? `<p class="soft wish-note">${esc(explore.note)}</p>` : hasChat === false ? '<p class="soft wish-note">No Vibe Team chat is open to read the code. You get text to paste into a new chat.</p>' : ''}${explore.copy ? `<p class="paste">${esc(explore.copy)}</p>` : ''}`
+  const next = scene?.change ? `<button class="btn main" data-wish-now="${esc(scene.change.wish)}" data-from-scene="${esc(scene.key)}">${esc(scene.change.label)}${icon('arrow')}</button>` : `<button class="btn" data-view="preview">Preview a change${icon('arrow')}</button>`
+  return `<div class="explore"><div class="ex-head"><h5>Explore</h5>${scene ? '<span class="tag">Simulation</span>' : ''}</div>
+    ${scene ? simulation(scene) : isAsking ? `<h4>What do you want to know about ${esc(name)}?</h4>` : ''}${waiting ? `<p class="wait-line">${waiting}</p>` : ''}${form}
+    ${others.length ? `<div class="ideas">${others.join('')}</div>` : ''}
+    <div class="ex-foot">${scene && !explore.isAsking ? '<button class="link go" data-ask-open>Ask another question</button>' : '<span></span>'}${next}</div></div>`
+}
+
+const sourceLink = (scan, one) => (/^https:\/\/github\.com\//.test(scan.structure.source ?? '') && one?.where?.length ? `<a class="link go" href="${esc(scan.structure.source + one.where[0])}" target="_blank" rel="noreferrer">View source${icon('out')}</a>` : '')
+
+// What a component is, how it behaves, and one click further what it depends on and what is uncertain.
+function partCard(state, real, id) {
+  const { scan } = state
   const one = real.get(id)
   const stand = standOf(scan, one)
   const name = partName(real, id)
   const about = stand === 'own' ? 'The project runs here. It does not need a public address.' : one?.about ?? PARTS[id][1]
   const why = stand === 'own' ? 'You are the only user, so your own computer is enough.' : id === 'hosting' ? (isSite(scan) ? 'Without it, only you can open the app.' : 'It is how other people get the project.') : one?.why || (isSite(scan) || !/visitor/.test(WHY[id] ?? '') ? WHY[id] ?? '' : '')
-  const gap = stand === 'own' ? undefined : (one?.facts ?? []).filter(fact => fact.is !== true && GAPS[fact.text]).sort((a, b) => Number(a.is === null) - Number(b.is === null))[0]
-  const [gapName, gapWhy] = GAPS[gap?.text] ?? []
-  const note = !one ? `Add it ${PARTS[id][2] || 'as the project grows'}.` : !gap ? '' : gap.is === null ? `${gapWhy} This has not been verified.` : `Missing: ${gapName.startsWith('AI') || gapName.startsWith('“') ? gapName : small(gapName)}. ${gapWhy}`
+  const open = stand === 'own' ? [] : (one?.facts ?? []).filter(fact => fact.is !== true && GAPS[fact.text]).map(fact => riskTitle(fact))
   const names = ids => esc(joined(ids.map(other => partName(real, other))))
   const [usedBy, uses] = one ? [usersOf(id, real), [...real.keys()].filter(other => other !== 'hosting' && usersOf(other, real).includes(id))] : [[], []]
   const linked = [usedBy.length && `Used by ${names(usedBy)}.`, uses.length && `Uses ${names(uses)}.`].filter(Boolean).join(' ')
@@ -1152,11 +1219,12 @@ function partCard(scan, real, id) {
   const more = !one ? '' : `<details class="more-on" ${keep(`more-${id}`)}><summary>${chev}Details</summary><dl>
       ${say('Purpose', esc(why || (id === 'server' ? 'It does the main job of the project. The other components support it.' : '')))}
       ${say('Dependencies', linked ? `${linked} <span class="soft">Inferred from the map.</span>` : 'None on this map.')}
+      ${say('Missing or unverified', open.map(words => `${esc(words)}.`).join('<br>'))}
       ${say('Source files', whereInCode(scan, one, stand))}
-      ${say('Impact of removal', `${esc(stand === 'own' ? 'The project would need another place to run.' : byKind(scan, GONE[id]))} <span class="soft">A general estimate.</span>`)}</dl></details>`
-  const end = !one ? wishLink(`Add “${name}”`, `Preview adding it${icon('arrow')}`) : id === 'hosting' && stand === 'own' ? '' : wishLink(`Remove “${name}”`, `Preview removal${icon('arrow')}`)
+      ${say('Impact of removal', `${esc(stand === 'own' ? 'The project would need another place to run.' : byKind(scan, GONE[id]))} <span class="soft">A general estimate.</span>${id === 'hosting' && stand === 'own' ? '' : wishLink(`Remove “${name}”`, `Preview removal${icon('arrow')}`)}`)}</dl></details>`
+  const end = !one ? wishLink(`Add “${name}”`, `Preview adding it${icon('arrow')}`) : sourceLink(scan, one)
   return `<div class="part-card has-mark" id="part-card">${icon(markOf(scan, id, stand))}<div>
-    <div class="pc-head"><h3>${esc(name)}</h3><span class="tag">Selected</span>${end}</div><p>${esc(about)}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}${more}</div></div>`
+    <div class="pc-head"><h3>${esc(name)}</h3>${end}<button class="fold" data-explore-close aria-label="Close ${esc(name)}">${icon('chev')}</button></div><p class="soft">${esc(about)}${one ? '' : ` Add it ${esc(PARTS[id][2] || 'as the project grows')}.`}</p>${more}</div>${one ? exploreBlock(state, id, name) : ''}</div>`
 }
 
 // What to press for a fact that is missing. It opens Preview change with the wish filled in: the effect first, then the work.
@@ -1167,40 +1235,65 @@ const ADD = {
   'It is publicly accessible': 'Deploy', 'Merged changes are deployed automatically': 'Connect GitHub', 'A public version is available': 'Publish version', 'Payment messages are verified': 'Add verification',
   'AI answers have been reviewed': 'Review answers', 'Common AI mistakes are tested automatically': 'Add tests', 'Failed background jobs are reported': 'Report failures',
 }
-// One list of what this kind of project needs: missing first, then unverified, then what the scan found. A row opens to why, when and how.
+// What to say when a fact is missing, and when it is unverified. A sentence, because it stands alone as a heading.
+const LACKS = {
+  'Crashes show an error page': ['Crashes don’t show your own error page'], 'Unknown addresses show a not-found page': ['Wrong addresses don’t show your own page'], 'Secret keys stay on the server': ['A secret key may reach the browser'],
+  'Browser security headers are sent with every page': ['Browser security headers are missing'], 'Requests are rate limited': ['Requests are not limited'], 'GitHub scans for committed secret keys': ['Secret scanning is off', 'Secret scanning is unverified'],
+  'A database backup has been restored as a test': ['Backup recovery failed', 'Backup recovery is unverified'], 'Each account can open only its own data': ['Accounts can open each other’s data', 'Access between accounts is unverified'],
+  'Payment messages are verified': ['Payment messages are not verified'], 'Emails arrive in the inbox, not in spam': ['Emails don’t reach the inbox', 'Email delivery is unverified'], 'Private files open only for their owner': ['Private files open for other people', 'Private file access is unverified'],
+  'Failed background jobs are reported': ['Failed background jobs are hidden', 'Failure reports for background jobs are unverified'], 'It is publicly accessible': ['The app has no public address', 'Public access is unverified'],
+  'Merged changes are deployed automatically': ['Merged changes are not deployed automatically', 'Automatic deployment is unverified'], 'Every change is built automatically': ['Changes are not built automatically'], 'Tests run on every change': ['Tests don’t run on pull requests'],
+  'Failed checks block merging': ['Failed checks don’t block merging', 'Merge protection is unverified'], 'AI answers have been reviewed': ['AI answers have not been reviewed'], 'Common AI mistakes are tested automatically': ['Common AI mistakes are not tested'],
+  'Errors send an alert': ['Errors don’t send an alert'], 'Usage is measured': ['Usage is not measured'], 'Setup instructions are written': ['Setup instructions are missing'], 'Saved data is preserved after updates': ['Saved data is lost after an update', 'Saved data after an update is unverified'],
+  'A public version is available': ['No public version is available', 'Public availability is unverified'], 'Automated tests exist': ['There are no automated tests'],
+}
+const riskTitle = fact => {
+  const name = GAPS[fact.text]?.[0] ?? fact.text
+  return fact.is === true ? name : (LACKS[fact.text]?.[fact.is === null ? 1 : 0] ?? `${name}: ${fact.is === null ? 'unverified' : 'missing'}`)
+}
+// What loses data or money, or exposes someone, comes first, in this order. What only helps a project grow comes last.
+const URGENT = ['Secret keys stay on the server', 'Payment messages are verified', 'Each account can open only its own data', 'Private files open only for their owner', 'A database backup has been restored as a test', 'Saved data is preserved after updates', 'Failed checks block merging']
+const GROWTH = ['Usage is measured', 'Common AI mistakes are tested automatically', 'Merged changes are deployed automatically', 'A public version is available']
+const CHECK = { 'A database backup has been restored as a test': 'Test restore', 'Saved data is preserved after updates': 'Test an update', 'Each account can open only its own data': 'Test access', 'Private files open only for their owner': 'Test access', 'Emails arrive in the inbox, not in spam': 'Test delivery' }
+// Which gap is unfolded: undefined for the first one, null when she closed it.
+let openGap
+// What the project lacks, ranked by the consequence for this project. Two at most are in view; the rest is folded.
 function missingBlock(scan, real) {
-  const rank = urgency(scan)
-  const all = [...real.values()].sort((one, other) => rank(one.id) - rank(other.id)).flatMap(one => (one.facts ?? []).map((fact, index) => {
+  const all = [...real.values()].flatMap(one => (one.facts ?? []).map((fact, index) => {
     const [name, why, when, how, isForPeople] = GAPS[fact.text] ?? [fact.text]
     return { fact, id: one.id, key: `part-${one.id}:${index}`, name, why, when, how, isForPeople }
   }))
   if (!all.length) return ''
-  const isLater = gap => gap.isForPeople && gap.fact.is !== true && isPersonal(scan)
-  const later = all.filter(isLater)
-  const of = is => all.filter(gap => gap.fact.is === is && !isLater(gap))
-  const [no, unsure, yes] = [of(false), of(null), of(true)]
-  const arrow = icon('arrow')
-  const act = ({ fact, key, id, name }) => {
-    if (fact.is === false) return wishLink(TODO[fact.text] ?? `Add: ${name}`, `${ADD[fact.text] ?? 'Preview adding it'}${arrow}`)
-    if (fact.is === null) return `<button class="link go"${off(sent.has(key))} data-act="part" data-post="${esc(key)}" data-copy="${esc(`In ${scan.path}: check whether this is true: "${fact.text}". Tell me how you would test it. Start when I say yes.`)}">${sent.has(key) ? 'Sent' : `Run check${arrow}`}</button>`
+  const isOnlyMine = isPersonal(scan)
+  const groupOf = ({ fact, isForPeople }) => (fact.is === true ? 'have' : GROWTH.includes(fact.text) || (isForPeople && isOnlyMine) ? 'grow' : URGENT.includes(fact.text) ? 'now' : 'release')
+  const of = name => all.filter(gap => groupOf(gap) === name)
+  const order = gap => URGENT.indexOf(gap.fact.text)
+  const [now, release, grow, have] = [of('now').sort((one, other) => order(one) - order(other)), of('release'), of('grow'), of('have')]
+  const first = openGap === undefined ? now[0]?.key : openGap
+  const act = ({ fact, key, id, name }, isMain) => {
+    const kind = isMain ? 'btn main' : 'link go'
+    const arrow = isMain ? '' : icon('arrow')
+    if (fact.is === false) return `<button class="${kind}" data-wish-for="${esc(TODO[fact.text] ?? `Add: ${name}`)}">${ADD[fact.text] ?? 'Preview adding it'}${arrow}</button>`
+    if (fact.is === null) return `<button class="${kind}"${off(sent.has(key))} data-act="part" data-post="${esc(key)}" data-copy="${esc(`In ${scan.path}: check whether this is true: "${fact.text}". Tell me how you would test it. Start when I say yes.`)}">${sent.has(key) ? 'Sent' : `${CHECK[fact.text] ?? 'Run check'}${arrow}`}</button>`
     if (fact.text === 'Automated tests exist') return `<a class="link go" href="#tests">View tests${arrow}</a>`
-    if (/^https:\/\/github\.com\//.test(fact.url ?? '')) return `<a class="link go" href="${esc(fact.url)}" target="_blank" rel="noreferrer">View workflow${arrow}</a>`
-    return `<button class="link go" data-part="${esc(id)}">View component${arrow}</button>`
+    if (/^https:\/\/github\.com\//.test(fact.url ?? '')) return `<a class="link go" href="${esc(fact.url)}" target="_blank" rel="noreferrer">View workflow${icon('out')}</a>`
+    return ''
   }
-  const status = fact => (fact.is === false ? `<span class="is no">${icon('ring')}Missing</span>` : fact.is === null ? `<span class="is">${icon('help')}Unverified</span>` : `<span class="is yes">${icon('check')}${fact.verified ? 'Verified' : 'Configured'}</span>`)
-  const say = (title, words) => (words ? `<div><dt>${title}</dt><dd>${esc(words)}</dd></div>` : '')
-  const row = gap => `<li><details ${keep(`gap-${gap.id}-${gap.fact.text}`)}><summary><b>${esc(gap.name)}${chev}</b>${status(gap.fact)}</summary>
-    <dl class="says-more">${say('Why it matters', gap.why)}${gap.fact.is === true ? '' : say('When to add it', gap.when) + say(gap.fact.is === null ? 'How to check' : 'How to add it', gap.how)}${say('Scan result', gap.fact.note)}</dl></details><div class="end">${act(gap)}</div>${hint(gap.key)}</li>`
-  const list = gaps => `<ul class="ready-list">${gaps.map(row).join('')}</ul>`
-  // A long list keeps what needs attention in view and folds the rest.
-  const isLong = all.length > 8 && yes.length > 0
-  const verified = yes.filter(gap => gap.fact.verified).length
-  const said = [yes.length - verified && `${yes.length - verified} configured`, verified && `${verified} verified`, no.length + unsure.length && `${no.length + unsure.length} ${no.length + unsure.length === 1 ? 'needs' : 'need'} attention`].filter(Boolean)
-  const what = (scan.kind?.name ?? 'project').replace(/^an? |Claude Code /g, '').replace(/,.*$/, '') || 'project'
-  return `<section class="missing"><div class="ready-head"><h3>Project readiness</h3><p>${said.map(words => `<span>${words}</span>`).join('<i></i>')}</p></div>
-    ${list(isLong ? [...no, ...unsure] : [...no, ...unsure, ...yes])}
-    ${isLong ? `<details class="have" ${keep('gaps-have')}><summary>${chev}Show ${yes.length} configured</summary>${list(yes)}</details>` : ''}
-    ${later.length ? `<p class="soft later">${later.length === 1 ? `${esc(later[0].name)} is optional for a local ${esc(what)}.` : `Optional for a local ${esc(what)}: ${esc(joined(later.map(gap => small(gap.name))))}.`}</p>` : ''}</section>`
+  const row = gap => {
+    const { fact, id, key } = gap
+    const isOpen = first === key
+    const state = fact.is === true ? (fact.verified ? 'Verified' : 'Configured') : fact.is === null ? 'Unverified' : 'Missing'
+    return `<li class="risk tip-body${isOpen ? ' open' : ''}"><div class="rk-head"><button class="rk-name" data-gap="${esc(key)}" data-again="1" aria-expanded="${isOpen}"><span class="is ${fact.is === true ? 'yes' : 'no'}" role="img" aria-label="${state}">${icon(fact.is === true ? 'check' : fact.is === null ? 'help' : 'warn')}</span><b>${esc(riskTitle(fact))}</b></button>
+      <button class="chip" data-show-part="${esc(id)}" data-again="1" aria-label="Show ${esc(partName(real, id))} on the map">${icon(markOf(scan, id, standOf(scan, real.get(id))))}${esc(partName(real, id))}</button><span class="end">${isOpen ? '' : act(gap, false)}<button class="fold" data-gap="${esc(key)}" data-again="1" aria-label="${isOpen ? 'Close' : 'Open'} ${esc(riskTitle(fact))}" aria-expanded="${isOpen}">${icon('chev')}</button></span></div>
+      ${isOpen ? `<div class="rk-more"><p>${esc(gap.why ?? '')}${fact.note ? ` <span class="soft">${esc(fact.note)}</span>` : ''}</p>${fact.is === true ? `<div class="rk-foot"><span></span>${act(gap, false)}</div>` : `<div class="rk-foot"><p class="advice">${icon('star')}<b class="role">${roleName.consultant}</b><span>${esc(gap.how ?? '')}</span></p>${act(gap, true)}</div>`}</div>` : ''}${hint(key)}</li>`
+  }
+  const list = gaps => `<ul class="risks">${gaps.map(row).join('')}</ul>`
+  const group = (key, title, gaps, mark = '') => (gaps.length ? `<details class="rk-group" ${keep(`ready-${key}`)}><summary>${mark}<h4>${title}</h4><span>${gaps.length}</span>${chev}</summary>${list(gaps)}</details>` : '')
+  const kind = (scan.kind?.name ?? 'project').replace(/^an? |Claude Code /g, '').replace(/,.*$/, '') || 'project'
+  return `<section class="missing"><div class="ready-head"><h3>Project readiness</h3><p><span>${have.length} of ${all.length} configured</span><i></i><span>Ranked for a ${esc(kind)} ${isOnlyMine ? 'only you use' : 'other people can use'}</span></p></div>
+    <div class="rk-now"><h4>Needs attention now</h4><span>${now.length}</span></div>
+    ${now.length ? list(now.slice(0, 2)) : `<p class="rk-none">${icon('done')}Nothing needs attention now.</p>`}${group('more', 'More that needs attention now', now.slice(2))}
+    ${group('release', 'Before your next release', release)}${group('grow', 'As your project grows', grow)}${group('have', 'Already configured', have, `<span class="is yes">${icon('done')}</span>`)}</section>`
 }
 
 function structurePage(state) {
@@ -1212,20 +1305,30 @@ function structurePage(state) {
   const isPreview = preview.isOn()
   const plan = isPreview ? planned(state) : null
   const keys = [...real.keys(), ...(isFull() && isSite(scan) ? Object.keys(PARTS) : [])]
+  if (part !== null && !isPreview && !isFull()) lastPart = part
   // One part is always open, so the card is never empty: hers, or the first the page has something to say about.
   const isThere = id => keys.includes(id) || (isPreview && /^new-\d$/.test(id ?? '') && Number(id.slice(4)) < plan.added.length)
   if (part !== null && !isThere(part)) part = null
-  const first = isPreview ? plan.changed[0]?.part ?? (plan.added.length ? 'new-0' : null) : ['screens', 'safety', 'server', ...real.keys()].find(id => real.get(id)?.facts?.some(fact => fact.is === false) && standOf(scan, real.get(id)) !== 'own') ?? 'screens'
+  // Saved data first: losing it is what cannot be undone. Then any component the scan has a simulation for.
+  const home = ['data', 'screens', 'server', ...real.keys()].find(id => real.get(id)?.scenes?.length) ?? 'screens'
+  const from = plan?.changed.find(one => one.part === (lastPart ?? home)) ?? plan?.changed[0]
+  const first = !isPreview ? home : from?.part ?? (plan.added.length ? 'new-0' : null)
   const open = part ?? first
-  const { map, full } = mapBlock(state, real, plan, open)
+  const { map } = mapBlock(state, real, plan, open)
   const views = `<div class="switch" role="group" aria-label="What the map shows"><button data-view="current" aria-pressed="${!isPreview}">Current</button><button data-view="preview" aria-pressed="${isPreview}">Preview change</button></div>`
-  const head = `<div class="st-head"><div><h2>Structure</h2><p>${kindLine(scan)}</p></div>${views}</div>`
-  if (isPreview) return `<section class="structure preview">${head}${wishBox(state)}${effectBlock(state, real, map, open)}</section>`
+  const head = `<div class="st-head"><div><h2>Structure</h2><p>${isPreview ? kindLine(scan).split('<i></i>')[0] + '<i></i>Proposed change' : kindLine(scan)}</p></div>${views}</div>`
+  if (isPreview) return `<section class="structure preview">${head}${proposalHead(state)}${effectBlock(state, real, map, open)}</section>`
+  const [title, way] = HOW[open] ?? [`How the ${isSite(scan) ? 'app' : { plugin: 'plugin', tool: 'tool', game: 'game', extension: 'extension' }[scan.kind?.kind] ?? 'project'} works`, `Explore ${partName(real, open)}`]
+  const narrow = on => `<button class="link go" data-map-focus="${on}">${on ? 'Main components' : 'Whole map'}</button>`
+  const ways = isFull() ? `${readingBlock(state, real, true)}<a class="link go" href="#structure">Used components</a>`
+    : isFocused() ? narrow('')
+      : `${readingBlock(state, real, false)}${narrow('1')}${isSite(scan) ? `<a class="link go" href="#structure/full">Full structure${icon('out')}</a>` : ''}`
   return `
     <section class="structure">
       ${head}
-      <div class="map-box"><div class="map-help">${readingBlock(state, real, full)}${isSite(scan) ? `<a class="link" href="#structure${full ? '' : '/full'}">${full ? 'Only this app' : 'Full structure'}</a>` : ''}</div>${map}</div>
-      ${partCard(scan, real, open)}
+      <div class="map-head"><h3>${isFull() ? 'Full structure' : title}</h3><div class="map-help">${ways}</div></div>
+      ${map}
+      ${explore.isOpen ? partCard(state, real, open) : `<button class="link go ex-way" data-explore-open>${esc(way)}${icon('arrow')}</button>`}
       ${missingBlock(scan, real)}
     </section>`
 }
@@ -1244,21 +1347,25 @@ function mapBlock(state, real, plan, open) {
   const { scan } = state
   // The full list is a website's; another kind shows its own parts only.
   const full = isFull() && isSite(scan) && !plan
-  const shown = Object.keys(PARTS).filter(id => (full && id !== 'arts') || real.has(id))
-  const on = id => shown.includes(id)
   const agents = plan ? new Map() : agentsOn(state, real)
   const waiting = plan ? new Map() : openOn(scan, real)
   const effect = new Map([...(plan?.unknown ?? []).map(one => [one.part, { ...one, isUnknown: true }]), ...(plan?.changed ?? []).map(one => [one.part, one])])
 
+  // Only what runs, unless she asked for everything, or what is picked or changed stands outside it.
+  const OUTSIDE = ['checks', 'quality', 'watching']
+  const isBare = (plan ? !isFull() : isFocused()) && !OUTSIDE.some(id => id === open || (effect.has(id) && !effect.get(id).isUnknown) || (plan?.added ?? []).some(one => one.from === id))
+  const shown = Object.keys(PARTS).filter(id => ((full && id !== 'arts') || real.has(id)) && !(isBare && OUTSIDE.includes(id)))
+  const on = id => shown.includes(id)
+
   // Where each part is drawn. What the server uses stands in one column; saved data is last, beside the jobs that refresh it.
-  const W = 150, H = 50, STEP = 64, TOP = 128
+  const W = 150, H = 50, STEP = 64, TOP = isBare ? 6 : 128
   const used = ['arts', 'ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(on)
   // Without a Safety door the server stands in its place, and what it uses moves up beside it.
   const S = on('safety') ? 524 : 300, U = S + 240
   const rows = Math.max(on('jobs') ? 2 : 1, used.length)
   const middle = on('jobs') ? Math.floor((rows - 1) / 2) : (rows - 1) / 2
   const y = row => TOP + 46 + row * STEP
-  const at = { you: [20, 16], checks: [300, 16], screens: [76, y(middle)], safety: [300, y(middle)] }
+  const at = { ...(isBare ? {} : { you: [20, 16], checks: [300, 16] }), screens: [76, y(middle)], safety: [300, y(middle)] }
   if (on('server')) at.server = [S, y(middle)]
   if (on('jobs')) at.jobs = [S, y(rows - 1)]
   used.forEach((id, index) => { at[id] = [U, y(rows - used.length + index)] })
@@ -1269,7 +1376,7 @@ function mapBlock(state, real, plan, open) {
   const low = bottom + 46
   if (on('watching')) at.watching = [300, low]
   if (on('quality')) at.quality = [U, low]
-  const height = on('watching') || on('quality') ? low + H + (on('quality') ? 40 : 16) : bottom + 16
+  const height = isBare ? bottom + 6 : on('watching') || on('quality') ? low + H + (on('quality') ? 40 : 16) : bottom + 16
   const mid = id => at[id][1] + H / 2
 
   const path = (from, to) => {
@@ -1291,38 +1398,40 @@ function mapBlock(state, real, plan, open) {
   const isReal = id => real.has(id)
   const near = new Set()
   const line = (d, from, to, says) => {
-    const isLit = !plan && part !== null && (from === part || to === part)
+    const isLit = !plan && !isBare && part !== null && (from === part || to === part)
     if (isLit) { near.add(from); near.add(to) }
     return `<path class="way${isLit ? ' lit' : ''}${(isReal(from) || from === 'you') && (isReal(to) || to === 'you') ? '' : ' off'}" d="${d}" marker-end="url(#tip-${isLit ? 'lit' : 'way'})"/>${says ? `<text class="says" x="${says[1][0]}" y="${says[1][1]}" text-anchor="${says[1][2] ?? 'start'}">${says[0]}</text>` : ''}`
   }
   const back = (id, from) => line(from, id, 'you', null)
   const ways = [
-    line('M170 41H298', 'you', 'checks', ['submit changes', [235, 33, 'middle']]),
+    ...(isBare ? [] : [line('M170 41H298', 'you', 'checks', ['submit changes', [235, 33, 'middle']])]),
     ...(on('safety') ? LINKS : [['screens', 'server', isSite(scan) ? 'asks' : 'starts'], ...LINKS]).filter(([from, to]) => on(from) && on(to)).map(([from, to, says]) => line(path(from, to), from, to, [says, word(from, to)])),
     ...(on('watching') ? [back('watching', `M300 ${low + H / 2}H40V68`)] : []),
     ...(on('quality') ? [back('quality', `M${U + 75} ${low + H}V${low + H + 20}H40V68`)] : []),
   ].join('')
+  // The map of what runs says what each component does. The full one says how far each is.
+  const isMain = id => (plan || isFocused()) && !OUTSIDE.includes(id) && id !== 'hosting'
   const nowOn = id => agents.get(id)?.join(', ') ?? (waiting.has(id) ? 'In development' : '')
   const touched = id => (effect.has(id) ? (effect.get(id).isGone ? ' gone' : effect.get(id).isUnknown ? ' maybe' : ' changed') : '')
-  const wordOf = (id, stand) => (effect.has(id) ? (effect.get(id).isGone ? 'Removed' : effect.get(id).isUnknown ? 'Impact unknown' : esc(effect.get(id).note)) : plan ? '' : nowOn(id) || standWord(scan, stand, real.get(id)))
+  const wordOf = (id, stand) => (effect.has(id) ? (effect.get(id).isGone ? 'Removed' : effect.get(id).isUnknown ? 'Impact unknown' : esc(effect.get(id).note)) : nowOn(id) || (real.has(id) && isMain(id) ? esc(doesWord(scan, real.get(id))) : plan ? '' : standWord(scan, stand, real.get(id))))
   // A long note is drawn a little closer together, so it never leaves its box.
   const fit = (text, room) => (text.length * 6.3 > room ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : '')
   // In a preview only the change is coloured: how far a part is belongs to Current.
-  const classes = (id, stand) => `part ${plan ? 'plain' : stand}${touched(id)}${near.has(id) ? ' near' : ''}${open === id ? ' picked' : ''}${nowOn(id) ? ' building' : ''}${agents.has(id) ? ' busy' : ''}`
+  const classes = (id, stand) => `part ${plan || isMain(id) || (isBare && id === 'hosting') ? 'plain' : stand}${touched(id)}${near.has(id) ? ' near' : ''}${open === id ? ' picked' : ''}${nowOn(id) ? ' building' : ''}${agents.has(id) ? ' busy' : ''}`
   const node = id => {
     const [x, top] = at[id]
     if (id === 'you') return `<g class="part plain you"><rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2}" y="${top + 30}" text-anchor="middle">You and agents</text></g>`
     const stand = standOf(scan, real.get(id))
     const now = effect.has(id) ? wordOf(id, stand) : nowOn(id)
     const isUnknown = effect.get(id)?.isUnknown
-    const isOpen = !plan && stand === 'unsure' && !nowOn(id)
+    const isOpen = !plan && !isMain(id) && stand === 'unsure' && !nowOn(id)
     return `<g class="${classes(id, stand)}" data-part="${id}" tabindex="0" role="button" aria-label="${esc(partName(real, id))}, ${standWord(scan, stand, real.get(id))}${now ? `, ${now}` : ''}">
       <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2 + (isUnknown ? 9 : 0)}" y="${top + (wordOf(id, stand) ? 21 : 30)}" text-anchor="middle">${esc(partName(real, id))}</text>${isUnknown ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - Math.min(72, partName(real, id).length * 4.5 + 13)}" y="${top + 8}" width="16" height="16"/>` : ''}${isOpen ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - 42}" y="${top + 27.5}" width="15" height="15"/>` : ''}<text class="word" x="${x + W / 2 + (isOpen ? 9 : 0)}" y="${top + 39}" text-anchor="middle"${fit(wordOf(id, stand), W - 12)}>${wordOf(id, stand)}</text></g>`
   }
   const home = standOf(scan, real.get('hosting'))
   const house = `<g class="${classes('hosting', home)} house" data-part="hosting" tabindex="0" role="button" aria-label="${esc(partName(real, 'hosting'))}, ${standWord(scan, home, real.get('hosting'))}">
     <rect x="${L}" y="${TOP}" width="${right - L}" height="${bottom - TOP}" rx="22"/><use class="place-mark" href="#i-${home === 'own' ? 'laptop' : 'cloud'}" x="${L + 18}" y="${TOP + 12}" width="20" height="20"/><text x="${L + 46}" y="${TOP + 27}">${esc(partName(real, 'hosting'))}</text><text class="word" x="${L + 46 + partName(real, 'hosting').length * 8 + 10}" y="${TOP + 27}">${wordOf('hosting', home)}</text></g>`
-  const drawn = ['you', ...shown.filter(id => id !== 'hosting')]
+  const drawn = [...(isBare ? [] : ['you']), ...shown.filter(id => id !== 'hosting')]
   const tip = kind => `<marker id="tip-${kind}" class="${kind}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>`
   let wide = Math.max(right + 4, on('server') && on('safety') ? 960 : 510)
   // New parts stand in one row under everything, each as near as it can be to the part that would use it.
@@ -1334,8 +1443,12 @@ function mapBlock(state, real, plan, open) {
     edge = x + NW + 20
     return { ...one, x, index }
   })
-  if (news.length) wide = Math.max(wide, edge - 16)
-  const tall = news.length ? ROW + H + 20 : height
+  // One or two new components stand beside a small project; more of them, or a wide one, go in a row below.
+  const isBeside = isBare && news.length > 0 && news.length < 3 && right < 800
+  if (isBare && !isBeside) wide = Math.max(right + 4, 510)
+  if (isBeside) wide = right + 86 + NW + 4
+  else if (news.length) wide = Math.max(wide, edge - 16)
+  const tall = news.length && !isBeside ? ROW + H + 20 : height
   const toNew = one => {
     const to = one.x + NW / 2
     if (one.from === 'hosting') return `M${to} ${bottom}V${ROW - 2}`
@@ -1349,10 +1462,21 @@ function mapBlock(state, real, plan, open) {
   }
   const places = [...new Set(news.map(one => one.place).filter(Boolean))]
   const isMac = /mac|laptop|computer/i.test(places[0] ?? '')
-  const added = news.map(one => `<g class="part new${open === one.id ? ' picked' : ''}" data-part="${one.id}" tabindex="0" role="button" aria-label="${esc(one.name)}, new"><rect x="${one.x}" y="${ROW}" width="${NW}" height="${H}" rx="14"/><text x="${one.x + NW / 2}" y="${ROW + 21}" text-anchor="middle"${one.name.length * 8 > NW - 16 ? ` textLength="${NW - 16}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(one.name)}</text><text class="word" x="${one.x + NW / 2}" y="${ROW + 39}" text-anchor="middle"${fit(one.note, NW - 12)}>${esc(one.note)}</text></g>`).join('')
+  const below = news.map(one => `<g class="part new${open === one.id ? ' picked' : ''}" data-part="${one.id}" tabindex="0" role="button" aria-label="${esc(one.name)}, new"><rect x="${one.x}" y="${ROW}" width="${NW}" height="${H}" rx="14"/><text x="${one.x + NW / 2}" y="${ROW + 21}" text-anchor="middle"${one.name.length * 8 > NW - 16 ? ` textLength="${NW - 16}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(one.name)}</text><text class="word" x="${one.x + NW / 2}" y="${ROW + 39}" text-anchor="middle"${fit(one.note, NW - 12)}>${esc(one.note)}</text></g>`).join('')
     + (news.length ? `<g class="part place">${places.length === 1 ? `<use class="place-mark" href="#i-${isMac ? 'laptop' : 'cloud'}" x="20" y="${ROW + 7}" width="20" height="20"/><text x="48" y="${ROW + 21}">${esc(places[0])}</text>` : ''}<text class="word" x="${places.length === 1 ? 48 : 20}"y="${ROW + (places.length === 1 ? 39 : 30)}">Proposed</text></g>` : '')
-  const newWays = news.map(toNew).filter(Boolean).map(d => `<path class="way new" d="${d}" marker-end="url(#tip-new)"/>`).join('')
-  const map = `<div class="map"><svg viewBox="${L - 20 ? 0 : 18} 0 ${wide - (L - 20 ? 0 : 18)} ${tall}" style="max-width:${Math.max(wide * 1.09, Math.min(1040, wide * 1.45))}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}${tip('new')}</defs>${house}${ways}${newWays}${drawn.map(node).join('')}${added}</svg></div>`
+  const isAlone = news.length === 1
+  const beside = news.map((one, index) => {
+    const [x, h] = [right + 86, isAlone ? 86 : 54]
+    const y0 = (TOP + bottom) / 2 + (isAlone ? -h / 2 : index * (h + 10) - h - 5)
+    const [c, m] = [x + NW / 2, y0 + h / 2]
+    const base = isAlone ? y0 + 34 : y0 + 2
+    return {
+      box: `<g class="part new${open === one.id ? ' picked' : ''}" data-part="${one.id}" tabindex="0" role="button" aria-label="${esc(one.name)}, new"><rect x="${x}" y="${y0}" width="${NW}" height="${h}" rx="14"/>${isAlone ? `<use class="new-mark" href="#i-${/mac|laptop|computer|device/i.test(one.place) ? 'laptop' : 'cloud'}" x="${c - 13}" y="${y0 + 9}" width="26" height="26"/>` : ''}<text x="${c}" y="${base + 20}" text-anchor="middle"${one.name.length * 8 > NW - 16 ? ` textLength="${NW - 16}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(one.name)}</text><text class="word" x="${c}" y="${base + 38}" text-anchor="middle"${fit(one.note, NW - 12)}>${esc(one.note)}</text></g>`,
+      way: `<path class="way new" d="M${right} ${m}H${x - 2}" marker-end="url(#tip-new)"/>${one.verb ? `<text class="says new" x="${right + 42}" y="${m - 9}" text-anchor="middle">${esc(one.verb)}</text>` : ''}`,
+    }
+  })
+  const newWays = isBeside ? beside.map(one => one.way).join('') : news.map(toNew).filter(Boolean).map(d => `<path class="way new" d="${d}" marker-end="url(#tip-new)"/>`).join('')
+  const map = `<div class="map"><svg viewBox="${L - 20 ? 0 : 18} 0 ${wide - (L - 20 ? 0 : 18)} ${tall}" style="max-width:${Math.max(wide * 1.09, Math.min(1040, wide * 1.45))}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}${tip('new')}</defs>${house}${ways}${newWays}${drawn.map(node).join('')}${isBeside ? beside.map(one => one.box).join('') : below}</svg></div>`
   return { map, full }
 }
 
@@ -1378,6 +1502,19 @@ const planned = state => {
 const isWaitingWish = state => preview.asked?.project === state.scan.project && !((state.preview?.at ?? 0) >= preview.asked.at)
 // What to paste when no chat is there to ask: the same request, in words.
 const wishCopy = (scan, wish) => `In ${scan.path}: I want to see what a change would affect before anybody builds it. The change: ${JSON.stringify(wish)}. Read the code, then call mcp__vibe-team__impact with project "${scan.project}" and that wish. Change no file.`
+
+// The scenario she came from, in the words to paste.
+const sceneCopy = from => {
+  const scene = lastState && scenesOf(lastState, /^scene-([a-z]+)/.exec(from)?.[1] ?? (lastState.explores ?? []).find(one => `explore-${one.id}` === from)?.part).find(one => one.key === from)
+  return scene ? ` In explore, simulate the same question after the change: "${scene.question}" with ${scene.conditions.map(one => `${one.name}: ${one.options.join(' or ')}`).join('; ')}.` : ''
+}
+// The change as a title once a chat has read it; before that, and while she edits, the box to type in.
+function proposalHead(state) {
+  const kept = state.preview
+  if (preview.isEditing || isWaitingWish(state) || kept?.status !== 'ready') return wishBox(state)
+  const title = kept.title || kept.wish
+  return `<div class="map-head"><h3>${esc(title)}<span class="tag changes">Preview</span></h3><div class="map-help"><button class="link go" data-wish-edit>Edit proposal</button></div></div>${title === kept.wish ? '' : `<p class="soft your-words">You asked: ${esc(kept.wish)}</p>`}`
+}
 
 function wishBox(state) {
   const { scan } = state
@@ -1409,15 +1546,9 @@ function effectBlock(state, real, map, open) {
   const status = !isWaiting ? '' : hasChat === false ? line('The chat that was reading the code is closed.', again)
     : line(`${kept.answers.length ? `You chose “${esc(kept.answers.at(-1).choice)}”. The chat is working out what that changes.` : 'The chat is reading the code. The affected components appear here when it finishes.'} Asked at ${clock(kept.at)}.`, again)
   if (isWaiting && !changed.length && !added.length) return status + map
-  const [gone, stays] = [changed.filter(one => one.isGone), changed.filter(one => !one.isGone)]
-  // Something unsure that belongs to no part is counted too: it must not be found only by opening the list.
-  const unsure = unknown.length + (kept.unsure ? 1 : 0)
-  const said = [stays.length && count(stays.length, 'change'), added.length && count(added.length, 'addition'), gone.length && count(gone.length, 'removal'), unsure && `${unsure} unknown`].filter(Boolean)
-  const key = (kind, word) => `<span><i class="${kind}"></i>${word}</span>`
-  const legend = `<div class="scale">${stays.length ? key('changed', 'Changes') : ''}${added.length ? key('new', 'New') : ''}${gone.length ? key('gone', 'Removed') : ''}${unknown.length ? `<span class="maybe">${icon('help')}Unknown</span>` : ''}</div>`
   const isOld = kept.sha && scan.live?.sha && kept.sha !== scan.live.sha
-  const rows = [...changed.map(one => ({ id: one.part, name: partName(real, one.part), tag: one.isGone ? 'Removed' : 'Changes', why: one.why, basis: one.where ? `Based on ${one.where}` : 'Inferred. The estimate names no source file for this.' })),
-    ...added.map((one, index) => ({ id: `new-${index}`, name: one.name, tag: 'New', why: one.why })), ...unknown.map(one => ({ id: one.part, name: partName(real, one.part), tag: 'Unknown', why: one.why }))]
+  const rows = [...changed.map(one => ({ id: one.part, name: partName(real, one.part), tag: one.isGone ? 'Removed' : 'Proposed', why: one.why, basis: one.where ? `Based on ${one.where}` : 'Inferred. The estimate names no source file for this.' })),
+    ...added.map((one, index) => ({ id: `new-${index}`, name: one.name, tag: 'New', why: one.why, basis: one.place ? `Where it would run: ${one.place}.` : '' })), ...unknown.map(one => ({ id: one.part, name: partName(real, one.part), tag: 'Unknown', why: one.why }))]
   const same = [...real.keys()].filter(id => !rows.some(one => one.id === id)).map(id => partName(real, id))
   const picked = rows.find(one => one.id === open) ?? (real.has(open) ? { name: partName(real, open), tag: '', why: 'Unchanged, or not assessed. The estimate does not mention this component.' } : null)
   const isAll = opened.has('all-changes') || !picked
@@ -1425,33 +1556,38 @@ function effectBlock(state, real, map, open) {
   const more = rows.length ? `<button class="link" data-all-changes aria-expanded="${isAll}">${isAll ? 'Show one component' : 'View all changes'}${icon('chev')}</button>` : ''
   const all = `<ul class="effects">${rows.map(one => `<li><b>${esc(one.name)}</b>${tag(one)}<span class="why">${esc(one.why)}</span>${one.basis ? `<span class="soft basis">${esc(one.basis)}</span>` : ''}</li>`).join('')}
     ${kept.unsure ? `<li><b>Unknown</b><span class="why">${esc(kept.unsure)}</span></li>` : ''}${rows.length && same.length ? `<li><b>Unchanged or not assessed</b><span class="why">${esc(joined(same))}</span></li>` : ''}</ul>`
-  const body = isAll ? card(rows.length ? 'All changes' : 'No component is affected', '', picked ? more : '', all, askBlock(scan, kept)) : card(picked.name, tag(picked), more, `<p>${esc(picked.why)}</p>${picked.basis ? `<p class="soft basis">${esc(picked.basis)}</p>` : ''}`, askBlock(scan, kept))
+  const mark = picked && (/^new-/.test(open) ? 'cloud' : markOf(scan, open, standOf(scan, real.get(open))))
+  const top = isAll ? `<div class="pc-head"><h3>${rows.length ? 'All changes' : 'No component is affected'}</h3>${picked ? more : ''}</div>${all}`
+    : `<div class="pc-head"><h3>${esc(picked.name)}</h3>${tag(picked)}${more}</div><p>${esc(picked.why)}</p>${picked.basis ? `<p class="soft basis">${esc(picked.basis)}</p>` : ''}`
+  const scene = kept.explore
+  const needs = kept.needs ?? []
+  const undecided = (kept.unknown ?? []).length + (kept.unsure ? 1 : 0)
   return `${status}
-    <div class="effect"><p>${said.map(words => `<span>${words}</span>`).join('<i></i>')}</p>${legend}</div>
     ${map}
-    ${body}
-    <p class="soft only">Estimate from the code${isOld ? '. The project has changed since, so ask again before you decide' : ''} · Preview only, no code changed${isWaiting ? '' : ` ${again}`}</p>`
+    <div class="part-card has-mark" id="part-card">${icon(isAll ? 'layers' : mark)}<div>${top}</div>
+      ${scene ? `<div class="explore"><div class="ex-head"><h5>Explore</h5><span class="tag">Simulation</span></div>${simulation(scene)}</div>` : ''}${askBlock(scan, kept)}</div>
+    ${needs.length ? `<section class="needs"><h3>What this change requires</h3><p class="soft">New risks and requirements. The project does not have them today.</p><ul class="risks">${needs.map(one => `<li class="risk"><div class="rk-head"><span class="is no">${icon('warn')}</span><b>${esc(one.name)}</b></div><p class="rk-why">${esc(one.why)}</p></li>`).join('')}</ul></section>` : ''}
+    <p class="soft only">Preview only. No changes have been made. This is an estimate from the code${isOld ? ', and the project has changed since. Ask again before you decide' : ''}.${undecided ? ` ${count(undecided, 'effect')} could not be determined.` : ''}${isWaiting ? '' : ` ${again}`}</p>`
 }
 
 // The last line of the card: what the Consultant would do, with the buttons to answer. When no question is open, the way to have it planned.
 function askBlock(scan, kept) {
   if (kept.status !== 'ready') return ''
   const about = `In ${scan.path}: about the change I am previewing, ${JSON.stringify(kept.wish)}`
-  const row = (title, words, source, buttons, id) => `<div class="tip-body pc-ask"><div class="pc-advice">${icon('star')}<b class="role">${roleName.consultant}</b><div><b>${esc(title)}</b> ${esc(words)}${source ? `<span class="soft source">${esc(source)}</span>` : ''}</div></div><div class="choices">${buttons}</div>${hint(id)}</div>`
+  const goes = `preview-${kept.id}:go`
+  const plan = !kept.changed.length && !kept.added.length ? '' : `<button class="btn main"${off(sent.has(goes))} data-act="do" data-post="${esc(goes)}" data-copy="${esc(`${about}: I want it. Say back what you would do and in which components. Start when I say yes.`)}">Plan this change${icon('arrow')}</button>`
+  const row = (title, words, source, buttons, id) => `<div class="tip-body pc-ask"><div class="pc-advice">${icon('star')}<b class="role">${roleName.consultant}</b><div><b>${esc(title)}</b> ${esc(words)}${source ? `<span class="soft source">${esc(source)}</span>` : ''}${buttons ? `<div class="choices">${buttons}</div>` : ''}</div></div>${plan}${hint(id)}</div>`
   if (kept.question) {
     const id = `preview-${kept.id}:${kept.answers.length}`
     const done = sent.get(id)
-    const buttons = kept.question.options.map((option, index) => `<button class="btn ${done === index ? 'picked' : index === 0 && done === undefined ? 'main' : ''}"${off(done !== undefined)} data-act="choice" data-post="${esc(id)}" data-choice="${index}" data-copy="${esc(`${about}: "${kept.question.text}" My answer: "${option}". Call mcp__vibe-team__impact with project "${scan.project}" and id "${kept.id}" for the whole estimate with that choice. Change no file.`)}">${esc(option)}</button>`).join('')
+    const buttons = kept.question.options.map((option, index) => `<button class="btn ${done === index ? 'picked' : ''}"${off(done !== undefined)} data-act="choice" data-post="${esc(id)}" data-choice="${index}" data-copy="${esc(`${about}: "${kept.question.text}" My answer: "${option}". Call mcp__vibe-team__impact with project "${scan.project}" and id "${kept.id}" for the whole estimate with that choice. Change no file.`)}">${esc(option)}</button>`).join('')
     return row(kept.question.text, kept.question.advice, kept.question.source, buttons, id)
   }
-  if (!kept.changed.length && !kept.added.length) return ''
-  const id = `preview-${kept.id}:go`
-  return row('Plan this change?', 'You review the plan first. Nothing is built until you approve it.', 'Your library · Restate before starting',
-    `<button class="btn main"${off(sent.has(id))} data-act="do" data-post="${esc(id)}" data-copy="${esc(`${about}: I want it. Say back what you would do and in which parts. Start when I say yes.`)}">Plan this change</button>`, id)
+  return plan ? row('Plan this change?', 'You review the plan first. Nothing is built until you approve it.', 'Your library · Restate before starting', '', goes) : ''
 }
 
 // Her words go to the chat. Without one, she gets the same request to paste.
-async function askWish(typed) {
+async function askWish(typed, from = '') {
   const wish = String(typed ?? '').replace(/\s+/g, ' ').trim()
   if (!lastState || switcher.pending || sending) return
   const { scan } = lastState
@@ -1467,7 +1603,7 @@ async function askWish(typed) {
   document.querySelector('[data-wish-form] button')?.classList.add('sending')
   let answer = null
   try {
-    answer = await (await fetch('act', { method: 'POST', body: JSON.stringify({ kind: 'preview', text: wish, shown: scan.project }), signal: AbortSignal.timeout(9000) })).json()
+    answer = await (await fetch('act', { method: 'POST', body: JSON.stringify({ kind: 'preview', text: wish, shown: scan.project, ...(from ? { postId: from } : {}) }), signal: AbortSignal.timeout(9000) })).json()
   } catch {
     // Said below as "not sent".
   }
@@ -1479,7 +1615,7 @@ async function askWish(typed) {
     preview.isEditing = false
     setTimeout(() => lastState && !isHeld() && draw(lastState), TAKEN_MS + 500)
   } else {
-    preview.copy = WAKE + wishCopy(scan, wish)
+    preview.copy = WAKE + wishCopy(scan, wish) + sceneCopy(from)
     const isCopied = await copyText(preview.copy)
     preview.note = `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'These words are copied: paste them' : 'Copy these words and paste them'} into a new chat and press send.`
     preview.typed = wish
@@ -1487,23 +1623,112 @@ async function askWish(typed) {
   }
   if (lastState?.scan.project === scan.project) draw(lastState)
 }
+// Her question goes to the chat; without one, she gets the words to paste.
+async function askExplore(id, typed) {
+  const ask = String(typed ?? '').replace(/\s+/g, ' ').trim()
+  if (!lastState || switcher.pending || sending) return
+  const { scan } = lastState
+  document.activeElement?.blur?.()
+  Object.assign(explore, { copy: '', note: '', typed: ask })
+  if (ask.length < 2 || ask.length > WISH_MAX) {
+    explore.note = ask.length < 2 ? 'Write a short question first.' : `That is too long: ${WISH_MAX} letters at most.`
+    return draw(lastState)
+  }
+  const at = Date.now()
+  sending += 1
+  let answer = null
+  try {
+    answer = await (await fetch('act', { method: 'POST', body: JSON.stringify({ kind: 'explore', postId: `ask-${id}`, text: ask, shown: scan.project }), signal: AbortSignal.timeout(9000) })).json()
+  } catch {
+    // Said below as "not sent".
+  }
+  sending -= 1
+  if (answer?.ok === true) {
+    Object.assign(explore, { asked: { part: id, ask, at, project: scan.project }, typed: null, isAsking: false, scene: null })
+    setTimeout(() => lastState && !isHeld() && draw(lastState), TAKEN_MS + 500)
+  } else {
+    explore.copy = WAKE + askCopy(scan, scan.structure.parts.find(one => one.id === id)?.name ?? id, ask)
+    const isCopied = await copyText(explore.copy)
+    explore.isAsking = true
+    explore.note = `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'This text is copied: paste it' : 'Copy this text and paste it'} into a new chat and press send.`
+  }
+  if (lastState?.scan.project === scan.project) draw(lastState)
+}
 document.addEventListener('submit', event => {
+  if (event.target.matches('[data-ask-form]')) {
+    event.preventDefault()
+    return void askExplore(event.target.dataset.askForm, event.target.querySelector('[data-ask]').value)
+  }
   if (!event.target.matches('[data-wish-form]')) return
   event.preventDefault()
   void askWish(event.target.querySelector('[data-wish]').value)
 })
 document.addEventListener('input', event => {
   if (event.target.matches?.('[data-wish]')) preview.typed = event.target.value
+  if (event.target.matches?.('[data-ask]')) explore.typed = event.target.value
 })
 // Enter sends, but not the Enter that picks a word while writing Chinese.
 document.addEventListener('keydown', event => {
-  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229 || !event.target.matches?.('[data-wish]')) return
+  if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229 || !event.target.matches?.('[data-wish], [data-ask]')) return
   event.preventDefault()
   event.target.form.requestSubmit()
 })
 // The page waited while she was typing: it catches up now.
-document.addEventListener('focusout', event => { if (event.target.matches?.('[data-wish]')) lastUpdate = 0 })
+document.addEventListener('focusout', event => { if (event.target.matches?.('[data-wish], [data-ask]')) lastUpdate = 0 })
 // The buttons of Structure that only change what is shown. True when the click was one of them.
+function clickExplore(target) {
+  const redraw = (to = '') => {
+    if (lastState) draw(lastState)
+    if (to) document.querySelector(to)?.focus({ preventScroll: true })
+    return true
+  }
+  const cond = target.closest('[data-cond]')
+  if (cond) {
+    const [index, at] = cond.dataset.cond.split(':').map(Number)
+    const held = [...(explore.picks.get(cond.dataset.question) ?? [])]
+    for (let i = 0; i < index; i++) held[i] ??= 0
+    held[index] = at
+    explore.picks.set(cond.dataset.question, held)
+    return redraw(`[data-cond="${cond.dataset.cond}"]`)
+  }
+  if (target.closest('[data-explore-open]')) {
+    explore.isOpen = true
+    redraw('[data-explore-close]')
+    document.getElementById('part-card')?.scrollIntoView({ block: 'nearest', behavior: isCalm.matches ? 'instant' : 'smooth' })
+    return true
+  }
+  if (target.closest('[data-explore-close]')) { explore.isOpen = false; return redraw('[data-explore-open]') }
+  const scene = target.closest('[data-scene]')
+  if (scene) { Object.assign(explore, { scene: scene.dataset.scene, isAsking: false }); return redraw() }
+  if (target.closest('[data-ask-open]')) { explore.isAsking = true; return redraw('[data-ask]') }
+  const idea = target.closest('[data-ask-idea]')
+  if (idea) { void askExplore(idea.closest('.explore').querySelector('[data-ask-form]').dataset.askForm, idea.dataset.askIdea); return true }
+  // The same change is not asked for twice: what a chat already said about it is still there.
+  const wish = target.closest('[data-wish-now]')
+  if (wish) {
+    const { wishNow, fromScene } = wish.dataset
+    const isThere = lastState?.preview?.wish === wishNow && lastState.preview.status === 'ready' && !isWaitingWish(lastState)
+    Object.assign(preview, { typed: null, note: '', copy: '', isEditing: false })
+    setView('preview')
+    document.querySelector('.structure')?.scrollIntoView({ block: 'start', behavior: isCalm.matches ? 'instant' : 'smooth' })
+    if (!isThere) void askWish(wishNow, fromScene)
+    return true
+  }
+  const narrow = target.closest('[data-map-focus]')
+  if (narrow) { localStorage.setItem('map-focus', narrow.dataset.mapFocus); return redraw('[data-map-focus]') }
+  const gap = target.closest('[data-gap]')
+  if (gap) { openGap = gap.getAttribute('aria-expanded') === 'true' ? null : gap.dataset.gap; return redraw(`.rk-name[data-gap="${gap.dataset.gap}"]`) }
+  // From a risk to its component: marked on the map, which is brought into view.
+  const show = target.closest('[data-show-part]')
+  if (show) {
+    part = show.dataset.showPart
+    redraw()
+    document.querySelector('.map-head')?.scrollIntoView({ block: 'center', behavior: isCalm.matches ? 'instant' : 'smooth' })
+    return true
+  }
+  return false
+}
+
 function clickPreview(target) {
   if (target.closest('[data-all-changes]')) {
     if (!opened.delete('all-changes')) opened.add('all-changes')
@@ -1532,6 +1757,8 @@ function clickPreview(target) {
 }
 
 function pickPart(id) {
+  if (id !== part) Object.assign(explore, { isAsking: false, typed: null, note: '', copy: '', scene: null })
+  explore.isOpen = true
   part = id
   opened.delete('all-changes')
   if (lastState) draw(lastState)
@@ -1851,7 +2078,7 @@ function draw(state) {
     review: 0,
   }
   // While she types a wish, Structure stays as it is: a redraw would break off the word she is writing.
-  const isTyping = document.activeElement?.matches?.('[data-wish]') && drawnFor === scan.project
+  const isTyping = document.activeElement?.matches?.('[data-wish], [data-ask]') && drawnFor === scan.project
   const lead = posts.find(post => post.kind === 'decision' && !post.answered)
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const views = {
@@ -2019,7 +2246,7 @@ document.addEventListener('click', async event => {
   if (!event.target.closest('.switcher .pop')) closeSwitcher(false)
   const branch = event.target.closest('[data-branch]')
   if (branch) return pick(branch.dataset.branch)
-  if (clickPreview(event.target)) return
+  if (clickExplore(event.target) || clickPreview(event.target)) return
   const piece = event.target.closest('[data-part]')
   if (piece) return pickPart(piece.dataset.part)
   const button = event.target.closest('button')

@@ -154,6 +154,18 @@ class Kinds(unittest.TestCase):
         fact = self.facts(TOOL, prs=[{'number': 7, 'files': ['tests/test_go.py']}])[0]['checks']['facts'][0]
         self.assertEqual((fact['is'], fact['note']), (False, 'Written already, waiting in pull request #7.'))
 
+    def test_a_simulation_rests_on_what_the_scan_read(self):
+        scenes = lambda files: {part['id']: part.get('scenes', []) for part in (lambda saved: kinds.parts_of(saved, kinds.kind_of(saved)))(self.read(files))['parts']}
+        saves = {'rename.py': TOOL['rename.py'] + 'import json\njson.dump({}, open("a.json", "w"))\n'}
+        found = scenes({**TOOL, **saves})['data'][0]
+        self.assertEqual([one['is'] for one in found['outcomes']], ['works', 'fails'])
+        self.assertEqual(found['outcomes'][0]['where'], 'rename.py')
+        self.assertIn('iCloud', found['assumes'])
+        # Something in the code sends the data elsewhere, so "only on this Mac" is not claimed.
+        self.assertEqual(scenes({**TOOL, **saves, 'sync.py': 'import supabase\n'})['data'], [])
+        checks = scenes(LIBRARY)['checks'][0]
+        self.assertEqual([one['is'] for one in checks['outcomes']], ['works', 'fails'])
+
     def test_no_part_speaks_of_a_website(self):
         for files in (GAME, TOOL, LIBRARY, {'helpers.py': 'def a():\n    pass\n'}):
             for part in self.facts(files, ai=True)[0].values():

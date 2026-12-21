@@ -1,6 +1,7 @@
 // A change typed on the Structure page: it reaches the chat as words to estimate, and only the chat's own answer comes back to the map.
 import { describe, expect, mock, test } from 'claude-code/testing'
 
+import { scenarioFrom, sceneOf } from '../hooks/explore'
 import { estimate, newPreview } from '../hooks/preview'
 
 const PARTS = [{ id: 'screens', name: 'Commands' }, { id: 'server', name: 'Plugin logic' }, { id: 'data', name: 'Saved data' }]
@@ -136,6 +137,34 @@ describe('preview a change', () => {
     expect(await impact($, ANSWER)).toContain('Nothing was shown')
     await impact($, { wish: WISH, ...ANSWER })
     expect(at.preview()).toMatchObject({ wish: WISH, status: 'ready' })
+  })
+
+  test('her question about a component comes back as a simulation, and a change keeps its conditions', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, { kind: 'explore', postId: 'ask-data', text: 'Where can I open it?' })
+    const asked = at.seen.page.at(-1).explores[0]
+    expect([asked.status, asked.part]).toEqual(['asked', 'data'])
+    expect(at.seen.prompts.at(-1)).toContain('change no file')
+    const run = async (input: Record<string, unknown>) => String((await $.tool.call({ tool: 'mcp__vibe-team__explore', id: asked.id, ...input } as any)).result)
+    const answer = { question: 'Where can I open it?', conditions: [{ name: 'Device', options: ['This Mac', 'Another Mac'] }], outcomes: [{ when: ['This Mac'], is: 'works', title: 'Opens', text: 'x' }] }
+    expect(await run(answer)).toContain('the outcome for "Another Mac" is missing')
+    const whole = { ...answer, outcomes: [...answer.outcomes, { when: ['Another Mac'], is: 'fails', title: 'Unavailable', text: 'x' }] }
+    expect(await run(whole)).toContain('On the Structure page')
+    expect(at.seen.page.at(-1).explores[0].scenario.outcomes.map((one: any) => one.is)).toEqual(['works', 'fails'])
+    // The change starts from that simulation: same question, same conditions, and what happens today beside it.
+    await press(at, { kind: 'preview', postId: `explore-${asked.id}`, text: WISH })
+    expect(at.seen.prompts.at(-1)).toContain('Where can I open it?')
+    const said = await impact($, { id: at.preview().id, ...ANSWER, title: 'Sync projects', explore: { outcomes: [{ when: ['This Mac'], is: 'works', title: 'Opens', text: '' }, { when: ['Another Mac'], is: 'works', title: 'Opens after sync', text: '' }] }, needs: [{ name: 'Accounts', why: 'x' }] })
+    expect(said).not.toContain('Nothing was shown')
+    expect(at.preview().explore.outcomes[1]).toMatchObject({ title: 'Opens after sync', today: 'Unavailable' })
+    expect(at.preview().needs).toHaveLength(1)
+  })
+
+  test('a simulation that cannot be read is refused, and an unknown one starts nothing', () => {
+    expect(scenarioFrom({ question: 'x', conditions: [{ name: 'a', options: ['only one'] }], outcomes: [] }).why).toContain('conditions')
+    expect(scenarioFrom('x').why).toContain('missing')
+    expect(sceneOf(scanOf('shop') as any, [], 'scene-data:0')).toBe(null)
   })
 
   test('nothing usable is never shown as an estimate; "cannot tell" is', () => {

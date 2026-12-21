@@ -362,6 +362,19 @@ class Panel(unittest.TestCase):
         self.assertEqual(json.loads(self.ask(server, 'POST', '/act', wish)[1]), {'ok': False, 'why': 'no chat'})
         self.assertFalse(os.path.exists(server.INBOX) and os.path.getsize(server.INBOX))
 
+    def test_a_question_about_a_component_is_checked_like_a_typed_change(self):
+        server = self.serve()
+        ask = {'kind': 'explore', 'postId': 'ask-data', 'shown': 'shop', 'text': ' What if\n it fails? '}
+        self.assertEqual(server.action(ask)['text'], 'What if it fails?')
+        for bad in ({'postId': 'post-1'}, {'postId': 'ask-data; rm'}, {'postId': None}, {'text': ''}, {'text': 'x' * (server.WISH_MAX + 1)}, {'choice': 0}):
+            self.assertIsNone(server.action({**ask, **bad}), bad)
+        self.assertIsNone(server.action({key: value for key, value in ask.items() if key != 'postId'}))
+        # A change may say which simulation it starts from, and nothing else.
+        wish = {'kind': 'preview', 'shown': 'shop', 'text': 'Sync it'}
+        for good in ('scene-data:0', 'explore-e1766000000000'):
+            self.assertEqual(server.action({**wish, 'postId': good})['postId'], good)
+        self.assertIsNone(server.action({**wish, 'postId': 'ask-data'}))
+
     def test_only_the_page_itself_may_press(self):
         server = self.serve()
         self.assertEqual(self.ask(server, 'POST', '/act', {'kind': 'tidy'}, Origin='https://evil.example')[0], 403)
@@ -452,8 +465,7 @@ class Panel(unittest.TestCase):
                  'plan': [{'text': 'Task 2: add up the total', 'status': 'in_progress'}], 'copy': {'syncMain': 'x', 'tidy': 'x'}}
         page = self.look(server, state)
         for name, phrases in {'structure': ('How to read the map', 'Map updated',
-                                            'Project readiness', 'Browser security headers Missing', 'Current Preview change',
-                                            'Dependencies', 'Impact of removal'),
+                                            'Project readiness', 'Browser security headers are missing', 'Current Preview change'),
                               'git': ('Add the cart', 'Add the search · conflict, checks failed', 'only-here · laptop only', 'Touches the same files as "Add the search"'),
                               'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
                               'review': ('Project memory', 'Skeleton Completed', 'Warm Which look? Decision', 'Copy for Claude', 'Why I built Vibe Team')}.items():
@@ -655,11 +667,11 @@ class Panel(unittest.TestCase):
         # Progress and what comes next belong to Now. Structure says what is missing, and a missing thing opens its preview first.
         for one in ('You are here', 'Open it on Now', 'tasks are done'):
             self.assertNotIn(one, page['structure'])
-        self.assertRegex(page['structure'], r'Project readiness \d+ configured \d+ need attention')
+        self.assertRegex(page['structure'], r'Project readiness \d+ of \d+ configured Ranked for a website other people can use Needs attention now \d')
         body = self.html['structure'].split('id="body"', 1)[1]
         self.assertIn('data-wish-for="Add browser security headers"', body)
         for press in re.findall(r'<button[^>]*data-act=[^>]*>.*?</button>', body, re.S):
-            self.assertIn('Run check', press)
+            self.assertRegex(press, r'Run check|Test \w+')
         top = self.words(self.html['now'].split('id="top"', 1)[1].split('id="body"', 1)[0])
         self.assertIn('Plan Build Online Production ready Stage 3 of 4', top)
 
@@ -726,8 +738,8 @@ class Panel(unittest.TestCase):
                  'added': [{'name': 'Accounts', 'note': 'Who is who', 'why': 'To tell them apart.', 'from': 'screens', 'place': 'Cloud'}],
                  'question': {'text': 'Who may sign in?', 'advice': 'Begin with friends.', 'source': 'Your library · Try a small piece first', 'options': ['Friends', 'Everyone']}}
         words, html = self.structure(self.state_of(scan, preview=ready), turn)
-        for one in ('Let &lt;b&gt;people&lt;/b&gt; sign in', '1 change 1 addition 1 removal 2 unknown', 'Automated checks Impact unknown', 'User interface Changes View all changes They need a door.', 'Cloud Proposed', 'Your library · Try a small piece first', 'Who may sign in?', 'Begin with friends.',
-                    'Estimate from the code · Preview only, no code changed'):
+        for one in ('Let &lt;b&gt;people&lt;/b&gt; sign in', '2 effects could not be determined.', 'User interface Proposed View all changes They need a door.', 'Your library · Try a small piece first', 'Who may sign in?', 'Begin with friends.',
+                    'Preview only. No changes have been made. This is an estimate from the code.', 'Plan this change'):
             self.assertIn(one, words)
         self.assertIn('data-post="preview-p1:0"', html)
         # One part at a time: the others wait until she picks them or asks for all.
@@ -735,17 +747,39 @@ class Panel(unittest.TestCase):
             self.assertNotIn(one, words)
         pick = "document.querySelector('[data-part=%s]').dispatchEvent(new MouseEvent('click', { bubbles: true }))"
         words, _ = self.structure(self.state_of(scan, preview=ready), f"{turn}; {pick % 'new-0'}")
-        self.assertIn('Accounts New View all changes To tell them apart.', words)
+        self.assertIn('Accounts New View all changes To tell them apart. Where it would run: Cloud.', words)
         self.assertNotIn('They need a door.', words)
         words, _ = self.structure(self.state_of(scan, preview=ready), f"{turn}; document.querySelector('[data-all-changes]').click()")
         for one in ('They need a door. Inferred.', 'To tell them apart.', 'Automated checks Unknown Nobody wrote it down.', 'Unknown Which phones they use.', 'Unchanged or not assessed Hosting, AI evaluation and Monitoring'):
             self.assertIn(one, words)
-        self.assertNotIn('Plan this change', words)
-        self.assertNotIn('The project has changed since', words)
+        self.assertNotIn('the project has changed since', words)
         # After her answer it can be planned; an estimate of an older version says so.
         words, html = self.structure(self.state_of(scan, preview={**ready, 'question': None, 'sha': 'older', 'answers': [{'question': 'Who may sign in?', 'choice': 'Friends'}]}), turn)
         self.assertIn('data-post="preview-p1:go"', html)
-        self.assertIn('The project has changed since', words)
+        self.assertIn('the project has changed since', words)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_condition_she_picked_stays_when_she_previews_a_change(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        scan['kind'] = {'kind': 'tool', 'name': 'a tool', 'madeWith': '', 'sign': ''}
+        end = lambda at, title, **more: {'when': [at], 'is': 'fails', 'title': title, 'text': '', 'where': '', **more}
+        scene = {'question': 'Where can I open it?', 'conditions': [{'name': 'Device', 'options': ['This Mac', 'Another Mac']}], 'outcomes': [end(0, 'Here'), end(1, 'Not <b>there</b>')],
+                 'assumes': '', 'change': {'label': 'Preview cloud sync', 'wish': 'Sync it'}}
+        scan['structure'] = {'isForOthers': False, 'links': [], 'parts': [{'id': key, 'name': key, 'about': 'x', 'facts': None, 'from': 0, 'paths': [], 'where': ['a.py'], **more}
+                                                                         for key, more in (('screens', {}), ('server', {}), ('data', {'scenes': [scene]}), ('hosting', {}))]}
+        ready = {'id': 'p1', 'wish': 'Sync it', 'at': 1, 'sha': scan['live']['sha'], 'status': 'ready', 'changed': [{'part': 'data', 'note': 'Copy', 'why': 'x', 'isGone': False}], 'added': [], 'unsure': '',
+                 'question': None, 'answers': [], 'scene': scene, 'explore': {**scene, 'outcomes': [end(0, 'Here'), end(1, 'There too', today='Not there')]}, 'needs': [{'name': 'Accounts', 'why': 'To keep others out.'}]}
+        start = "document.querySelector('[data-explore-open]').click(); document.querySelector('[data-cond=\"0:1\"]').click()"
+        words, html = self.structure(self.state_of(scan, preview=ready), start)
+        self.assertIn('Simulation Where can I open it? This Mac Another Mac Not &lt;b&gt;there', words)
+        self.assertIn('data-from-scene="scene-data:0"', html)
+        for one in ('Dependencies', 'Impact of removal'):
+            self.assertIn(one, words)
+        words, _ = self.structure(self.state_of(scan, preview=ready), f"{start}; document.querySelector('[data-wish-now]').click()")
+        for one in ('There too Today: Not there', 'What this change requires', 'Accounts To keep others out.'):
+            self.assertIn(one, words)
+        # Only what the change brings: the project's own list stays on Current.
+        self.assertNotIn('Project readiness', words)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_with_no_chat_a_wish_is_given_back_as_words_to_copy(self):
@@ -766,13 +800,12 @@ class Panel(unittest.TestCase):
                                                                          part('hosting', 'Your Mac', [fact('A public version is available', False)]), part('checks', 'Checks', [fact('Automated tests exist', True)])]}
         words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
         self.assertIn('Claude Code plugin Runs on your Mac', words)
-        self.assertRegex(words, r'Setup instructions Missing .* Add instructions')
-        self.assertIn('1 configured 1 needs attention', words)
-        self.assertIn('Public distribution is optional for a local plugin.', words)
+        self.assertRegex(words, r'Before your next release 1 Setup instructions are missing Commands Add instructions')
+        self.assertIn('1 of 3 configured Ranked for a plugin only you use Needs attention now 0 Nothing needs attention now.', words)
+        self.assertIn('As your project grows 1 No public version is available', words)
         scan['structure']['isForOthers'] = True
         words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
-        self.assertIn('2 need attention', words)
-        self.assertNotIn('optional for a local', words)
+        self.assertIn('Ranked for a plugin other people can use', words)
 
     def test_a_check_somebody_ran_is_read_from_the_project_and_nothing_else_is(self):
         sys.path.insert(0, os.path.join(ROOT, 'plugin', 'scripts'))
@@ -799,8 +832,8 @@ class Panel(unittest.TestCase):
         scan['structure'] = {'isForOthers': False, 'links': [], 'parts': [{'id': key, 'name': 'The work', 'about': 'x', 'facts': [{'text': text, 'is': None, 'note': ''}], 'from': 0, 'paths': []}
                                                                          for key, text in zip(('screens', 'data', 'checks', 'hosting'), old)]}
         words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
-        self.assertIn('Saved data after an update Unverified', words)
-        self.assertIn('Setup instructions Unverified', words)
+        self.assertIn('Needs attention now 1 Saved data after an update is unverified', words)
+        self.assertIn('Setup instructions: unverified', words)
         for one in old:
             self.assertNotIn(one, words)
 
@@ -865,7 +898,7 @@ class Panel(unittest.TestCase):
         with open(server.STATE, 'w') as out:
             json.dump({'updatedAt': 1, 'scan': scan, 'posts': [], 'tests': None, 'projects': ['star-game'], 'isWorking': False, 'queued': [], 'checks': [], 'stepNote': '',
                        'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}}, out)
-        for name, phrases in {'structure': ('Game, made with Pygame', 'Not published yet', 'Setup instructions Missing', 'Game logic', 'Assets', 'Distribution Not published'),
+        for name, phrases in {'structure': ('Game, made with Pygame', 'Not published yet', 'Setup instructions are missing', 'Game logic', 'Assets', 'Distribution Not published'),
                               'now': ('Write setup instructions', 'Add the first automated test', 'Publish a version others can install', 'To finish Build')}.items():
             with tempfile.TemporaryDirectory() as profile:
                 done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',

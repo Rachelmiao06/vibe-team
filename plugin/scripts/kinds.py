@@ -14,6 +14,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from command import run  # noqa: E402
+from scenes import add_scenes  # noqa: E402
 from structure import RELEASED, found_in, web_address, with_checks  # noqa: E402
 
 TEST = re.compile(r'(\.(test|spec)\.[jt]sx?$)|((^|/)test_[^/]+\.py$)|(_test\.(go|py|dart)$)|(Tests?\.(swift|kt|java|cs)$)|((^|/)tests?/.+\.(rs|py|lua|gd)$)')
@@ -223,6 +224,9 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
         add('arts', words['arts'][0], f'{words["arts"][1]} {count(len(arts), "file")}.', None, 1, sorted({f.split('/')[0] for f in arts if '/' in f}))
     if keeps := saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|localStorage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|love\.filesystem\.write|FileAccess\.open|writeFile(Sync)?\(',
                   *(saved.code[:400] or ['.'])):
+        # What only the browser remembers comes last: files and databases say more about where the data is.
+        lasting = set(saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|writeFile(Sync)?\(', *keeps))
+        keeps = sorted(keeps, key=lambda path: path not in lasting)
         add('data', 'Saved progress' if kind == 'game' else 'Saved data', 'Data stored on this device and kept between uses.', [fact('Saved data is preserved after updates', None, 'Needs a test with data from an older version.')], where=keeps)
     if ai:
         add('ai', 'AI', 'The AI model it calls. AI evaluation shows how good its answers are.')
@@ -250,7 +254,8 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
     have = {one['id'] for one in parts}
     links = [[a, b, verb] for a, b, verb in [('checks', 'hosting', 'before merge'), ('screens', 'server', 'starts'), ('server', 'arts', 'shows'), ('server', 'data', 'saves'),
                                              ('server', 'ai', 'asks'), ('ai', 'quality', 'answers')] if a in have and b in have]
-    return {'parts': with_checks(parts, saved.project, saved.base), 'links': links, 'isForOthers': is_for_others, 'isWriting': found.get('isWriting', False)}
+    syncs = bool(saved.grep(r'storage\.sync|CloudKit|NSUbiquitous|supabase|firebase|firestore', *(saved.code[:400] or ['.'])))
+    return {'parts': add_scenes(with_checks(parts, saved.project, saved.base), kind, is_for_others, syncs), 'links': links, 'source': address, 'isForOthers': is_for_others, 'isWriting': found.get('isWriting', False)}
 
 
 if __name__ == '__main__':

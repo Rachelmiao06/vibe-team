@@ -22,3 +22,6 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · Structure shows the whole map first, then one component at a time · The page was hard to read: unnatural names, repeated text, no hierarchy · not: a list of all components under the map
 - 2026-12-20 · Structure has one Project readiness list, without stages or Next · Now is for progress; Structure is for understanding what a change affects · not: progress shown on both
 - 2026-12-20 · Configured, unverified and verified are separate states, each shown only with evidence · "configured, working, and verified are different states" · not: a status that sounds tested when the code only shows it exists
+- 2026-12-20 · Structure is for understanding how the product works and exploring what happens if it changes; Explore is in both tabs with the same scenario · The difference a change makes is then visible at once · not: a separate simulation page
+- 2026-12-20 · The whole coloured map stays the first view; the short map of main components is one click · Rachel missed the earlier map when the short one replaced it · not: the short map as the default
+- 2026-12-20 · Project readiness is ranked by consequence, with two risks in view · A list by status does not say what matters now · not: all missing items first

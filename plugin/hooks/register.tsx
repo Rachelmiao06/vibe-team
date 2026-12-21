@@ -4,12 +4,13 @@ import type { EngineInterface, Register } from 'claude-code'
 import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
-import { GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
+import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { keepChat, openChats } from './chats'
+import { newExplore, sayExplore, sceneOf, scenarioFrom, withExplore } from './explore'
 import { estimate, goId, newPreview, questionId, sayCheck, sayPreview, wishFrom } from './preview'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
-import type { Click, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Role, Scan, Verdict } from '../types'
+import type { Click, Explore, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
@@ -197,6 +198,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     plan: chats.flatMap(chat => chat.plan),
     goals: state.goals ?? [],
     preview: state.preview ?? null,
+    explores: state.explores ?? [],
     isWorking: chats.some(chat => chat.isWorking),
     queued: chats.flatMap(chat => chat.queued),
     checks: chips(scan),
@@ -494,10 +496,19 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'preview') {
     const wish = wishFrom(click.text)
     if (wish === '') return
-    const preview = newPreview(wish, click.at ?? Date.now(), scan.live.sha)
+    const preview = newPreview(wish, click.at ?? Date.now(), scan.live.sha, sceneOf(scan, state.explores ?? [], click.postId ?? ''))
     await update($, panel, (was): PanelState => ({ ...was, preview }))
     await publish($)
     return submitClick($, 'Preview impact', sayPreview.ask(scan, preview))
+  }
+  // Her question about how one component behaves: the chat reads the code and answers with a simulation.
+  if (click.kind === 'explore') {
+    const [ask, part] = [wishFrom(click.text), scan.structure?.parts.find(one => `ask-${one.id}` === click.postId)]
+    if (ask === '' || !part) return
+    const one = newExplore(part.id, ask, click.at ?? Date.now(), scan.live.sha)
+    await update($, panel, (was): PanelState => ({ ...was, explores: withExplore(was.explores ?? [], one) }))
+    await publish($)
+    return submitClick($, 'Explore', sayExplore(scan, one, part.name))
   }
   if (click.postId?.startsWith('preview-')) {
     const preview = state.preview
@@ -622,6 +633,7 @@ const memoryOf = (state: PanelState): ProjectMemory => ({
   goals: state.goals ?? [],
   goalCount: state.goalCount ?? 0,
   preview: state.preview ?? null,
+  explores: state.explores ?? [],
 })
 
 // What was put away for a project; empty for one never watched before, or when what is stored is not a bundle.
@@ -639,6 +651,7 @@ async function loadMemory($: EngineInterface, name: string): Promise<ProjectMemo
     goals: Array.isArray(kept.goals) ? kept.goals.filter(goal => Array.isArray(goal?.parts)) : [],
     goalCount: typeof kept.goalCount === 'number' ? kept.goalCount : 0,
     preview: typeof kept.preview?.wish === 'string' ? kept.preview : null,
+    explores: Array.isArray(kept.explores) ? kept.explores.filter(one => typeof one?.ask === 'string') : [],
   }
 }
 
@@ -662,6 +675,7 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     goals: memory.goals,
     goalCount: memory.goalCount ?? 0,
     preview: memory.preview ?? null,
+    explores: memory.explores ?? [],
     ...(was.projects ? { projects: was.projects } : {}),
     ...(was.plan ? { plan: was.plan } : {}),
     ...(was.isWorking ? { isWorking: true } : {}),
@@ -1285,6 +1299,31 @@ export const register: Register = on => {
     else await update($, panel, (now): PanelState => ({ ...now, preview }))
     await publish($)
     return { result: memory ? `Kept with ${project}: the page shows ${shown} now, so she sees it when she goes back.` : 'On the Structure page, under "Preview change", marked as an estimate. Nothing was built.' }
+  })
+
+  // How something behaves today, as a simulation she can change. Kept with its project, like an estimate.
+  on('tool.run', { tool: EXPLORE_TOOL }, async ($, e) => {
+    await catchUp($)
+    const input = e as unknown as Record<string, unknown>
+    const state = await read($, panel)
+    const shown = state.scan?.project ?? nameOf(await watchedProject($))
+    const project = (typeof input.project === 'string' && input.project.trim()) || workOn || shown
+    if (!PROJECT_NAME.test(project) || project.includes('..')) return { result: 'Nothing was shown: project is a folder name inside ~/dev.' }
+    const memory = project === shown ? null : await loadMemory($, project)
+    const held = (memory ?? state).explores ?? []
+    const id = typeof input.id === 'string' ? input.id.trim() : ''
+    const was = held.find(one => one.id === id)
+    if (id !== '' && !was) return { result: 'Nothing was shown: this question is no longer on the page. Leave it.' }
+    const parts = memory ? null : (state.scan?.structure?.parts ?? null)
+    const part = was?.part ?? (typeof input.part === 'string' ? input.part.trim().toLowerCase() : '')
+    if (part === '' || (parts && !parts.some(one => one.id === part))) return { result: `Nothing was shown: part is a component on her map: ${(parts ?? []).map(one => `${one.id} (${one.name})`).join(', ')}.` }
+    const { scenario, why } = scenarioFrom(input)
+    if (!scenario) return { result: `Nothing was shown: ${why}.` }
+    const one: Explore = { ...(was ?? newExplore(part, scenario.question, Date.now(), memory ? '' : (state.scan?.live.sha ?? ''))), status: 'ready', scenario }
+    if (memory) await $.store.set(bundleKey(project), { ...memory, explores: withExplore(held, one) })
+    else await update($, panel, (now): PanelState => ({ ...now, explores: withExplore(now.explores ?? [], one) }))
+    await publish($)
+    return { result: memory ? `Kept with ${project}: the page shows ${shown} now, so she sees it when she goes back.` : 'On the Structure page, marked as a simulation. Nothing was changed.' }
   })
 
   // Rachel asked in the chat for another project: the panel moves to it.

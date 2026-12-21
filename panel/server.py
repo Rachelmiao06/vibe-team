@@ -22,13 +22,15 @@ INBOX = os.path.join(HERE, 'inbox.jsonl')
 INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
 NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version')
-NO_POST = ('sync', 'tidy', 'preview')
+NO_POST = ('sync', 'tidy')
+# What a typed line is about: the scenario a change starts from (may be left out), or the component a question is about.
+ABOUT = {'preview': re.compile(r'scene-[a-z]{2,20}:\d|explore-e\d{1,20}'), 'explore': re.compile(r'ask-[a-z]{2,20}')}
 # A project's folder name inside ~/dev: what "watch" may carry. The mod checks that the folder exists.
 PROJECT = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')
-# The presses that carry words she typed: a change she wants to see the effect of. Also the length of the box on the page.
+# The presses that carry words she typed: a change she wants to see the effect of, or a question about how something behaves. Also the length of the box on the page.
 WISH_MAX = 300
 
-TYPED = ('preview',)
+TYPED = ('preview', 'explore')
 
 
 def wish(text):
@@ -65,6 +67,9 @@ def action(body):
         return None
     if kind in NEEDS_POST:
         if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id):
+            return None
+    elif kind in ABOUT:
+        if ('postId' in body or kind == 'explore') and (not isinstance(post_id, str) or not ABOUT[kind].fullmatch(post_id)):
             return None
     elif kind in NO_POST:
         if 'postId' in body:
@@ -197,6 +202,7 @@ def show(name):
             'plan': [],
             'goals': kept.get('goals') or [],
             'preview': kept.get('preview'),
+            'explores': kept.get('explores') or [],
             'verdicts': kept.get('verdicts') or {},
             'checks': [],
             'stepNote': '',
