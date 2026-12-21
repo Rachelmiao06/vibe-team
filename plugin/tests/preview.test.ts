@@ -16,6 +16,12 @@ const WISH = 'I want my projects on another device'
 const ANSWER = {
   changed: [{ part: 'server', note: 'Add sync logic', why: 'It has to send each change.' }, { part: 'Saved data', note: 'Keep a local copy', why: 'It must work offline.' }],
   added: [{ name: 'Sign-in', note: 'Know who it is', why: 'Others must not see it.', from: 'server', place: 'Cloud' }],
+  title: 'Sync projects', summary: 'Today they stay here.', after: 'With sync', undecided: ['How often?'],
+  scenarios: [
+    { name: 'Small test', story: 'You edit a test project.', today: { icon: 'silent', title: 'Stays here', text: 'x' }, results: [{ icon: 'silent', title: 'Stays here', text: '', acts: false }, { icon: 'cloud', title: 'Copied', text: '', acts: true }], want: { ask: 'Sync it?', answers: [{ text: 'Yes', fits: ['All projects'] }, { text: 'No, a test', fits: ['Selected projects'] }] } },
+    { name: 'New Mac', story: 'You open another Mac.', today: { icon: 'rocket', title: 'Nothing there', text: 'x' }, results: [{ icon: 'cloud', title: 'It is there', text: '', acts: true }, { icon: 'cloud', title: 'All are there', text: '', acts: true }], want: { ask: 'Sync it?', answers: [{ text: 'Yes', fits: ['Selected projects', 'All projects'] }, { text: 'No', fits: [] }] } },
+  ],
+  flow: [{ name: 'Your Mac', kind: 'same', icon: 'laptop' }, { name: 'Cloud copy', kind: 'new', icon: 'cloud' }],
   question: { text: 'Which projects should sync?', advice: 'Start with the ones you pick.', source: 'Your library · Try a small piece first', options: ['Selected projects', 'All projects'] },
 }
 
@@ -72,34 +78,34 @@ describe('preview a change', () => {
     expect(at.seen.prompts[0]).toContain('server (Plugin logic)')
   })
 
-  test('the estimate comes back to the map, her choice asks for a new one, and planning it waits for her yes', async ($, on) => {
+  test('the estimate comes back with scenarios she can try, and planning it waits for her yes', async ($, on) => {
     const at = world(on)
     await open($)
     await press(at, { kind: 'preview', text: WISH })
     const id = at.preview().id
+    // A scenario needs a result for every option: half of them would answer wrongly.
+    const half = ANSWER.scenarios.map(one => ({ ...one, results: one.results.slice(1) }))
+    expect(await impact($, { project: 'shop', id, ...ANSWER, scenarios: half })).toContain('"Small test" needs 2 results')
+    expect(at.preview().status).toBe('asked')
     expect(await impact($, { project: 'shop', id, ...ANSWER })).toContain('marked as an estimate')
-    expect(at.preview()).toMatchObject({ status: 'ready', changed: [{ part: 'server' }, { part: 'data' }], added: [{ name: 'Sign-in', from: 'server' }], question: { source: 'Your library · Try a small piece first' } })
-    // A button of an older question does nothing.
-    await press(at, { kind: 'choice', postId: `preview-${id}:1`, choice: 0 })
-    expect(at.seen.prompts).toHaveLength(1)
-    await press(at, { kind: 'choice', postId: `preview-${id}:0`, choice: 0 })
-    expect(at.preview()).toMatchObject({ status: 'asked', question: null, answers: [{ question: 'Which projects should sync?', choice: 'Selected projects' }] })
-    expect(at.seen.prompts[1]).toContain('she chose "Selected projects"')
-    await impact($, { project: 'shop', id, ...ANSWER, question: undefined })
+    expect(at.preview()).toMatchObject({ status: 'ready', changed: [{ part: 'server' }, { part: 'data' }], added: [{ name: 'Sign-in', from: 'server' }], question: { source: 'Your library · Try a small piece first' }, after: 'With sync', undecided: ['How often?'] })
+    // First a scenario in which the change does something. Where every option gives the same, there is nothing to ask. A picture the page lacks is replaced.
+    expect(at.preview().scenarios.map((one: any) => [one.name, one.today.icon, one.want?.answers.map((answer: any) => answer.fits) ?? null])).toEqual([['New Mac', 'note', null], ['Small test', 'silent', [[1], [0]]]])
     await press(at, { kind: 'do', postId: `preview-${id}:go` })
-    expect(at.seen.prompts[2]).toContain('Start when she says yes')
-    expect(at.seen.prompts[2]).toContain('Selected projects')
+    expect(at.seen.prompts[1]).toContain('Start when she says yes')
+    expect(at.seen.prompts[1]).toContain('has not answered your question "Which projects should sync?"')
   })
 
   test('a change the page estimated itself is planned from what comes along with the press', async ($, on) => {
     const at = world(on)
     await open($)
-    const made = { id: 'p7', wish: 'Block merging', at: 7, sha: '', status: 'ready', changed: [], added: [], unsure: '', question: null, answers: [], affected: [{ name: 'GitHub branch protection', kind: 'new', part: '', what: 'x', where: '' }] }
+    const made = { id: 'p7', wish: 'Block merging', at: 7, sha: '', status: 'ready', changed: [], added: [], unsure: '', question: null, answers: [{ question: 'Admins too?', choice: 'Yes, all of them' }], affected: [{ name: 'GitHub branch protection', kind: 'new', part: '', what: 'x', where: '' }] }
     await press(at, { kind: 'do', postId: 'preview-p8:go', preview: made })
     expect(at.seen.prompts).toHaveLength(0)
     await press(at, { kind: 'do', postId: 'preview-p7:go', preview: made })
     expect(at.seen.prompts[0]).toContain('"Block merging"')
     expect(at.seen.prompts[0]).toContain('GitHub branch protection (new)')
+    expect(at.seen.prompts[0]).toContain('"Admins too?" Yes, all of them.')
     expect(at.seen.prompts[0]).toContain('Start when she says yes')
   })
 
@@ -151,7 +157,7 @@ describe('preview a change', () => {
     expect(at.preview()).toMatchObject({ wish: WISH, status: 'ready' })
   })
 
-  test('her question about a component comes back as a simulation, and a change keeps its conditions', async ($, on) => {
+  test('her question about a component comes back as a simulation, and a change begins with it', async ($, on) => {
     const at = world(on)
     await open($)
     await press(at, { kind: 'explore', postId: 'ask-data', text: 'Where can I open it?' })
@@ -164,13 +170,8 @@ describe('preview a change', () => {
     const whole = { ...answer, outcomes: [...answer.outcomes, { when: ['Another Mac'], is: 'fails', title: 'Unavailable', text: 'x' }] }
     expect(await run(whole)).toContain('On the Structure page')
     expect(at.seen.page.at(-1).explores[0].scenario.outcomes.map((one: any) => one.is)).toEqual(['works', 'fails'])
-    // The change starts from that simulation: same question, same conditions, and what happens today beside it.
     await press(at, { kind: 'preview', postId: `explore-${asked.id}`, text: WISH })
-    expect(at.seen.prompts.at(-1)).toContain('Where can I open it?')
-    const said = await impact($, { id: at.preview().id, ...ANSWER, title: 'Sync projects', explore: { outcomes: [{ when: ['This Mac'], is: 'works', title: 'Opens', text: '' }, { when: ['Another Mac'], is: 'works', title: 'Opens after sync', text: '' }] }, needs: [{ name: 'Accounts', why: 'x' }] })
-    expect(said).not.toContain('Nothing was shown')
-    expect(at.preview().explore.outcomes[1]).toMatchObject({ title: 'Opens after sync', today: 'Unavailable' })
-    expect(at.preview().needs).toHaveLength(1)
+    expect(at.seen.prompts.at(-1)).toContain('She came from this question about today: "Where can I open it?"')
   })
 
   test('a simulation that cannot be read is refused, and an unknown one starts nothing', () => {

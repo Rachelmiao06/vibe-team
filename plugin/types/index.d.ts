@@ -241,8 +241,8 @@ export type GoalPart = { name: string; note: string; status: 'next' | 'doing' | 
 /** Something big she wants, in parts. Not agreed yet, it is an idea. It belongs to the project and outlives the chat that wrote it down. */
 export type Goal = { id: string; title: string; isAgreed: boolean; parts: GoalPart[] }
 
-/** What happens under one combination of conditions: `when` holds the option picked for each condition, by its place. `today` is said in a preview: what happens without the change. */
-export type Outcome = { when: number[]; is: 'works' | 'fails' | 'unknown'; title: string; text: string; where: string; today?: string }
+/** What happens under one combination of conditions: `when` holds the option picked for each condition, by its place. */
+export type Outcome = { when: number[]; is: 'works' | 'fails' | 'unknown'; title: string; text: string; where: string }
 
 /** A small simulation on the Structure page: a question, conditions to change, and what happens for each combination. */
 export type Scenario = {
@@ -259,6 +259,17 @@ export type Scenario = {
 export type Explore = { id: string; part: string; ask: string; at: number; sha: string; status: 'asked' | 'ready'; scenario: Scenario | null }
 
 /** A change she typed on the Structure page, and a chat's estimate of what it would touch. Nothing of it is built. */
+/** One moment in a preview. acts: the change does something in it; want: what she would like to happen, each answer with the options that fit it. */
+export type Moment = {
+  name: string
+  story: string
+  today: { icon: string; title: string; text: string }
+  results: { icon: string; title: string; text: string; acts: boolean }[]
+  note: string
+  want: { ask: string; answers: { text: string; fits: number[] }[] } | null
+  where: string
+}
+
 export type Preview = {
   id: string
   /** Her own words. */
@@ -281,15 +292,20 @@ export type Preview = {
   answers: { question: string; choice: string }[]
   /** The change in a few words, for the title. */
   title?: string
-  /** The scenario she was exploring when she asked, as the project behaves today. */
+  /** The simulation she was exploring when she asked, as the project behaves today. */
   scene?: Scenario | null
-  /** The same scenario with the change in place, or one the chat chose when she came from none. */
-  explore?: Scenario | null
-  /** How the behaviour she asks about works today and after the change. */
-  compare?: { what: string; today: string; after: string }[]
+  /** What changes in two sentences, and the heading of the side with the change: "With alerts". */
+  summary?: string
+  after?: string
+  /** Real moments in the product, each with a result for every option of the question. */
+  scenarios?: Moment[]
+  /** The few steps the change touches, in order. */
+  flow?: { name: string; kind: 'same' | 'changed' | 'new'; icon: string }[]
+  /** Choices of hers that can wait until the plan. */
+  undecided?: string[]
   /** By its usual name, what is really touched; only in an estimate the page's server made itself. */
   affected?: { name: string; kind: string; part: string; what: string; where: string }[]
-  /** What the change needs that the project did not need before. */
+  /** What to weigh before building it. */
   needs?: { name: string; why: string }[]
 }
 
@@ -376,7 +392,7 @@ export type Click = {
   shown?: string
   /** For kind "preview": the change she typed. */
   text?: string
-  /** With "Plan this change": the estimate, when the page's server made it and no chat has seen it. */
+  /** With "Draft a plan": the estimate, when the page's server made it and no chat has seen it. */
   preview?: Preview
 }
 

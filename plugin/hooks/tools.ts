@@ -2,6 +2,7 @@
 import type { EngineInterface } from 'claude-code'
 
 import type { TestFailure, TestTester, TestTrace, Tests } from '../types'
+import { ICONS } from './preview'
 
 export const POST_TOOL = 'mcp__vibe-team__post'
 
@@ -15,13 +16,13 @@ export const IMPACT_TOOL = 'mcp__vibe-team__impact'
 
 export const EXPLORE_TOOL = 'mcp__vibe-team__explore'
 
-// A simulation, in the two tools that give one.
+// A simulation of how something behaves today.
 const CONDITIONS = {
   type: 'array',
   description: 'One or two things she can change',
   items: { type: 'object', properties: { name: { type: 'string', description: 'One to three words: "Device", "Automated checks"' }, options: { type: 'array', items: { type: 'string' }, description: '2 or 3 options of one to three words' } }, required: ['name', 'options'] },
 }
-const outcomesOf = (more: Record<string, unknown>) => ({
+const OUTCOMES = {
   type: 'array',
   description: 'What happens, one for every combination of the options',
   items: {
@@ -32,11 +33,12 @@ const outcomesOf = (more: Record<string, unknown>) => ({
       title: { type: 'string', description: 'What she would see, two to four words: "Project unavailable"' },
       text: { type: 'string', description: 'Why, in one sentence: "The file is on the original Mac."' },
       where: { type: 'string', description: 'The one file that shows this. Leave it out when you infer it' },
-      ...more,
     },
     required: ['when', 'is', 'title', 'text'],
   },
-})
+}
+// What somebody notices in a scenario.
+const SEEN = { icon: { type: 'string', enum: ICONS, description: 'bell: a notification arrives. silent: nobody is told' }, title: { type: 'string', description: 'The words of what is seen, at most 32 letters: "Report failed"' }, text: { type: 'string', description: 'One short sentence' } }
 
 // What the tester may use: reading tools, and the browser pane's tools by name. No tool that edits a file.
 export const TESTER_TOOLS = [
@@ -308,39 +310,40 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           },
         },
         title: { type: 'string', description: 'The change in three to six words, begins with a verb: "Sync projects across devices"' },
-        compare: {
+        summary: { type: 'string', description: 'Two short sentences: how it is today, then what she gets. At most 220 letters' },
+        after: { type: 'string', description: 'The heading of the side with the change, "With" and one or two words: "With alerts"' },
+        scenarios: {
           type: 'array',
-          description: 'Two to four rows: how the behaviour she asks about works today and after the change, also what stays the same when she might worry about it',
+          description: 'Two or three real moments in this product, not system states or variables. At least one where the options of the question give different results, and one where the change may not be wanted',
           items: {
             type: 'object',
             properties: {
-              what: { type: 'string', description: 'The situation or rule, at most 40 letters: "Failed checks"' },
-              today: { type: 'string', description: 'At most 90 letters: "Merge is still possible"' },
-              after: { type: 'string', description: 'At most 90 letters, or exactly "No change": "Merge is blocked"' },
+              name: { type: 'string', description: 'Two or three words, at most 26 letters: "Report fails"' },
+              story: { type: 'string', description: 'One sentence about a person using the product: "A visitor submits a report, but the AI check fails."' },
+              today: { type: 'object', properties: SEEN, required: ['icon', 'title', 'text'], description: 'What is noticed today: "No alert"' },
+              results: { type: 'array', description: 'With the change: one for every option of the question, in the same order; exactly one when there is no question', items: { type: 'object', properties: { ...SEEN, acts: { type: 'boolean', description: 'true when the change does something in this moment with this option' } }, required: ['icon', 'title', 'text', 'acts'] } },
+              note: { type: 'string', description: 'What the change does not do here. One sentence, or left out' },
+              want: { type: 'object', description: 'Asks what she would want in this moment. Leave it out when every option gives the same here', properties: { ask: { type: 'string', description: '"Would you want an alert here?"' }, answers: { type: 'array', description: 'Two opposite answers', items: { type: 'object', properties: { text: { type: 'string', description: '"Yes, tell me", or with the reason: "No, the app recovered"' }, fits: { type: 'array', items: { type: 'string' }, description: 'The options of the question, word for word, that give this result in this moment. Each option under one answer' } }, required: ['text', 'fits'] } } }, required: ['ask', 'answers'] },
+              where: { type: 'string', description: 'The one file that shows how it is today' },
             },
-            required: ['what', 'today', 'after'],
+            required: ['name', 'story', 'today', 'results'],
           },
         },
-        explore: {
-          type: 'object',
-          description: 'How it behaves after the change. When the press gave a scenario, give only the outcomes, for the same conditions',
-          properties: {
-            question: { type: 'string', description: 'What she would ask: "Where can I open my project?"' },
-            conditions: CONDITIONS,
-            outcomes: outcomesOf({ today: { type: 'string', description: 'What happens without the change, two to four words. Leave it out when the press gave the scenario' } }),
-            assumes: { type: 'string', description: 'What the simulation takes for granted, one sentence' },
-          },
-          required: ['outcomes'],
+        flow: {
+          type: 'array',
+          description: 'How it would work: two or three components in order, never a person or an event, only what this change touches: "Website and server", "Error monitoring", "Your alerts"',
+          items: { type: 'object', properties: { name: { type: 'string', description: 'One to three words' }, kind: { type: 'string', enum: ['same', 'changed', 'new'] }, icon: { type: 'string', enum: ICONS } }, required: ['name', 'kind', 'icon'] },
         },
+        undecided: { type: 'array', items: { type: 'string' }, description: 'At most two other choices of hers that can wait until the plan: "Email or chat?"' },
         needs: {
           type: 'array',
-          description: 'Risks and requirements this change brings that the project does not have today, at most 4, the most serious first',
+          description: 'Two or three costs or risks that matter for the decision to build this, the most important first',
           items: { type: 'object', properties: { name: { type: 'string', description: 'At most 60 letters: "Account recovery"' }, why: { type: 'string', description: 'One sentence: the consequence without it' } }, required: ['name', 'why'] },
         },
         unsure: { type: 'string', description: 'Only for something not known that belongs to no part, or that nothing would change. One sentence' },
         question: {
           type: 'object',
-          description: 'The one choice of hers that would change this map most, if there is one. When there are two ways to reach what she wants, such as cloud sync or remote access, ask which',
+          description: 'The one product decision of hers that changes the result most, if there is one',
           properties: {
             text: { type: 'string', description: 'e.g. "Which projects should sync?"' },
             advice: { type: 'string', description: 'The action, then a brief reason that fits this project, one or two short sentences: "Start with one project. It tests sync without risking the rest."' },
@@ -365,7 +368,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         part: { type: 'string', description: 'Without an id: the component on her map it is about, e.g. "data"' },
         question: { type: 'string', description: 'Her question, short: "Where can I open my project?"' },
         conditions: CONDITIONS,
-        outcomes: outcomesOf({}),
+        outcomes: OUTCOMES,
         assumes: { type: 'string', description: 'What you simplified or inferred, one sentence' },
         change: { type: 'object', description: 'A change worth previewing, when the simulation shows a weakness', properties: { label: { type: 'string', description: 'The button: "Preview cloud sync"' }, wish: { type: 'string', description: 'The change in one sentence' } }, required: ['label', 'wish'] },
       },

@@ -1626,7 +1626,7 @@ const picksFor = scene => {
   return scene.conditions.map((one, index) => (held[index] < one.options.length ? held[index] : 0))
 }
 const BAND = { works: 'done', fails: 'warn', unknown: 'help' }
-// The conditions and what happens under them. In a preview each outcome also says what happens today.
+// The conditions and what happens under them.
 function simulation(scene) {
   const picks = picksFor(scene)
   const found = scene.outcomes.find(one => one.when.join() === picks.join())
@@ -1634,7 +1634,7 @@ function simulation(scene) {
   const switches = scene.conditions.map((one, index) => `<div class="cond">${isMany ? `<span class="soft">${esc(one.name)}</span>` : ''}<div class="switch" role="group" aria-label="${esc(one.name)}">${one.options.map((name, at) => `<button data-cond="${index}:${at}" data-question="${esc(scene.question)}" aria-pressed="${picks[index] === at}">${esc(name)}</button>`).join('')}</div></div>`).join('')
   const basis = [found?.where && `Based on ${found.where}.`, scene.assumes && `Assumes: ${scene.assumes}`, scene.isOld && 'The project has changed since.'].filter(Boolean).join(' ')
   return `<h4>${esc(scene.question)}</h4><div class="conds">${switches}</div>
-    <div class="band ${found?.is ?? 'unknown'}" role="status">${icon(BAND[found?.is] ?? 'help')}<p><b>${esc(found?.title ?? 'Unknown')}</b> ${esc(found?.text ?? 'This combination was not simulated.')}${found?.today && found.today !== found.title ? `<span class="soft today">Today: ${esc(found.today)}</span>` : ''}</p></div>
+    <div class="band ${found?.is ?? 'unknown'}" role="status">${icon(BAND[found?.is] ?? 'help')}<p><b>${esc(found?.title ?? 'Unknown')}</b> ${esc(found?.text ?? 'This combination was not simulated.')}</p></div>
     ${basis ? `<p class="soft basis">${esc(basis)}</p>` : ''}`
 }
 const isWaitingAsk = (state, id) => explore.asked?.project === state.scan.project && explore.asked.part === id && !(state.explores ?? []).some(one => one.part === id && one.at >= explore.asked.at)
@@ -1779,7 +1779,7 @@ function structurePage(state) {
   const open = part ?? first
   const { map } = mapBlock(state, real, plan, open)
   const views = `<div class="switch" role="group" aria-label="What the map shows"><button data-view="current" aria-pressed="${!isPreview}">Current</button><button data-view="preview" aria-pressed="${isPreview}">Preview change</button></div>`
-  const head = `<div class="st-head"><div><h2>Structure</h2><p>${isPreview ? kindLine(scan).split('<i></i>')[0] + '<i></i>Proposed change' : kindLine(scan)}</p></div>${views}</div>`
+  const head = `<div class="st-head"><div><h2>Structure</h2>${isPreview ? '' : `<p>${kindLine(scan)}</p>`}</div>${views}</div>`
   if (isPreview) return `<section class="structure preview">${head}${proposalHead(state)}${effectBlock(state, real, map)}</section>`
   const [title, way] = HOW[open] ?? [`How the ${isSite(scan) ? 'app' : { plugin: 'plugin', tool: 'tool', game: 'game', extension: 'extension' }[scan.kind?.kind] ?? 'project'} works`, `Explore ${partName(real, open)}`]
   const narrow = on => `<button class="link go" data-map-focus="${on}">${on ? 'Main components' : 'Whole map'}</button>`
@@ -1971,18 +1971,12 @@ const isWaitingWish = state => preview.asked?.project === state.scan.project && 
 // What to paste when no chat is there to ask: the same request, in words.
 const wishCopy = (scan, wish) => `In ${scan.path}: I want to see what a change would affect before anybody builds it. The change: ${JSON.stringify(wish)}. Read the code, then call mcp__vibe-team__impact with project "${scan.project}" and that wish. Change no file.`
 
-// The scenario she came from, in the words to paste.
-const sceneCopy = from => {
-  const scene = lastState && scenesOf(lastState, /^scene-([a-z]+)/.exec(from)?.[1] ?? (lastState.explores ?? []).find(one => `explore-${one.id}` === from)?.part).find(one => one.key === from)
-  return scene ? ` In explore, simulate the same question after the change: "${scene.question}" with ${scene.conditions.map(one => `${one.name}: ${one.options.join(' or ')}`).join('; ')}.` : ''
-}
 // The change as a title once a chat has read it; before that, and while she edits, the box to type in.
 function proposalHead(state) {
   const kept = state.preview
   if (preview.isEditing || isWaitingWish(state) || kept?.status !== 'ready') return wishBox(state)
-  const title = kept.title || kept.wish
-  return `<div class="map-head"><h3>${esc(title)}</h3><div class="map-help"><button class="link go" data-wish-edit>Edit proposal</button><button class="link go" data-wish-again>Ask again</button></div></div>
-    <p class="soft your-words">Estimated impact<i></i>No changes made${title.toLowerCase() === kept.wish.toLowerCase().replace(/\.$/, '') ? '' : `<i></i>You asked: ${esc(kept.wish)}`}</p>`
+  return `<div class="idea"><h3>${esc(kept.title || kept.wish)}</h3><button class="link go" data-wish-edit>${icon('edit')}Edit</button></div>
+    <p class="soft your-words">${esc(state.scan.project)}<i></i>Preview only<i></i>No changes made</p>${kept.summary ? `<p class="gist">${esc(kept.summary)}</p>` : ''}`
 }
 
 function wishBox(state) {
@@ -2002,65 +1996,104 @@ function wishBox(state) {
   return `${box}${note ? `<p class="soft wish-note">${esc(note)}</p>` : ''}${paste}${ideas.length || back ? `<div class="ideas">${back}${ideas.map(one => `<button class="link go" data-wish-now="${esc(one.wish)}" data-from-scene="${esc(one.key)}">${esc(one.wish.replace(/\.$/, ''))}</button>`).join('')}</div>` : ''}`
 }
 
-const KIND_OF = { new: 'New', removed: 'Removed', unknown: 'Unknown' }
-// What the change would do, in the order she asks it: how it works today and after, what is affected, and the rule to try. The map is one click further.
+// Trying a change out: the moment she looks at, the option she picked, and what she would want in each moment. Kept while the tab is open.
+const trialKey = kept => `trial:${kept.id}`
+const trialOf = kept => ({ at: 0, option: 0, wants: {}, ...JSON.parse(sessionStorage.getItem(trialKey(kept)) ?? '{}') })
+const isLike = (kept, wants, option) => Object.entries(wants).every(([at, answer]) => kept.scenarios[at]?.want?.answers[answer]?.fits.includes(option))
+function setTrial(kept, news) {
+  const trial = { ...trialOf(kept), ...news }
+  // Her answers point to an option: the one she has when it fits, or the first that does.
+  if (news.wants && kept.question && !isLike(kept, trial.wants, trial.option)) {
+    const fits = kept.question.options.findIndex((_, option) => isLike(kept, trial.wants, option))
+    if (fits >= 0) trial.option = fits
+  }
+  sessionStorage.setItem(trialKey(kept), JSON.stringify(trial))
+}
+
+const KIND_OF = { new: 'New', changed: 'Changes', removed: 'Removed', unknown: 'Unknown' }
+const pic = name => icon(name === 'note' ? 'info' : name)
+// A change she can try before anybody builds it: a real moment, today and with the change, and beside it the one decision that shapes it.
 function effectBlock(state, real, map) {
   const { scan } = state
   const kept = state.preview
-  const isAsked = isWaitingWish(state)
   const again = '<button class="link go" data-wish-again>Ask again</button>'
   const line = (words, end = '') => `<p class="wait-line" role="status">${words} ${end}</p>`
-  if (isAsked && Date.now() - preview.asked.at > TAKEN_MS) return line('The open chat did not take this up. It may have been opened before previews were added. Open a new chat, say “vibe coding, open the panel”, and ask again.', again)
-  if (isAsked) return line('Sent. Claude reads the code first, so this can take a minute.')
+  if (isWaitingWish(state)) return Date.now() - preview.asked.at > TAKEN_MS ? line('The open chat did not take this up. It may have been opened before previews were added. Open a new chat, say “vibe coding, open the panel”, and ask again.', again) : line('Sent. Claude reads the code first, so this can take a minute.')
   // While she types another change, the last answer would look like the answer to it.
   if (!kept || preview.isEditing) return ''
   if (kept.status === 'failed') return line(`No preview yet. ${esc(kept.why)}`, again)
-  const { changed, added } = planned(state)
-  const isWaiting = kept.status === 'asked'
-  const chose = kept.answers.length ? `You chose “${esc(kept.answers.at(-1).choice)}”. ` : ''
-  const status = !isWaiting ? '' : kept.by !== 'page' && hasChat === false ? line('The chat that was reading the code is closed.', again)
-    : line(`${chose}Claude is reading the code. This usually takes about a minute.${chose ? '' : ` Asked at ${clock(kept.at)}.`}`, kept.by === 'page' ? '' : again)
-  if (isWaiting && !changed.length && !added.length) return status
+  if (kept.status === 'asked') return kept.by !== 'page' && hasChat === false ? line('The chat that was reading the code is closed.', again)
+    : line(`Claude is reading the code to find real situations in your product. This usually takes about a minute. Asked at ${clock(kept.at)}.`, kept.by === 'page' ? '' : again)
+  const trial = trialOf(kept)
   const isOld = kept.sha && scan.live?.sha && kept.sha !== scan.live.sha
-  // A chat's estimate names components of the map only; the page's own names what is really touched.
-  const rows = kept.affected ?? [...changed.map(one => ({ name: partName(real, one.part), part: one.part, kind: one.isGone ? 'removed' : 'changed', what: one.why, where: one.where })),
-    ...added.map(one => ({ name: one.name, part: '', kind: 'new', what: `${one.why}${one.place ? ` Where it would run: ${one.place}.` : ''}`, where: null })),
-    ...(kept.unknown ?? []).filter(one => !changed.some(other => other.part === one.part)).map(one => ({ name: partName(real, one.part), part: one.part, kind: 'unknown', what: one.why, where: null }))]
-  const mark = one => (one.part && real.has(one.part) ? markOf(scan, one.part, standOf(scan, real.get(one.part))) : 'layers')
-  const row = one => `<li>${icon(mark(one))}<div><b>${esc(one.name)}</b>${KIND_OF[one.kind] ? `<span class="tag ${one.kind}">${KIND_OF[one.kind]}</span>` : ''}<span class="why">${esc(one.what)}</span>${one.where === null ? '' : `<span class="soft basis">${one.where ? `Based on ${esc(one.where)}` : 'Inferred. No file in the project shows this.'}</span>`}</div></li>`
-  const compare = !kept.compare?.length ? '' : `<table class="compare"><thead><tr><th scope="col"><span class="sr">Situation</span></th><th scope="col">Current</th><th scope="col">Proposed</th></tr></thead><tbody>${kept.compare.map(one => {
-    const isSame = /^no change\b/i.test(one.after)
-    return `<tr><th scope="row">${esc(one.what)}</th><td data-name="Current">${esc(one.today)}</td><td data-name="Proposed" class="${isSame ? 'same' : 'moves'}">${esc(one.after)}</td></tr>`
-  }).join('')}</tbody></table>`
-  const scene = kept.explore
   const needs = kept.needs ?? []
-  const isMarked = changed.length + added.length > 0
-  return `${status}
-    ${compare}
-    <h4 class="sub">Affected components</h4>${rows.length ? `<ul class="touched">${rows.map(row).join('')}</ul>` : '<p class="soft">No component is affected.</p>'}
-    ${kept.unsure ? `<p class="unsure"><b>Not determined</b> ${esc(kept.unsure)}</p>` : ''}
-    ${isMarked ? `<details class="on-map" ${keep('preview-map')}><summary>${chev}Show on the map</summary>${map}<div class="scale"><span><i class="changed"></i>Changes</span><span><i class="new"></i>New</span></div></details>` : ''}
-    ${scene || !isWaiting ? `<div class="part-card" id="part-card">${scene ? `<div class="explore"><div class="ex-head"><h5>Try it yourself</h5><span class="tag">Simulation</span></div>${simulation(scene)}</div>` : ''}${askBlock(scan, kept)}</div>` : ''}
-    ${needs.length ? `<section class="needs"><h3>What this change requires</h3><p class="soft">New risks and requirements. The project does not have them today.</p><ul class="risks">${needs.map(one => `<li class="risk"><div class="rk-head"><span class="is no">${icon('warn')}</span><b>${esc(one.name)}</b></div><p class="rk-why">${esc(one.why)}</p></li>`).join('')}</ul></section>` : ''}
-    <p class="soft only">This is an estimate from the code${isOld ? ', and the project has changed since. Ask again before you decide' : ''}. Nothing was changed.</p>`
+  const notes = [isOld && 'The project has changed since this preview. Ask again before you decide.', kept.unsure].filter(Boolean)
+  return `${notes.map(one => `<p class="caution">${icon('warn')}<span>${esc(one)}</span></p>`).join('')}
+    <div class="trial">${momentBlock(kept, trial)}${adviceBlock(scan, kept, trial)}</div>
+    ${flowBlock(kept)}
+    ${needs.length ? `<section class="weigh"><h3>Things to consider</h3><ul>${needs.map(one => `<li><b>${esc(one.name)}</b><span>${esc(one.why)}</span></li>`).join('')}</ul></section>` : ''}
+    ${sourcesBlock(state, real, map, again)}`
 }
 
-// The last line of the card: what the Consultant would do, with the buttons to answer. When no question is open, the way to have it planned.
-function askBlock(scan, kept) {
-  if (kept.status !== 'ready') return ''
-  const about = `In ${scan.path}: about the change I am previewing, ${JSON.stringify(kept.wish)}`
+function momentBlock(kept, trial) {
+  const moments = kept.scenarios ?? []
+  if (!moments.length) return ''
+  const at = moments[trial.at] ? trial.at : 0
+  const one = moments[at]
+  const result = one.results[trial.option] ?? one.results[0]
+  const wanted = trial.wants[at]
+  const chips = moments.map((other, index) => `<button data-moment="${index}" aria-pressed="${index === at}">${esc(other.name)}</button>`).join('')
+  const want = !one.want ? '' : `<div class="want" role="group" aria-label="${esc(one.want.ask)}"><b>${esc(one.want.ask)}</b><div>${one.want.answers.map((answer, index) => `<button class="btn small" data-want="${index}" aria-pressed="${wanted === index}">${esc(answer.text)}</button>`).join('')}</div></div>`
+  return `<section class="part-card moment" id="part-card"><div class="ex-head"><h4>Try a scenario</h4><span class="tag">Simulation</span></div>
+    <div class="moments" role="group" aria-label="Scenarios">${chips}</div><p class="story">${esc(one.story)}</p>
+    <div class="sides" aria-live="polite"><div><h5>Today</h5><div class="side">${pic(one.today.icon)}<p><b>${esc(one.today.title)}</b><span>${esc(one.today.text)}</span></p></div></div>
+      <div class="after"><h5>${esc(kept.after || 'With this change')}</h5><div class="side${result.acts ? ' acts' : ''}">${pic(result.icon)}<p><b>${esc(result.title)}</b>${result.acts && result.icon === 'bell' ? '<i>Just now</i>' : ''}<span>${esc(result.text)}</span></p></div></div></div>
+    ${one.note ? `<p class="stays">${icon('info')}<span>${esc(one.note)}</span></p>` : ''}${want}</section>`
+}
+
+// The Consultant's question. Picking an option changes the scenario beside it at once, and goes along when a plan is asked for.
+function adviceBlock(scan, kept, trial) {
+  const { question } = kept
   const goes = `preview-${kept.id}:go`
-  // Building needs a chat: said before she presses, not after.
+  const isSent = sent.has(goes)
+  // A plan needs a chat: said before she presses, not after.
   const isAlone = hasChat === false
-  const plan = !kept.changed.length && !kept.added.length && !kept.affected?.length ? '' : `<button class="btn main"${off(sent.has(goes))} data-act="do" data-post="${esc(goes)}" data-copy="${esc(`${about}: I want it. Say back what you would do and in which components. Start when I say yes.`)}">${isAlone ? 'Copy the plan request' : `Plan this change${icon('arrow')}`}</button>`
-  const row = (title, words, source, buttons, id) => `<div class="tip-body pc-ask"><div class="pc-advice">${icon('star')}<b class="role">${roleName.consultant}</b><div><b>${esc(title)}</b> ${esc(words)}${source ? `<span class="soft source">${esc(source)}</span>` : ''}${buttons ? `<div class="choices">${buttons}</div>` : ''}</div></div>${plan}${hint(id)}</div>`
-  if (kept.question) {
-    const id = `preview-${kept.id}:${kept.answers.length}`
-    const done = sent.get(id)
-    const buttons = kept.question.options.map((option, index) => `<button class="btn ${done === index ? 'picked' : ''}"${off(done !== undefined)} data-act="choice" data-post="${esc(id)}" data-choice="${index}" data-copy="${esc(`${about}: "${kept.question.text}" My answer: "${option}". Call mcp__vibe-team__impact with project "${scan.project}" and id "${kept.id}" for the whole estimate with that choice. Change no file.`)}">${esc(option)}</button>`).join('')
-    return row(kept.question.text, kept.question.advice, kept.question.source, buttons, id)
-  }
-  return plan ? row('Plan this change?', isAlone ? 'Planning needs a chat, and none is open. Copy the request and paste it into a new chat. Nothing is built until you approve the plan.' : 'You review the plan first. Nothing is built until you approve it.', 'Your library · Restate before starting', '', goes) : ''
+  const option = question?.options[trial.option] ?? question?.options[0]
+  const count = Object.keys(trial.wants).length
+  const fits = !question || !count ? '' : isLike(kept, trial.wants, trial.option) ? `Matches your ${count === 1 ? 'answer' : `${count} answers`} in the scenarios.` : kept.question.options.some((_, index) => isLike(kept, trial.wants, index)) ? 'Does not match your answers in the scenarios.' : 'No option matches all your answers. Pick the closest one.'
+  const request = `In ${scan.path}: draft a plan for this change, ${JSON.stringify(kept.wish)}.${question ? ` "${question.text}" ${option}.` : ''} I tried it in a preview${kept.summary ? `: ${kept.summary}` : '.'} Say back what you would do and in which components. Start when I say yes.`
+  return `<aside class="advice-side tip-body"><h4>${icon('star')}${roleName.consultant}</h4>
+    ${question ? `<h5 id="ask-${esc(kept.id)}">${esc(question.text)}</h5><p class="says">${esc(question.advice)}${question.source ? `<span class="soft source">${esc(question.source)}</span>` : ''}</p>
+      <div class="options" role="radiogroup" aria-labelledby="ask-${esc(kept.id)}">${question.options.map((name, index) => `<label><input type="radio" name="option" value="${index}" data-option="${index}"${index === trial.option ? ' checked' : ''}><span>${esc(name)}</span></label>`).join('')}</div>${fits ? `<p class="soft fits" role="status">${fits}</p>` : ''}`
+    : '<h5>Is this what you want?</h5><p class="says">This change leaves nothing to choose first. If the scenarios look right, a plan is the next step.</p>'}
+    <button class="btn main"${off(isSent)} data-act="do" data-post="${esc(goes)}"${question ? ` data-choice="${trial.option}"` : ''} data-copy="${esc(request)}">${isAlone ? 'Copy the plan request' : `Draft a plan${icon('arrow')}`}</button>
+    <p class="soft">${isAlone ? 'No chat is open. Paste the request into a new one. You’ll review the plan before work starts.' : 'You’ll review the plan before work starts.'}</p>${hint(goes)}</aside>`
+}
+
+// Only the few steps this change touches, in the order they happen.
+function flowBlock(kept) {
+  const steps = kept.flow ?? []
+  if (!steps.length) return ''
+  return `<section class="flow"><h3>What would change</h3><ol>${steps.map(one => `<li class="${one.kind}">${pic(one.icon)}<b>${esc(one.name)}</b>${one.kind === 'same' ? '' : `<span class="tag ${one.kind}">${KIND_OF[one.kind] ?? ''}</span>`}</li>`).join(`<li class="to" aria-hidden="true">${icon('arrow')}</li>`)}</ol></section>`
+}
+
+// What can wait, and one click further what the preview rests on.
+function sourcesBlock(state, real, map, again) {
+  const { scan, preview: kept } = state
+  const { changed, added } = planned(state)
+  // A chat's estimate names components of the map only; the page's own names what is really touched.
+  const rows = kept.affected ?? [...changed.map(one => ({ name: partName(real, one.part), part: one.part, kind: one.isGone ? 'removed' : 'changed', what: one.why, where: one.where })),
+    ...added.map(one => ({ name: one.name, part: '', kind: 'new', what: `${one.why}${one.place ? ` Where it would run: ${one.place}.` : ''}`, where: '' })),
+    ...(kept.unknown ?? []).filter(one => !changed.some(other => other.part === one.part)).map(one => ({ name: partName(real, one.part), part: one.part, kind: 'unknown', what: one.why, where: '' }))]
+  const row = one => `<li>${icon(one.part && real.has(one.part) ? markOf(scan, one.part, standOf(scan, real.get(one.part))) : 'layers')}<div><b>${esc(one.name)}</b><span class="tag ${one.kind}">${KIND_OF[one.kind] ?? ''}</span><span class="why">${esc(one.what)}</span>${one.where ? `<span class="soft basis">Based on ${esc(one.where)}</span>` : ''}</div></li>`
+  const files = [...new Set((kept.scenarios ?? []).map(one => one.where).filter(Boolean))]
+  const basis = [files.length && `The scenarios are based on ${joined(files)}.`, kept.assumes, 'Anything without a file is inferred. This is an estimate from reading the code. Nothing was run.'].filter(Boolean).join(' ')
+  const still = kept.undecided ?? []
+  return `<div class="ends">${still.length ? `<p class="still"><b>Still to decide</b>${still.map(one => `<span>${esc(one)}</span>`).join('')}</p>` : ''}
+    <details class="sources" ${keep('preview-sources')}><summary>Technical details and sources${chev}</summary>
+      ${rows.length ? `<ul class="touched">${rows.map(row).join('')}</ul>` : ''}<p class="soft basis">${esc(basis)}</p>
+      ${changed.length + added.length ? `${map}<div class="scale"><span><i class="changed"></i>Changes</span><span><i class="new"></i>New</span></div>` : ''}
+      <p class="soft your-words">You asked: ${esc(kept.wish)}${again}</p></details></div>`
 }
 
 // Her words go to the chat. Without one, she gets the same request to paste.
@@ -2094,7 +2127,7 @@ async function askWish(typed, from = '') {
     preview.isEditing = false
     setTimeout(() => lastState && !isHeld() && draw(lastState), TAKEN_MS + 500)
   } else {
-    preview.copy = WAKE + wishCopy(scan, wish) + sceneCopy(from)
+    preview.copy = WAKE + wishCopy(scan, wish)
     const say = isCopied => `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'These words are copied: paste them' : 'Copy these words and paste them'} into a new chat and press send.`
     Object.assign(preview, { note: say(false), typed: wish, isEditing: true })
     // The words are on the page first: a browser can take long to answer about the clipboard, or never do.
@@ -2153,6 +2186,12 @@ document.addEventListener('submit', event => {
 document.addEventListener('input', event => {
   if (event.target.matches?.('[data-wish]')) preview.typed = event.target.value
   if (event.target.matches?.('[data-ask]')) explore.typed = event.target.value
+})
+document.addEventListener('change', event => {
+  if (!event.target.matches?.('[data-option]') || !lastState?.preview) return
+  setTrial(lastState.preview, { option: Number(event.target.value) })
+  draw(lastState)
+  document.querySelector('[data-option]:checked')?.focus({ preventScroll: true })
 })
 // Enter sends, but not the Enter that picks a word while writing Chinese.
 document.addEventListener('keydown', event => {
@@ -2219,6 +2258,19 @@ function clickExplore(target) {
 function clickPreview(target) {
   const view = target.closest('[data-view]')
   if (view) { setView(view.dataset.view); return true }
+  const kept = lastState?.preview
+  const moment = target.closest('[data-moment]')
+  const want = target.closest('[data-want]')
+  if (kept && (moment || want)) {
+    const trial = trialOf(kept)
+    const answer = Number(want?.dataset.want)
+    // Pressed again, an answer is taken back.
+    const { [trial.at]: was, ...others } = trial.wants
+    setTrial(kept, moment ? { at: Number(moment.dataset.moment) } : { wants: was === answer ? others : { ...others, [trial.at]: answer } })
+    draw(lastState)
+    document.querySelector(moment ? `[data-moment="${moment.dataset.moment}"]` : `[data-want="${want.dataset.want}"]`)?.focus({ preventScroll: true })
+    return true
+  }
   const wanted = target.closest('[data-wish-for]')
   const isEdit = target.closest('[data-wish-edit]')
   if (wanted || isEdit) {
@@ -2711,7 +2763,7 @@ async function send(button) {
   if (!act) return false
   const body = { kind: act }
   if (post) body.postId = post
-  if (act === 'choice') body.choice = Number(choice)
+  if (choice !== undefined) body.choice = Number(choice)
   // Another chat can be switching project just now: the press is about what she sees.
   if (lastState) body.shown = lastState.scan.project
   try {

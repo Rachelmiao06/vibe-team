@@ -7,7 +7,7 @@ import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { keepChat, openChats } from './chats'
 import { newExplore, sayExplore, sceneOf, scenarioFrom, withExplore } from './explore'
-import { estimate, goId, newPreview, questionId, sayCheck, sayPreview, wishFrom } from './preview'
+import { estimate, goId, newPreview, sayCheck, sayPreview, wishFrom } from './preview'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
@@ -516,14 +516,8 @@ async function handleClick($: EngineInterface, line: string) {
     // The page's server made this estimate itself and sent it along with the press.
     const preview = click.preview && click.postId === goId(click.preview) ? click.preview : state.preview
     if (!preview || preview.status !== 'ready') return
-    if (click.kind === 'do' && click.postId === goId(preview)) return submitClick($, 'Plan this change', sayPreview.go(scan, preview))
-    const { question } = preview
-    const option = click.kind === 'choice' && click.postId === questionId(preview) ? question?.options[click.choice ?? -1] : undefined
-    if (!question || option === undefined) return
-    const next: Preview = { ...preview, status: 'asked', question: null, answers: [...preview.answers, { question: question.text, choice: option }] }
-    await update($, panel, (was): PanelState => ({ ...was, preview: next }))
-    await publish($)
-    return submitClick($, option, sayPreview.pick(scan, next, question.text, option))
+    if (click.kind === 'do' && click.postId === goId(preview)) await submitClick($, 'Draft a plan', sayPreview.go(scan, preview))
+    return
   }
   if (click.kind === 'version') {
     // "version-51:2" is the second version of pull request 51.

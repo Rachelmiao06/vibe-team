@@ -79,7 +79,8 @@ def action(body):
             return None
     else:
         return None
-    if kind == 'choice':
+    # A plan is asked for with the option that is picked at that moment.
+    if kind == 'choice' or (kind == 'do' and 'choice' in body and post_id.startswith('preview-')):
         if type(choice) is not int or not 0 <= choice <= 3:
             return None
     elif 'choice' in body:
@@ -125,7 +126,7 @@ def read_here(line):
         if line.get('shown', scan['project']) != scan['project'] or not scan.get('structure'):
             return False, line
         there = claude()
-        return bool(there) and READINGS.answer(there, scan, line, state.get('preview')), READINGS.for_chat(scan['project'], line)
+        return bool(there) and READINGS.answer(there, scan, line), READINGS.for_chat(scan['project'], line, state.get('preview'))
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return False, line
 
