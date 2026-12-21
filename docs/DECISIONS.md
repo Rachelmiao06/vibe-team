@@ -94,3 +94,17 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Navigation
   - Source: conversation
   - Details: From 1000px wide. Narrower, the pages are a row at the top, and the connection state and About are at the bottom.
+- 2026-12-21 · Open Vibe Team when someone asks to begin
+  - Decision: A clear wish to begin opens Vibe Team, also as a question or in a longer message. Any other mention only tells the chat that it is installed and which command opens it.
+  - Why: In a usability study, none of five simulated new users reached the page: their messages were too long or were questions, and Claude said that no such plugin existed.
+  - Not: Opening at every mention (work on Vibe Team itself names it all the time)
+  - Scope: Navigation
+  - Source: conversation
+  - Details: `wantsToBegin` and `IS_INSTALLED` in `plugin/hooks/register.tsx`; at most 1000 characters, because longer messages are mostly pasted text.
+- 2026-12-21 · Show how to begin while there is no project
+  - Decision: Without a project, the page shows whether a chat is connected, a first message to copy, and the projects that can be opened.
+  - Why: The page was blank and asked for a connection that already existed.
+  - Not: A tour, a tutorial or sample projects
+  - Scope: Navigation
+  - Source: conversation
+  - Details: `drawStart` in `panel/app.js`, `/start.json` in `panel/server.py`. The assumed project `personal-site` is gone.

@@ -574,6 +574,41 @@ class Panel(unittest.TestCase):
                 page[name] = self.words(body)
         return page
 
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_first_page_says_how_to_begin(self):
+        """Before any project is on show: never a blank page, and never told to connect what is connected."""
+        def first(names, **held):
+            server = self.serve()
+            self.remember(server, **held)
+            server.ask = lambda script, *args: names
+            with tempfile.TemporaryDirectory() as profile:
+                html = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}', '--window-size=1440,900',
+                                       '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/'], capture_output=True, text=True, timeout=90).stdout
+            return html, self.words(html.split('id="body"', 1)[-1].split('<script', 1)[0])
+
+        html, words = first(['shop', 'blog'], owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
+        self.assertIn('Vibe Team is connected', words)
+        self.assertNotIn('/vibe-team', words)
+        self.assertIn('data-watch="shop"', html)
+        self.assertRegex(html, r'data-copy-text="[^"]*Open Vibe Team')
+        self.assertNotIn('personal-site', words)
+        _, words = first([])
+        self.assertIn('No chat is connected yet', words)
+        self.assertIn('/vibe-team', words)
+        self.assertIn('None found', words)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_project_opens_from_the_first_page_without_a_chat(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        server.ask = lambda script, *args: scan if script == 'scan.py' else {'ok': True, 'path': scan['path']} if args else ['shop']
+        self.after(server, "document.querySelector('[data-watch=\"shop\"]').click()")
+        with tempfile.TemporaryDirectory() as profile:
+            html = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}', '--window-size=1440,900',
+                                   '--virtual-time-budget=9000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/'], capture_output=True, text=True, timeout=90).stdout
+        self.assertIn('id="sheet-now"', html)
+        self.assertNotIn('class="start"', html)
+
     def after(self, server, steps):
         """The page does this by itself once it is drawn, the way a click would."""
         with open(os.path.join(server.HERE, 'steps.js'), 'w') as out:
