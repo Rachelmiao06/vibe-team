@@ -53,6 +53,15 @@ class Kinds(unittest.TestCase):
         self.assertEqual(self.kind({'package.json': '{"dependencies": {"phaser": "3"}, "devDependencies": {"vite": "7"}}', 'index.html': '', 'src/main.js': ''}), ('game', 'Phaser'))
         self.assertEqual(self.kind({'project.godot': '', 'player.gd': 'extends Node'}), ('game', 'Godot'))
 
+    def test_each_part_names_only_files_that_exist(self):
+        for files in (GAME, TOOL, LIBRARY):
+            parts, _ = self.facts(files)
+            for part in parts.values():
+                for path in part['where']:
+                    self.assertTrue(any(name == path or name.startswith(f'{path}/') for name in files), f'{part["name"]}: {path}')
+        parts, _ = self.facts(GAME)
+        self.assertEqual((parts['screens']['where'], parts['data']['where'], parts['hosting']['where']), (['game.py'], ['game.py'], []))
+
     def test_phone_apps(self):
         self.assertEqual(self.kind({'package.json': '{"dependencies": {"expo": "54", "react-dom": "19"}}', 'App.tsx': ''}), ('phone', 'Expo'))
         self.assertEqual(self.kind({'pubspec.yaml': 'name: a\nflutter:\n  uses-material-design: true\n', 'lib/main.dart': ''}), ('phone', 'Flutter'))
@@ -119,7 +128,7 @@ class Kinds(unittest.TestCase):
 
     def test_the_parts_of_a_game(self):
         parts, links = self.facts(GAME)
-        self.assertEqual([one['name'] for one in parts.values()], ['Controls', 'Game rules', 'Art and sound', 'Saved progress', 'Sharing', 'Checks'])
+        self.assertEqual([one['name'] for one in parts.values()], ['Controls', 'Game logic', 'Assets', 'Saved progress', 'Distribution', 'Automated checks'])
         self.assertEqual(self.facts(TOOL)[0]['hosting']['name'], 'Your Mac')
         self.assertTrue(parts['screens']['facts'][0]['is'])
         self.assertFalse(parts['hosting']['facts'][0]['is'])
@@ -131,7 +140,7 @@ class Kinds(unittest.TestCase):
             saved = self.read(files, tag)
             stages = scan.stages_of(kinds.parts_of(saved, kinds.kind_of(saved)), False, True, total, closed)
             return [one['name'] for one in stages], next((one['name'] for one in stages if not one['isDone']), None)
-        shared = ['Plan', 'Build', 'Shared', 'Ready for many people']
+        shared = ['Plan', 'Build', 'Shared', 'Production ready']
         self.assertEqual(path(GAME), (shared, 'Build'))
         self.assertEqual(path(GAME, tag=True), (shared, 'Shared'))
         self.assertEqual(path({**LIBRARY, 'README.md': '# Dates\n## Install\npip\n'}, tag=True), (shared, None))
@@ -144,6 +153,18 @@ class Kinds(unittest.TestCase):
         self.assertEqual([fact['is'] for fact in self.facts(LIBRARY)[0]['checks']['facts']], [True, True])
         fact = self.facts(TOOL, prs=[{'number': 7, 'files': ['tests/test_go.py']}])[0]['checks']['facts'][0]
         self.assertEqual((fact['is'], fact['note']), (False, 'Written already, waiting in pull request #7.'))
+
+    def test_a_simulation_rests_on_what_the_scan_read(self):
+        scenes = lambda files: {part['id']: part.get('scenes', []) for part in (lambda saved: kinds.parts_of(saved, kinds.kind_of(saved)))(self.read(files))['parts']}
+        saves = {'rename.py': TOOL['rename.py'] + 'import json\njson.dump({}, open("a.json", "w"))\n'}
+        found = scenes({**TOOL, **saves})['data'][0]
+        self.assertEqual([one['is'] for one in found['outcomes']], ['works', 'fails'])
+        self.assertEqual(found['outcomes'][0]['where'], 'rename.py')
+        self.assertIn('iCloud', found['assumes'])
+        # Something in the code sends the data elsewhere, so "only on this Mac" is not claimed.
+        self.assertEqual(scenes({**TOOL, **saves, 'sync.py': 'import supabase\n'})['data'], [])
+        checks = scenes(LIBRARY)['checks'][0]
+        self.assertEqual([one['is'] for one in checks['outcomes']], ['works', 'fails'])
 
     def test_no_part_speaks_of_a_website(self):
         for files in (GAME, TOOL, LIBRARY, {'helpers.py': 'def a():\n    pass\n'}):

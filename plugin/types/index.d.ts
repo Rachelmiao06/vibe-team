@@ -121,7 +121,9 @@ export type Scan = {
   ai?: { has: boolean; evidence: string[] }
   /** The parts of the project and how they connect; null for a website with no pages. isForOthers is set only when it is not a website: whether others are meant to have it. Absent in a scan kept from before this field. */
   structure?: {
-    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string }[] | null; why?: string }[]
+    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string; url?: string; verified?: string }[] | null; label?: string; why?: string; where?: string[]; scenes?: Scenario[] }[]
+    /** Where main is read on GitHub, '' when it is not there. */
+    source?: string
     links: [string, string, string][]
     isForOthers?: boolean
     isWriting?: boolean
@@ -307,6 +309,74 @@ export type GoalPart = { name: string; note: string; status: 'next' | 'doing' | 
 /** Something big she wants, in parts. Not agreed yet, it is an idea. It belongs to the project and outlives the chat that wrote it down. */
 export type Goal = { id: string; title: string; isAgreed: boolean; parts: GoalPart[] }
 
+/** What happens under one combination of conditions: `when` holds the option picked for each condition, by its place. */
+export type Outcome = { when: number[]; is: 'works' | 'fails' | 'unknown'; title: string; text: string; where: string }
+
+/** A small simulation on the Structure page: a question, conditions to change, and what happens for each combination. */
+export type Scenario = {
+  question: string
+  conditions: { name: string; options: string[] }[]
+  outcomes: Outcome[]
+  /** What it takes for granted, '' when nothing. */
+  assumes: string
+  /** The change it suggests previewing. */
+  change: { label: string; wish: string } | null
+}
+
+/** A question she asked about one component, and the simulation a chat made from the code. */
+export type Explore = { id: string; part: string; ask: string; at: number; sha: string; status: 'asked' | 'ready'; scenario: Scenario | null }
+
+/** A change she typed on the Structure page, and a chat's estimate of what it would touch. Nothing of it is built. */
+/** One moment in a preview. acts: the change does something in it; want: what she would like to happen, each answer with the options that fit it. */
+export type Moment = {
+  name: string
+  story: string
+  today: { icon: string; title: string; text: string }
+  results: { icon: string; title: string; text: string; acts: boolean }[]
+  note: string
+  want: { ask: string; answers: { text: string; fits: number[] }[] } | null
+  where: string
+}
+
+export type Preview = {
+  id: string
+  /** Her own words. */
+  wish: string
+  /** When she asked, and which version of main it was about. */
+  at: number
+  sha: string
+  status: 'asked' | 'ready'
+  doneAt?: number
+  /** Parts on the map that would change; isGone: it would be taken out; where: the file the estimate rests on, '' when it is inferred. */
+  changed: { part: string; note: string; why: string; where?: string; isGone: boolean }[]
+  /** Parts the project does not have yet; `from` is the part on the map that would use it, '' when none was named. */
+  added: { name: string; note: string; why: string; from: string; place: string; verb?: string }[]
+  /** Parts it may touch, where the code does not say; missing in previews from before this was added. */
+  unknown?: { part: string; why: string }[]
+  /** What else the chat could not tell, about no part in particular. */
+  unsure: string
+  /** source: the technique the advice comes from, with "(draft)" when she has not approved it; '' when none fits. */
+  question: { text: string; advice: string; source: string; options: string[] } | null
+  answers: { question: string; choice: string }[]
+  /** The change in a few words, for the title. */
+  title?: string
+  /** The simulation she was exploring when she asked, as the project behaves today. */
+  scene?: Scenario | null
+  /** What changes in two sentences, and the heading of the side with the change: "With alerts". */
+  summary?: string
+  after?: string
+  /** Real moments in the product, each with a result for every option of the question. */
+  scenarios?: Moment[]
+  /** The few steps the change touches, in order. */
+  flow?: { name: string; kind: 'same' | 'changed' | 'new'; icon: string }[]
+  /** Choices of hers that can wait until the plan. */
+  undecided?: string[]
+  /** By its usual name, what is really touched; only in an estimate the page's server made itself. */
+  affected?: { name: string; kind: string; part: string; what: string; where: string }[]
+  /** What to weigh before building it. */
+  needs?: { name: string; why: string }[]
+}
+
 export type PanelState = {
   status: 'idle' | 'loading' | 'ready' | 'failed'
   scan: Scan | null
@@ -334,6 +404,10 @@ export type PanelState = {
   asks?: Ask[]
   /** What she asked for on the page, the newest last. */
   requests?: Request[]
+  /** The change she is previewing on the Structure page. Only the last one is kept. */
+  preview?: Preview | null
+  /** Her questions about how the project behaves, the newest first. */
+  explores?: Explore[]
   /** True while the Coordinator is in a turn. */
   isWorking?: boolean
   /** What she asked while it was working, until its task list is written again. */
@@ -378,23 +452,27 @@ export type ProjectMemory = {
   goalCount?: number
   asks?: Ask[]
   requests?: Request[]
+  preview?: Preview | null
+  explores?: Explore[]
 }
 
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'handoff' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'handoff' | 'watch' | 'read' | 'preview' | 'explore'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */
   project?: string
-  /** For kind "ask": her question, and the part of the page she asked it on. */
+  /** What she typed. For kind "ask": her question, and the part of the page she asked it on. For "preview": the change. */
   text?: string
   tab?: string
   /** For kind "handoff": which step she asked for. */
   step?: string
   /** The project her page showed at the press. Absent from a page opened by an older version. */
   shown?: string
+  /** With "Draft a plan": the estimate, when the page's server made it and no chat has seen it. */
+  preview?: Preview
 }
 
 declare module 'claude-code' {

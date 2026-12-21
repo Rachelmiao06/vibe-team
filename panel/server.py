@@ -16,6 +16,9 @@ import time
 import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import reader  # noqa: E402
+
 LOG = os.path.join(HERE, '..', 'library', 'advice-log.md')
 PORT = int(os.environ.get("PORT", 8770))
 INBOX = os.path.join(HERE, 'inbox.jsonl')
@@ -24,7 +27,9 @@ POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
 NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots', 'compare', 'handoff')
 NO_POST = ('sync', 'tidy', 'ask')
 # The presses that carry words she typed. Everything else is a button, and takes none.
-TYPED = ('ask',)
+TYPED = ('ask', 'preview', 'explore')
+# What a typed line is about: the scenario a change starts from (may be left out), or the component a question is about.
+ABOUT = {'preview': re.compile(r'scene-[a-z]{2,20}:\d|explore-e\d{1,20}'), 'explore': re.compile(r'ask-[a-z]{2,20}')}
 # The next steps a recommendation can offer: the same names as plugin/hooks/handoff.js. The words for each are the plugin's own.
 STEPS = ('investigate', 'review', 'plan', 'dependencies', 'test', 'fix', 'lesson', 'act')
 # The parts of the page a question can be asked from.
@@ -73,12 +78,16 @@ def action(body):
     if kind in NEEDS_POST:
         if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id):
             return None
+    elif kind in ABOUT:
+        if ('postId' in body or kind == 'explore') and (not isinstance(post_id, str) or not ABOUT[kind].fullmatch(post_id)):
+            return None
     elif kind in NO_POST:
         if 'postId' in body:
             return None
     else:
         return None
-    if kind == 'choice':
+    # A plan is asked for with the option that is picked at that moment.
+    if kind == 'choice' or (kind == 'do' and 'choice' in body and post_id.startswith('preview-')):
         if type(choice) is not int or not 0 <= choice <= 3:
             return None
     elif 'choice' in body:
@@ -103,6 +112,33 @@ REFRESH_S = 60
 READ_AGAIN_S = 5 * 60
 REFRESH_LOCK = threading.Lock()
 last_refresh = 0.0
+
+# Reads the code for a preview or a question, with or without a chat.
+claude = reader.found
+
+
+def readings():
+    return reader.Readings(os.path.join(HERE, 'readings.json'))
+
+
+READINGS = readings()
+
+
+def read_here(line):
+    """(whether the server answers this press itself, the press as a chat should get it)."""
+    try:
+        with open(STATE, encoding='utf-8') as file:
+            state = json.load(file)
+        scan = state['scan']
+        # Pressed on the page of another project than the one on show.
+        if line.get('shown', scan['project']) != scan['project'] or not scan.get('structure'):
+            return False, line
+        there = claude()
+        if there and READINGS.answer(there, scan, line):
+            return True, line
+        return False, READINGS.for_chat(scan['project'], line, state.get('preview'))
+    except (OSError, ValueError, KeyError, TypeError, IndexError):
+        return False, line
 
 
 # The page Rachel uses. A chat from before the marks named their folder writes there, and nowhere else.
@@ -257,6 +293,8 @@ def show(name):
             'projects': names if name in names else [name, *names],
             'plan': [],
             'goals': kept.get('goals') or [],
+            'preview': kept.get('preview'),
+            'explores': kept.get('explores') or [],
             'verdicts': kept.get('verdicts') or {},
             'asks': kept.get('asks') or [],
             'requests': kept.get('requests') or [],
@@ -372,7 +410,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
                 threading.Thread(target=read_again if isThere else refresh, daemon=True).start()
             # A chat is connected, and to another copy of this page: a press here would land in an inbox that nobody reads.
             isElsewhere = not isThere and owner() is not None
-            return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'running': None if isThere else running(), 'refused': refused()})
+            return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'running': None if isThere else running(), 'canRead': bool(claude()), 'refused': refused()})
         super().do_GET()
 
     def do_POST(self):
@@ -407,6 +445,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if line is None:
             self.send_error(400)
             return
+        isTaken, line = read_here(line)
+        if isTaken:
+            return self.reply({'ok': True, 'by': 'page'})
         if not has_chat():
             # Nobody is there to take it. Another project can be shown from here; anything else needs a chat.
             if line['kind'] != 'watch':
@@ -432,4 +473,5 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    READINGS.settle()
     http.server.ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()
