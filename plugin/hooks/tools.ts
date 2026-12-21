@@ -92,6 +92,20 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         reason: { type: 'string', description: 'For a decision: why, in one sentence' },
         source: { type: 'string', description: 'For consultant advice: where it comes from, e.g. "Your library · Name the library"' },
         detail: { type: 'string', description: 'Engineering details (PR numbers, file names, branch names). Hidden until she opens them: anything she would lose or that stops working goes in context, never only here' },
+        lesson: {
+          type: 'object',
+          description:
+            'Suggests one lesson for the project memory, as a card with Save lesson, Edit and Dismiss. Only what really happened in this work and would change how a later, different task is done. Vibe Team writes the card and saves the lesson when she presses Save. Give text a few words; leave out options. Everything in English, as guides/writing.md says',
+          properties: {
+            title: { type: 'string', description: 'The lesson in at most 8 words, as an action: "Show the connection status before chat actions"' },
+            wrong: { type: 'string', description: 'What happened, in one sentence' },
+            change: { type: 'string', description: 'What to do next time, in one sentence that fits other tasks too' },
+            worked: { type: 'string', description: 'What worked, when that is the lesson' },
+            from: { type: 'string', description: 'Where it was learned, in a few words: the goal, the test, or "Your correction"' },
+            decision: { type: 'string', description: 'The exact title of the past decision it is about, when there is one' },
+          },
+          required: ['title', 'change', 'from'],
+        },
         answers: {
           type: 'object',
           description:

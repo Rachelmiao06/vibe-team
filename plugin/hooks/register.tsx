@@ -1,15 +1,15 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
+import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole, LESSON_CHOICES, lessonFrom } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, RECALL_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { keepChat, keepShared, openChats, sharedIn } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
-import { askOf, entriesOf, entryNamed, lineOf, olderText, relatedText, relatedTo } from './memory.js'
-import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
+import { askOf, entriesOf, entryNamed, lessonsText, lineOf, olderText, relatedText, relatedTo } from './memory.js'
+import type { Click, Goal, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
@@ -272,7 +272,8 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   if (post.advice !== '') await logAdvice($, post.advice, `Chose "${choice}" (in the chat)`)
   if (isAway) await changeMine($, was => ({ ...was, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: choice } : one)) }))
   else await markAnswered($, post, choice)
-  return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${askReason(post, choice)}` }
+  const saved = await settleLesson($, workOn || ((await read($, panel)).scan?.project ?? ''), post, choice)
+  return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${saved}${askReason(post, choice)}` }
 }
 
 // Keeps the verdict in a Checker's report, with the commit it read and the run that gave it. A new verdict reopens that
@@ -533,8 +534,9 @@ async function handleClick($: EngineInterface, line: string) {
     if (option === undefined) return
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     await markAnswered($, post, option)
+    const saved = await settleLesson($, scan.project, post, option)
     await publish($)
-    return submitClick($, option, say.pick(scan, post, option) + askReason(post, option))
+    return submitClick($, option, say.pick(scan, post, option) + saved + askReason(post, option))
   }
   if (click.kind === 'do') {
     if (post.role === 'consultant') await logAdvice($, post.text, 'Do it')
@@ -1007,7 +1009,8 @@ async function decided($: EngineInterface) {
   // Not read (too slow, or stopped): said, and tried again with the next message. No file is an answer too.
   if (ran?.exitCode !== 0) return `- The decisions made before in ${project} could not be read just now: look in docs/DECISIONS.md before reversing anything.`
   decidedFor = project
-  return [decidedLines(ran.stdout, project), olderText(await recorded($))].filter(line => line !== '').join('\n')
+  const entries = await recorded($)
+  return [decidedLines(ran.stdout, project), olderText(entries), lessonsText(entries)].filter(line => line !== '').join('\n')
 }
 
 // The decisions and lessons of the project this chat works on. Empty while the page shows another one: its scan is not about this chat's work.
@@ -1036,11 +1039,25 @@ async function related($: EngineInterface, asked: string) {
 
 // Her choice that may belong in the decision log, until the log is changed. Said once with her next message, so a reason is not lost.
 let owed = ''
+const LESSON_FROM_TEST = 'When several failures share one cause, or a failure came back after a fix, suggest one lesson with the post tool\'s lesson. Otherwise none.'
+const LESSON_FROM_GOAL = 'This goal is finished. When something in the work was corrected, failed or had to be redone, and a later task could repeat it, suggest one lesson with the post tool\'s lesson. Otherwise none.'
 const unrecorded = () => {
   const text = owed === '' ? '' : `- Not in the decision log yet: the choice "${owed}". If it changed direction, add it to docs/DECISIONS.md with this work. If not, leave it and do not mention this.`
   owed = ''
   return text
 }
+// Saves a lesson she approved, so that it does not wait for the chat. What the chat has to know about her answer comes back.
+async function settleLesson($: EngineInterface, project: string, post: Post, choice: string) {
+  if (!post.lesson) return ''
+  if (/^dismiss/i.test(choice)) return ' It is not saved. Do not suggest it again.'
+  if (!/^(save|yes)/i.test(choice)) return ' It is not saved. Ask in one question what to change, then suggest the changed lesson the same way.'
+  const row = { at: new Date().toISOString().slice(0, 10), ...Object.fromEntries(Object.entries(post.lesson).filter(([, value]) => value)) }
+  const ran = await $.process.run(['python3', '-B', `${$.plugin.root}/scripts/lessons.py`, project, JSON.stringify(row)], { timeoutMs: 10_000 }).catch(() => null)
+  return ran?.exitCode === 0
+    ? ' Vibe Team saved it: it is on the Memory page, and new chats get it. When a computer could catch the mistake, offer an automated check once, in one line. Otherwise nothing is left to do.'
+    : ` Vibe Team could not save it. Add it to ~/dev/vibe-team/panel/lessons.json yourself, as guides/finish.md says: ${JSON.stringify(row)}`
+}
+
 // Remembers that the reason was asked for.
 const askReason = (post: Post, choice: string) => {
   const text = keepReason(post, choice)
@@ -1212,6 +1229,7 @@ export const register: Register = on => {
       source?: string
       detail?: string
       answers?: { postId?: unknown; match?: unknown; choice?: unknown }
+      lesson?: unknown
       verdict?: unknown
       tool_use_id: string
     }
@@ -1236,6 +1254,18 @@ export const register: Register = on => {
       source: String(input.source ?? '').slice(0, 120),
       detail: String(input.detail ?? '').slice(0, 400),
       isFromRules: false,
+    }
+    if (input.lesson !== undefined) {
+      const state = await mine($)
+      const lesson = lessonFrom(input.lesson, state.posts, (await lessonsOf($, state.scan?.project ?? '')).map(one => String((one as { title?: unknown } | null)?.title ?? '')))
+      if (typeof lesson === 'string') return { result: [...said, lesson].join(' ') }
+      // A report sent in the same call stays a report of its own.
+      if (input.kind === 'report' && post.text.trim() !== '') {
+        const report = { ...post }
+        await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, report]) }))
+        post.id += '-lesson'
+      }
+      Object.assign(post, { role: 'coordinator', kind: 'decision', text: `A lesson worth remembering: ${lesson.title}`, options: LESSON_CHOICES, advice: '', reason: '', context: [lesson.wrong || lesson.worked, `Next time: ${lesson.change}`].filter(Boolean).join(' '), detail: '', source: '', lesson })
     }
     // A call that only answers a decision may come without words of its own.
     if (post.text.trim() !== '') {
@@ -1263,7 +1293,7 @@ export const register: Register = on => {
     const away = await otherWork($, true)
 
     return {
-      result: `${away === '' ? 'Test report shown on the Vibe Team page' : `${away} Test report kept with ${workOn}, not on the page now`}: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.${isOver && !tests.notChecked?.length ? ' The page says that nobody wrote down what was not checked: send the report again with notChecked.' : ''}`,
+      result: `${away === '' ? 'Test report shown on the Vibe Team page' : `${away} Test report kept with ${workOn}, not on the page now`}: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.${isOver && !tests.notChecked?.length ? ' The page says that nobody wrote down what was not checked: send the report again with notChecked.' : ''}${isOver && tests.failures.length > 0 ? ` ${LESSON_FROM_TEST}` : ''}`,
     }
   })
 
@@ -1290,8 +1320,10 @@ export const register: Register = on => {
       return from || isNew ? withPlan({ ...now, goals, goalCount, plan }, plan) : { ...now, goals, goalCount }
     })
     await publish($)
+    const isAllDone = (one?: Goal) => one !== undefined && one.parts.length > 0 && one.parts.every(part => part.status === 'done')
+    const isFinished = isAllDone(goal) && !isAllDone(state.goals?.find(one => one.id === goal?.id))
     const away = await otherWork($, true)
-    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
+    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // The chat reads past decisions in full, and says why they matter now.

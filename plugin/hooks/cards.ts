@@ -1,5 +1,5 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
-import type { Goal, LaptopBranch, PanelState, PlanStep, Post, PullRequest, Scan, Verdict } from '../types'
+import type { Goal, LaptopBranch, Lesson, PanelState, PlanStep, Post, PullRequest, Scan, Verdict } from '../types'
 
 export const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
 // Cut at a word, never inside one, and show that it was cut. Text without spaces is cut where it must be.
@@ -220,7 +220,7 @@ export const whole = (post: Post) => [post.text, post.context ?? ''].filter(part
 
 export const say = {
   pick: (scan: Scan, post: Post, option: string) =>
-    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === 'Merge' ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}`,
+    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === 'Merge' ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}${post.lesson ? ` The lesson: ${JSON.stringify(post.lesson)}.` : ''}`,
   // These three are written once, in scripts/scan.py: the page's server says the same with no chat open.
   doNote: (scan: Scan, post: Post) => (scan.say?.doNote ?? '').replace('{advice}', () => whole(post)),
   explain: (post: Post) =>
@@ -249,13 +249,27 @@ export const say = {
 // What the chat is told with her answer: keep the reason, in the project's own decision file, not only the choice.
 // Cards made by rules (merge, checks, update) are routine and never go there.
 export const keepReason = (post: Post, choice: string) => {
-  if (post.isFromRules) return ''
+  if (post.isFromRules || post.lesson) return ''
   const others = post.options.filter(option => option.toLowerCase() !== choice.toLowerCase())
   return [
     ` If this changes direction, add an entry to the project's docs/DECISIONS.md, on the branch of the work, in the format of guides/decisions.md: a short title, then Decision, Why, Scope and Source${others.length > 0 ? `, and ${others.map(option => `"Not: ${option}"`).join(', ')}` : ''}.`,
     post.reason ? `The card's reason was "${post.reason}": use it only if she followed that advice.` : '',
     'Her own words come first; if she gave no reason, write "reason not given", not "she preferred it".',
   ].filter(part => part !== '').join(' ')
+}
+
+// A lesson as the chat suggested it, or why it cannot be shown. The card is always written the same way.
+export const LESSON_CHOICES = ['Save lesson', 'Edit', 'Dismiss']
+export const lessonFrom = (input: unknown, posts: Post[], saved: string[]): Lesson | string => {
+  const given = (input ?? {}) as Record<string, unknown>
+  const part = (name: string, max: number) => cut(String(given[name] ?? '').replace(/\s+/g, ' ').trim(), max)
+  const lesson: Lesson = { title: part('title', 90), goal: part('from', 90), wrong: part('wrong', 240), worked: part('worked', 240), change: part('change', 240), decision: part('decision', 160) }
+  if (lesson.title === '' || lesson.change === '') return 'A lesson needs a title and what to change.'
+  const same = (title: string) => title.toLowerCase() === lesson.title.toLowerCase()
+  if (saved.some(same)) return `"${lesson.title}" is saved already. If the mistake came back, suggest a check instead.`
+  if (posts.some(post => post.lesson && !post.answered)) return 'Another lesson waits for an answer. Suggest one at a time.'
+  if (posts.some(post => post.lesson && same(post.lesson.title) && post.answered === 'Dismiss')) return `"${lesson.title}" was dismissed. Do not bring it up again.`
+  return lesson
 }
 
 // The web page (~/dev/vibe-team/panel) reads this: everything it shows, and the sentence each button copies.

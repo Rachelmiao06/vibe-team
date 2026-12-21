@@ -1,7 +1,9 @@
 """One entrance: every guide can be found from the rules, and nothing needs the old skills any more."""
+import importlib.util
 import os
 import re
 import unittest
+import unittest.mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GUIDES = os.path.join(ROOT, 'plugin', 'guides')
@@ -35,6 +37,15 @@ class Guides(unittest.TestCase):
                     if name.endswith(('.md', '.ts', '.tsx', '.py', '.js')):
                         with self.subTest(file=name):
                             self.assertNotRegex(text(os.path.relpath(os.path.join(base, name), ROOT)), r'skills/vibe-(coach|project)')
+
+    def test_a_test_chat_never_loads_the_installed_plugin(self):
+        # It would post made-up work on the owner's real page.
+        with unittest.mock.patch.dict(os.environ, {'CLAUDE_CODE_PLUGIN_DIRS': '/somewhere/plugin'}):
+            spec = importlib.util.spec_from_file_location('behaviour', os.path.join(ROOT, 'tests', 'behaviour.py'))
+            behaviour = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(behaviour)
+        self.assertNotIn('CLAUDE_CODE_PLUGIN_DIRS', behaviour.APART)
+        self.assertIn('env=APART', text('tests', 'behaviour.py'))
 
     def test_the_consultant_finds_both_its_files(self):
         for name in re.findall(r'~/dev/vibe-team/(library/[\w-]+\.md)', text('plugin', 'helpers', 'consultant.md')):

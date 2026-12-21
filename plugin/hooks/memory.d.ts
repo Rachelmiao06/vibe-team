@@ -19,6 +19,7 @@ export function relatedTo(message: string, entries: MemoryEntry[]): { entry: Mem
 export function entryNamed(title: string, entries: MemoryEntry[]): MemoryEntry | undefined
 export const lineOf: (entry: MemoryEntry) => string
 export function olderText(entries: MemoryEntry[], given?: number): string
+export function lessonsText(entries: MemoryEntry[], most?: number): string
 export const relatedText: (found: { entry: MemoryEntry; words: string[] }[]) => string
 export function contextOf(name: string, entry: MemoryEntry, entries?: MemoryEntry[]): string
 export function askOf(post: string | null | undefined, known: { scan: Scan; entries: MemoryEntry[] }): { label: string; text: string } | null

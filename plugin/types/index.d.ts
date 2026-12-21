@@ -96,6 +96,8 @@ export type LoggedDecision = {
   replaces: string
   status: string
   isKey: boolean
+  /** How it was built: files, parameters. The page folds it away. */
+  details?: string
   /** The whole old text, when the entry was given a title later. */
   original: string
 }
@@ -113,6 +115,18 @@ export type SharedWith = {
 export type Role = 'coordinator' | 'consultant' | 'checker'
 
 /** One message in the panel: a report, a decision for Rachel, or a note to notice. */
+/** What experience taught, as one row of panel/lessons.json holds it. */
+export type Lesson = {
+  title: string
+  /** Where it was learned: a goal, a test, a correction. */
+  goal: string
+  wrong: string
+  worked?: string
+  change: string
+  /** The title of the decision it is about. */
+  decision?: string
+}
+
 export type Post = {
   id: string
   role: Role
@@ -134,6 +148,8 @@ export type Post = {
   full?: string
   /** True when a rule made it from the project's state, false when a session posted it. */
   isFromRules: boolean
+  /** A lesson suggested to her. It is saved only when she presses Save lesson. */
+  lesson?: Lesson
   /** What Rachel answered for this post: the option's label or "Do it" pressed on the web page, or the choice she gave in the chat. Absent while it is open. */
   answered?: string
   /** The plain explanation shown under it on the web page, written when she pressed Explain. */

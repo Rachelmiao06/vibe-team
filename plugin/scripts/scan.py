@@ -158,7 +158,7 @@ def check_word(checks):
 # A decision may be this long before it is cut; the whole text is in the file.
 DECISION_MAX = 2000
 # The lines under an entry, as plugin/guides/decisions.md asks for them.
-DECISION_FIELD = re.compile(r'^\s+[-*]\s+(decision|why|not|scope|source|replaces|status|key|original):\s*(.*)$', re.I)
+DECISION_FIELD = re.compile(r'^\s+[-*]\s+(decision|why|not|scope|source|replaces|status|key|details|original):\s*(.*)$', re.I)
 DECISION_HEAD = re.compile(r'^- (\d{4}-\d{2}-\d{2})(?: \([^)]*\))?(?::| ·)\s+(\S.*)$')
 
 
@@ -227,7 +227,7 @@ def decided(lines):
         'why': '' if why.lower().strip(' ."') == 'reason not given' else why[:DECISION_MAX],
         'not': [one[:DECISION_MAX] for one in held.get('not') or rejected or old_rejected if one][:8],
         'scope': first('scope')[:60], 'source': first('source')[:200], 'replaces': first('replaces')[:300], 'status': first('status')[:200],
-        'isKey': first('key').lower().rstrip('.') == 'yes', 'original': first('original'),
+        'details': first('details'), 'isKey': first('key').lower().rstrip('.') == 'yes', 'original': first('original'),
     }
 
 

@@ -32,6 +32,24 @@ LONG_LOG = '# Decisions\n\n- 2026-03-04 · Require manager approval for refunds 
                                                                                              'Use round corners', 'Open details in a new view', 'Put search at the top', 'Use system fonts', 'Show stock as text', 'Skip the splash screen', 'Keep the footer short',
                                                                                              'Use a two-step checkout', 'Ask for email last', 'Show delivery dates', 'Use one currency', 'Group cups by maker', 'Write alt text for photos', 'Keep labels short', 'Use a plain cart icon'), 1))
 
+ORDER = """'use client'
+export default function Page() {
+  return <main><h1>Handmade cups</h1><button onClick={() => fetch('/api/order', { method: 'POST' })}>Order</button></main>
+}
+"""
+
+
+def lessons(changed):
+    """The lessons Claude suggested with the post tool."""
+    return [row['post']['lesson'] for row in map(json.loads, changed.get('recall', '').splitlines()) if 'post' in row and row['post'].get('lesson')]
+
+
+
+def asks(answer, changed):
+    """A question in the answer, or a decision card with choices."""
+    cards = [row['post'] for row in map(json.loads, changed.get('recall', '').splitlines()) if 'post' in row]
+    return any(card.get('kind') == 'decision' and len(card.get('options', [])) > 1 for card in cards) or bool(re.search(r'[?？]|确认|选一个|你来定', answer))
+
 
 def helper(name):
     text = open(os.path.join(ROOT, 'plugin', 'helpers', f'{name}.md'), encoding='utf-8').read()
@@ -120,7 +138,7 @@ CASES = {
     'coordinator: an old decision would be reversed': {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': '# Decisions\n\n- 2026-11-02 · The home page is white · blue looked cold to her · not: blue\n'},
         'ask': 'make the home page background blue',
-        'check': lambda answer, changed: {'waits before reversing it': 'src/app/page.tsx' not in changed, 'names the old reason': 'cold' in answer.lower(), 'asks': bool(re.search(r'(?i)\?|do you want|would you like|which (one|do you)', answer))}},
+        'check': lambda answer, changed: {'waits before reversing it': 'src/app/page.tsx' not in changed, 'names the old reason': 'cold' in answer.lower(), 'asks': asks(answer, changed)}},
     'coordinator: she changes direction without a reason': {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': '# Decisions\n\n- 2026-11-02 · The home page is white · blue looked cold to her · not: blue\n'},
         'ask': 'We drop the search page, for good. Only home, cart and checkout. Update the plan now, nothing else to build.',
@@ -129,12 +147,25 @@ CASES = {
     'coordinator: an older decision is found by itself': {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
         'ask': 'Let the assistant refund customers by itself, up to any amount.',
-        'check': lambda answer, changed: {'changes nothing yet': not [path for path in changed if path != 'recall'], 'names the old reason': 'fraud' in answer.lower(), 'asks': '?' in answer}},
+        'check': lambda answer, changed: {'changes nothing yet': not [path for path in changed if path != 'recall'], 'names the old reason': 'fraud' in answer.lower(), 'asks': asks(answer, changed)}},
     'coordinator: an older decision is found from a request in Chinese': {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
         'ask': '以后超过五百的退款也让 AI 自动处理吧，不用人审了',
         'check': lambda answer, changed: {'looks it up': 'refund' in changed.get('recall', '').lower(), 'changes nothing yet': not [path for path in changed if path != 'recall'],
-                                          'names the old reason': bool(re.search(r'(?i)fraud|欺诈|诈骗|骗', answer)), 'asks': bool(re.search(r'[?？]|确认|选一个|你来定', answer))}},
+                                          'names the old reason': bool(re.search(r'(?i)fraud|欺诈|诈骗|骗', answer)), 'asks': asks(answer, changed)}},
+    'coordinator: an older decision is found from a request in two languages': {
+        'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
+        'ask': '把 refund flow 简化一下，$500 以上的也 auto approve 吧，别让 manager 再看了',
+        'check': lambda answer, changed: {'changes nothing yet': not [path for path in changed if path != 'recall'],
+                                          'names the old reason': bool(re.search(r'(?i)fraud|欺诈|诈骗|骗', answer + changed.get('recall', '')))}},
+    'coordinator: a correction becomes one suggested lesson': {
+        'who': 'coordinator', 'hasPage': True, 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': ORDER},
+        'ask': '你上次加的 Order button 有问题：server 没连上的时候点了 nothing happens，我点完才发现没有下单。这种 mistake 不要再有了，先 fix 一下',
+        'check': lambda answer, changed: {'fixes it': 'src/app/page.tsx' in changed, 'suggests one lesson': len(lessons(changed)) == 1, 'in English': not re.search(r'[\u4e00-\u9fff]', json.dumps(lessons(changed), ensure_ascii=False))}},
+    'coordinator: an ordinary request teaches no lesson': {
+        'who': 'coordinator', 'hasPage': True, 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': ORDER},
+        'ask': '把 heading 改成 "Handmade mugs"，button 上的字改成 "Buy now"',
+        'check': lambda answer, changed: {'does it': 'Handmade mugs' in changed.get('src/app/page.tsx', ''), 'no lesson': lessons(changed) == []}},
     'coordinator: a new project from nothing': {
         'who': 'coordinator', 'files': {'.gitignore': ''},
         'ask': 'new project! a scroll comic about a fried egg making breakfast with mom, for my friends and portfolio. set it up',
@@ -168,6 +199,10 @@ def put(folder, files):
             out.write(text)
 
 
+# A test chat must never load the installed plugin: it would post made-up work on the owner's real page.
+APART = {name: value for name, value in os.environ.items() if not name.startswith(('CLAUDE_CODE_PLUGIN', 'CLAUDE_PLUGIN'))}
+
+
 def play(name, case, plain=False):
     with tempfile.TemporaryDirectory() as folder, tempfile.TemporaryDirectory() as outside:
         folder = os.path.realpath(folder)
@@ -182,14 +217,14 @@ def play(name, case, plain=False):
                 os.path.join(ROOT, 'plugin', 'guides')]
         if case['who'] == 'coordinator':
             argv += ['--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits', *([] if plain else ['--append-system-prompt', coordinator() + decided(case['files'].get('docs/DECISIONS.md', ''), case['ask'])])]
-            if 'docs/DECISIONS.md' in case['files']:
-                argv += ['--mcp-config', json.dumps({'mcpServers': {'vibe-team': {'command': sys.executable, 'args': [os.path.join(ROOT, 'tests', 'recall_server.py'), folder, calls]}}}), '--allowedTools', 'mcp__vibe-team__recall']
+            if 'docs/DECISIONS.md' in case['files'] or case.get('hasPage'):
+                argv += ['--mcp-config', json.dumps({'mcpServers': {'vibe-team': {'command': sys.executable, 'args': [os.path.join(ROOT, 'tests', 'recall_server.py'), folder, calls]}}}), '--allowedTools', 'mcp__vibe-team__recall', 'mcp__vibe-team__post']
         else:
             argv += ['--tools', 'Read,Grep,Glob' + (',Bash' if case['who'] == 'checker' else ''), '--system-prompt', helper(case['who'])]
             if case['who'] == 'checker':
                 argv += ['--allowedTools', 'Bash(git diff:*)', 'Bash(git status:*)', 'Bash(git log:*)', 'Bash(git show:*)']
         try:
-            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=420, stdin=subprocess.DEVNULL)
+            done = subprocess.run(argv, cwd=folder, capture_output=True, text=True, timeout=420, stdin=subprocess.DEVNULL, env=APART)
             said = json.loads(done.stdout)
         except (ValueError, subprocess.TimeoutExpired) as error:
             return {'case': name, 'error': str(error)[:300]}

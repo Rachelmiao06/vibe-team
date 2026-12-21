@@ -1,4 +1,5 @@
 """Does the page know where a project's decision log is? Made-up git projects in throwaway folders."""
+import json
 import os
 import subprocess
 import sys
@@ -7,6 +8,7 @@ import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'plugin', 'scripts'))
 sys.dont_write_bytecode = True
+import lessons  # noqa: E402
 import scan  # noqa: E402
 
 LOG = '# Decisions\nOne line each.\n\n- 2026-12-06 · White · cream looked dirty.\n- 2026-12-07 · No accounts · a login lost buyers.\n'
@@ -75,7 +77,7 @@ class Decisions(unittest.TestCase):
                               '  - Not: Our own form (more upkeep)\n  - Not: A plain link\n  - Scope: Reporting\n  - Source: pull request #27\n  - Key: yes\n  - Replaces: 2026-11-21 · Build our own\n')
         self.assertEqual(found, {'date': '2026-12-20', 'title': 'Send reports through Boston 311', 'isCut': False, 'what': 'The report button opens the 311 form, with the text filled in.',
                                  'why': 'They reach the right people.', 'not': ['Our own form (more upkeep)', 'A plain link'], 'scope': 'Reporting', 'source': 'pull request #27',
-                                 'replaces': '2026-11-21 · Build our own', 'status': '', 'isKey': True, 'original': ''})
+                                 'replaces': '2026-11-21 · Build our own', 'status': '', 'details': '', 'isKey': True, 'original': ''})
 
     def test_a_long_old_line_gets_a_short_title_and_loses_no_word(self):
         long = ('Report\'s main action now opens the category\'s own form on 311.boston.gov (`src/report/open.ts`), with the description filled in through the link, '
@@ -90,6 +92,29 @@ class Decisions(unittest.TestCase):
         found, = self.entries('- 2026-11-22 · Open the city form\n  - Scope: Reporting\n  - Original: The report now opens the form of the city · Two buttons confused people · not: a copy button\n')
         self.assertEqual((found['title'], found['isCut'], found['why'], found['not']), ('Open the city form', False, 'Two buttons confused people', ['a copy button']))
         self.assertIn('The report now opens the form of the city', found['original'])
+
+    def test_technical_details_stay_apart(self):
+        found, = self.entries('- 2026-11-22 · Open the city form\n  - Decision: The button opens the form.\n  - Details: `open.ts` builds the link\n')
+        self.assertEqual((found['what'], found['details']), ('The button opens the form.', '`open.ts` builds the link'))
+
+    def test_a_saved_lesson_leaves_every_other_row(self):
+        file = os.path.join(self.at, 'lessons.json')
+        one, two = {'title': 'One', 'change': 'x'}, {'title': 'Two', 'change': 'y'}
+        lessons.add('shop', one, file)
+        lessons.add('blog', one, file)
+        lessons.add('shop', two, file)
+        lessons.add('shop', two, file)
+        with open(file, encoding='utf-8') as held:
+            self.assertEqual(json.load(held), {'shop': [two, one], 'blog': [one]})
+        with self.assertRaises(ValueError):
+            lessons.add('shop', {'title': 'No advice'}, file)
+        # A file that cannot be read is never written over.
+        with open(file, 'w', encoding='utf-8') as out:
+            out.write('{broken')
+        with self.assertRaises(ValueError):
+            lessons.add('shop', one, file)
+        with open(file, encoding='utf-8') as held:
+            self.assertEqual(held.read(), '{broken')
 
     def test_of_one_day_the_last_line_is_the_newest(self):
         self.assertEqual([one['title'] for one in self.entries('- 2026-12-01 · First\n- 2026-12-02 · Second\n- 2026-12-02 · Third\n')], ['Third', 'Second', 'First'])

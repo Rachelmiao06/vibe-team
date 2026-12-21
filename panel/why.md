@@ -30,6 +30,9 @@ The test for every feature: **"Does this help me see what needs me, or act on it
 
 **Your agents should remember why you built it this way, even when you start a new conversation.** Code shows what was built, not why, or what was ruled out. So the chat records decisions as it works and gets the related ones with each request. You look at Memory to check or correct it, not to keep it up to date.
 
+- **Decisions: don't make me explain myself twice.** What we chose and why, recorded before the work.
+- **Lessons: don't make the same mistake twice.** What the work taught, suggested by Claude and saved when you agree. A lesson can become a rule or an automated check.
+
 ## What I learned on the way
 
 - **Function first, then looks.** My two earlier panels failed because they looked like something before they did something.

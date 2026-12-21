@@ -481,7 +481,10 @@
   .mem-body section { margin-top: 20px; } .mem-body h4 { margin: 0 0 4px; font-size: 14px; line-height: 21px; font-weight: 600; color: var(--ink); }
   .mem-body p { margin: 0; overflow-wrap: anywhere; } .mem-body ul { margin: 0; padding-left: 18px; overflow-wrap: anywhere; } .mem-body .btn { margin-top: 8px; } .mem-swap { margin-top: 16px !important; } .mem-swap .link { padding: 0; margin: 0; font-size: inherit; text-align: left; }
   .mem-body .mem-reuse { list-style: none; padding: 0; } .mem-reuse li { display: flex; align-items: center; justify-content: space-between; gap: 6px 16px; flex-wrap: wrap; padding: 10px 0; border-bottom: 1px solid var(--line); } .mem-reuse li > span:first-child { flex: 1 1 190px; font-size: 13px; line-height: 19px; } .mem-reuse .btn { margin: 0; } .mem-reuse + p { margin-top: 10px; }
-  .mem-body p::first-letter, .mem-title > span::first-letter { text-transform: uppercase; }
+  .mem-folds { margin-top: 20px; } .mem-folds:empty { display: none; } .mem-fold + .mem-fold { border-top: 1px solid var(--line); } .mem-fold > summary { display: flex; align-items: center; gap: 10px; padding: 9px 0; list-style: none; cursor: pointer; color: var(--ink-body); } .mem-fold > summary::-webkit-details-marker { display: none; }
+  .mem-fold .chev { flex: none; width: 14px; height: 14px; } .mem-fold[open] .chev { transform: rotate(90deg); } .mem-fold > div { padding: 2px 0 12px 24px; color: var(--ink-soft); } .mem-fold p + p { margin-top: 10px; }
+  .mem-about { flex-basis: 100%; margin: 0; color: var(--ink-body); }
+  .mem-body section p::first-letter, .mem-title > span::first-letter { text-transform: uppercase; }
   .mem-became { display: inline-flex; align-items: center; gap: 6px; color: var(--done); font-weight: 600; font-size: 13px; }
   .mem-pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; } .mem-pill { display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 0; border-radius: var(--radius-full); background: var(--quiet-fill); color: var(--ink-body); font-size: 13px; line-height: 18px; font-weight: 500; text-decoration: none; } .mem-pill .icon { width: 15px; height: 15px; }
   :is(a, button).mem-pill { background: var(--accent-soft); color: var(--accent); }
@@ -535,7 +538,7 @@
   /* on a phone all five tabs fit on one line */
   @media (max-width: 520px) {
     .mem-views { display: flex; flex-wrap: nowrap; justify-content: space-between; gap: 0; padding: 4px; } .mem-view { padding: 7px 7px; gap: 5px; font-size: 13px; } .mem-bar > .btn::before, .mem-view .icon, .mem-search kbd { display: none; }
-    .mem-views { flex-basis: 100%; } .mem-row > button { gap: 10px; }
+    .mem-views { flex-basis: 100%; } .mem-about { order: 1; } .mem-bar > .btn { order: 2; } .mem-row > button { gap: 10px; }
     .tabs { gap: 0; } .tabs a { padding-left: 8px; padding-right: 8px; font-size: 14px; } .tabs a:first-child { padding-left: 0; }
     .f-grid, .t-grid { grid-template-columns: minmax(0, 1fr) auto; }
   }

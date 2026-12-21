@@ -432,7 +432,7 @@ class Panel(unittest.TestCase):
                                             'Browser protections sent with every page not yet', 'saved by mistake cannot tell from here'),
                               'git': ('Add the cart', 'Add the search · conflict, checks failed', 'only-here · laptop only', 'Touches the same files as "Add the search"'),
                               'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
-                              'review': ('Memory Vibe Team records decisions', 'Decisions 0', 'Completed 1', 'Add decision', 'Why I built Vibe Team')}.items():
+                              'review': ('Memory What your team remembers and learns as you build.', 'Decisions 0', 'Completed 1', 'Add decision', 'Why I built Vibe Team')}.items():
             for words in phrases:
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
@@ -600,7 +600,7 @@ class Panel(unittest.TestCase):
         page = self.look(self.serve(), self.logged(*self.LOG), 'review', 'review/history')
         words = page['review']
         for part in ('Decisions 2', 'Replaces Build our own form', 'Decision Report opens the city form.', 'Why It reaches the city.', 'Active · Reporting · Mar 3, 2020',
-                     'Option ruled out Our own', 'View pull request #27', 'Use this in Claude', 'Copy context', 'Open the full decision log (3)'):
+                     'Alternative considered Our own', 'View pull request #27', 'Use this in Claude', 'Copy context', 'Open the full decision log (3)'):
             self.assertIn(part, words)
         self.assertRegex(words, r'Use the city form.*No accounts.*Build our own form.*Replaced')
         self.assertNotIn('<i>form', self.html['review'])
@@ -689,7 +689,7 @@ class Panel(unittest.TestCase):
             json.dump({'shop': [{'at': '2026-12-20', 'goal': 'Make the cart work', 'record': 'I bought <b>two</b> hats.', 'wrong': 'The total was late.', 'change': 'Check the total on a phone.', 'became': ['rule']}],
                        'blog': [{'goal': 'Another project', 'worked': 'Not here'}]}, out)
         page = self.look(server, state, 'review/lessons')['review/lessons']
-        for words in ('Lessons 1', 'Make the cart work', 'What you tested I bought', 'What went wrong The total was late.', 'What to change Check the total on a phone.',
+        for words in ('Lessons 1', 'Make the cart work', 'What you tested I bought', 'What went wrong The total was late.', 'What to do differently Check the total on a phone.',
                       'Reuse this lesson', 'Applies to all your projects.', 'Save it as a technique', 'Make it an automated check', 'Nothing is saved until you approve'):
             self.assertIn(words, page)
         # What it became already is said, not offered again.

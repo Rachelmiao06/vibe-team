@@ -36,7 +36,7 @@ export function replacedBy(entries) {
 
 const isOver = one => /^(no longer applies|replaced|superseded|dropped|inactive)/i.test(text(one.status))
 
-const LESSON_PARTS = [['record', 'What you tested'], ['worked', 'What worked'], ['wrong', 'What went wrong'], ['change', 'What to change']]
+const LESSON_PARTS = [['record', 'What you tested'], ['worked', 'What worked'], ['wrong', 'What went wrong'], ['change', 'What to do differently']]
 
 /** Every entry of Memory, newest first; one without a date comes last. Nothing is guessed: a part that is empty was not recorded. */
 export function entriesOf({ scan, posts = [], goals = [], lessons = [] }) {
@@ -49,7 +49,7 @@ export function entriesOf({ scan, posts = [], goals = [], lessons = [] }) {
     id: ids[at], kind: 'decision', date: one.date, title: one.title,
     // The title is not said a second time as the decision.
     summary: bare(one.what) === bare(one.title) ? '' : text(one.what),
-    why: one.why, not: one.not, scope: text(one.scope), source: text(one.source), original: text(one.original),
+    why: one.why, not: one.not, scope: text(one.scope), source: text(one.source), details: text(one.details), original: text(one.original),
     isCut: one.isCut === true, isKey: one.isKey === true, isActive: !newer.has(at) && !isOver(one), status: text(one.status),
     replaces: text(one.replaces), newer: newer.has(at) ? ids[newer.get(at)] : '', older: older.has(at) ? ids[older.get(at)] : '',
   }))
@@ -58,7 +58,9 @@ export function entriesOf({ scan, posts = [], goals = [], lessons = [] }) {
     context: text(post.context), advice: [text(post.advice), text(post.reason)].filter(Boolean).join(': '),
   }))
   const learned = lessons.filter(one => one && typeof one.goal === 'string').map(one => ({
-    id: idOf('l', String(one.at ?? ''), one.goal), kind: 'lesson', date: String(one.at ?? '').slice(0, 10), title: text(one.title) || text(one.goal), goal: text(one.goal),
+    id: idOf('l', String(one.at ?? ''), one.goal, ...[text(one.title)].filter(Boolean)), kind: 'lesson', date: String(one.at ?? '').slice(0, 10), title: text(one.title) || text(one.goal), goal: text(one.goal),
+    // The decision it is about, by the title it was recorded with.
+    about: decided.find(old => text(one.decision) && bare(old.title) === bare(text(one.decision)))?.id ?? '',
     summary: text(one.change) || text(one.wrong) || text(one.worked), change: text(one.change), became: list(one.became),
     parts: LESSON_PARTS.map(([key, label]) => [label, text(one[key])]).filter(([, value]) => value),
   }))
@@ -164,6 +166,13 @@ export function olderText(entries, given = 20) {
   return `- Older decisions that still apply, as titles only. When a task touches one, read it first with ${RECALL}:\n  ${older.slice(0, TITLES_MAX).map(one => one.title).join(' | ')}${older.length > TITLES_MAX ? `\n  ${older.length - TITLES_MAX} more are only in docs/DECISIONS.md.` : ''}`
 }
 
+/** What was learned, newest first. All of it is given at the start: a mistake is repeated by a chat that did not know to ask. */
+export function lessonsText(entries, most = 12) {
+  const known = entries.filter(one => one.kind === 'lesson')
+  if (known.length === 0) return ''
+  return `- Lessons from earlier work here. Apply one where it fits, without being asked:\n${known.slice(0, most).map(one => `  ${one.title}${one.change && bare(one.change) !== bare(one.title) ? `: ${one.change.slice(0, 240)}` : ''}`).join('\n')}${known.length > most ? `\n  Older ones, as titles for ${RECALL}: ${known.slice(most, 60).map(one => one.title).join(' | ')}` : ''}`
+}
+
 /** What the chat is told with a message that shares words with past decisions. */
 export const relatedText = found => [
   '- From the project memory, because this message shares words with them. Judge which apply:',
@@ -200,6 +209,8 @@ const ASKS = {
     ask: one => `Mark ${named(one)} as a key decision in the decision log, with the line "Key: yes". Follow ${GUIDE}/decisions.md. ${SAVE}` },
   unkey: { label: 'Remove the key mark', on: ['decision'], fits: one => one.isKey,
     ask: one => `Remove the line "Key: yes" from ${named(one)} in the decision log. Change nothing else in it. ${SAVE}` },
+  short: { label: 'Suggest a short version', on: ['decision'],
+    ask: one => `The entry ${named(one)} in the decision log is long. Suggest a short version, as "Short versions" in ${GUIDE}/decisions.md says. ${SAVE}` },
   replace: { label: 'Replace this decision', on: ['decision'], fits: one => one.isActive,
     ask: one => `I want to replace ${named(one)}. Ask me what I want instead and why. Keep the old entry and add a new one with a "Replaces:" line, as ${GUIDE}/decisions.md says. ${SAVE} Change no code before that.` },
   ...Object.fromEntries(LESSON_GOALS.map(goal => [goal.verb, { label: goal.label, on: ['lesson'], fits: one => one.change !== '' && !one.became.includes(goal.verb), ask: one => {
@@ -212,8 +223,8 @@ const ASKS = {
     }[goal.verb]
   } }])),
   add: { label: 'Add decision', ask: () => `I want to record a decision. Ask me in one message what I decided, why, what else I considered and which feature it applies to. Then write the entry as ${GUIDE}/decisions.md says. ${SAVE}` },
-  titles: { label: 'Suggest titles', fits: all => untitled(all).length > 0,
-    ask: all => `${untitled(all).length} entries in the decision log have no short title. Propose a title and a scope for each, as "Suggest titles" in ${GUIDE}/decisions.md says. Keep the original text and save only the rows I approve.` },
+  titles: { label: 'Suggest short versions', fits: all => untitled(all).length > 0,
+    ask: all => `${untitled(all).length} entries in the decision log have no short version. Suggest one for each, as "Short versions" in ${GUIDE}/decisions.md says. Keep the original text and save only the rows I approve.` },
   review: { label: 'Review completed work', fits: all => all.some(one => one.kind === 'done'),
     ask: all => {
       const open = all.filter(one => one.kind === 'done' && !one.lesson)

@@ -2,7 +2,7 @@
 // Nothing here touches a real project: git, GitHub, files and the page are stand-ins.
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { askOf, contextOf, entriesOf, entryNamed, olderText, relatedTo, replacedBy } from '../hooks/memory.js'
+import { askOf, contextOf, entriesOf, entryNamed, lessonsText, olderText, relatedTo, replacedBy } from '../hooks/memory.js'
 import { decidedLines } from '../hooks/rules'
 
 const HOME = '/Users/mac/dev'
@@ -364,5 +364,67 @@ describe('past decisions reach the chat by themselves', () => {
     await press(at, { kind: 'choice', postId: cardOf(at, 'Cards or a list?').id, choice: 1 })
     await $.tool.call({ tool: 'Edit', file_path: '/elsewhere/docs/DECISIONS.md', old_string: 'a', new_string: 'b' } as any)
     expect(told(await says($, 'thanks'))).not.toContain('Not in the decision log yet')
+  })
+})
+
+describe('a lesson is suggested, and saved only on her press', () => {
+  const suggest = ($: any, more: Record<string, unknown> = {}) => $.tool.call({ tool: 'mcp__vibe-team__post', tool_use_id: `u${Math.random()}`, text: 'Lesson', lesson: { title: 'Show the connection status first', wrong: 'The button did nothing.', change: 'Say whether a chat is connected before offering an action.', from: 'Your correction', ...more } } as any)
+  const card = (at: any) => at.shown().posts.find((one: any) => one.text.startsWith('A lesson worth remembering'))
+  const saved = (at: any) => at.ran.filter((argv: string[]) => argv.some(part => part.endsWith('lessons.py')))
+
+  test('the card always has the same three choices', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await suggest($)
+    expect(card(at).text).toBe('A lesson worth remembering: Show the connection status first')
+    expect(card(at).choices.map((one: any) => one.label)).toEqual(['Save lesson', 'Edit', 'Dismiss'])
+    expect(card(at).context).toContain('Next time: Say whether a chat is connected')
+    expect(saved(at)).toEqual([])
+  })
+  test('Save writes it at once, and nobody asks for a decision entry', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await suggest($)
+    await press(at, { kind: 'choice', postId: card(at).id, choice: 0 })
+    expect(saved(at).length).toBe(1)
+    expect(saved(at)[0]!.join(' ')).toContain('Say whether a chat is connected')
+    expect(at.prompts.at(-1)).toContain('Vibe Team saved it')
+    expect(at.prompts.at(-1)).not.toContain('docs/DECISIONS.md')
+    expect(JSON.stringify(await says($, 'go on'))).not.toContain('Not in the decision log yet')
+  })
+  test('Edit and Dismiss save nothing, and a dismissed one does not come back', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await suggest($)
+    await press(at, { kind: 'choice', postId: card(at).id, choice: 1 })
+    expect(at.prompts.at(-1)).toContain('Ask in one question what to change')
+    await suggest($)
+    const again = at.shown().posts.filter((one: any) => one.text.startsWith('A lesson')).at(-1)
+    await press(at, { kind: 'choice', postId: again.id, choice: 2 })
+    expect(JSON.stringify(await suggest($))).toContain('was dismissed')
+    expect(saved(at)).toEqual([])
+  })
+  test('a report in the same call is kept', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await suggest($, {}).then(() => undefined)
+    await press(at, { kind: 'choice', postId: card(at).id, choice: 0 })
+    await $.tool.call({ tool: 'mcp__vibe-team__post', tool_use_id: 'both', kind: 'report', text: 'The button is fixed', lesson: { title: 'Test without a server', change: 'Try each action offline.', from: 'Your correction' } } as any)
+    const texts = at.shown().posts.map((one: any) => one.text)
+    expect(texts).toContain('The button is fixed')
+    expect(texts).toContain('A lesson worth remembering: Test without a server')
+  })
+  test('one at a time', async ($, on) => {
+    world(on)
+    await open($)
+    await suggest($)
+    expect(JSON.stringify(await suggest($, { title: 'Another one' }))).toContain('one at a time')
+  })
+  test('every new chat gets them, in any language, and a lesson knows its decision', async () => {
+    const scan = scanOf({ decisions: { count: 1, path: 'docs/DECISIONS.md', url: '', entries: [{ date: '2026-01-02', title: 'Keep the Consultant read-only', what: '', why: 'x', not: [] }] } })
+    const entries = entriesOf({ scan, lessons: [{ at: '2026-01-03', title: 'Show the status', goal: 'Your correction', change: 'Say it before the press.', decision: 'Keep the Consultant read-only' }] } as any)
+    expect(lessonsText(entries)).toContain('Show the status: Say it before the press.')
+    expect(lessonsText([])).toBe('')
+    expect((entries.find((one: any) => one.kind === 'lesson') as any).about).toBe(entries.find((one: any) => one.kind === 'decision')!.id)
   })
 })

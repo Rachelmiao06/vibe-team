@@ -664,11 +664,23 @@ const memoryNote = post => (memory.note?.post === post || memory.note?.post.ends
 
 // The log is Markdown: its marks for code and bold are not shown as signs.
 const said = value => esc(value.replace(/`|\*\*/g, ''))
+// The start of a long text, for reading at a glance: up to the last sentence that fits, else the last clause or word. The whole text stays one press away.
+function brief(value, max) {
+  const words = value.replace(/`|\*\*/g, '').trim()
+  if (words.length <= max) return words
+  const start = words.slice(0, max)
+  // Never cut inside brackets.
+  const isInside = at => start.slice(0, at).split('(').length > start.slice(0, at).split(')').length
+  const ends = [...start.matchAll(/[.!?](?=\s)/g)].map(one => one.index + 1).filter(at => at > 30 && !isInside(at))
+  if (ends.length) return start.slice(0, ends.at(-1))
+  const clause = [...start.matchAll(/;\s|,\s|\s\(|:\s|\s–\s/g)].map(one => one.index).filter(at => at > max * 0.35 && !isInside(at)).at(-1)
+  return `${start.slice(0, clause ?? Math.max(start.lastIndexOf(' '), max * 0.6)).trim()}…`
+}
 // The line under a title. A title cut from the text would be followed by the same words again: then the reason stands there, or nothing.
 const under = entry => (entry.isCut ? entry.why : entry.summary)
 
 // Where an entry comes from and what it is connected to, only where that is written down.
-function relatedTo(entry, scan) {
+function relatedTo(entry, scan, lessons = []) {
   const repo = /^https:\/\/github\.com\/[\w.-]+\/[\w.-]+/.exec(scan.decisions?.url ?? '')?.[0]
   const pillLink = (href, mark, words, isOut) => `<a class="mem-pill" href="${esc(href)}"${isOut ? ' target="_blank" rel="noopener"' : ''}>${icon(mark)}${esc(words)}</a>`
   const part = entry.scope && scan.structure?.parts.find(one => one.name.toLowerCase() === entry.scope.toLowerCase())
@@ -682,6 +694,7 @@ function relatedTo(entry, scan) {
     if (link && !source) source = `<a class="link go" href="${esc(link)}" target="_blank" rel="noopener">${icon(kind === 'Task' ? 'done' : 'branch')}View ${kind.toLowerCase()} #${number} ↗</a>`
     else related.push(repo ? pillLink(`${repo}/${kind === 'Task' ? 'issues' : 'pull'}/${number}`, kind === 'Task' ? 'done' : 'branch', `${words} ↗`, true) : `<span class="mem-pill">${icon(kind === 'Task' ? 'done' : 'branch')}${words}</span>`)
   }
+  for (const lesson of lessons) related.push(`<button class="mem-pill" data-mem-open="${lesson.id}">${icon('bulb')}${esc(lesson.title)}</button>`)
   if (entry.lesson) related.push(`<button class="mem-pill" data-mem-open="${entry.lesson}">${icon('bulb')}Lesson</button>`)
   if (entry.source && !numbers.length) source = `<span class="mem-source">Source: ${esc(entry.source)}</span>`
   return { source, related }
@@ -693,21 +706,26 @@ function memoryDetail(entry, entries, scan, chat) {
   const words = value => (value ? `<p>${said(value)}</p>` : '')
   const link = (to, before) => { const other = entries.find(one => one.id === to); return other ? `<p class="mem-swap">${before} <button class="link go" data-mem-open="${to}">${esc(other.title)}</button></p>` : '' }
   const isOld = kind === 'decision' && !entry.isActive
+  // A decision is shown short. What was left out is under "Original decision record", word for word.
+  const short = kind === 'decision' ? { what: brief(entry.summary, 200), why: brief(entry.why, 200), not: entry.not.map(one => brief(one, 140)) } : null
+  const isShort = short !== null && [[entry.summary, short.what], [entry.why, short.why], ...entry.not.map((one, at) => [one, short.not[at]])].some(([whole, shown]) => whole.length > shown.length + 12)
+  const fold = (name, html) => (html ? `<details class="mem-fold" ${keep(`memory-${name}-${id}`)}><summary>${chev}${name}</summary><div>${html}</div></details>` : '')
   const body = {
     decision: () => [
       isOld && !entry.newer ? `<p class="mem-swap">${esc(entry.status)}</p>` : link(entry.newer, 'Replaced by'),
       entry.replaces && (link(entry.older, 'Replaces') || `<p class="mem-swap">Replaces ${esc(entry.replaces)}</p>`),
-      part('Decision', words(entry.summary)),
-      part('Why', entry.why ? words(entry.why) : `<p class="soft">Not recorded.${entry.isCut ? ' The decision text may mention it.' : ''}</p>${memoryButton(`why:${id}`, 'Ask why', 'small', 'help')}`),
-      part(entry.not.length > 1 ? 'Options ruled out' : 'Option ruled out', entry.not.length === 1 ? words(entry.not[0]) : entry.not.length ? `<ul>${entry.not.map(one => `<li>${said(one)}</li>`).join('')}</ul>` : ''),
-      part('Original text', words(entry.original)),
+      part('Decision', words(short.what)),
+      part('Why', entry.why ? words(short.why) : `<p class="soft">Not recorded.${entry.isCut ? ' The decision text may mention it.' : ''}</p>${memoryButton(`why:${id}`, 'Ask why', 'small', 'help')}`),
+      part(entry.not.length > 1 ? 'Alternatives considered' : 'Alternative considered', entry.not.length === 1 ? words(short.not[0]) : entry.not.length ? `<ul>${short.not.map(one => `<li>${said(one)}</li>`).join('')}</ul>` : ''),
+      `<div class="mem-folds">${fold('Implementation details', words(entry.details))}${fold('Original decision record', entry.original ? words(entry.original) : isShort ? [entry.summary, entry.why && `Why: ${entry.why}`, ...entry.not.map(one => `Alternative: ${one}`)].filter(Boolean).map(words).join('') : '')}</div>`,
+      entry.isCut || isShort ? `<section>${memoryButton(`short:${id}`, 'Suggest a short version', 'small')}</section>` : '',
     ],
     answer: () => [part('Your answer', words(entry.answer)), part('Context', words(entry.context)), part('Recommendation', words(entry.advice))],
-    lesson: () => [entry.goal === entry.title ? '' : part('Learned from', words(entry.goal)), ...entry.parts.map(([label, value]) => part(label, words(value))),
+    lesson: () => [link(entry.about, 'About the decision'), !entry.goal || entry.goal === entry.title ? '' : part('Learned from', words(entry.goal)), ...entry.parts.map(([label, value]) => part(label, words(value))),
       entry.change ? part('Reuse this lesson', `<ul class="mem-reuse">${recall.LESSON_GOALS.map(goal => `<li><span>${esc(goal.where)}</span>${entry.became.includes(goal.verb) ? `<span class="mem-became">${icon('check')}${goal.done}</span>` : memoryButton(`${goal.verb}:${id}`, goal.label, 'small')}</li>`).join('')}</ul><p class="soft">Nothing is saved until you approve the wording in the chat.</p>`) : ''],
     done: () => [entry.number ? part('Done when', words(entry.summary)) : part('Parts', entry.parts.length ? `<ul>${entry.parts.map(one => `<li>${esc(one)}</li>`).join('')}</ul>` : '')],
   }[kind]().filter(Boolean).join('')
-  const { source, related } = relatedTo(entry, scan)
+  const { source, related } = relatedTo(entry, scan, entries.filter(one => one.about === id))
   const log = /^https:\/\/github\.com\//.test(scan.decisions?.url ?? '') ? scan.decisions.url : ''
   const item = (verb, label) => `<button data-mem-act="${verb}:${id}">${label}</button>`
   const items = [item('use', 'Use this in Claude'), `<button data-mem-copy="${id}">Copy context</button>`,
@@ -769,16 +787,18 @@ function memoryBlock(state, posts) {
   const untitled = views.decided.filter(entry => entry.isCut).length
   const unread = (scan.decisions?.count ?? 0) - views.decided.length
   const about = {
-    decisions: views.decided.length && !views.shared.length ? 'When a request relates to one, the chat gets it with your message, and it’s listed here with the reason.' : '',
-    lessons: views.lessons.length ? 'What worked, what went wrong, and what to do differently.' : '',
-    completed: canReview ? 'Finished goals and tasks. Review them to record what to repeat and what to change.' : '',
-    history: entries.length ? 'Decisions, answers, lessons and completed work by date.' : '',
+    decisions: 'What we chose and why.',
+    lessons: 'What worked, what didn’t, and what to do differently.',
+    completed: 'What we’ve built and delivered.',
+    history: 'How the project has evolved over time.',
   }[view]
   const canFilter = isDecisions && (views.scopes.length > 0 || views.statuses.length > 0)
   const isNarrowed = views.scope !== '' || views.status !== ''
   const filter = canFilter ? `<button class="btn small" data-mem-filter aria-expanded="${memory.isFiltered || isNarrowed}">${icon('sliders')}Filter</button>` : ''
-  const name = isDecisions && views.shared.length ? 'Other decisions' : label[view]
-  const head = `<div class="mem-top"><div><h3>${name}${isDecisions ? `<span>${views.others.length}</span>` : ''}</h3>${about ? `<p class="soft">${about}</p>` : ''}</div>${isDecisions ? filter : view === 'completed' || (view === 'lessons' && views.lessons.length) ? review : ''}</div>`
+  // The tab already names the view and counts it. A heading is needed only to tell the rest from what a chat was given.
+  const act = isDecisions ? filter : view === 'completed' || (view === 'lessons' && views.lessons.length) ? review : ''
+  const name = isDecisions && views.shared.length ? `<h3>Other decisions<span>${views.others.length}</span></h3>` : ''
+  const head = name || act ? `<div class="mem-top">${name || '<span></span>'}${act}</div>` : ''
   const option = (value, words, now) => `<option value="${esc(value)}"${value === now ? ' selected' : ''}>${words}</option>`
   const of = scope => views.decided.filter(entry => (scope === '-' ? !entry.scope : entry.scope === scope)).length
   const choose = (what, name, now, options) => (options.length ? `<label class="mem-scope">${what}<select data-mem-choose="${name}">${option('', 'All', now)}${options.map(([value, words]) => option(value, words, now)).join('')}</select></label>` : '')
@@ -795,20 +815,20 @@ function memoryBlock(state, posts) {
     ? `<div class="empty"><p>No matching entries.</p>${elsewhere ? `<button class="link go" data-mem-view="history">Show ${elsewhere === 1 ? '1 match' : `${elsewhere} matches`} in History</button>` : ''}</div>`
     : `<div class="empty"><p>${{
       decisions: views.decided.length ? 'No decisions for this filter.' : (scan.decisions?.count ? 'The decision log has no entries with a date, so none can be listed.' : 'No decisions recorded. The chat adds one, with its reason, when you choose a direction.'),
-      lessons: canReview ? 'No lessons recorded. Review completed work to record what worked, what went wrong and what to do differently.' : 'No lessons recorded. They come from reviewing completed work, and none is completed.',
+      lessons: 'No lessons recorded. Claude suggests one on Now when a goal is finished, a test failure repeats or you correct a mistake. You save, edit or dismiss it.',
       completed: 'No completed goals or tasks.',
       history: 'No entries. Decisions, lessons and completed tasks appear here.',
     }[view]}</p>${view === 'lessons' ? review : ''}</div>`
   const foot = !isDecisions || words || isLong ? '' : [
-    untitled ? `<div class="mem-hint"><p class="soft">${untitled} of ${views.decided.length} entries ${untitled === 1 ? 'has' : 'have'} no short title. The list shows the start of the original text.</p>${memoryButton('titles', 'Suggest titles', 'small')}</div>` : '',
+    untitled ? `<div class="mem-hint"><p class="soft">${untitled} of ${views.decided.length} entries ${untitled === 1 ? 'has' : 'have'} no short version. The page shows the start of the original text.</p>${memoryButton('titles', 'Suggest short versions', 'small')}</div>` : '',
     unread > 0 && views.decided.length ? `<p class="soft">${unread} more ${unread === 1 ? 'is' : 'are'} only in the log: no date, or older than the newest 200.</p>` : '',
     scan.decisions ? decisionLog(scan.decisions).join('') : '',
   ].join('')
   const general = ['add', 'titles', 'review'].includes(memory.note?.post) ? memoryNote(memory.note.post) : ''
   const all = isLong ? `<button class="link go mem-rest" data-mem-rest>${isDecisions ? `Show all decisions` : `Show all ${rows.length}`} →</button>` : ''
   return `<section class="memory">
-    <div class="mem-head"><i class="mem-book">${icon('book')}</i><div><h2>Memory</h2><p>Vibe Team records decisions as you work.</p></div><label class="mem-search">${icon('search')}<input type="search" data-mem-search placeholder="Search memory" value="${esc(memory.typed)}" aria-label="Search memory"><kbd>${isMac ? '⌘' : 'Ctrl'} K</kbd></label></div>
-    <div class="mem-bar"><div class="mem-views" role="group" aria-label="Memory views">${tabList}</div>${memoryButton('add', 'Add decision', 'small', 'plus')}</div>${general}
+    <div class="mem-head"><i class="mem-book">${icon('book')}</i><div><h2>Memory</h2><p>What your team remembers and learns as you build.</p></div><label class="mem-search">${icon('search')}<input type="search" data-mem-search placeholder="Search memory" value="${esc(memory.typed)}" aria-label="Search memory"><kbd>${isMac ? '⌘' : 'Ctrl'} K</kbd></label></div>
+    <div class="mem-bar"><div class="mem-views" role="group" aria-label="Memory views">${tabList}</div>${memoryButton('add', 'Add decision', 'small', 'plus')}<p class="mem-about">${about}</p></div>${general}
     <div class="mem-cols${detail && isWideMemory.matches ? '' : ' mem-single'}"><div class="mem-side">${given}${isDecisions && !rows.length && !isNarrowed && shared.length ? '' : head}${tools}
       <ul class="mem-list">${body}</ul>${all}${none}${foot}</div>${isWideMemory.matches ? detail : ''}</div>
     <p class="about"><a class="link" href="#why">Why I built Vibe Team</a></p>

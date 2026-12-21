@@ -32,3 +32,9 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Not: Choosing decisions by hand for each chat
   - Scope: Memory
   - Source: pull request #30
+- 2026-12-20 · Suggest lessons without a review
+  - Decision: The chat suggests a lesson on Now after a finished goal, a repeated test failure or a corrected mistake. You save, edit or dismiss it.
+  - Why: Lessons came only from a review, so a project could have 90 decisions and no lesson.
+  - Not: Saving lessons without asking
+  - Scope: Memory
+  - Source: pull request #30
