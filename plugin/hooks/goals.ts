@@ -151,7 +151,7 @@ export function goalLine(goal: Goal) {
 
 /** Told with each of her messages, only to the chat that works on the goal, so she never has to ask "where are you?". */
 export const goOn = (goal: Goal) =>
-  `Vibe Team: ${goalLine(goal)} When what she asks now is settled, go on with it by yourself, or say in one line what it waits for. She should not have to remind you.`
+  `Tiny PM: ${goalLine(goal)} When what she asks now is settled, go on with it by yourself, or say in one line what it waits for. She should not have to remind you.`
 
 const ORDERED = /\b(layer|phase|round|milestone|part)\s+(\d{1,2}|one|two|three|four|five|six)\b|第\s*([一二三四五六七八九十]|\d{1,2})\s*(层|轮|阶段|部分|期)/gi
 
@@ -166,4 +166,4 @@ export function hasParts(answer: string) {
 }
 
 export const NOT_ON_PAGE =
-  'Vibe Team: your last answer laid out work in numbered parts, and the page does not show them. Put them there now with mcp__vibe-team__goal: agreed: true when she has said yes, agreed: false when it is still an idea. If it is not work for this project, do nothing and do not mention this.'
+  'Tiny PM: your last answer laid out work in numbered parts, and the page does not show them. Put them there now with mcp__vibe-team__goal: agreed: true when she has said yes, agreed: false when it is still an idea. If it is not work for this project, do nothing and do not mention this.'

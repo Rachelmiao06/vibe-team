@@ -1,4 +1,4 @@
-"""The folder this copy of Vibe Team lives in. The plugin and its page always use the files of the same copy, so a preview or a
+"""The folder this copy of Tiny PM lives in. The plugin and its page always use the files of the same copy, so a preview or a
 test copy never writes into the one in use. VIBE_TEAM_HOME names another folder, for the tests."""
 import os
 

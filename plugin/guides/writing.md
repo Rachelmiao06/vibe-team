@@ -1,6 +1,6 @@
 # Writing for the interface
 
-The standard for every word people read on the Vibe Team page: labels, cards, posts, recommendations, findings, errors and tooltips, whether typed in the code or written by an agent. Aim for the clarity of Linear, Notion, Stripe and GitHub.
+The standard for every word people read on the Tiny PM page: labels, cards, posts, recommendations, findings, errors and tooltips, whether typed in the code or written by an agent. Aim for the clarity of Linear, Notion, Stripe and GitHub.
 
 The reader builds software with AI and may have little engineering experience. They are an intelligent adult who wants to understand the project and decide well.
 

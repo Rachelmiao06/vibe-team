@@ -38,7 +38,7 @@ for line in sys.stdin:
     elif asked['method'] == 'tools/call' and asked['params']['name'] == 'post':
         with open(sys.argv[2], 'a', encoding='utf-8') as out:
             out.write(json.dumps({'post': asked['params']['arguments']}, ensure_ascii=False) + '\n')
-        result = {'content': [{'type': 'text', 'text': "Shown in the Vibe Team panel. This decision's id is post-1."}]}
+        result = {'content': [{'type': 'text', 'text': "Shown in the Tiny PM panel. This decision's id is post-1."}]}
     elif asked['method'] == 'tools/call':
         rows = asked['params']['arguments'].get('decisions', [])
         with open(sys.argv[2], 'a', encoding='utf-8') as out:

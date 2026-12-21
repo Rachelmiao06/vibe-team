@@ -184,7 +184,7 @@ const HOW = {
   decision: 'Keep to it unless I decide otherwise.', answer: 'Keep to it unless I decide otherwise.',
   lesson: 'Apply it where it fits.', done: 'Build on it instead of doing it again.',
 }
-// askOf puts the folder of this copy of Vibe Team here.
+// askOf puts the folder of this copy of Tiny PM here.
 const HOME = 'VIBE_TEAM_HOME'
 const GUIDE = `${HOME}/plugin/guides`
 const LESSONS = `${HOME}/panel/lessons.json`

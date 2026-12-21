@@ -1,4 +1,4 @@
-# Vibe Team: the look
+# Tiny PM: the look
 
 Reference picked by Rachel on 2026-12-19: attio.com. Used for layout and mood only; none of its code, logo, illustrations or paid fonts are copied. Where this file and the page differ, the page is right.
 

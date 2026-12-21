@@ -1,4 +1,6 @@
-# Building Vibe Team
+# Building Tiny PM
+
+Tiny PM is the name people see. The folder, the plugin's id, its tools and its saved data keep the first name, `vibe-team`: renaming those would lose what is saved.
 
 A page that shows Rachel what needs them and lets them act on it. Rachel is a product manager who does not read code: write clearly and precisely, in the language they write in, and use the technical term when it is the clearest one.
 

@@ -1,4 +1,4 @@
-// Does Vibe Team do what Rachel built it for? Each test plays one moment of her working with it.
+// Does Tiny PM do what Rachel built it for? Each test plays one moment of her working with it.
 // Nothing here touches a real project: git, GitHub, files and the page are stand-ins.
 import { describe, expect, mock, test } from 'claude-code/testing'
 
@@ -76,17 +76,17 @@ async function press(at: any, click: Record<string, unknown>) {
 }
 
 describe('asleep until she asks', () => {
-  test('an ordinary chat gets one command and no rules, tools or scan', async ($, on) => {
+  test('an ordinary chat gets only the commands and no rules, tools or scan', async ($, on) => {
     const at = world(on)
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     await says($, 'fix the typo on the home page')
-    expect(at.commands).toEqual(['vibe-team'])
+    expect(at.commands).toEqual(['tiny-pm', 'vibe-team'])
     expect(at.tools).toEqual([])
     expect(at.ran).toEqual([])
     expect((await compose($)).sections).toHaveLength(1)
   })
 
-  for (const text of ['vibe coding', 'open the panel', '打开面板', 'spy coding', 'Vibe Team']) {
+  for (const text of ['vibe coding', 'open the panel', '打开面板', 'spy coding', 'Tiny PM', 'open Tiny PM', 'Vibe Team']) {
     test(`"${text}" wakes it`, async ($, on) => {
       const at = world(on)
       await says($, text)

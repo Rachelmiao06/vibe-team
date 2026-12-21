@@ -66,5 +66,18 @@ class Writing(unittest.TestCase):
             self.assertIn(part, guide)
 
 
+class Name(unittest.TestCase):
+    """The product is Tiny PM wherever people read its name. Folders and ids keep vibe-team."""
+
+    def test_the_first_name_is_not_shown(self):
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        for folder in ('panel', 'plugin/hooks', 'plugin/helpers', 'plugin/guides'):
+            for name in sorted(os.listdir(os.path.join(root, folder))):
+                path = os.path.join(root, folder, name)
+                if os.path.isfile(path) and name.endswith(('.js', '.ts', '.tsx', '.html', '.md', '.py')):
+                    with open(path, encoding='utf-8') as file:
+                        self.assertNotIn('Vibe Team', file.read(), f'{folder}/{name}: write Tiny PM')
+
+
 if __name__ == '__main__':
     unittest.main()

@@ -94,3 +94,10 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Navigation
   - Source: conversation
   - Details: From 1000px wide. Narrower, the pages are a row at the top, and the connection state and About are at the bottom.
+- 2026-12-21 · Name the product Tiny PM
+  - Decision: The product is called Tiny PM wherever people read its name; the folder, plugin id and saved data keep vibe-team.
+  - Why: reason not given
+  - Not: Vibe Team
+  - Scope: Product name
+  - Source: conversation
+  - Details: "Vibe coding, open the panel", "Vibe Team" and `/vibe-team` still open it, beside "Tiny PM" and `/tiny-pm`.

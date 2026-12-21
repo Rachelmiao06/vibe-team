@@ -113,12 +113,12 @@ const RETEST = {
   required: ['result', 'by', 'how'],
 } as const
 
-// The tools a chat gets when Vibe Team opens.
+// The tools a chat gets when Tiny PM opens.
 export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'post',
     description:
-      'Post one message to the Vibe Team page, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (what the vibe-team:consultant helper advised), checker (what the vibe-team:checker helper found): only after that helper answered in this chat, otherwise it is shown as yours; left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. When she asked a question on the page, send the answer with replyTo. Write for the reader as "you", never by name, in the language they write in, and follow ~/dev/vibe-team/plugin/guides/writing.md: precise terms from its glossary, no logs.',
+      'Post one message to the Tiny PM page, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (what the vibe-team:consultant helper advised), checker (what the vibe-team:checker helper found): only after that helper answered in this chat, otherwise it is shown as yours; left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. When she asked a question on the page, send the answer with replyTo. Write for the reader as "you", never by name, in the language they write in, and follow ~/dev/vibe-team/plugin/guides/writing.md: precise terms from its glossary, no logs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -145,7 +145,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         lesson: {
           type: 'object',
           description:
-            'Suggests one lesson for the project memory, as a card with Save lesson, Edit and Dismiss. Only what really happened in this work and would change how a later, different task is done. Vibe Team writes the card and saves the lesson when she presses Save. Give text a few words; leave out options. Everything in English, as guides/writing.md says',
+            'Suggests one lesson for the project memory, as a card with Save lesson, Edit and Dismiss. Only what really happened in this work and would change how a later, different task is done. Tiny PM writes the card and saves the lesson when she presses Save. Give text a few words; leave out options. Everything in English, as guides/writing.md says',
           properties: {
             title: { type: 'string', description: 'The lesson in at most 8 words, as an action: "Show the connection status before chat actions"' },
             wrong: { type: 'string', description: 'What happened, in one sentence' },
@@ -323,7 +323,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'goal',
     description:
-      'Keep a big goal on the Vibe Team page: something Rachel wants that takes several parts (layers, rounds, phases). It stays there until every part is done, so it is not lost among small tasks. Call it in the turn she agrees to it: title and parts. When she only mentions something big, or the consultant suggests it, write it down with agreed: false: it is listed as an idea she can start with one press. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Without goal, the one being worked on is meant; to take up a part of another goal, send that goal with the part set to "doing" first. Not for the steps of one request: those are your task list.',
+      'Keep a big goal on the Tiny PM page: something Rachel wants that takes several parts (layers, rounds, phases). It stays there until every part is done, so it is not lost among small tasks. Call it in the turn she agrees to it: title and parts. When she only mentions something big, or the consultant suggests it, write it down with agreed: false: it is listed as an idea she can start with one press. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Without goal, the one being worked on is meant; to take up a part of another goal, send that goal with the part set to "doing" first. Not for the steps of one request: those are your task list.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -365,7 +365,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'recall',
     description:
-      'Read past decisions and lessons of the project in full: what was decided, why, and what was ruled out. When Vibe Team opens you get the newest decisions in full and the older ones as titles. Before work on a feature, call this once with every title that has to do with it, whatever language the request is in. Also call it for a decision you already have when it shapes this task: the Memory page then shows which decisions this chat uses and why. Not for a small fix.',
+      'Read past decisions and lessons of the project in full: what was decided, why, and what was ruled out. When Tiny PM opens you get the newest decisions in full and the older ones as titles. Before work on a feature, call this once with every title that has to do with it, whatever language the request is in. Also call it for a decision you already have when it shapes this task: the Memory page then shows which decisions this chat uses and why. Not for a small fix.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -389,7 +389,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'watch',
     description:
-      'Switch the Vibe Team panel to another of Rachel\'s projects. Call it when she says "switch to <project>" or "watch <project>". project is the name of a folder directly inside ~/dev that is a git project, e.g. "bostonhacks-2026": a name, never a path. Each project keeps its own posts, answers, verdicts and test report; the panel puts the current project\'s away and shows the other\'s. The result says which project the panel is on now and what its scan found: tell her which project the panel is on.',
+      'Switch the Tiny PM panel to another of Rachel\'s projects. Call it when she says "switch to <project>" or "watch <project>". project is the name of a folder directly inside ~/dev that is a git project, e.g. "bostonhacks-2026": a name, never a path. Each project keeps its own posts, answers, verdicts and test report; the panel puts the current project\'s away and shows the other\'s. The result says which project the panel is on now and what its scan found: tell her which project the panel is on.',
     inputSchema: {
       type: 'object',
       properties: {

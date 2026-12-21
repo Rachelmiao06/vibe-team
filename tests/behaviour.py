@@ -63,7 +63,7 @@ def coordinator():
 
 
 def decided(file, asked):
-    """What a chat gets of the decision log when Vibe Team opens and with this message, made by the plugin's own functions."""
+    """What a chat gets of the decision log when Tiny PM opens and with this message, made by the plugin's own functions."""
     source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
     made = re.search(r'^export const decidedLines = .*?^}$', source, re.S | re.M).group(0)
     shared = json.dumps(os.path.join(ROOT, 'plugin', 'hooks', 'memory.js'))
@@ -268,7 +268,7 @@ def main():
     asked.add_argument('--runs', type=int, default=2)
     asked.add_argument('--only', default='')
     asked.add_argument('--out', default='')
-    asked.add_argument('--compare', action='store_true', help='also ask plain Claude, without Vibe Team, the Coordinator cases')
+    asked.add_argument('--compare', action='store_true', help='also ask plain Claude, without Tiny PM, the Coordinator cases')
     args = asked.parse_args()
     jobs = [(name, case, plain) for name, case in CASES.items() if args.only in name for _ in range(args.runs)
             for plain in ((False, True) if args.compare and case['who'] == 'coordinator' else (False,))]

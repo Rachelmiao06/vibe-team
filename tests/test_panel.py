@@ -1599,7 +1599,7 @@ print({json.dumps(answer)!r})
         words, html = self.structure(self.state_of(scan), turn)
         self.assertNotIn('Try a scenario', words)
         self.assertIn('data-wish-form', html)
-        self.assertIn('Claude Code was not found on this Mac, and no Vibe Team chat is open.', words)
+        self.assertIn('Claude Code was not found on this Mac, and no Tiny PM chat is open.', words)
         kept = {'id': 'p1', 'wish': 'Let <b>people</b> sign in', 'at': 1, 'sha': scan['live']['sha'], 'status': 'asked', 'changed': [], 'added': [], 'unsure': '', 'question': None, 'answers': []}
         waiting, waiting_html = self.structure(self.state_of(scan, preview=kept), turn)
         self.assertIn('The chat that was reading the code is closed. Ask again', waiting)
