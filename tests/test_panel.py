@@ -380,7 +380,7 @@ class Panel(unittest.TestCase):
         self.assertNotIn('disabled', re.search(button, html)[0])
         self.assertIn('Which logo?', words)
 
-    def look(self, server, state, *names, size='800,600'):
+    def look(self, server, state, *names, size=None):
         """The words on each page of the panel, as a browser draws them from this state."""
         with open(server.STATE, 'w') as out:
             json.dump(state, out)
@@ -389,7 +389,7 @@ class Panel(unittest.TestCase):
             with tempfile.TemporaryDirectory() as profile:
                 done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
                                         # Memory shows its list and the open entry side by side only in a wide window.
-                                       f'--window-size={'1440,1000' if name.startswith('review') else size}', '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
+                                       f'--window-size={size or ('1440,1000' if name.startswith('review') else '800,600')}', '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
             return done.stdout
 
         names = names or ('now', 'structure', 'git', 'tests', 'review')
