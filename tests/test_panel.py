@@ -334,8 +334,9 @@ class Panel(unittest.TestCase):
         self.assertIn('1 in progress', cloud)
         self.assertIn('Cloud agent Write the help page Working', cloud)
         # A verdict without the run that gave it does not count for a merge, so the page does not call it safe.
-        self.assertNotIn('Checked and safe', cloud)
-        self.assertNotIn('stopped', cloud.split('The whole picture', 1)[1].split('No chat', 1)[0])
+        self.assertNotIn('Ready to merge', cloud)
+        self.assertIn('Ready for review', cloud)
+        self.assertNotIn('stopped', cloud.split('Project tasks', 1)[1].split('No chat', 1)[0])
 
     def test_only_the_page_itself_may_press(self):
         server = self.serve()
@@ -451,23 +452,27 @@ class Panel(unittest.TestCase):
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
         for words in ('How should the cart be built?', 'Try a small piece first', 'A wrong direction costs one page.', 'Pick a name',
-                      'Add up the total', 'Which technique fits?', 'To finish Build', 'Rules written down', 'Put it online with Vercel'):
+                      'Add up the total', 'Which technique fits?', 'To finish Build', 'Rules written down', 'Deploy this project to Vercel'):
             self.assertIn(words, now)
         # Who works on what: the main agent with its step and the task it belongs to, and the helper with what it was told.
-        doing = now.split('In progress', 1)[1].split('The whole picture', 1)[0]
+        doing = now.split('In progress', 1)[1].split('Project tasks', 1)[0]
         for words in ('Main agent Add up the total', 'Consultant Cart Advising', 'Instructions Which technique fits?'):
             self.assertIn(words, doing)
-        # What waits for her or is being done is only counted in the whole picture.
-        picture = now.split('The whole picture', 1)[1]
-        for words in ('wait for you', '2 in progress', '1 suggested', 'Up next', 'In line', 'Suggested'):
+        # What waits for her or is being done is not listed a second time.
+        picture = now.split('Project tasks', 1)[1]
+        for words in ('Up next 1', 'Waiting 2', 'Suggested 1'):
             self.assertIn(words, picture)
         for words in ('How should the cart be built?', 'Try a small piece first', 'Add up the total'):
             self.assertNotIn(words, picture)
         # Search can start beside the cart; the other two wait, and say for what.
-        self.assertRegex(picture, r'Search page Done when: .*? Start')
+        self.assertRegex(picture, r'Search page Ready to start Start Done when results show')
         later = picture.split('Search page', 1)[1]
-        self.assertIn('After task 2: both change the same files.', later)
-        self.assertRegex(later, r'Checkout\s+After task 2\.')
+        self.assertIn('Waits for task 2 Depends on Task 2, Cart page: both change the same files', later)
+        self.assertRegex(later, r'Checkout\s+Waits for task 2 ')
+        # The work itself stands on the page: only what is suggested is folded. The number beside the title is what is listed.
+        tasks = self.html['now'].split('<section class="who-does">', 1)[1].split('</section', 1)[0]
+        self.assertEqual(re.findall(r'<details class="group"[^>]*><summary><h3>(\w+)', tasks), ['Suggested'])
+        self.assertIn(f"Project tasks {len(re.findall(r'<b>', tasks))} ", now)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_each_agent_says_how_it_stands_and_why(self):
@@ -486,26 +491,41 @@ class Panel(unittest.TestCase):
                  {'id': 'd', 'isHere': False, 'isWorking': False, 'plan': [], 'queued': [], 'main': None, 'helpers': []}]
         state = self.state_of(self.script('scan.py', '~/dev/shop'), chats=chats, isWorking=True, posts=[question])
         page = self.look(server, state, 'now')['now']
-        doing = page.split('In progress', 1)[1].split('The whole picture', 1)[0]
+        doing = page.split('In progress', 1)[1].split('Project tasks', 1)[0]
         self.assertTrue(doing.startswith(' 7 '), doing[:20])
         for said in ('Main agent Draw the logo Working', 'Files art/logo.svg', 'Prices The same step failed 4 times in a row: “Run the tests”. Stuck', 'Menu Another helper is changing menu.ts. Waiting',
-                     'Waits for Another helper is changing menu.ts.', 'Search It ended before it was finished. Failed', 'Checker Footer Reviewing', 'Which look? Your answer: its question stands above. Waiting', 'Instructions Do Menu.'):
+                     'Waits for Another helper is changing menu.ts.', 'Search It ended before it was finished. Failed', 'Checker Footer Reviewing', 'Which look? Your decision, under Needs you. Waiting', 'Instructions Do Menu.'):
             self.assertIn(said, doing)
         # Silent for long is not called stuck: only when it was last seen.
         self.assertRegex(doing, r'Map Last active [^ ]+ [AP]M\. Working')
         self.assertNotIn('Old one', doing)
         # What keeps failing is the first advice.
-        self.assertIn('Your library · No fake fixes Stop and find the cause first', page.split('Consultant', 1)[1])
+        self.assertIn('Your library · No fake fixes Find the cause before trying again', page.split('Consultant', 1)[1])
         # The chat is gone: nobody is called at work.
         self.remember(server, owner=None)
-        gone = self.look(server, state, 'now')['now'].split('In progress', 1)[1].split('The whole picture', 1)[0]
+        gone = self.words(self.look(server, state, 'now') and self.html['now'].split('<section class="doing', 1)[1].split('</section', 1)[0])
+        self.assertRegex(gone, r'No active agents · Last activity .*Copy the message that connects a chat .*agents stopped before finishing')
         self.assertNotRegex(gone, r'Working|Reviewing|Stuck|Waiting')
         self.assertIn('Its chat is closed.', gone)
+
+    def test_advice_from_rules_names_a_technique_that_exists(self):
+        read = lambda *path: open(os.path.join(ROOT, *path)).read()
+        library = {title.strip(): 'Status: draft' in body for title, body in re.findall(r'^## (.+)\n(.*?)(?=^## |\Z)', read('library', 'techniques.md'), re.M | re.S)}
+        course = re.findall(r'^## Phase \w+ · (.+)$', read('library', 'course-path.md'), re.M)
+        found = [source for path in ('advice.js', 'cards.ts') for source in re.findall(r"source: '([^']+)'", read('plugin', 'hooks', path))]
+        self.assertGreater(len(found), 5)
+        for source in found:
+            place, name = source.split(' · ', 1)
+            if place == 'Course path':
+                self.assertIn(name, course)
+            else:
+                self.assertEqual(place, 'Your library')
+                self.assertEqual(name.endswith(' (draft)'), library[name.removesuffix(' (draft)')], source)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_advice_is_signed_by_who_gave_it_and_stands_in_one_place(self):
         server = self.serve()
-        post = {'id': 'post-1', 'role': 'consultant', 'kind': 'decision', 'text': 'How do we begin?', 'advice': 'Consultant recommends start with one small piece you can try', 'reason': '', 'context': '', 'source': '', 'detail': '', 'full': '',
+        post = {'id': 'post-1', 'role': 'consultant', 'kind': 'decision', 'text': 'How do we begin?', 'advice': 'Consultant recommends build one small piece first', 'reason': '', 'context': '', 'source': '', 'detail': '', 'full': '',
                 'answered': '', 'explanation': '', 'explainPending': False, 'isFromRules': False, 'choices': [{'label': 'Yes', 'copy': 'x'}], 'doIt': '', 'explain': 'x'}
         note = {**post, 'id': 'post-2', 'kind': 'note', 'text': 'Name the library', 'advice': '', 'source': 'Your library', 'choices': [], 'doIt': 'x', 'by': 'h1'}
         goal = {'id': 'g1', 'title': 'Open the shop', 'isAgreed': True, 'parts': [{'name': name, 'note': '', 'status': 'next', 'after': [], 'steps': [], 'prs': []} for name in ('Accounts', 'Payments', 'Delivery', 'Reviews')]}
@@ -516,18 +536,18 @@ class Panel(unittest.TestCase):
             return [self.words(self.html['now'].split(start, 1)[1].split(end, 1)[0]) for start, end in (('<section class="yours"', '</section'), ('<aside', '</aside'))]
 
         # Typed under the Consultant's name without a run of it, the advice is the main agent's.
-        self.assertIn('Main agent recommends Start with one small piece you can try', page(post)[0])
+        self.assertIn('Main agent recommends Build one small piece first', page(post)[0])
         needs, column = page({**post, 'by': 'h1'}, note)
-        self.assertIn('Consultant recommends Start with one small piece you can try', needs)
+        self.assertIn('Consultant recommends Build one small piece first', needs)
         # Asked in a question, so not a second time beside it. What the Consultant noted is there, with where it comes from.
-        self.assertNotIn('Start with one small piece', column)
+        self.assertNotIn('Build one small piece', column)
         self.assertIn('Your library Name the library', column)
         self.assertNotIn('Name the library', needs)
         self.assertIn('Checker says It is safe', page({**post, 'id': 'rule-pr-12', 'role': 'coordinator', 'advice': 'Checker says it is safe to merge', 'isFromRules': True})[0])
-        self.assertIn('Start with one small piece', page()[1])
+        self.assertIn('Build one small piece', page()[1])
         # Dismissed is dismissed, also with no chat open.
         scan['collisions'] = []
-        self.assertIn('Nothing to suggest right now.', page(tips={'gone': ['tip-small-g1'], 'explained': {}, 'explaining': []})[1])
+        self.assertIn('No recommendations for the current state of this project.', page(tips={'gone': ['tip-small-g1'], 'explained': {}, 'explaining': []})[1])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_an_answer_comes_back_to_where_she_asked(self):
@@ -537,7 +557,7 @@ class Panel(unittest.TestCase):
                 {'id': 'q-2', 'tab': 'now', 'text': 'What slows us down?', 'at': at - 3_600_000}]
         self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), asks=asks), 'now', 'git')
         column = self.words(self.html['now'].split('<aside', 1)[1].split('</aside', 1)[0])
-        for said in ('You asked on Git Which one first?', 'Main agent ·', 'What slows us down? No answer came back here. It may be in the chat.', 'No chat is open.'):
+        for said in ('You asked on Git Which one first?', 'Main agent ·', 'What slows us down? No answer was recorded here. Check the chat.', 'No chat is connected.'):
             self.assertIn(said, column)
         # What an agent wrote is text, never part of the page.
         self.assertIn('The cart &lt;b&gt;first&lt;/b&gt;.', self.html['now'])
@@ -579,12 +599,12 @@ class Panel(unittest.TestCase):
         # A chat is there.
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
-        left = now.split('The whole picture', 1)[1]
-        for said in ('A solid base Now: Layer 2: checks · 1 change built, not merged yet 1 of 4 done Main agent · working', 'Layer 1: clean up done', 'Layer 2: checks Main agent · working', 'Ask the Checker next', 'Layer 3: verify After Layer 2. in line', 'Layer 4: rules Start', 'Ideas 1 Let friends join Start'):
+        left = now.split('Project tasks', 1)[1]
+        for said in ('A solid base Now: Layer 2: checks · 1 open pull request 1 of 4 parts done Main agent · working', 'Layer 1: clean up Done', 'Layer 2: checks Main agent · working', 'Ask the Checker Not started', 'Layer 3: verify Waits for Layer 2. Waiting', 'Layer 4: rules Start', 'Proposed goals 1 Let friends join Not approved Start'):
             self.assertIn(said, left)
         # A circle in front of each row says how far it is.
         for look, name in (('now lit', 'A solid base'), ('done', 'Layer 1: clean up'), ('now lit', 'Layer 2: checks'), ('open', 'Layer 3: verify'), ('idea', 'Let friends join')):
-            self.assertRegex(self.html['now'], rf'class="sign {look}"[^>]*>(?:<svg.*?</svg>)?</i><(?:span|div) class="what"><b>{name}')
+            self.assertRegex(self.html['now'], rf'class="sign {look}"[^>]*>(?:<svg.*?</svg>)?</i>(?:<(?:span|div) class="what">)?<b>{name}')
         # The step under way: who is on it, its place among the chat's steps, and its place in the goal.
         self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (3, 1, 0, 0))
         # A part was started and left, by a chat that is idle or gone: she can send it on.
@@ -592,17 +612,17 @@ class Panel(unittest.TestCase):
             if gone:
                 self.remember(server, owner=None)
             left_alone = self.look(server, {**state, 'isWorking': False, 'plan': []}, 'now')['now']
-            self.assertIn('Layer 2: checks Started, and nobody is on it now. It is part of “A solid base”. Go on', left_alone.split('The whole picture', 1)[0])
+            self.assertIn('Layer 2: checks Started, but no agent is working on it. Part of “A solid base”. Continue', left_alone.split('Project tasks', 1)[0])
         self.assertNotIn('nobody is working', left_alone)
         # With no chat the button copies its sentence: it must name the goal, or the work lands in another one.
         self.assertIn('mcp__vibe-team__goal (goal &quot;g1&quot;, part 2 &quot;doing&quot;)', self.html['now'])
         # A cloud agent is on that part: nothing to send on, or the same work starts twice.
         with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
             json.dump({'shop': [{'title': 'Layer 2: checks', 'note': '', 'status': 'working'}]}, out)
-        self.assertNotIn('nobody is on it now', self.look(server, {**state, 'isWorking': False, 'plan': []}, 'now')['now'])
+        self.assertNotIn('no agent is working on it', self.look(server, {**state, 'isWorking': False, 'plan': []}, 'now')['now'])
         with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
             json.dump({'shop': [{'title': 'Layer 4: rules', 'note': '', 'status': 'working'}]}, out)
-        self.assertIn('Layer 4: rules in the cloud', self.look(server, {**state, 'plan': []}, 'now')['now'])
+        self.assertIn('Layer 4: rules Cloud agent · working', self.look(server, {**state, 'plan': []}, 'now')['now'])
         os.remove(os.path.join(server.HERE, 'overnight.json'))
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         # A step of something that is not agreed, or not on this page, is shown on its own: no work is hidden.
@@ -611,8 +631,8 @@ class Panel(unittest.TestCase):
         # A part is done and nothing goes on: the next one waits for her, so she need not remember it.
         parts[1]['status'] = 'done'
         idle = self.look(server, {**state, 'plan': [], 'isWorking': False}, 'now')['now']
-        yours = idle.split('Needs you', 1)[1].split('The whole picture', 1)[0]
-        self.assertIn('Layer 3: verify Layer 2 is done. This is next in “A solid base”. Start', yours)
+        yours = idle.split('Needs you', 1)[1].split('Project tasks', 1)[0]
+        self.assertIn('Layer 3: verify Layer 2 is done. Next part of “A solid base”. Start', yours)
         # The goal is closed at first: one row, like any other task.
         self.assertRegex(self.html['now'], r'<details data-keep="goal-g1">')
         # Only one button stands out, so it is clear which comes first.
@@ -620,9 +640,9 @@ class Panel(unittest.TestCase):
         for one in parts:
             one['status'] = 'done'
         page = self.look(server, {**state, 'plan': []}, 'now', 'review')
-        self.assertNotIn('A solid base', page['now'].split('In progress', 1)[1])
+        self.assertNotIn('A solid base', page['now'].split('Project tasks', 1)[1])
         # Finished, and nobody wrote down what was learned: that is the Consultant's to say.
-        self.assertIn('Every part of “A solid base” is done, and no lesson is written down for it.', page['now'].split('In progress', 1)[0])
+        self.assertIn('Every part of “A solid base” is done, and no lesson is recorded for it.', page['now'].split('Project tasks', 1)[0])
         self.assertIn('A solid base', page['review'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
@@ -711,7 +731,7 @@ class Panel(unittest.TestCase):
     def test_what_would_improve_an_online_site_is_on_now_and_structure_names_the_first(self):
         page = self.look(self.serve(), self.state_of(self.online()), 'now', 'structure')
         first = 'Add browser protections to every page'
-        left = page['now'].split('The whole picture', 1)[1]
+        left = page['now'].split('Project tasks', 1)[1]
         self.assertNotIn('Nothing', left)
         shown, folded = self.html['now'].split('<details class="more"', 1)
         rows = re.findall(r'data-post="(part-[^"]+)"', shown)
@@ -719,7 +739,7 @@ class Panel(unittest.TestCase):
         folded = re.findall(r'data-post="(part-[^"]+)"', folded)
         self.assertIn(f'{len(folded)} more', left)
         self.assertIn(f'Suggested {3 + len(folded)} ', left)
-        self.assertIn(f'{3 + len(folded)} things not finished', left)
+        self.assertTrue(left.startswith(f' {3 + len(folded)} '), left[:20])
         self.assertIn(first, left)
         self.assertIn(f'Next {first} Open it on Now', page['structure'])
         self.assertNotIn('data-act=', self.html['structure'].split('id="body"', 1)[1])
@@ -751,7 +771,7 @@ class Panel(unittest.TestCase):
         self.assertIn('A crash page', page['now'])
         self.assertNotIn('Add a page for when something crashes', page['now'])
         self.assertIn('Next A crash page', page['structure'])
-        self.assertRegex(page['now'], r'(\d+) things not finished · \d+ to make it ready for many people')
+        self.assertRegex(self.html['now'], r'href="#git" data-pick="pr-\d+">')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_without_a_plan_both_pages_say_to_write_it(self):
@@ -788,7 +808,7 @@ class Panel(unittest.TestCase):
         scan['steps'] = [{'name': 'Plan', 'isDone': True}, {'name': 'Skeleton', 'isDone': False}]
         scan['gate'] = {'stage': 'Skeleton', 'items': [{'text': 'Vercel connected', 'isDone': False}]}
         page = self.look(self.serve(), self.state_of(scan))
-        for name, words in {'now': 'The whole picture', 'structure': 'how to read the map', 'git': 'Add the cart', 'tests': 'No test run yet', 'review': 'Why I built Vibe Team'}.items():
+        for name, words in {'now': 'Project tasks', 'structure': 'how to read the map', 'git': 'Add the cart', 'tests': 'No test run yet', 'review': 'Why I built Vibe Team'}.items():
             self.assertIn(words, page[name], name)
             for wrong in ('You are here', 'class="step ', 'To finish Skeleton'):
                 self.assertNotIn(wrong, self.html[name].split('<body', 1)[1].split('<script', 1)[0], name)

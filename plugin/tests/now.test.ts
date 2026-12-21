@@ -124,7 +124,7 @@ describe('what an agent is doing is what was seen', () => {
     await turn($)
     expect((await run($, `cd ${HOME}/shop && gh pr merge 12 --merge`)).deny).toContain('not ready')
     await later(at)
-    expect(main(at).waits).toContain('To merge #12: its automatic checks are still running.')
+    expect(main(at).waits).toContain('To merge #12: its automated checks are still running.')
   })
 
   test('a helper keeps its own facts, and how it ended', async ($, on) => {
@@ -183,7 +183,7 @@ describe('the Consultant\'s name stands only on what the Consultant said', () =>
     await open($)
     const card = (id: string) => at.shown().posts.find((one: any) => one.id === id)
     expect(card('rule-pr-12')).toMatchObject({ adviceBy: 'checker', advice: 'It is safe to merge' })
-    expect(card('rule-pr-13')).toMatchObject({ role: 'coordinator', adviceBy: '', advice: 'Update it first' })
+    expect(card('rule-pr-13')).toMatchObject({ role: 'coordinator', adviceBy: '', advice: 'Update the branch first' })
     expect(card('rule-pr-14-review')).toMatchObject({ role: 'coordinator', adviceBy: '' })
   })
 
@@ -251,7 +251,6 @@ describe('she asks the Consultant from the page', () => {
 describe('advice from rules', () => {
   const goal = (more: Record<string, unknown> = {}, status = 'next') => ({ id: 'g1', title: 'Open the shop', isAgreed: true, parts: ['Accounts', 'Payments', 'Delivery', 'Reviews'].map(name => ({ name, note: '', status, after: [], steps: [], prs: [] })), ...more }) as any
   const ids = (known: Record<string, unknown>) => adviceFor({ scan: scanOf(), ...known } as any).map(one => one.id)
-  const site = (stages: { name: string; isDone: boolean }[]) => scanOf({ stages, structure: { links: [], parts: [{ id: 'hosting', facts: [{ text: 'x', is: false }] }, { id: 'safety', facts: [{ text: 'Limits on how often someone can ask', is: false }] }] } })
 
   test('a quiet project gets none', () => expect(ids({})).toEqual([]))
   test('two open changes in one file', () => expect(ids({ scan: scanOf({ prs: [pull(12), pull(13)], collisions: [{ a: 13, b: 12, files: ['a/cart.ts'], count: 1 }] }) })).toEqual(['tip-files-12-13']))
@@ -272,10 +271,6 @@ describe('advice from rules', () => {
     expect(ids({ goals: [goal({}, 'done')] })).toEqual(['tip-lesson-g1'])
     expect(ids({ goals: [goal({}, 'done')], learned: ['Open the shop'] })).toEqual([])
   })
-  test('missing protections: only when the building is done and nobody can open it yet', () => {
-    expect(ids({ scan: site([{ name: 'Build', isDone: true }, { name: 'Online', isDone: false }]) })).toEqual(['tip-launch'])
-    expect(ids({ scan: site([{ name: 'Build', isDone: false }]) })).toEqual([])
-  })
   test('something that keeps failing comes first', () => {
     const chats = [{ id: 'chat-1', main: { stuck: { what: 'Run the tests', times: 4 } }, helpers: [{ id: 'h', name: 'Cart', isDone: true, stuck: { what: 'x', times: 9 } }] }]
     expect(ids({ goals: [goal()], chats })).toEqual(['tip-stuck-main-chat-1', 'tip-small-g1'])
@@ -286,9 +281,9 @@ describe('advice from rules', () => {
     const [files] = adviceFor({ scan })
     const [small] = adviceFor({ scan: scanOf(), goals: [goal()] })
     if (!files || !small) throw new Error('no advice')
-    expect(isAsked(files, [{ id: 'rule-pr-12', text: 'Update "Change 12" first?', advice: 'Update it first' }])).toBe(true)
+    expect(isAsked(files, [{ id: 'rule-pr-12', text: 'Update "Change 12" first?', advice: 'Update the branch first' }])).toBe(true)
     expect(isAsked(files, [{ id: 'rule-pr-13-review', text: 'Have the Checker review "Change 13"?', advice: 'Have it reviewed first' }])).toBe(false)
-    expect(isAsked(small, [{ id: 'post-1', text: 'How do we begin?', advice: 'Start with one small piece you can try' }])).toBe(true)
+    expect(isAsked(small, [{ id: 'post-1', text: 'How do we begin?', advice: 'Build one small piece first' }])).toBe(true)
     // Advice the Consultant posted twice: as a note and inside a question.
     expect(isAsked({ id: 'post-2', title: 'Name the library!' }, [{ id: 'post-1', text: 'Which one?', advice: 'name the library' }])).toBe(true)
     expect(isAsked({ id: 'post-2', title: 'Name the library' }, [{ id: 'post-1', text: 'Which logo?', advice: '' }])).toBe(false)
@@ -299,7 +294,11 @@ describe('advice from rules', () => {
     const place = (more = {}, verdicts = safe) => placeOf(pull(12, more), verdicts).place
     expect(place()).toBe('merge')
     expect([place({}, {}), place({ head: head(9) }), place({}, { 12: { result: 'safe', head: head(12) } })]).toEqual(['review', 'review', 'review'])
-    expect([place({ checks: 'running' }), place({ checks: 'failed' }), place({ hasConflict: true }), place({ isDraft: true }), place({ conflict: 'unknown' })]).toEqual(Array(5).fill('not-yet'))
+    expect([place({ checks: 'running' }), place({ checks: 'failed' }), place({ hasConflict: true }), place({ isDraft: true }), place({ conflict: 'unknown' })]).toEqual(['waiting', 'blocked', 'blocked', 'draft', 'unknown'])
+    // Built on another change: it goes into that branch, so it waits for it by name. Into main it is ready.
+    expect(placeOf(pull(12, { into: 'b9' }), safe, [pull(9)])).toEqual({ place: 'waiting', why: 'Waits for #9' })
+    expect(placeOf(pull(12, { into: 'release' }), safe, [])).toEqual({ place: 'waiting', why: 'Waits for release' })
+    expect(place({ into: 'main' })).toBe('merge')
   })
 
   test('Do it reaches the chat once and is recorded; the advice is gone', async ($, on) => {
@@ -308,7 +307,7 @@ describe('advice from rules', () => {
     for (const _ of [1, 2]) await press(at, { kind: 'do', postId: 'tip-small-g1' })
     expect(at.prompts).toHaveLength(1)
     expect(at.prompts[0]).toContain('Propose one small first piece')
-    expect(at.logged).toEqual([['Start with one small piece you can try', 'Do it']])
+    expect(at.logged).toEqual([['Build one small piece first', 'Do it']])
     expect(at.shown().tips.gone).toEqual(['tip-small-g1'])
   })
 
@@ -317,7 +316,7 @@ describe('advice from rules', () => {
     await open($)
     await press(at, { kind: 'skip', postId: 'tip-small-g1' })
     expect(at.prompts).toEqual([])
-    expect(at.logged).toEqual([['Start with one small piece you can try', 'Not now']])
+    expect(at.logged).toEqual([['Build one small piece first', 'Not now']])
     expect(at.shown().tips.gone).toEqual(['tip-small-g1'])
   })
 

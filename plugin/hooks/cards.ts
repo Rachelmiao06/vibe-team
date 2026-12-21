@@ -59,19 +59,19 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
   const livePr = scan.live.pr ? `#${scan.live.pr}` : 'The latest version'
   const standing =
     scan.live.date === ''
-      ? 'Nothing is saved in this project yet.'
+      ? 'This project has no commits yet.'
       : scan.where === 'laptop'
-        ? `Nothing is waiting for you. The last version was saved on this laptop on ${day(scan.live.date)}.`
+        ? `No pull request needs you. The last commit on this laptop is from ${day(scan.live.date)}.`
         : scan.where === 'github'
-          ? `Nothing is waiting for you. The latest version has been on GitHub since ${day(scan.live.date)}.`
-          : `Nothing is waiting for you. ${livePr} has been live since ${day(scan.live.date)}.`
+          ? `No pull request needs you. Main was last updated on ${day(scan.live.date)}.`
+          : `No pull request needs you. ${livePr} has been live since ${day(scan.live.date)}.`
   posts.push(
     rule(
       'live',
       'coordinator',
       'report',
       first
-        ? `${ready.length === 1 ? 'One change is' : `${ready.length} changes are`} waiting for you. Let's start with "${pr_name(first)}".`
+        ? `${ready.length === 1 ? 'One pull request is' : `${ready.length} pull requests are`} open. Start with "${pr_name(first)}".`
         : standing,
     ),
   )
@@ -85,54 +85,54 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
     posts.push(
       pr.hasConflict
         ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Update "${name}" first?`, {
-            context: 'It conflicts with what is live.',
-            options: ['Update it', 'Later'],
-            advice: 'Update it first',
+            context: 'It has a merge conflict with main.',
+            options: ['Update the branch', 'Later'],
+            advice: 'Update the branch first',
             reason: clash
-              ? `It and another waiting change both edited ${file}. Merge one, then bring the other up to date.`
-              : 'This keeps new work from starting on an old version.',
+              ? `It and #${other} both change ${file}. Merge one, then update the other.`
+              : 'It cannot be merged until the conflict is resolved.',
             detail,
           })
         : verdict === 'fix-first'
           ? // Not a merge decision: the Checker wants changes first.
             rule(`pr-${pr.number}-fix`, 'checker', 'note', `The Checker asked for fixes on ${name}`, {
-              context: 'It is not ready to merge until they are fixed.',
+              context: 'It can be merged after they are fixed and reviewed again.',
               detail,
             })
           : verdict === 'safe' && pr.checks === 'failed'
             ? rule(`pr-${pr.number}-checks`, 'coordinator', 'decision', `Fix the failed checks on "${name}"?`, {
-                context: 'The Checker found the change safe, but its automatic checks failed.',
-                options: ['Fix it', 'Later'],
-                advice: 'Do not merge it yet',
-                reason: 'A failed check can mean the live site breaks.',
+                context: 'The Checker review found no problem, but its automated checks failed.',
+                options: ['Fix the checks', 'Later'],
+                advice: 'Fix the checks before merging',
+                reason: 'A failed check often means that something no longer works.',
                 detail,
               })
           : verdict === 'safe' && pr.checks === 'running'
             ? // Nothing to press: the merge is offered when they are done.
-              rule(`pr-${pr.number}${RUNNING}`, 'checker', 'note', `Checks are still running on ${name}`, {
-                context: 'The merge button appears here if they pass.',
+              rule(`pr-${pr.number}${RUNNING}`, 'checker', 'note', `Automated checks are running on ${name}`, {
+                context: 'If they pass, you can merge it here.',
                 detail,
               })
           : verdict === 'safe'
             ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Merge "${name}"?`, {
                 context:
                   pr.checks === 'none'
-                    ? 'It has no automatic checks: only the Checker has looked at it.'
-                    : `Its checks passed${scan.lastSeen === undefined ? '' : ' when GitHub was last read'}${pr.preview ? ' and a preview is ready' : ''}.`,
+                    ? 'It has no automated checks. The Checker review is the only review it had.'
+                    : `Its automated checks passed${scan.lastSeen === undefined ? '' : ' when GitHub was last read'}${pr.preview ? ' and a preview is ready' : ''}.`,
                 options: ['Merge', 'Later'],
                 advice: 'It is safe to merge',
                 adviceBy: 'checker',
-                reason: 'Finished work should not pile up.',
+                reason: 'The review found nothing to fix, and waiting makes a merge conflict more likely.',
                 detail,
               })
             : rule(`pr-${pr.number}-review`, 'coordinator', 'decision', `Have the Checker review "${name}"?`, {
                 context:
                   verdict === 'could-not-check'
-                    ? 'The Checker tried but could not check this change.'
-                    : `Nobody has checked this change with fresh eyes yet.${pr.checks === 'failed' ? ' Its automatic checks failed.' : ''}`,
-                options: ['Review it', 'Later'],
-                advice: verdict === 'could-not-check' ? 'Let the Checker try once more' : 'Have it reviewed first',
-                reason: 'A change should pass a review before it goes live.',
+                    ? 'The Checker could not complete its review.'
+                    : `Its newest commit has no Checker review.${pr.checks === 'failed' ? ' Its automated checks failed.' : ''}`,
+                options: ['Start the review', 'Later'],
+                advice: verdict === 'could-not-check' ? 'Run the review again' : 'Review it before merging',
+                reason: 'An agent that did not write the code finds problems the Builder misses.',
                 detail,
               }),
     )
@@ -141,36 +141,36 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
   if (scan.where === 'laptop') {
     posts.push(
       rule('backup', 'checker', 'note', 'Back up this project', {
-        context: 'It exists only on your laptop. A private copy on GitHub keeps it safe.',
+        context: 'It exists only on your laptop. A private repository on GitHub protects it if the laptop is lost.',
       }),
     )
   } else if (unsaved.length > 0) {
     posts.push(
-      rule('unsaved', 'checker', 'note', `Back up ${unsaved.length} local change${unsaved.length === 1 ? '' : 's'}`, {
+      rule('unsaved', 'checker', 'note', `Back up ${unsaved.length} local branch${unsaved.length === 1 ? '' : 'es'}`, {
         context: `${unsaved.length === 1 ? 'It exists' : 'They exist'} only on your laptop.`,
       }),
     )
   }
   if (scan.hardCodedColours > 10) {
     posts.push(
-      rule('tokens', 'consultant', 'note', 'Set up shared colours', {
-        context: `${scan.hardCodedColours} colours are typed by hand. Define each once to update it everywhere.`,
-        source: 'Your library · Design tokens',
+      rule('tokens', 'consultant', 'note', 'Define your colours as design tokens', {
+        context: `${scan.hardCodedColours} colours are hard-coded. With tokens, one edit changes a colour everywhere; without them, each change means finding every copy.`,
+        source: 'Your library · Set design tokens once colours are typed by hand in many places',
       }),
     )
   }
   if (scan.issues.total === 0 && scan.where !== 'laptop' && scan.lastSeen === undefined) {
     posts.push(
-      rule('issues', 'consultant', 'note', 'Make a task list', {
-        context: 'Without one, progress cannot be counted. Turn the plan into a short list of tasks.',
-        source: 'Your library · Acceptance criteria',
+      rule('issues', 'consultant', 'note', 'Create a task list', {
+        context: 'Turn the plan into tasks, each with a “done when”. Without them, progress cannot be measured and nobody agrees when a task is finished.',
+        source: 'Your library · Write the acceptance criteria first',
       }),
     )
   }
   if (scan.laptopMain.behind > 0) {
     posts.push(
       rule('main', 'checker', 'note', 'Update main on your laptop', {
-        context: `It is ${scan.laptopMain.behind} steps behind GitHub. New work would start from old code.`,
+        context: `It is ${scan.laptopMain.behind} commit${scan.laptopMain.behind === 1 ? '' : 's'} behind GitHub, so new work would start from old code.`,
       }),
     )
   }

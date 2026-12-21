@@ -472,7 +472,7 @@
   .done-copy { color: var(--done) !important; }
   .memory .log-link, .memory .about { margin-top: 28px; } .memory .empty { margin-top: 26px; }
   @media (max-width: 720px) { .mem-row[open] { margin-inline: -8px; padding-inline: 8px; } .mem-search { flex-basis: 100%; } .mem-body { padding-left: 0; } .mem-body dl { grid-template-columns: 1fr; gap: 2px; } .mem-body dd { margin-bottom: 8px; } .mem-kind { display: none; } .mem-title .soft { display: none; } }
-  /* Now: what needs her, the work and the whole picture; the Consultant beside them, or after the first on a narrow page */
+  /* Now: what needs her, the work and the project tasks; the Consultant beside them, or after the first on a narrow page */
   .now-grid { display: grid; gap: var(--gap-section); grid-template-columns: minmax(0, 1fr); } .now-grid > * { min-width: 0; margin: 0; } .now-grid .list { max-width: none; } .now-grid > .gate { margin: 0; }
   .need { border-bottom: 1px solid var(--line); } .need:last-of-type { border-bottom: 0; }
   .need > summary { display: grid; grid-template-columns: 18px minmax(0, 1fr) 14px; gap: 2px 14px; align-items: center; padding: 15px 0; }
@@ -498,16 +498,23 @@
   .about-agent { display: grid; gap: 12px; margin: 0; padding: 2px 0 20px 32px; } .about-agent > div { display: grid; grid-template-columns: 96px minmax(0, 1fr); } .about-agent dt { font-size: 13px; line-height: 20px; color: var(--ink-soft); }
   .about-agent dd { margin: 0; min-width: 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; } .about-agent dd > span { display: block; } .about-agent .told { margin: 0; } .about-agent .steps-of li:first-child { padding-top: 0; }
   .no-chat { margin: 10px 0 0; }
-  .group { border-top: 1px solid var(--line); } .group > summary { display: flex; align-items: center; gap: 8px; padding: 14px 0; } .group > summary b { font-size: 15px; line-height: 22px; font-weight: 550; color: var(--ink); } .group .count { font-size: 13px; color: var(--ink-soft); } .group > summary .chev { margin-left: auto; }
-  .group > .list { padding: 0 0 8px 18px; }
-  /* the Consultant: few words, no frames, one thin line between two pieces of advice */
+  .group + .group, .who-does .group ~ .group { margin-top: 26px; } .group h3 { display: inline-flex; align-items: baseline; gap: 8px; margin: 0; padding-bottom: 6px; font-size: 14px; line-height: 20px; font-weight: 550; color: var(--ink-soft); } .group h3 .count { font-weight: 400; }
+  .group > summary { display: flex; align-items: center; gap: 8px; } .group > summary h3 { padding: 0; } .group[open] > summary { padding-bottom: 6px; } .group > .more { margin-top: 10px; }
+  /* one row for each task, in columns that line up: what, how it stands, what to do */
+  .jobs > li { border-bottom: 1px solid var(--line); } .job { display: grid; grid-template-columns: 18px minmax(0, 1.7fr) minmax(0, 1fr) 118px 14px; gap: 2px 14px; align-items: center; min-height: 50px; padding: 7px 0; }
+  .job b { font-size: 15px; line-height: 22px; font-weight: 550; color: var(--ink); overflow-wrap: anywhere; } .job .stands { font-size: 13px; line-height: 19px; color: var(--ink-soft); } .job .stands.bad { color: var(--role-checker); } .job .end { justify-self: end; white-space: nowrap; }
+  .job .sign, .job .suggests { margin: 0; align-self: center; } .job .suggests { width: 18px; height: 18px; color: var(--role-consultant); } .job .end a { text-decoration: none; }
+  .sign.bad { border-color: var(--role-checker); color: var(--role-checker); font: 600 11px/1 var(--font); } .sign.bad::before { content: "!"; }
+  .quiet-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 0; color: var(--ink-soft); } .quiet-line .dot { margin: 0 4px; align-self: center; background: none; border: 1.5px solid var(--ink-soft); } .quiet-line .link { margin-left: auto; } .doing.rest .more { margin: 6px 0 0 32px; }
+  .more-tips { display: inline-flex; align-items: center; gap: 8px; margin: 8px 0 4px; } .tips:not(.all) li + li { display: none; }
+  /* the Consultant: few words, each recommendation on its own soft ground */
   .advisor h2 { display: flex; align-items: center; gap: 10px; } .advisor h2 .icon { color: var(--role-consultant); }
-  .tips, .asked { list-style: none; margin: 0; padding: 0; } .tips li { padding-bottom: 20px; } .tips li + li { padding-top: 20px; border-top: 1px solid var(--line); }
-  .tag { display: inline-block; margin-bottom: 8px; padding: 2px 10px; border-radius: var(--radius-full); background: var(--role-consultant-soft); color: var(--role-consultant); font-size: 12px; line-height: 17px; }
+  .tips, .asked { list-style: none; margin: 0; padding: 0; } .tips { display: grid; gap: 12px; } .tips li { padding: 18px 20px; border-radius: var(--radius-card); background: var(--role-consultant-soft); }
+  .tag { display: block; margin-bottom: 6px; color: var(--role-consultant); font-size: 12px; line-height: 17px; }
   .tips b { display: block; font-size: 15px; line-height: 22px; font-weight: 600; color: var(--ink); letter-spacing: -0.015em; } .tips p { margin: 4px 0 0; font-size: 13px; line-height: 19px; overflow-wrap: anywhere; } .tips .then { color: var(--ink-soft); }
   .advisor .acts { flex-wrap: wrap; gap: 10px 22px; } .advisor .acts a { text-decoration: none; }
   .asked li { padding: 12px 0; display: grid; gap: 4px; } .asked li + li { border-top: 1px solid var(--line); } .asked b { font-weight: 550; color: var(--ink); overflow-wrap: anywhere; } .asked p { margin: 2px 0 0; white-space: pre-line; overflow-wrap: anywhere; } .earlier { margin: 0 0 8px; }
-  .ask-box { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 6px 6px 18px; border-radius: var(--radius-full); background: var(--white); box-shadow: var(--shadow-pill); } .ask-box:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .ask-box { display: flex; align-items: center; gap: 8px; margin-top: 14px; padding: 6px 6px 6px 18px; border-radius: var(--radius-full); background: var(--white); box-shadow: var(--shadow-pill); } .ask-box:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; }
   .ask-box input { flex: 1; min-width: 0; border: 0; outline: 0; padding: 0; background: none; font: inherit; letter-spacing: inherit; color: var(--ink); } .ask-box input::placeholder { color: var(--ink-soft); opacity: 1; }
   .ask-box button { flex: none; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: var(--ink); color: var(--white); } .ask-box button:disabled { background: var(--quiet-fill); color: var(--ink-soft); opacity: 1; }
   .ask-note { margin: 8px 18px 0; font-size: 13px; line-height: 19px; color: var(--ink-soft); } .ask-note .link { margin: -9px -6px; }
@@ -519,11 +526,12 @@
   .ask-top { display: flex; align-items: center; gap: 10px; margin-bottom: 6px; } .ask-top b { display: flex; align-items: center; gap: 8px; color: var(--ink); font-weight: 600; } .ask-top .icon { color: var(--role-consultant); } .ask-top .link { margin-left: auto; margin-right: -6px; }
   @media (min-width: 1200px) {
     .now-grid { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; column-gap: 60px; align-items: start; } .now-grid > * { grid-column: 1; }
-    .now-grid > .advisor { grid-column: 2; grid-row: 1 / span 4; }
+    .now-grid > .advisor { grid-column: 2; grid-row: 1 / span 4; } .more-tips { display: none; } .tips:not(.all) li + li { display: block; }
   }
   @media (max-width: 720px) {
     .agent .who { width: 100%; } .agent .line b { flex-basis: 100%; } .agent .line + .soft { margin-left: 0; } .agent summary.task { flex-wrap: nowrap; } .agent.task { flex-wrap: nowrap; } .about-agent { padding-left: 0; } .about-agent > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
-    .need[open] > summary { padding: 18px 18px 0; } .need-in { padding: 0 18px 18px; } .need[open] .q { font-size: 17px; line-height: 24px; } #ask { right: 16px; bottom: 16px; } .group > .list { padding-left: 0; }
+    .need[open] > summary { padding: 18px 18px 0; } .need-in { padding: 0 18px 18px; } .need[open] .q { font-size: 17px; line-height: 24px; } #ask { right: 16px; bottom: 16px; }
+    .job { grid-template-columns: 18px minmax(0, 1fr) auto 14px; } .job .stands { grid-area: 2 / 2; } .job .stands:empty { display: none; } .job > :is(.sign, .suggests) { grid-row: 1; } .job .end { grid-area: 1 / 3 / span 2; } .job .chev { grid-area: 1 / 4 / span 2; }
   }
   /* on a wide screen the tabs are a list down the left, the parts scroll beside it */
   @media (min-width: 1100px) {
@@ -548,7 +556,7 @@
     .sky::before, .sky::after { left: 0; width: 88%; }
     .live { flex-wrap: wrap; font-size: 18px; line-height: 26px; gap: 4px 10px; padding: 14px 22px; border-radius: 28px; } .live > * { white-space: nowrap; }
     .grid { grid-template-columns: minmax(0, 1fr); }
-    .rows .task { flex-wrap: wrap; } .rows .what { flex-basis: 55%; } .bar { display: none; } .rows summary .state { margin-left: 32px; } .rows summary.task { position: relative; padding-right: 26px; } .rows summary .chev { position: absolute; right: 0; top: 14px; }
+    .rows .task { flex-wrap: wrap; } .rows .what { flex-basis: 55%; } .bar { display: none; } .rows summary .state { margin-left: 32px; } .rows summary.task { position: relative; padding-right: 26px; } .rows summary .chev { position: absolute; right: 0; top: 14px; } .rows summary.job .chev { position: static; }
     .progress { min-width: 0; max-width: none; flex-basis: 100%; }
     .review { grid-template-columns: minmax(0, 1fr); gap: var(--gap-section); } .notes { position: static; width: auto; max-height: none; animation: none; } .notes-light { left: 0; right: 0; width: auto; }
     .cols, .vs-head { display: none; }

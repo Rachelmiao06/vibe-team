@@ -22,7 +22,7 @@ export const askWords = (scan: Scan, ask: Ask) =>
     `She typed a question on the ${TABS[ask.tab]} part of the page, about ${scan.project} (${scan.path}). Her words: ${JSON.stringify(ask.text)}`,
     'It is a question to answer, not work to start: change no file, merge nothing, and do not add a decision to the page for it.',
     'Have the vibe-team:consultant helper answer it: give it her words, the project path and what you know. When you already know the answer for certain, answer yourself.',
-    `Then send the answer with mcp__vibe-team__post: replyTo "${ask.id}", and as text at most 5 short plain sentences in the language she wrote in. It appears where she asked.`,
+    `Then send the answer with mcp__vibe-team__post: replyTo "${ask.id}", and as text at most 5 sentences in the language she wrote in. It appears where she asked. Write it as an experienced engineer advising a product manager: the recommendation first, then the trade-off in one or two sentences, about this project. Name the technique from ~/dev/vibe-team/library/techniques.md it comes from, and say when it is a draft; when it comes from none, name none. Say "you". Keep what you verified apart from what you assume. The standard is ~/dev/vibe-team/plugin/guides/writing.md.`,
   ].join('\n')
 
 export const answer = (asks: Ask[], id: string, text: string, by: Ask['by']) =>

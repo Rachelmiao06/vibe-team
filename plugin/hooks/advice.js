@@ -11,44 +11,48 @@ const SMALL_FIRST = /\b(try|tries|small|smallest|first version|one page|prototyp
 
 const conflictOf = pr => pr.conflict ?? (pr.hasConflict ? 'yes' : 'no')
 
-/** Where an open change stands: 'merge', 'review' or 'not-yet', by the same test as the merge guard. `why` says what is in the way. */
-export function placeOf(pr, verdicts = {}) {
+/**
+ * Where an open pull request stands: 'merge', 'review', 'blocked' (it cannot go on, for a known reason), 'waiting' (something named
+ * has to finish first), 'draft' or 'unknown'. Ready only by the same test as the merge guard. `why` says what is in the way, in a few words.
+ */
+export function placeOf(pr, verdicts = {}, prs = []) {
   const waits = waitsFor(pr.checks, verdictFor(verdicts[pr.number], pr.head))
-  const why =
-    conflictOf(pr) === 'yes' ? 'It changes the same lines as newer work.'
-    : waits === 'checks-failed' ? 'Its automatic checks failed.'
-    : waits === 'fix-first' ? 'The Checker asked for fixes.'
-    : pr.isDraft ? 'Still a draft.'
-    : waits === 'checks-running' ? 'Its automatic checks are running.'
-    : waits === 'checks-unread' ? 'Its automatic checks could not be read.'
-    : ''
-  if (why !== '') return { place: 'not-yet', why }
-  if (waits === 'could-not-check') return { place: 'review', why: 'The Checker could not check it.' }
-  if (waits !== '') return { place: 'review', why: 'Nobody has checked its newest version yet.' }
-  // Git has not said whether it fits: then it is not called ready.
-  if (conflictOf(pr) === 'unknown') return { place: 'not-yet', why: 'Git has not said yet whether it fits.' }
-  return { place: 'merge', why: 'Checked and safe. You can have it merged.' }
+  const conflict = conflictOf(pr)
+  const blocked = conflict === 'yes' ? 'Merge conflict' : waits === 'checks-failed' ? 'Checks failed' : waits === 'fix-first' ? 'Checker asked for fixes' : ''
+  if (pr.isDraft) return { place: 'draft', why: blocked || 'Draft' }
+  if (blocked) return { place: 'blocked', why: blocked }
+  if (waits === 'checks-running') return { place: 'waiting', why: 'Checks running' }
+  if (waits === 'checks-unread') return { place: 'unknown', why: 'Checks could not be read' }
+  if (waits === 'could-not-check') return { place: 'review', why: 'Checker could not review it' }
+  if (waits !== '') return { place: 'review', why: '' }
+  if (conflict === 'unknown') return { place: 'unknown', why: 'Conflicts could not be read' }
+  // Built on another change: it goes into that branch, not into main. A scan from before this field only knew main.
+  if (pr.into && pr.into !== 'main') {
+    const base = prs.find(one => one.branch === pr.into)
+    return { place: 'waiting', why: `Waits for ${base ? `#${base.number}` : pr.into}` }
+  }
+  return { place: 'merge', why: '' }
 }
 
 const quoted = text => `“${text}”`
 const short = title => title.split(/[,:(]/)[0].trim() || title
 const plain = text => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 const isDone = goal => goal.parts.length > 0 && goal.parts.every(part => part.status === 'done')
-const agentsOf = chat => [...(chat.main ? [{ id: `main-${chat.id ?? ''}`, name: 'The main agent', ...chat.main }] : []), ...(chat.helpers ?? []).filter(one => !one.isDone).map(one => ({ ...one, name: `The helper ${quoted(one.name)}` }))]
+const agentsOf = chat => [...(chat.main ? [{ id: `main-${chat.id ?? ''}`, name: 'The Main agent', ...chat.main }] : []), ...(chat.helpers ?? []).filter(one => !one.isDone).map(one => ({ ...one, name: `The agent ${quoted(one.name)}` }))]
 
 /** Every piece of advice that holds now, the most pressing first. `learned` holds the titles of goals with a lesson written down. */
 export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned = [] }) {
   const found = []
-  const PLAN = 'The main agent says what it would do. Nothing starts before your yes.'
+  const PLAN = 'The Main agent proposes a plan and waits for your approval.'
 
   for (const agent of chats.flatMap(agentsOf)) {
     if (!agent.stuck) continue
     found.push({
       id: `tip-stuck-${agent.id}`.slice(0, 80),
       source: 'Your library · No fake fixes',
-      title: 'Stop and find the cause first',
-      why: `${agent.name} ran the same step ${agent.stuck.times} times and it failed each time: ${quoted(agent.stuck.what)}.`,
-      then: 'It stops trying, finds out why it fails, and tells you before it goes on.',
+      title: 'Find the cause before trying again',
+      why: `${agent.name} ran ${quoted(agent.stuck.what)} ${agent.stuck.times} times and it failed each time. Another attempt without a diagnosis is likely to fail too, or to hide the problem.`,
+      then: 'The agent stops retrying, finds the cause and reports it before changing anything else.',
       ask: `${agent.name} ran the same step ${agent.stuck.times} times and it failed each time: "${agent.stuck.what}". Stop trying it again. Find out why it fails, and tell me the cause and what you would do in plain words before you go on.`,
     })
   }
@@ -60,28 +64,11 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
     found.push({
       id: `tip-files-${Math.min(a, b)}-${Math.max(a, b)}`,
       source: 'Your library · Skeleton first, features in parallel after',
-      title: 'Merge one of these before you go on with the other',
-      why: `${quoted(short(one.title))} and ${quoted(short(other.title))} both change ${file}${files.length > 1 ? ` and ${files.length - 1} more` : ''}. Whichever is merged second may not fit any more.`,
-      then: 'Git shows what each of the two changes.',
+      title: 'Merge one of these before continuing the other',
+      why: `${quoted(short(one.title))} and ${quoted(short(other.title))} both change ${file}${files.length > 1 ? ` and ${files.length - 1} more` : ''}. Whichever you merge second may have a merge conflict.`,
+      then: 'Git shows what each pull request changes.',
       go: 'git', goLabel: 'Compare in Git',
       prs: [a, b],
-    })
-  }
-
-  // Before the first visitors, not at the start of the work: there it would only be in the way.
-  const parts = scan.structure?.parts ?? []
-  const isSite = !scan.kind || scan.kind.kind === 'website'
-  const isOnline = parts.find(one => one.id === 'hosting')?.facts?.[0]?.is
-  const isBuilt = scan.stages?.find(stage => stage.name === 'Build')?.isDone === true
-  const missing = ['safety', 'checks', 'watching'].flatMap(id => (parts.find(one => one.id === id)?.facts ?? []).filter(fact => fact.is === false).map(fact => fact.text))
-  if (isSite && isOnline === false && isBuilt && missing.length) {
-    found.push({
-      id: 'tip-launch',
-      source: 'Launch checklists of Vercel, Supabase and Google',
-      title: 'Add the protections before others can open it',
-      why: `Not there yet: ${missing.slice(0, 2).join('; ')}${missing.length > 2 ? `; and ${missing.length - 2} more` : ''}.`,
-      then: PLAN,
-      ask: `Before this project goes online, these are missing: ${missing.join('; ')}. Tell me in plain words which of them matter for my project and what you would do. Start when I say yes.`,
     })
   }
 
@@ -90,24 +77,25 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
     found.push({
       id: `tip-small-${goal.id}`,
       source: 'Your library · Try a small piece first',
-      title: 'Start with one small piece you can try',
-      why: `${quoted(goal.title)} has ${goal.parts.length} parts and none is started. If the direction is wrong, only a small piece is wrong.`,
+      title: 'Build one small piece first',
+      why: `${quoted(goal.title)} has ${goal.parts.length} parts and none has started. A small first piece shows whether the direction works before you pay for all of it.`,
       then: PLAN,
       ask: `The goal "${goal.title}" (${goal.id}) has ${goal.parts.length} parts and none is started. Propose one small first piece that I can try myself, in plain words. When I say yes, put it in the goal as its first part and start with it.`,
       goal: goal.title,
     })
   }
 
-  const open = scan.prs.filter(pr => placeOf(pr, verdicts).place !== 'not-yet')
+  const open = scan.prs.filter(pr => ['merge', 'review'].includes(placeOf(pr, verdicts, scan.prs).place))
   if (open.length >= AT_ONCE) {
     found.push({
       // Named after the oldest one: said once, and again only when that one is gone and there are still too many.
       id: `tip-finish-${Math.min(...open.map(pr => pr.number))}`,
-      source: 'Seen in your open changes',
-      title: 'Finish what is built before starting more',
-      why: `${open.length} changes are built and not merged. The longer they wait, the more likely they no longer fit together.`,
-      then: 'Git shows each one and what it still waits for.',
-      go: 'git', goLabel: 'Look in Git',
+      source: 'Course path · Build in slices',
+      title: 'Review what is built before starting more',
+      why: `${open.length} pull requests are built and not merged. Finishing one slice at a time keeps each review small and makes merge conflicts less likely.`,
+      then: 'Git shows each pull request and what it still needs.',
+      go: 'git', goLabel: 'Review in Git',
+      prs: open.map(pr => pr.number).sort((one, other) => one - other),
     })
   }
 
@@ -116,9 +104,9 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
     found.push({
       id: `tip-lesson-${goal.id}`,
       source: 'Your library · Learn from it (draft)',
-      title: 'Write down what you learned',
-      why: `Every part of ${quoted(goal.title)} is done, and no lesson is written down for it.`,
-      then: 'The main agent asks how it went when you used it, and keeps only what you say.',
+      title: 'Record what you learned',
+      why: `Every part of ${quoted(goal.title)} is done, and no lesson is recorded for it. Without one, the next goal can repeat the same mistake.`,
+      then: 'The Main agent asks how it went when you used it, and records only what you say.',
       ask: `The goal "${goal.title}" is done and has no lesson yet. Follow "Prove it" and "Learn from it" in ~/dev/vibe-team/library/techniques.md: ask me how it went when I used it, and write down only what I tell you.`,
       goal: goal.title,
     })

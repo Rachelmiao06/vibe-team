@@ -949,7 +949,7 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
       `${isOtherChat ? 'Another chat' : 'Another helper'} is changing ${rest} right now (last edit ${Math.max(1, Math.round((Date.now() - holder.at) / 60_000))} min ago). Two people in one file is how conflicts start. ${
         agent === 'main' ? 'Do something else first, or ask Rachel; after she answers, the same edit goes through.' : 'Leave this file and say so in your report.'
       }`,
-      `${isOtherChat ? 'Another chat' : 'Another helper'} is changing ${rest}.`,
+      `${isOtherChat ? 'Another chat' : 'Another agent'} is changing ${rest}.`,
     )
     if (why !== '') return why
   }
@@ -964,12 +964,12 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
     }
     const guide = `${$.plugin.root}/guides/stages.md`
     if (!(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
-      const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`, 'A written plan, or your word to go without one.')
+      const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`, 'A written plan, or your approval to continue without one.')
       if (why !== '') return why
     }
     // Such a page is itself the sign of a website, also in a worktree or folder the scan has not read yet.
     if ((isWebsite || kind === 'unknown') && isNew && /(^|\/)app\/.+\/page\.(tsx|jsx)$/.test(rest) && !(await inProject('.vercel'))) {
-      const why = refuse(`vercel:${project}`, 'Vercel is not connected yet, so nobody could see this page. Connect it before adding pages. If Rachel says to skip it, the same edit goes through.', 'Vercel to be connected, or your word to go without it.')
+      const why = refuse(`vercel:${project}`, 'Vercel is not connected yet, so nobody could see this page. Connect it before adding pages. If Rachel says to skip it, the same edit goes through.', 'A connection to Vercel, or your approval to continue without it.')
       if (why !== '') return why
     }
   }
@@ -1022,11 +1022,11 @@ async function guardMerge($: EngineInterface, typed: string, agent = MAIN): Prom
     const verdict = held.find(one => one?.agent && one.head === head)?.result
     const why =
       pr.checks === 'failed'
-        ? 'its automatic checks failed. Fix the cause.'
+        ? 'its automated checks failed. Fix the cause.'
         : pr.checks === 'running'
-          ? 'its automatic checks are still running. Wait for them to finish.'
+          ? 'its automated checks are still running. Wait for them to finish.'
           : pr.checks !== 'passed' && pr.checks !== 'none'
-            ? 'its automatic checks could not be read.'
+            ? 'its automated checks could not be read.'
             : verdict === 'fix-first'
               ? 'the Checker asked for fixes.'
               : verdict === 'could-not-check'
@@ -1036,7 +1036,7 @@ async function guardMerge($: EngineInterface, typed: string, agent = MAIN): Prom
                   : ''
     if (why !== '') {
       refusedMerges.set(number, head)
-      noteWait(agent, `To merge #${number}: ${why}`)
+      noteWait(agent, `To merge #${number}: ${why.split('. ')[0]?.replace(/\.$/, '')}.`)
       return refuseMerge(`#${number} is not ready: ${why} Tell Rachel why it waits. If she still wants it, she types "merge ${number} anyway".`)
     }
   }

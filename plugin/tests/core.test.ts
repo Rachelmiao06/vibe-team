@@ -383,7 +383,7 @@ describe('when the page offers a merge', () => {
     const at = world(on, { scan: scanOf({ prs: [pull({ checks: 'none' })] }) })
     await open($)
     await verdict($, 'safe')
-    expect(at.shown().posts.find((post: any) => post.text === 'Merge "Add the cart"?').context).toContain('no automatic checks')
+    expect(at.shown().posts.find((post: any) => post.text === 'Merge "Add the cart"?').context).toContain('no automated checks')
   })
 
   for (const [what, more] of [['clashes with main', { hasConflict: true }], ['is still a draft', { isDraft: true }]] as const) {

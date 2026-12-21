@@ -7,6 +7,8 @@ export type PullRequest = {
   isDraft: boolean
   updated: string
   hasConflict: boolean
+  /** The branch it goes into: not main when it is built on another change. Absent in a scan kept from before this field. */
+  into?: string
   checks: 'passed' | 'failed' | 'running' | 'none'
   preview: string | null
   url: string
