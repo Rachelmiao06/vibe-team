@@ -25,7 +25,8 @@ function scopeTo(project) {
   Object.assign(preview, { typed: null, note: '', copy: '', isEditing: false })
 }
 // The project list under the top pill: open or not, the project being switched to, and a line to show under the pill.
-const switcher = { isOpen: false, pending: null, since: 0, sentAt: 0, want: null, note: '' }
+// The project list opens under the button that was pressed: the one in the sidebar, or the one beside the Tests heading.
+const switcher = { isOpen: false, isInBar: false, pending: null, since: 0, sentAt: 0, want: null, note: '' }
 // A chat can close at the moment she switches: send it once more, and after this long give up.
 const SWITCH_AGAIN_MS = 12_000
 const SWITCH_WAIT_MS = 45_000
@@ -106,27 +107,28 @@ const isOnline = scan => openFact(scan) === true
 const isSite = scan => !scan.kind || scan.kind.kind === 'website'
 const whereOf = scan => (scan.where === 'live' && !isOnline(scan) ? 'github' : scan.where ?? 'github')
 
+const namesOf = (scan, projects) => (projects.includes(scan.project) ? projects : [scan.project, ...projects])
+const projectList = (scan, projects) => `<div class="pop"><div class="pop-title">Your projects</div>${namesOf(scan, projects)
+  .map(one => `<button class="pop-row" data-watch="${esc(one)}"${one === scan.project ? ' aria-current="true"' : ''}><span><b>${esc(one)}</b></span>${one === scan.project ? icon('check', 'tick') : ''}</button>`).join('')}</div>`
+
 function pill(scan, projects) {
-  const names = projects.includes(scan.project) ? projects : [scan.project, ...projects]
-  const canSwitch = names.length > 1
+  const canSwitch = namesOf(scan, projects).length > 1
+  const isOpen = switcher.isOpen && !switcher.isInBar
   const name = canSwitch
-    ? `<button class="pill-name pick" data-switch aria-haspopup="true" aria-expanded="${switcher.isOpen}" title="Switch project">${esc(scan.project)}${chev}</button>`
+    ? `<button class="pill-name pick" data-switch aria-haspopup="true" aria-expanded="${isOpen}" title="Switch project">${esc(scan.project)}${chev}</button>`
     : `<span class="pill-name">${esc(scan.project)}</span>`
-  const rows = names
-    .map(one => `<button class="pop-row" data-watch="${esc(one)}"${one === scan.project ? ' aria-current="true"' : ''}><span><b>${esc(one)}</b></span>${one === scan.project ? icon('check', 'tick') : ''}</button>`)
-    .join('')
   if (switcher.pending) {
     return `
     <div class="switcher">
-      <div class="live"><span class="live-dot"></span><span>Opening</span><button class="pill-name pick" data-switch aria-haspopup="true" aria-expanded="${switcher.isOpen}" title="Switch project">${esc(switcher.pending)}${chev}</button></div>
-      ${switcher.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${rows}</div>` : ''}
+      <div class="live"><span class="live-dot"></span><span>Opening</span><button class="pill-name pick" data-switch aria-haspopup="true" aria-expanded="${isOpen}" title="Switch project">${esc(switcher.pending)}${chev}</button></div>
+      ${isOpen ? projectList(scan, projects) : ''}
       <div class="meta switch-note"><span data-wait role="status">About ${seconds(usualSwitch())}</span><button class="link" data-watch="${esc(scan.project)}">Back to ${esc(scan.project)}</button></div>
     </div>`
   }
   return `
     <div class="switcher">
       <div class="live"><span class="live-dot"></span>${name}</div>
-      ${canSwitch && switcher.isOpen ? `<div class="pop"><div class="pop-title">Your projects</div>${rows}</div>` : ''}
+      ${canSwitch && isOpen ? projectList(scan, projects) : ''}
       ${switcher.note ? `<div class="meta switch-note" role="status">${esc(switcher.note)}</div>` : ''}
     </div>`
 }
@@ -152,7 +154,12 @@ const HEAD = {
 function bar(scan) {
   const [name, asks] = HEAD[page()]
   const offline = scan.lastSeen === undefined ? '' : `<span class="off-line">GitHub unavailable: ${scan.lastSeen ? `showing data from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : 'pull requests and tasks unknown'}</span>`
-  return `<div class="bar-name"><h1>${name}</h1>${asks ? `<p>${asks}</p>` : ''}</div>
+  const projects = lastState?.projects ?? []
+  const isOpen = switcher.isOpen && switcher.isInBar
+  // Tests names its project beside the heading: a result only means something for the project it came from.
+  const project = page() !== 'tests' ? '' : namesOf(scan, projects).length < 2 ? `<span class="bar-project">${esc(scan.project)}</span>`
+    : `<div class="bar-project"><button data-switch="bar" aria-haspopup="true" aria-expanded="${isOpen}" title="Switch project"><span>${esc(switcher.pending ?? scan.project)}</span>${chev}</button>${isOpen ? projectList(scan, projects) : ''}</div>`
+  return `<div class="bar-name"><h1>${name}</h1>${project}${asks ? `<p>${asks}</p>` : ''}</div>
     <div class="bar-state meta">${offline}<span>${scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day(scan.live.date))}` : 'No commits'}</span><span class="fresh" data-age>${age(scan)}</span></div>`
 }
 
@@ -2416,7 +2423,7 @@ function exploreBlock(state, id, name) {
   const isAsking = explore.isAsking || (!scene && !waiting)
   const ideas = (ASKS[id] ?? ['What happens if this fails?']).filter(ask => !scenes.some(one => one.question === ask))
   const form = !isAsking ? '' : `<form class="wish" data-ask-form="${id}">${icon('help')}<textarea data-ask rows="1" maxlength="${WISH_MAX}" aria-label="Your question about ${esc(name)}" placeholder="Ask what happens when something changes">${esc(explore.typed ?? '')}</textarea><button class="btn main" type="submit">Explore</button></form>
-    <div class="ideas">${ideas.map(ask => `<button class="link go" data-ask-idea="${esc(ask)}">${esc(ask)}</button>`).join('')}</div>${explore.note ? `<p class="soft wish-note">${esc(explore.note)}</p>` : `<p class="soft wish-note">${whoReads('You get text to paste into a new chat.')}</p>`}${explore.copy ? `<p class="paste">${esc(explore.copy)}</p>` : ''}`
+    <div class="ideas">${ideas.map(ask => `<button class="link go" data-ask-idea="${esc(ask)}">${esc(ask)}</button>`).join('')}</div>${explore.note ? `<p class="soft wish-note">${esc(explore.note)}</p>` : `<p class="soft wish-note">${whoReads('You get text to paste into a new chat.')}</p>`}${requestText('explore', explore.copy)}`
   const next = scene?.change ? `<button class="btn main" data-wish-now="${esc(scene.change.wish)}" data-from-scene="${esc(scene.key)}">${esc(scene.change.label)}${icon('arrow')}</button>` : `<button class="btn" data-view="preview">Preview a change${icon('arrow')}</button>`
   return `<div class="explore" data-about="${id}"><div class="ex-head"><h5>Explore</h5>${scene ? '<span class="tag">Simulation</span>' : ''}</div>
     ${scene ? simulation(scene) : isAsking ? `<h4>What do you want to know about ${esc(name)}?</h4>` : ''}${waiting ? `<p class="wait-line">${waiting}</p>` : ''}${form}
@@ -2748,7 +2755,7 @@ function wishBox(state) {
   const box = isOpen
     ? `<form class="wish" data-wish-form>${icon('star')}<textarea data-wish rows="1" maxlength="${WISH_MAX}" aria-label="The change you want" placeholder="What do you want to change? For example: I want to use it on another device">${esc(preview.typed ?? wish ?? '')}</textarea><button class="btn main" type="submit">Preview impact</button></form>`
     : `<div class="wish">${icon('star')}<p>${esc(wish)}</p><button class="link go" data-wish-edit>Edit</button></div>`
-  const paste = preview.copy ? `<p class="paste">${esc(preview.copy)}</p>` : ''
+  const paste = requestText('preview', preview.copy)
   const note = preview.note || (isOpen ? whoReads('You can still describe the change, and you get text to paste into a new chat.') : '')
   // Changes the scan already has a simulation for: real gaps of this project, not made-up examples.
   const ideas = isOpen && !paste ? scan.structure.parts.flatMap(one => (one.scenes ?? []).flatMap((scene, index) => (scene.change ? [{ ...scene.change, key: `scene-${one.id}:${index}` }] : []))).slice(0, 4) : []
@@ -2856,6 +2863,9 @@ function sourcesBlock(state, real, map, again) {
       <p class="soft your-words">You asked: ${esc(kept.wish)}${again}</p></details></div>`
 }
 
+// Neither this page nor a chat could take it. What she reads is what happened and what to do; the request is written for Claude, so it stays folded.
+const notStarted = (what, isCopied) => `${what} Claude could not start from this page, and no chat is connected. ${isCopied ? 'The request is copied: paste it into a Claude chat.' : 'Copy the request and paste it into a Claude chat.'}`
+const requestText = (id, copy) => !copy ? '' : `<div class="request-text"><button class="link go" data-copy-text="${esc(copy)}">Copy request</button><details ${keep(`request-${id}`)}><summary class="link">View request${chev}</summary><p class="paste">${esc(copy)}</p></details></div>`
 // Her words go to the chat. Without one, she gets the same request to paste.
 async function askWish(typed, from = '') {
   const wish = String(typed ?? '').replace(/\s+/g, ' ').trim()
@@ -2888,7 +2898,7 @@ async function askWish(typed, from = '') {
     setTimeout(() => lastState && !isHeld() && draw(lastState), TAKEN_MS + 500)
   } else {
     preview.copy = WAKE + wishCopy(scan, wish)
-    const say = isCopied => `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'These words are copied: paste them' : 'Copy these words and paste them'} into a new chat and press send.`
+    const say = isCopied => notStarted('No preview was made.', isCopied)
     Object.assign(preview, { note: say(false), typed: wish, isEditing: true })
     // The words are on the page first: a browser can take long to answer about the clipboard, or never do.
     const copy = preview.copy
@@ -2924,7 +2934,7 @@ async function askExplore(id, typed) {
     setTimeout(() => lastState && !isHeld() && draw(lastState), TAKEN_MS + 500)
   } else {
     explore.copy = WAKE + exploreCopy(scan, scan.structure.parts.find(one => one.id === id)?.name ?? id, ask)
-    const say = isCopied => `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'This text is copied: paste it' : 'Copy this text and paste it'} into a new chat and press send.`
+    const say = isCopied => notStarted('The question was not answered.', isCopied)
     Object.assign(explore, { isAsking: true, note: say(false) })
     // On the page first, as above.
     const copy = explore.copy
@@ -3959,7 +3969,11 @@ document.addEventListener('click', event => {
   else if (group) grouping = group
   else findings.isAll = !find
   if (find) findings.view = find
+  // A shorter view must not pull the page up under the pointer: the page stays long enough for where it is scrolled to.
+  const body = document.getElementById('body'), at = scrollY
+  body.style.minHeight = at ? `${at + innerHeight - body.offsetTop}px` : ''
   draw(lastState)
+  window.scrollTo({ top: at, behavior: 'instant' })
   // Only what changed comes in softly; the title, the tabs and the two columns stay where they are.
   if (!isCalm.matches) for (const part of document.querySelectorAll(view ? '.tests .asks, .tests-grid' : '.tests-grid > :first-child .patterns, .tests-grid > :first-child .finding')) part.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
   if (view || find || group) document.querySelector(view ? `[data-tests="${view}"]` : find ? `[data-find="${find}"]` : `[data-group="${group}"]`)?.focus({ preventScroll: true })
@@ -4113,7 +4127,8 @@ function redrawTop(focus) {
   const top = document.querySelector('.switcher')
   if (!top || !lastState) return
   fill('top', pill(lastState.scan, lastState.projects ?? []))
-  if (focus) document.querySelector(focus)?.focus()
+  fill('bar', bar(lastState.scan))
+  if (focus) document.querySelector(focus === '[data-switch]' && switcher.isInBar ? '[data-switch="bar"]' : focus)?.focus()
 }
 
 // The page has three parts. One whose content did not change is left alone: its buttons stay put under
@@ -4381,15 +4396,18 @@ document.addEventListener('keydown', event => {
 })
 
 document.addEventListener('click', async event => {
-  if (event.target.closest('[data-switch]')) {
-    switcher.isOpen = !switcher.isOpen
+  const opener = event.target.closest('[data-switch]')
+  if (opener) {
+    const isInBar = opener.dataset.switch === 'bar'
+    switcher.isOpen = !switcher.isOpen || switcher.isInBar !== isInBar
+    switcher.isInBar = isInBar
     switcher.note = ''
     return redrawTop('[data-switch]')
   }
   const row = event.target.closest('[data-watch]')
   if (row) return watch(row.dataset.watch)
   // A click anywhere else closes the project list, and still does what it was for.
-  if (!event.target.closest('.switcher .pop')) closeSwitcher(false)
+  if (!event.target.closest('.pop')) closeSwitcher(false)
   const branch = event.target.closest('[data-branch]')
   if (branch) return pick(branch.dataset.branch)
   if (clickExplore(event.target) || clickPreview(event.target)) return
@@ -4536,6 +4554,7 @@ function leave(isOther) {
   if (isOther) for (const name of Object.keys(kept)) delete kept[name]
   if (isOther) shown = null
   else if (shown !== place()) hold()
+  if (shown !== place()) document.getElementById('body').style.minHeight = ''
 }
 function arriveAt() {
   if (page() === 'review') holdDetail()

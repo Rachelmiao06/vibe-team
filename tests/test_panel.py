@@ -1198,7 +1198,7 @@ class Panel(unittest.TestCase):
     def test_why_i_built_this_opens_at_its_top_and_covers_no_text(self):
         server = self.serve()
         # From far down another page, the way the link in the sidebar goes. The words are measured, not the boxes around them.
-        self.after(server, '''document.getElementById('body').style.minHeight = '4000px'; scrollTo({ top: 5000, behavior: 'instant' }); const down = scrollY; location.hash = 'why'; setTimeout(() => {
+        self.after(server, '''document.head.insertAdjacentHTML('beforeend', '<style>#body { min-height: 4000px !important }</style>'); scrollTo({ top: 5000, behavior: 'instant' }); const down = scrollY; location.hash = 'why'; setTimeout(() => {
             const range = document.createRange(); let right = 0
             const words = document.createTreeWalker(document.querySelector('.review > :first-child'), NodeFilter.SHOW_TEXT)
             while (words.nextNode()) if (words.currentNode.data.trim()) { range.selectNodeContents(words.currentNode); right = Math.max(right, range.getBoundingClientRect().right) }
@@ -1211,7 +1211,7 @@ class Panel(unittest.TestCase):
     def test_only_a_click_changes_the_page_and_each_page_is_found_as_it_was_left(self):
         server = self.serve()
         self.after(server, """
-            document.getElementById('body').style.minHeight = '5000px'
+            document.head.insertAdjacentHTML('beforeend', '<style>#body { min-height: 5000px !important }</style>')
             const seen = [], wait = ms => new Promise(done => setTimeout(done, ms))
             const open = () => [...document.querySelectorAll('.sheet')].filter(sheet => !sheet.hidden).map(sheet => sheet.dataset.sheet).join('+')
             const press = async name => { document.querySelector(`.tabs a[href="#${name}"]`).click(); await wait(80) }
@@ -1228,10 +1228,36 @@ class Panel(unittest.TestCase):
         self.assertIn('data-seen="end now, review 0, now 700, lessons #review/lessons"', self.html['now'], re.findall(r'data-seen="[^"]*"', self.html['now']))
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_four_views_of_tests_share_one_frame_and_do_not_move_the_page(self):
+        server = self.serve()
+        finding = lambda name, status: {'id': name, 'title': f'{name} is hidden', 'seen': 1, 'testers': ['Maya'], 'example': '', 'where': 'Home', 'severity': 'high', 'status': status, 'fix': '', 'expected': 'It is seen', 'happened': 'It is not'}
+        run = {'target': 'the preview', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'failures': [finding(f'Button {n}', 'found') for n in range(9)],
+               'testers': [{'id': 'maya', 'name': 'Maya', 'persona': '', 'method': '', 'status': 'done', 'found': 9}]}
+        self.after(server, """
+            const seen = {}, wait = ms => new Promise(done => setTimeout(done, ms)), views = ['verification', 'users', 'errors', 'prevention']
+            const at = node => { const box = node.getBoundingClientRect(); return [Math.round(box.left), Math.round(box.top)] }
+            const press = async view => { document.querySelector(`[data-tests="${view}"]`).click(); await wait(60) }
+            ;(async () => {
+                for (const view of views) {
+                    await press(view)
+                    const [left, right] = document.querySelector('.tests-grid').children
+                    const ends = [...document.querySelectorAll('.asks-end .btn')].at(-1)?.getBoundingClientRect()
+                    seen[view] = [at(document.querySelector('.test-views')), at(document.querySelector('.asks h3')), at(left), at(left.querySelector('h2, h3')), ...(innerWidth < 1000 ? [] : [at(right), at(right.querySelector('h2, h3'))])]
+                    if (ends) seen.ends = [...(seen.ends ?? []), [Math.round(ends.right), Math.round(ends.top)].join()]
+                }
+                await press('users'); scrollTo({ top: 60, behavior: 'instant' }); const tops = []
+                for (const view of views) { await press(view); tops.push(scrollY) }
+                document.body.dataset.same = [new Set(views.map(view => JSON.stringify(seen[view]))).size, new Set(seen.ends).size, tops.join('-'), at(document.querySelector('.bar-project'))[0] > at(document.querySelector('#bar h1'))[0]].join()
+            })()""")
+        for size in ('1440,900', '800,900'):
+            self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), tests=run, projects=['shop', 'cafe']), 'tests/users', size=size)
+            self.assertIn('data-same="1,1,60-60-60-60,true"', self.html['tests/users'], (size, re.findall(r'data-same="[^"]*"', self.html['tests/users'])))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_the_sidebar_stays_in_place_and_says_how_to_connect(self):
         server = self.serve()
         self.after(server, """
-            document.getElementById('body').style.minHeight = '5000px'
+            document.head.insertAdjacentHTML('beforeend', '<style>#body { min-height: 5000px !important }</style>')
             Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { document.body.dataset.copied = text } } })
             const top = id => Math.round(document.getElementById(id).getBoundingClientRect().top), was = [top('tabs'), top('bar'), top('foot')].join()
             scrollTo({ top: 3000, behavior: 'instant' })
@@ -1625,14 +1651,16 @@ print({json.dumps(answer)!r})
     def test_with_no_chat_a_wish_is_given_back_as_words_to_copy(self):
         scan = self.script('scan.py', '~/dev/shop')
         words, html = self.structure(self.state_of(scan), "setView('preview'); document.querySelector('[data-wish]').value = 'Sell gift cards'; document.querySelector('[data-wish-form]').requestSubmit()")
-        self.assertIn('No Vibe Team chat took it.', words)
+        self.assertIn('No preview was made. Claude could not start from this page, and no chat is connected.', words)
+        # The request is written for Claude: it is there to look at, and not in the way.
+        self.assertRegex(html, r'<details (?![^>]*\bopen\b)[^>]*><summary class="link">View request')
         self.assertRegex(words, r'Vibe coding, open the panel\. In .*/shop: .*Sell gift cards.*mcp__vibe-team__impact')
         self.assertIn('data-wish-form', html)
         self.assertNotIn('Sent.', words)
         # A browser that never answers about the clipboard still leaves her the words.
         silent = "navigator.clipboard.writeText = () => new Promise(() => {})"
         words, _ = self.structure(self.state_of(scan), f"{silent}; setView('preview'); document.querySelector('[data-wish]').value = 'Sell gift cards'; document.querySelector('[data-wish-form]').requestSubmit()")
-        self.assertIn('No Vibe Team chat took it. Copy these words and paste them', words)
+        self.assertIn('Copy the request and paste it into a Claude chat.', words)
         self.assertRegex(words, r'Sell gift cards.*mcp__vibe-team__impact')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
