@@ -4,11 +4,12 @@ import type { EngineInterface, Register } from 'claude-code'
 import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
-import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
+import { GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { keepChat, openChats } from './chats'
+import { estimate, goId, newPreview, questionId, sayPreview, wishFrom } from './preview'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
-import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
+import type { Click, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
@@ -195,6 +196,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     projects: state.projects ?? [scan.project],
     plan: chats.flatMap(chat => chat.plan),
     goals: state.goals ?? [],
+    preview: state.preview ?? null,
     isWorking: chats.some(chat => chat.isWorking),
     queued: chats.flatMap(chat => chat.queued),
     checks: chips(scan),
@@ -427,7 +429,7 @@ async function handleClick($: EngineInterface, line: string) {
   }
   await catchUp($)
   // These buttons send words the scan holds. One kept from before it held them is read again; without them the press is not used up.
-  const needsWords = click.kind === 'sync' || click.kind === 'tidy' || click.kind === 'do'
+  const needsWords = click.kind === 'sync' || click.kind === 'tidy' || (click.kind === 'do' && !click.postId?.startsWith('preview-'))
   // The page is open and what it shows was read a while ago.
   if (click.kind === 'read') return scanSoon($)
   // "Goal 1, part 1" is in every project: a press counts only for the one her page showed. Another chat can have switched since.
@@ -486,6 +488,27 @@ async function handleClick($: EngineInterface, line: string) {
     const fact = part.facts?.[Number(index)]
     if (fact?.is === false) await submitClick($, `${part.name}: ${fact.text}`, say.part(scan, part.name, fact.text))
     return
+  }
+  // She typed a change on the Structure page: it is on the page as asked at once, and the chat estimates it.
+  if (click.kind === 'preview') {
+    const wish = wishFrom(click.text)
+    if (wish === '') return
+    const preview = newPreview(wish, click.at ?? Date.now(), scan.live.sha)
+    await update($, panel, (was): PanelState => ({ ...was, preview }))
+    await publish($)
+    return submitClick($, 'See what it touches', sayPreview.ask(scan, preview))
+  }
+  if (click.postId?.startsWith('preview-')) {
+    const preview = state.preview
+    if (!preview || preview.status !== 'ready') return
+    if (click.kind === 'do' && click.postId === goId(preview)) return submitClick($, 'Plan this change', sayPreview.go(scan, preview))
+    const { question } = preview
+    const option = click.kind === 'choice' && click.postId === questionId(preview) ? question?.options[click.choice ?? -1] : undefined
+    if (!question || option === undefined) return
+    const next: Preview = { ...preview, status: 'asked', question: null, answers: [...preview.answers, { question: question.text, choice: option }] }
+    await update($, panel, (was): PanelState => ({ ...was, preview: next }))
+    await publish($)
+    return submitClick($, option, sayPreview.pick(scan, next, question.text, option))
   }
   if (click.kind === 'version') {
     // "version-51:2" is the second version of pull request 51.
@@ -597,6 +620,7 @@ const memoryOf = (state: PanelState): ProjectMemory => ({
   tests: state.tests ?? null,
   goals: state.goals ?? [],
   goalCount: state.goalCount ?? 0,
+  preview: state.preview ?? null,
 })
 
 // What was put away for a project; empty for one never watched before, or when what is stored is not a bundle.
@@ -613,6 +637,7 @@ async function loadMemory($: EngineInterface, name: string): Promise<ProjectMemo
     tests: kept.tests !== null && typeof kept.tests === 'object' ? kept.tests : null,
     goals: Array.isArray(kept.goals) ? kept.goals.filter(goal => Array.isArray(goal?.parts)) : [],
     goalCount: typeof kept.goalCount === 'number' ? kept.goalCount : 0,
+    preview: typeof kept.preview?.wish === 'string' ? kept.preview : null,
   }
 }
 
@@ -635,6 +660,7 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     ...(memory.tests ? { tests: memory.tests } : {}),
     goals: memory.goals,
     goalCount: memory.goalCount ?? 0,
+    preview: memory.preview ?? null,
     ...(was.projects ? { projects: was.projects } : {}),
     ...(was.plan ? { plan: was.plan } : {}),
     ...(was.isWorking ? { isWorking: true } : {}),
@@ -1234,6 +1260,30 @@ export const register: Register = on => {
     await publish($)
     const away = await otherWork($, true)
     return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
+  })
+
+  // What a change would touch, drawn on her map. Kept with the project it is about, also when another one is on show by now.
+  on('tool.run', { tool: IMPACT_TOOL }, async ($, e) => {
+    await catchUp($)
+    const input = e as unknown as Record<string, unknown>
+    const state = await read($, panel)
+    const shown = state.scan?.project ?? nameOf(await watchedProject($))
+    const project = (typeof input.project === 'string' && input.project.trim()) || workOn || shown
+    if (!PROJECT_NAME.test(project) || project.includes('..')) return { result: 'Nothing was shown: project is a folder name inside ~/dev.' }
+    const isOnShow = project === shown
+    const memory = isOnShow ? null : await loadMemory($, project)
+    const held = (memory ?? state).preview ?? null
+    const id = typeof input.id === 'string' ? input.id.trim() : ''
+    const wish = wishFrom(input.wish)
+    if (id !== '' && held?.id !== id) return { result: 'Nothing was shown: she has asked for something else since. Leave this one.' }
+    if (id === '' && wish === '') return { result: 'Nothing was shown: give the id from the press, or wish with her words.' }
+    const was = id !== '' && held ? held : newPreview(wish, Date.now(), isOnShow ? (state.scan?.live.sha ?? '') : '')
+    const { preview, why } = estimate(was, input, isOnShow && state.scan?.structure ? state.scan.structure.parts : null)
+    if (!preview) return { result: why ?? 'Nothing was shown.' }
+    if (memory) await $.store.set(bundleKey(project), { ...memory, preview })
+    else await update($, panel, (now): PanelState => ({ ...now, preview }))
+    await publish($)
+    return { result: memory ? `Kept with ${project}: the page shows ${shown} now, so she sees it when she goes back.` : 'On the Structure page, under "Preview change", marked as an estimate. Nothing was built.' }
   })
 
   // Rachel asked in the chat for another project: the panel moves to it.

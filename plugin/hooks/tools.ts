@@ -11,6 +11,8 @@ export const WATCH_TOOL = 'mcp__vibe-team__watch'
 
 export const GOAL_TOOL = 'mcp__vibe-team__goal'
 
+export const IMPACT_TOOL = 'mcp__vibe-team__impact'
+
 // What the tester may use: reading tools, and the browser pane's tools by name. No tool that edits a file.
 export const TESTER_TOOLS = [
   'Read',
@@ -224,6 +226,60 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         project: { type: 'string', description: 'The folder name inside ~/dev, e.g. "personal-site". Letters, digits, dot, dash and underscore; no "/" and no ".."' },
       },
       required: ['project'],
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'impact',
+    description:
+      'Show on the map of the Structure page what a change would touch, before anybody builds it. Call it when a press on the page asks for it (give its id), or when she asks in the chat what a change would affect (give wish, her words). It is your estimate from reading the code, and the page says so: name only what the code gives you a reason for. English, plain words. It replaces the estimate that is there.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        project: { type: 'string', description: 'The project it is about, as the press named it. Left out: the one you work on' },
+        id: { type: 'string', description: 'The id the press gave, e.g. "p1766…". Left out when she asked in the chat' },
+        wish: { type: 'string', description: 'Without an id: the change, in her words' },
+        changed: {
+          type: 'array',
+          description: 'Parts on her map that would have to change',
+          items: {
+            type: 'object',
+            properties: {
+              part: { type: 'string', description: 'Its id on the map, e.g. "server"' },
+              note: { type: 'string', description: 'What changes, at most 24 letters: "Keep a local copy"' },
+              why: { type: 'string', description: 'One sentence of at most 180 letters for someone who does not read code, so no file or code names: what would be different and what could break' },
+              isGone: { type: 'boolean', description: 'true when the part would be taken out' },
+            },
+            required: ['part', 'note', 'why'],
+          },
+        },
+        added: {
+          type: 'array',
+          description: 'Parts the project does not have yet, at most 4',
+          items: {
+            type: 'object',
+            properties: {
+              name: { type: 'string', description: 'At most 22 letters: "Cloud storage"' },
+              note: { type: 'string', description: 'What it does, at most 28 letters: "Sync projects"' },
+              why: { type: 'string', description: 'One sentence of at most 180 letters, without file or code names: why the change needs it' },
+              from: { type: 'string', description: 'The id of the part on the map that would use it' },
+              place: { type: 'string', description: 'Where it would run, in a word or two: "Cloud", "Your Mac"' },
+            },
+            required: ['name', 'note', 'why'],
+          },
+        },
+        unsure: { type: 'string', description: 'What you could not tell from the code, or that nothing would change. One sentence' },
+        question: {
+          type: 'object',
+          description: 'The one choice of hers that would change this map most, if there is one',
+          properties: {
+            text: { type: 'string', description: 'e.g. "Which projects should sync?"' },
+            advice: { type: 'string', description: 'What you would choose and why, one sentence' },
+            options: { type: 'array', items: { type: 'string' }, description: '2 or 3 short answers, the one you recommend first' },
+          },
+          required: ['text', 'advice', 'options'],
+        },
+      },
     },
     isDeferred: false,
   },

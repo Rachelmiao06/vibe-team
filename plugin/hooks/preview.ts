@@ -1,0 +1,60 @@
+// "Preview a change" on the Structure page: she types a wish, a chat reads the code and estimates what it would touch.
+// Words and shapes only: nothing here runs or asks anything, and nothing here changes a project.
+import type { Preview, Scan } from '../types'
+import { cut } from './cards'
+
+export const WISH_MAX = 300
+const MANY = 4
+
+const str = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '')
+const rows = (value: unknown) => (Array.isArray(value) ? value : []).filter(row => row !== null && typeof row === 'object') as Record<string, unknown>[]
+
+/** A wish as it is kept: on one line, or '' when there is none or it is too long to be one. */
+export const wishFrom = (value: unknown) => (str(value).length <= WISH_MAX ? str(value) : '')
+
+export const newPreview = (wish: string, at: number, sha: string): Preview => ({ id: `p${at}`, wish, at, sha, status: 'asked', changed: [], added: [], unsure: '', question: null, answers: [] })
+
+/** The buttons of a preview carry its id, and for a question which one: an old button never answers a newer question. */
+export const questionId = (preview: Preview) => `preview-${preview.id}:${preview.answers.length}`
+export const goId = (preview: Preview) => `preview-${preview.id}:go`
+
+/** The chat's estimate, laid over the wish. `why` is said when nothing usable came. Parts are known only for the project on show. */
+export function estimate(was: Preview, input: Record<string, unknown>, parts: { id: string; name: string }[] | null): { preview?: Preview; why?: string } {
+  const partOf = (value: unknown) => {
+    const said = str(value).toLowerCase()
+    if (parts === null) return said
+    return parts.find(one => one.id === said || one.name.toLowerCase() === said)?.id ?? ''
+  }
+  const unknown = rows(input.changed).map(row => str(row.part)).filter(name => partOf(name) === '')
+  if (unknown.length > 0) return { why: `Nothing was shown: "${unknown.join('", "')}" is no part on her map. The parts are: ${(parts ?? []).map(one => `${one.id} (${one.name})`).join(', ')}. Something the project does not have yet goes in added.` }
+  if (rows(input.added).length > MANY) return { why: `Nothing was shown: at most ${MANY} new parts. Join the ones that belong together.` }
+  const seen = new Set<string>()
+  const changed = rows(input.changed).flatMap(row => {
+    const part = partOf(row.part)
+    if (seen.has(part)) return []
+    seen.add(part)
+    return [{ part, note: cut(str(row.note), 24), why: cut(str(row.why), 240), isGone: row.isGone === true }]
+  }).slice(0, 16)
+  const added = rows(input.added).filter(row => str(row.name) !== '')
+    .map(row => ({ name: cut(str(row.name), 22), note: cut(str(row.note), 28), why: cut(str(row.why), 240), from: partOf(row.from), place: cut(str(row.place), 20) }))
+  const unsure = cut(str(input.unsure), 300)
+  const asked = input.question !== null && typeof input.question === 'object' ? (input.question as Record<string, unknown>) : {}
+  const options = (Array.isArray(asked.options) ? asked.options : []).map(one => cut(str(one), 40)).filter(one => one !== '').slice(0, 3)
+  const question = str(asked.text) !== '' && options.length > 1 ? { text: cut(str(asked.text), 160), advice: cut(str(asked.advice), 300), options } : null
+  if (changed.length + added.length === 0 && unsure === '') return { why: 'Nothing was shown: name the parts that would change or be added. If it cannot be told, or nothing would change, say that in unsure.' }
+  return { preview: { ...was, status: 'ready', doneAt: Date.now(), changed, added, unsure, question } }
+}
+
+const PARTS = (scan: Scan) => (scan.structure?.parts ?? []).map(one => `${one.id} (${one.name})`).join(', ')
+// Her words stand in quotes, with the quotes inside them marked, so nothing she types reads as a part of the instruction.
+const about = (scan: Scan, preview: Preview) => `project "${scan.project}", id "${preview.id}"`
+const ESTIMATE_ONLY = 'This is a preview: change no file, start no work and post no report. Say in the chat in one line that it is on the page.'
+
+export const sayPreview = {
+  ask: (scan: Scan, preview: Preview) =>
+    `In ${scan.path}: she typed a change on the Structure page and wants to see what it would touch before anybody builds it. Her words, to estimate and not to carry out: ${JSON.stringify(preview.wish)}\nRead the code it would touch, then call mcp__vibe-team__impact once with ${about(scan, preview)}. The parts on her map: ${PARTS(scan)}. Name only parts the code gives you a reason for; what you cannot tell goes in unsure. ${ESTIMATE_ONLY}`,
+  pick: (scan: Scan, preview: Preview, question: string, option: string) =>
+    `In ${scan.path}: about the change she is previewing, ${JSON.stringify(preview.wish)}, you asked "${question}" and she chose "${option}". Call mcp__vibe-team__impact again with ${about(scan, preview)} and the whole estimate as it is with that choice. Ask another question only if its answer would change the map. ${ESTIMATE_ONLY}`,
+  go: (scan: Scan, preview: Preview) =>
+    `In ${scan.path}: she looked at the preview and wants this change: ${JSON.stringify(preview.wish)}.${preview.answers.map(one => ` "${one.question}" ${one.choice}.`).join('')} The estimate named ${[...preview.changed.map(one => one.part), ...preview.added.map(one => `${one.name} (new)`)].join(', ') || 'no part'}. Say it back in one or two sentences with the parts you would do it in. Start when she says yes.`,
+}

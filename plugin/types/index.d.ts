@@ -72,7 +72,7 @@ export type Scan = {
   ai?: { has: boolean; evidence: string[] }
   /** The parts of the project and how they connect; null for a website with no pages. isForOthers is set only when it is not a website: whether others are meant to have it. Absent in a scan kept from before this field. */
   structure?: {
-    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string }[] | null; why?: string }[]
+    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string }[] | null; why?: string; where?: string[] }[]
     links: [string, string, string][]
     isForOthers?: boolean
     isWriting?: boolean
@@ -190,6 +190,26 @@ export type GoalPart = { name: string; note: string; status: 'next' | 'doing' | 
 /** Something big she wants, in parts. Not agreed yet, it is an idea. It belongs to the project and outlives the chat that wrote it down. */
 export type Goal = { id: string; title: string; isAgreed: boolean; parts: GoalPart[] }
 
+/** A change she typed on the Structure page, and a chat's estimate of what it would touch. Nothing of it is built. */
+export type Preview = {
+  id: string
+  /** Her own words. */
+  wish: string
+  /** When she asked, and which version of main it was about. */
+  at: number
+  sha: string
+  status: 'asked' | 'ready'
+  doneAt?: number
+  /** Parts on the map that would change; isGone: it would be taken out. */
+  changed: { part: string; note: string; why: string; isGone: boolean }[]
+  /** Parts the project does not have yet; `from` is the part on the map that would use it, '' when none was named. */
+  added: { name: string; note: string; why: string; from: string; place: string }[]
+  /** What the chat could not tell. */
+  unsure: string
+  question: { text: string; advice: string; options: string[] } | null
+  answers: { question: string; choice: string }[]
+}
+
 export type PanelState = {
   status: 'idle' | 'loading' | 'ready' | 'failed'
   scan: Scan | null
@@ -213,6 +233,8 @@ export type PanelState = {
   goals?: Goal[]
   /** How many goals the project ever had, so the id of a dropped one is never given again. */
   goalCount?: number
+  /** The change she is previewing on the Structure page. Only the last one is kept. */
+  preview?: Preview | null
   /** True while the Coordinator is in a turn. */
   isWorking?: boolean
   /** What she asked while it was working, until its task list is written again. */
@@ -253,18 +275,21 @@ export type ProjectMemory = {
   goals: Goal[]
   /** How many goals the project ever had, so the id of a dropped one is never given again. */
   goalCount?: number
+  preview?: Preview | null
 }
 
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'watch' | 'read' | 'preview'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */
   project?: string
   /** The project her page showed at the press. Absent from a page opened by an older version. */
   shown?: string
+  /** For kind "preview": the change she typed. */
+  text?: string
 }
 
 declare module 'claude-code' {

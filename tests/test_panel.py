@@ -336,6 +336,32 @@ class Panel(unittest.TestCase):
         self.assertNotIn('Checked and safe', cloud)
         self.assertNotIn('stopped', cloud.split('The whole picture', 1)[1].split('No chat', 1)[0])
 
+    def test_a_typed_change_is_checked_before_it_reaches_a_chat(self):
+        server = self.serve()
+        def typed(**more):
+            return server.action({'kind': 'preview', 'shown': 'shop', **more})
+        self.assertEqual(typed(text='  I want\n\tto  share\u200b it\u202e\x00 ')['text'], 'I want to share it')
+        # The longest wish is taken whole, in any language; a longer one is refused, never cut in the middle.
+        self.assertEqual(len(typed(text='我' * server.WISH_MAX)['text']), server.WISH_MAX)
+        for bad in (typed(), typed(text=''), typed(text=' \n '), typed(text='x' * (server.WISH_MAX + 1)), typed(text=['a wish']), typed(text=12), typed(text='A wish', postId='post-1'),
+                    typed(text='A wish', choice=0), typed(text='A wish', run='rm'), typed(text='A wish', shown='../x')):
+            self.assertIsNone(bad)
+        # No other press may carry words.
+        for kind in ({'kind': 'choice', 'postId': 'post-1', 'choice': 0}, {'kind': 'do', 'postId': 'post-1'}, {'kind': 'sync'}, {'kind': 'watch', 'project': 'shop'}):
+            self.assertIsNone(server.action({**kind, 'text': 'and also this'}))
+        # Through the door: the whole sentence arrives, another site is turned away, and with no chat nothing is kept.
+        self.remember(server, owner={'id': 'c', 'at': time.time() * 1000}, inboxOffset=10_000)
+        wish = {'kind': 'preview', 'text': '我' * server.WISH_MAX, 'shown': 'shop'}
+        self.assertTrue(json.loads(self.ask(server, 'POST', '/act', wish)[1])['ok'])
+        with open(server.INBOX, encoding='utf-8') as file:
+            self.assertEqual(json.loads(file.read())['text'], wish['text'])
+        self.assertEqual(self.ask(server, 'POST', '/act', wish, Origin='https://example.com')[0], 403)
+        self.assertEqual(self.ask(server, 'POST', '/act', {**wish, 'text': 'x' * 2000})[0], 400)
+        os.remove(server.STORE.replace('*', '1'))
+        os.remove(server.INBOX)
+        self.assertEqual(json.loads(self.ask(server, 'POST', '/act', wish)[1]), {'ok': False, 'why': 'no chat'})
+        self.assertFalse(os.path.exists(server.INBOX) and os.path.getsize(server.INBOX))
+
     def test_only_the_page_itself_may_press(self):
         server = self.serve()
         self.assertEqual(self.ask(server, 'POST', '/act', {'kind': 'tidy'}, Origin='https://evil.example')[0], 403)
@@ -425,8 +451,9 @@ class Panel(unittest.TestCase):
                  'helpers': [{'id': 'h', 'name': 'Consultant: cart', 'type': 'vibe-team:consultant', 'prompt': 'Which technique fits?', 'isDone': False}],
                  'plan': [{'text': 'Task 2: add up the total', 'status': 'in_progress'}], 'copy': {'syncMain': 'x', 'tidy': 'x'}}
         page = self.look(server, state)
-        for name, phrases in {'structure': ('Build You are here', '1 of 6 tasks is done.', 'Next How should the cart be built? Open it on Now', 'how to read the map',
-                                            'Browser protections sent with every page not yet', 'saved by mistake cannot tell from here'),
+        for name, phrases in {'structure': ('Build You are here', '1 of 6 tasks is done.', 'Next How should the cart be built? Open it on Now', 'How to read the map',
+                                            'What is missing Missing', 'Browser protections Safety Needed before many people use it', 'Current Preview change',
+                                            'What depends on it', 'If it were removed'),
                               'git': ('Add the cart', 'Add the search · conflict, checks failed', 'only-here · laptop only', 'Touches the same files as "Add the search"'),
                               'tests': ('Maya', 'The buy button is hidden', 'Needs you', 'This project uses AI'),
                               'review': ('Project memory', 'Skeleton Completed', 'Warm Which look? Decision', 'Copy for Claude', 'Why I built Vibe Team')}.items():
@@ -667,6 +694,84 @@ class Panel(unittest.TestCase):
         self.assertIn('To finish Plan Write the plan', page['now'])
         self.assertIn('Next Write the plan Open it on Now', page['structure'])
 
+    def structure(self, state, first):
+        """The Structure page after this script ran in it, as the browser draws it."""
+        server = self.serve()
+        page = os.path.join(server.HERE, 'app.js')
+        with open(page, encoding='utf-8') as file:
+            text = file.read()
+        with open(page, 'w', encoding='utf-8') as out:
+            out.write(text + f"\n;const ready = setInterval(() => {{ if (!lastState) return; clearInterval(ready); {first} }}, 50)\n")
+        words = self.look(server, state, 'structure')['structure']
+        return words, self.html['structure'].split('id="body"', 1)[1]
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_an_estimate_is_shown_as_an_estimate_and_only_when_a_chat_gave_one(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        turn = "setView('preview')"
+        # Nothing asked: the box and the map, and no mark on it.
+        words, html = self.structure(self.state_of(scan), turn)
+        self.assertIn('It is an estimate, and nothing is built.', words)
+        self.assertIn('data-wish-form', html)
+        kept = {'id': 'p1', 'wish': 'Let <b>people</b> sign in', 'at': 1, 'sha': scan['live']['sha'], 'status': 'asked', 'changed': [], 'added': [], 'unsure': '', 'question': None, 'answers': []}
+        waiting, waiting_html = self.structure(self.state_of(scan, preview=kept), turn)
+        self.assertIn('The chat that was reading the code is closed. Ask again', waiting)
+        for one in (html, waiting_html):
+            self.assertNotRegex(one, r'class="part [^"]*\b(changed|new|gone)\b')
+            self.assertNotRegex(self.words(one), r'\d parts? would change')
+        # A chat answered.
+        ready = {**kept, 'status': 'ready', 'unsure': 'Which phones they use.', 'changed': [{'part': 'screens', 'note': 'A sign-in page', 'why': 'They need a door.', 'isGone': False}, {'part': 'safety', 'note': '', 'why': 'Not needed.', 'isGone': True}],
+                 'added': [{'name': 'Accounts', 'note': 'Who is who', 'why': 'To tell them apart.', 'from': 'screens', 'place': 'Cloud'}],
+                 'question': {'text': 'Who may sign in?', 'advice': 'Begin with friends.', 'options': ['Friends', 'Everyone']}}
+        words, html = self.structure(self.state_of(scan, preview=ready), turn)
+        for one in ('Let &lt;b&gt;people&lt;/b&gt; sign in', '1 part would change', '1 new part', '1 part would go', 'They need a door.', 'Cloud Proposed', 'Not sure Which phones they use.', 'Who may sign in?', 'Begin with friends.',
+                    'Estimate by a chat that read the code · Preview only, no code changed'):
+            self.assertIn(one, words)
+        self.assertIn('data-post="preview-p1:0"', html)
+        self.assertNotIn('Plan this change', words)
+        self.assertNotIn('The project has changed since', words)
+        # After her answer it can be planned; an estimate of an older version says so.
+        words, html = self.structure(self.state_of(scan, preview={**ready, 'question': None, 'sha': 'older', 'answers': [{'question': 'Who may sign in?', 'choice': 'Friends'}]}), turn)
+        self.assertIn('data-post="preview-p1:go"', html)
+        self.assertIn('The project has changed since', words)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_with_no_chat_a_wish_is_given_back_as_words_to_copy(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        words, html = self.structure(self.state_of(scan), "setView('preview'); document.querySelector('[data-wish]').value = 'Sell gift cards'; document.querySelector('[data-wish-form]').requestSubmit()")
+        self.assertIn('No Vibe Team chat took it.', words)
+        self.assertRegex(words, r'Vibe coding, open the panel\. In .*/shop: .*Sell gift cards.*mcp__vibe-team__impact')
+        self.assertIn('data-wish-form', html)
+        self.assertNotIn('Sent.', words)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_personal_tool_is_not_asked_for_what_only_a_public_one_needs(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        scan['kind'] = {'kind': 'plugin', 'name': 'a Claude Code plugin', 'madeWith': '', 'sign': ''}
+        fact = lambda text, found: {'text': text, 'is': found, 'note': ''}
+        part = lambda key, name, facts: {'id': key, 'name': name, 'about': 'x', 'facts': facts, 'from': 0, 'paths': [], 'where': ['plugin/a.ts']}
+        scan['structure'] = {'isForOthers': False, 'links': [], 'parts': [part('screens', 'Commands', [fact('How to start it is written down', False)]), part('server', 'The work', None),
+                                                                         part('hosting', 'Your Mac', [fact('A version others can get', False)]), part('checks', 'Checks', [fact('There are tests', True)])]}
+        words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
+        self.assertIn('Claude Code plugin Runs on your Mac', words)
+        self.assertIn('Missing 1 The steps to start it Commands Needed now', words)
+        self.assertIn('Not needed while only you use it: A version others can get', words)
+        scan['structure']['isForOthers'] = True
+        words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
+        self.assertIn('Missing 2', words)
+        self.assertNotIn('Not needed while only you use it', words)
+
+    def test_every_fact_says_why_when_and_how(self):
+        with open(os.path.join(ROOT, 'panel', 'app.js'), encoding='utf-8') as file:
+            page = file.read()
+        gaps = page.split('const GAPS = {', 1)[1].split('\n}', 1)[0]
+        for name in ('structure.py', 'kinds.py'):
+            with open(os.path.join(ROOT, 'plugin', 'scripts', name), encoding='utf-8') as file:
+                texts = re.findall(r"fact\('([^']+)'", file.read())
+            self.assertGreater(len(texts), 4)
+            for text in texts:
+                self.assertIn(f"\n  '{text}': [", gaps, f'{name}: the page cannot explain "{text}"')
+
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_git_says_each_problem_once_and_never_drops_one(self):
         scan = self.script('scan.py', '~/dev/shop')
@@ -692,7 +797,7 @@ class Panel(unittest.TestCase):
         scan['steps'] = [{'name': 'Plan', 'isDone': True}, {'name': 'Skeleton', 'isDone': False}]
         scan['gate'] = {'stage': 'Skeleton', 'items': [{'text': 'Vercel connected', 'isDone': False}]}
         page = self.look(self.serve(), self.state_of(scan))
-        for name, words in {'now': 'The whole picture', 'structure': 'how to read the map', 'git': 'Add the cart', 'tests': 'No test run yet', 'review': 'Why I built Vibe Team'}.items():
+        for name, words in {'now': 'The whole picture', 'structure': 'How to read the map', 'git': 'Add the cart', 'tests': 'No test run yet', 'review': 'Why I built Vibe Team'}.items():
             self.assertIn(words, page[name], name)
             for wrong in ('You are here', 'class="step ', 'To finish Skeleton'):
                 self.assertNotIn(wrong, self.html[name].split('<body', 1)[1].split('<script', 1)[0], name)
@@ -716,7 +821,7 @@ class Panel(unittest.TestCase):
         with open(server.STATE, 'w') as out:
             json.dump({'updatedAt': 1, 'scan': scan, 'posts': [], 'tests': None, 'projects': ['star-game'], 'isWorking': False, 'queued': [], 'checks': [], 'stepNote': '',
                        'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}}, out)
-        for name, phrases in {'structure': ('This is a game, made with Pygame.', 'Shared', 'Next Write down how to start this project', 'Game rules', 'Art and sound', 'Sharing Not yet'),
+        for name, phrases in {'structure': ('Game, made with Pygame', 'Nobody else can get it yet', 'Shared', 'Next Write down how to start this project', 'Game rules', 'Art and sound', 'Sharing Not yet'),
                               'now': ('Write down how to start this project', 'Add a first automatic test', 'Make a version other people can download', 'To finish Build')}.items():
             with tempfile.TemporaryDirectory() as profile:
                 done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',

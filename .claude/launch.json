@@ -19,6 +19,17 @@
       "env": {
         "PORT": "8771"
       }
+    },
+    {
+      "name": "vibe-team-panel-structure",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": [
+        "panel/server.py"
+      ],
+      "port": 8772,
+      "env": {
+        "PORT": "8772"
+      }
     }
   ]
 }

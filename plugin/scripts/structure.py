@@ -48,6 +48,11 @@ RELEASED = ['gh', 'api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', 
             '--jq', '[.data.repository.ref.target.history.nodes[]?.status.contexts[]?|select(.context|startswith("Vercel"))|select(.state=="SUCCESS")]|length']
 
 
+def found_in(files, paths):
+    """Those of these files and folders that are really in the project, each once."""
+    return [path for path in dict.fromkeys(paths) if any(f == path or f.startswith(path + '/') for f in files)]
+
+
 def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
     """The parts and their links, or None when this is not a web app. prs: open pull requests with their files. is_read: the AI's answers were judged on the Tests page."""
     files = run(['git', 'ls-tree', '-r', '--name-only', base], project)[1].splitlines()
@@ -102,8 +107,13 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
 
     parts, links = [], []
 
-    def add(key, name, about, facts=None, base_level=1, paths=()):
-        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': base_level, 'paths': list(paths)})
+    def add(key, name, about, facts=None, base_level=1, paths=(), where=None):
+        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': base_level, 'paths': list(paths), 'where': found_in(files, paths if where is None else where)})
+
+    def users(kind):
+        """The files that bring in one of the packages this part is made with."""
+        names = '|'.join(name.replace('.', '[.]') for name in uses[kind])
+        return grep(rf'''['"]({names})(/[^'"]*)?['"]''') if names else []
 
     count = lambda number, word: f'{number} {word}{"" if number == 1 else "s"}'
     add('screens', 'Screens', f'What people see and touch. {count(len(pages), "page")}.', [
@@ -112,7 +122,7 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
     ], 1, ['src/app', 'src/features', 'src/components', 'app', 'components', 'public'])
 
     if server:
-        add('server', 'Server', f'Works behind the screens, like a kitchen. {count(len(set(server)), "job")} it can do.', None, 1, ['src/app/api', 'app/api', 'src/lib', 'lib'])
+        add('server', 'Server', f'Works behind the screens, like a kitchen. {count(len(set(server)), "job")} it can do.', None, 1, ['src/app/api', 'app/api', 'src/lib', 'lib'], sorted(set(server)))
 
     # Keys are kept by name only; a name that reaches the browser is the one thing that can be seen from here.
     code, raw = got['repo']
@@ -127,26 +137,28 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
         safety.append(fact('A limit on how often one person can ask', bool(got['limits'] or uses['limits'])))
     safety.append(fact('GitHub warns if a key is saved by mistake', None if scanning is None else scanning == 'enabled',
                        'GitHub does not say for this project.' if scanning is None else ''))
-    add('safety', 'Safety', 'The door between the screens and everything behind them.' if server else 'What protects the people who open a page.', safety, 0, ['middleware.ts', 'proxy.ts', 'next.config.ts'])
+    add('safety', 'Safety', 'The door between the screens and everything behind them.' if server else 'What protects the people who open a page.', safety, 0, ['middleware.ts', 'proxy.ts', 'next.config.ts'],
+        got['headers'] + got['limits'] + users('limits'))
 
     if server and uses['data']:
         add('data', 'Saved data', 'The records: who wrote what, and when. It is still there tomorrow.',
             [fact('A backup that has been tried once', None, 'Only the database account can show this.')], 1,
-            [f for f in files if re.search(r'schema|migrations|(^|/)db\.[jt]s$', f)][:6])
+            [f for f in files if re.search(r'schema|migrations|(^|/)db\.[jt]s$', f)][:6], users('data'))
     if ai and server:
-        add('ai', 'AI', 'The AI model the server asks. Whether it answers well is seen in AI quality.', None)
+        add('ai', 'AI', 'The AI model the server asks. Whether it answers well is seen in AI quality.', None,
+            where=grep(r'''['"](openai|@anthropic-ai/sdk|@google/genai|@google/generative-ai|ai|@ai-sdk/[a-z-]+)['"]|^(import|from) (openai|anthropic)'''))
     if uses['login'] or got['signin']:
         add('login', 'Login', 'Knows who someone is, so their things are theirs on any device.',
-            [fact('Each person sees only their own things', None, 'Needs a test with two accounts.')])
+            [fact('Each person sees only their own things', None, 'Needs a test with two accounts.')], where=users('login') + got['signin'])
     if uses['payments']:
         add('payments', 'Payments', 'Takes money. The card number stays with the payment company.',
-            [fact('The app checks that a payment message is real', bool(got['webhook']))])
+            [fact('The app checks that a payment message is real', bool(got['webhook']))], where=users('payments') + got['webhook'])
     if uses['email']:
         add('email', 'Email', 'Letters the app sends by itself, such as a password reset.',
-            [fact('Letters arrive, and not as spam', None, 'Needs a real letter to a real inbox.')])
+            [fact('Letters arrive, and not as spam', None, 'Needs a real letter to a real inbox.')], where=users('email'))
     if uses['files'] or got['uploads']:
         add('files', 'File storage', 'The photos, videos and PDFs themselves. Saved data only notes where each one is.',
-            [fact('Private files open only for their owner', None, 'Needs a test with two accounts.')])
+            [fact('Private files open only for their owner', None, 'Needs a test with two accounts.')], where=users('files') + got['uploads'])
 
     hosts = set()
     if server:
@@ -195,7 +207,7 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
     add('watching', 'Watching', 'Looks at the live app and tells you when something breaks.', [
         fact('You are told when it breaks', bool(uses['alerts'])),
         fact('You can see how many people use it', bool(uses['visitors'] or got['visitors'])),
-    ], 0)
+    ], 0, where=users('alerts') + users('visitors') + got['visitors'])
 
     have = {part['id'] for part in parts}
     for start, end, verb in [('checks', 'hosting', 'lets it in'), ('screens', 'safety', 'asks'), ('safety', 'server', 'lets in'), ('server', 'data', 'saves'), ('server', 'ai', 'asks'),

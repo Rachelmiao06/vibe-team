@@ -14,7 +14,7 @@ import sys
 
 sys.dont_write_bytecode = True
 from command import run  # noqa: E402
-from structure import RELEASED  # noqa: E402
+from structure import RELEASED, found_in  # noqa: E402
 
 TEST = re.compile(r'(\.(test|spec)\.[jt]sx?$)|((^|/)test_[^/]+\.py$)|(_test\.(go|py|dart)$)|(Tests?\.(swift|kt|java|cs)$)|((^|/)tests?/.+\.(rs|py|lua|gd)$)')
 CODE = re.compile(r'\.(py|js|mjs|cjs|ts|tsx|jsx|swift|m|mm|kt|java|dart|go|rs|c|cc|cpp|cs|rb|lua|gd|sh)$')
@@ -203,21 +203,21 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
     count = lambda number, word: f'{number} {word}{"" if number == 1 else "s"}'
     fact = lambda text, is_true, note='': {'text': text, 'is': is_true, 'note': note}
 
-    def add(key, name, about, facts=None, level=1, paths=()):
-        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': level, 'paths': list(paths), **({'why': WHY[key]} if key in WHY else {})})
+    def add(key, name, about, facts=None, level=1, paths=(), where=None):
+        parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': level, 'paths': list(paths), 'where': found_in(saved.files, paths if where is None else where), **({'why': WHY[key]} if key in WHY else {})})
 
     readme = next((f for f in saved.files if re.fullmatch(r'readme(\.\w+)?', f, re.I)), None)
     tells = bool(readme) and bool(re.search(r'^#+ .*(start|install|setup|set up|use|usage|run|play|how to)\b|```', saved.show(readme), re.M | re.I))
-    add('screens', *words['in'], [fact('How to start it is written down', tells)])
+    add('screens', *words['in'], [fact('How to start it is written down', tells)], where=[found.get('sign', '')])
     folders = sorted({f.split('/')[0] for f in saved.code if '/' in f})
     add('server', words['work'][0], f'{words["work"][1]} {count(len(saved.code), "code file")}.', None, 1, folders or saved.code[:20])
 
     arts = [f for f in saved.own if ARTS.search(f)]
     if arts and 'arts' in words:
         add('arts', words['arts'][0], f'{words["arts"][1]} {count(len(arts), "file")}.', None, 1, sorted({f.split('/')[0] for f in arts if '/' in f}))
-    if saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|localStorage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|love\.filesystem\.write|FileAccess\.open|writeFile(Sync)?\(',
+    if keeps := saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|localStorage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|love\.filesystem\.write|FileAccess\.open|writeFile(Sync)?\(',
                   *(saved.code[:400] or ['.'])):
-        add('data', 'Saved progress' if kind == 'game' else 'Saved data', 'What it remembers for next time.', [fact('It survives an update', None, 'Needs a try with an old save.')])
+        add('data', 'Saved progress' if kind == 'game' else 'Saved data', 'What it remembers for next time.', [fact('It survives an update', None, 'Needs a try with an old save.')], where=keeps)
     if ai:
         add('ai', 'AI', 'The AI model it asks. Whether it answers well is seen in AI quality.')
 

@@ -53,6 +53,15 @@ class Kinds(unittest.TestCase):
         self.assertEqual(self.kind({'package.json': '{"dependencies": {"phaser": "3"}, "devDependencies": {"vite": "7"}}', 'index.html': '', 'src/main.js': ''}), ('game', 'Phaser'))
         self.assertEqual(self.kind({'project.godot': '', 'player.gd': 'extends Node'}), ('game', 'Godot'))
 
+    def test_each_part_names_only_files_that_exist(self):
+        for files in (GAME, TOOL, LIBRARY):
+            parts, _ = self.facts(files)
+            for part in parts.values():
+                for path in part['where']:
+                    self.assertTrue(any(name == path or name.startswith(f'{path}/') for name in files), f'{part["name"]}: {path}')
+        parts, _ = self.facts(GAME)
+        self.assertEqual((parts['screens']['where'], parts['data']['where'], parts['hosting']['where']), (['game.py'], ['game.py'], []))
+
     def test_phone_apps(self):
         self.assertEqual(self.kind({'package.json': '{"dependencies": {"expo": "54", "react-dom": "19"}}', 'App.tsx': ''}), ('phone', 'Expo'))
         self.assertEqual(self.kind({'pubspec.yaml': 'name: a\nflutter:\n  uses-material-design: true\n', 'lib/main.dart': ''}), ('phone', 'Flutter'))
