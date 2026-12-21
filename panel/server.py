@@ -126,7 +126,9 @@ def read_here(line):
         if line.get('shown', scan['project']) != scan['project'] or not scan.get('structure'):
             return False, line
         there = claude()
-        return bool(there) and READINGS.answer(there, scan, line), READINGS.for_chat(scan['project'], line, state.get('preview'))
+        if there and READINGS.answer(there, scan, line):
+            return True, line
+        return False, READINGS.for_chat(scan['project'], line, state.get('preview'))
     except (OSError, ValueError, KeyError, TypeError, IndexError):
         return False, line
 

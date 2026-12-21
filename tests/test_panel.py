@@ -818,6 +818,7 @@ print({json.dumps(answer)!r})
         late = self.FILLED['scenarios'][0]
         torn = {**late, 'results': [*late['results'], late['results'][1]], 'want': {'ask': 'Fine?', 'answers': [{'text': 'Yes', 'fits': ['a', 'b']}, {'text': 'No', 'fits': ['c']}]}}
         self.assertIsNone(server.reader.moments([torn], ['a', 'b', 'c'])[0]['want'])
+        self.assertEqual(server.reader.clean('The \\"down\\" case', 40), 'The "down" case')
         # Her words go in as one quoted string, not on the command line.
         self.assertIn(json.dumps(wish['text']), called['said'])
         self.assertNotIn(wish['text'], ' '.join(called['args']))
@@ -860,10 +861,51 @@ print({json.dumps(answer)!r})
         self.reads(server, {'structured_output': self.FILLED})
         press('Quick one')
         self.assertEqual(self.settled(server)['preview']['wish'], 'Quick one')
+        # A question about another component stops the one before it, and that one says why.
+        self.reads(server, {'structured_output': self.ASKED}, seconds=40)
+        about = lambda part, text: self.ask(server, 'POST', '/act', {'kind': 'explore', 'postId': f'ask-{part}', 'text': text, 'shown': 'shop'})
+        parts = [one['id'] for one in scan['structure']['parts']][:2]
+        about(parts[0], 'First?')
+        time.sleep(0.4)
+        self.reads(server, {'structured_output': self.ASKED})
+        about(parts[1], 'Second?')
+        self.assertEqual([(one['ask'], one['status'], one.get('why')) for one in self.settled(server)['explores']], [('Second?', 'ready', ''), ('First?', 'failed', 'A newer request took its place.')])
+        # The same press twice in a row leaves one answer.
+        for _ in range(2):
+            about(parts[1], 'Second?')
+        self.assertEqual([one['status'] for one in self.settled(server)['explores'] if one['ask'] == 'Second?'], ['ready'])
+        # Too long, or stopped from outside: said, never left waiting.
+        limit, server.reader.LIMIT_S = server.reader.LIMIT_S, 1
+        self.addCleanup(setattr, server.reader, 'LIMIT_S', limit)
+        self.reads(server, {'structured_output': self.FILLED}, seconds=40)
+        press()
+        self.assertIn('so it was stopped', self.settled(server)['preview']['why'])
+        server.reader.LIMIT_S = limit
+        press()
+        for _ in range(100):
+            if (server.READINGS.work['preview'][1]):
+                break
+            time.sleep(0.02)
+        server.READINGS.work['preview'][1].kill()
+        self.assertIn('stopped before it had an answer', self.settled(server)['preview']['why'])
         # After a restart nobody reads any more.
         server.READINGS.keep('shop', 'preview', {'id': 'p9', 'at': 9, 'status': 'asked', 'wish': 'x', 'answers': []})
         server.READINGS.settle()
         self.assertEqual(server.READINGS.of('shop')['preview']['status'], 'failed')
+
+    def test_the_reader_has_no_tool_but_reading_and_no_file_with_secrets(self):
+        server = self.serve()
+        self.reads(server, {'structured_output': {}})
+        server.reader.run(server.claude(), server.HERE, 'x', {})
+        with open(os.path.join(server.HERE, 'called.json'), encoding='utf-8') as file:
+            args = json.load(file)['args']
+        for flag in ('--tools', '--allowedTools'):
+            self.assertEqual(args[args.index(flag) + 1], 'Read,Grep,Glob')
+        for flag in ('--restricted', '--safe-mode', '--strict-mcp-config'):
+            self.assertIn(flag, args)
+        for secret in ('.env*', '*.env', '*.pem', '*.key', '*.p12', 'id_rsa*', '.npmrc', '*credentials*', '*service-account*', '.ssh/**', 'secrets/**'):
+            self.assertIn(f'Read(**/{secret})', args)
+        self.assertFalse({'--dangerously-skip-permissions', '--add-dir', '--mcp-config'} & set(args))
 
     def test_a_question_about_a_component_is_answered_without_a_chat(self):
         server, scan = self.serve(), self.script('scan.py', '~/dev/shop')
@@ -930,6 +972,13 @@ print({json.dumps(answer)!r})
         self.assertNotIn('Try a scenario', words)
         self.assertIn('data-post="preview-p1:go"', html)
         self.assertRegex(html, r'class="part [^"]*\bchanged\b')
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_keyboard_stays_where_it_was_when_the_map_is_drawn_again(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        later = "document.querySelector('g[data-part]').focus(); const was = document.activeElement; lastState.scan.structure.parts[0].name = 'Renamed'; draw(lastState); document.body.dataset.kept = String(was !== document.activeElement && document.activeElement.dataset.part === was.dataset.part)"
+        self.structure(self.state_of(scan), later)
+        self.assertIn('data-kept="true"', self.html['structure'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_simulation_leads_to_the_preview_of_a_change(self):

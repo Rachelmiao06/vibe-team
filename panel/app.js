@@ -1639,7 +1639,7 @@ function simulation(scene) {
 }
 const isWaitingAsk = (state, id) => explore.asked?.project === state.scan.project && explore.asked.part === id && !(state.explores ?? []).some(one => one.part === id && one.at >= explore.asked.at)
 // What to paste when no chat is there to ask.
-const askCopy = (scan, name, ask) => `In ${scan.path}: I want to explore how "${name}" behaves. My question: ${JSON.stringify(ask)}. Read the code, then call mcp__vibe-team__explore with project "${scan.project}". Change no file.`
+const exploreCopy = (scan, name, ask) => `In ${scan.path}: I want to explore how "${name}" behaves. My question: ${JSON.stringify(ask)}. Read the code, then call mcp__vibe-team__explore with project "${scan.project}". Change no file.`
 
 function exploreBlock(state, id, name) {
   const scenes = scenesOf(state, id)
@@ -1999,7 +1999,7 @@ function wishBox(state) {
 // Trying a change out: the moment she looks at, the option she picked, and what she would want in each moment. Kept while the tab is open.
 const trialKey = kept => `trial:${kept.id}`
 const trialOf = kept => ({ at: 0, option: 0, wants: {}, ...JSON.parse(sessionStorage.getItem(trialKey(kept)) ?? '{}') })
-const isLike = (kept, wants, option) => Object.entries(wants).every(([at, answer]) => kept.scenarios[at]?.want?.answers[answer]?.fits.includes(option))
+const isLike = (kept, wants, option) => Object.entries(wants).every(([at, answer]) => kept.scenarios[at]?.want?.answers?.[answer]?.fits.includes(option))
 function setTrial(kept, news) {
   const trial = { ...trialOf(kept), ...news }
   // Her answers point to an option: the one she has when it fits, or the first that does.
@@ -2043,7 +2043,7 @@ function momentBlock(kept, trial) {
   const result = one.results[trial.option] ?? one.results[0]
   const wanted = trial.wants[at]
   const chips = moments.map((other, index) => `<button data-moment="${index}" aria-pressed="${index === at}">${esc(other.name)}</button>`).join('')
-  const want = !one.want ? '' : `<div class="want" role="group" aria-label="${esc(one.want.ask)}"><b>${esc(one.want.ask)}</b><div>${one.want.answers.map((answer, index) => `<button class="btn small" data-want="${index}" aria-pressed="${wanted === index}">${esc(answer.text)}</button>`).join('')}</div></div>`
+  const want = !one.want?.answers ? '' : `<div class="want" role="group" aria-label="${esc(one.want.ask)}"><b>${esc(one.want.ask)}</b><div>${one.want.answers.map((answer, index) => `<button class="btn small" data-want="${index}" aria-pressed="${wanted === index}">${esc(answer.text)}</button>`).join('')}</div></div>`
   return `<section class="part-card moment" id="part-card"><div class="ex-head"><h4>Try a scenario</h4><span class="tag">Simulation</span></div>
     <div class="moments" role="group" aria-label="Scenarios">${chips}</div><p class="story">${esc(one.story)}</p>
     <div class="sides" aria-live="polite"><div><h5>Today</h5><div class="side">${pic(one.today.icon)}<p><b>${esc(one.today.title)}</b><span>${esc(one.today.text)}</span></p></div></div>
@@ -2163,7 +2163,7 @@ async function askExplore(id, typed) {
     Object.assign(explore, { asked: answer.by === 'page' ? null : { part: id, ask, at, project: scan.project }, typed: null, isAsking: false, scene: null })
     setTimeout(() => lastState && !isHeld() && draw(lastState), TAKEN_MS + 500)
   } else {
-    explore.copy = WAKE + askCopy(scan, scan.structure.parts.find(one => one.id === id)?.name ?? id, ask)
+    explore.copy = WAKE + exploreCopy(scan, scan.structure.parts.find(one => one.id === id)?.name ?? id, ask)
     const say = isCopied => `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'This text is copied: paste it' : 'Copy this text and paste it'} into a new chat and press send.`
     Object.assign(explore, { isAsking: true, note: say(false) })
     // On the page first, as above.
@@ -2624,6 +2624,12 @@ function tellWait() {
 let drawnFor = null
 let drawnPage = null
 
+// The control of Structure that has the keyboard, so a redraw can give it back.
+function heldInStructure() {
+  const held = document.activeElement?.closest?.('.structure') ? document.activeElement : null
+  return held ? [...held.attributes].filter(one => one.name.startsWith('data-') && one.name !== 'data-copy').map(one => `[${one.name}="${CSS.escape(one.value)}"]`).join('') : ''
+}
+
 function draw(state) {
   const { scan } = state
   scopeTo(scan.project)
@@ -2665,10 +2671,12 @@ function draw(state) {
   if (isSheets()) {
     // Typing in Memory's search box survives a redraw of the page around it.
     const typing = document.activeElement?.matches?.('[data-mem-search]') ? document.activeElement.selectionStart : null
+    const held = heldInStructure()
     const isLaid = fill('body', SHEETS)
     if (isLaid) PAGES.forEach(name => delete filled[`sheet-${name}`])
     const drawn = Object.fromEntries(PAGES.map(name => [name, fill(`sheet-${name}`, views[name]())]))
     isDrawn = drawn.structure
+    if (isDrawn && held) document.querySelector(`.structure ${held}`)?.focus({ preventScroll: true })
     isGitDrawn = drawn.git
     if (typing !== null && drawn.review) {
       const box = document.querySelector('[data-mem-search]')

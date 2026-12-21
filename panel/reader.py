@@ -12,9 +12,12 @@ KEPT = 12
 KINDS = ('changed', 'new', 'removed', 'unknown')
 # The pictures the page has for a result or a step.
 ICONS = ('bell', 'silent', 'person', 'window', 'mail', 'lock', 'key', 'pulse', 'data', 'cloud', 'code', 'check', 'stop', 'clock', 'branch', 'note', 'star')
+# Files that usually hold passwords or keys. What is refused for reading is also left out of a search.
+SECRETS = ('.env*', '*.env', '*.pem', '*.key', '*.p8', '*.p12', '*.pfx', '*.jks', '*.keystore', 'id_rsa*', 'id_ed25519*', 'id_ecdsa*', '.npmrc', '.pypirc', '.netrc', '.git-credentials', '.htpasswd',
+           '*credentials*', '*service-account*', '*service_account*', '*serviceAccount*', 'client_secret*', 'secrets.*', '*.tfstate*', '*.tfvars', '.ssh/**', '.aws/**', '.gnupg/**', 'secrets/**', '.secrets/**')
 # Reading only: no command, no edit, no network, nothing outside the project, none of her plugins or hooks, and no file with secrets.
 READ_ONLY = ['--safe-mode', '--restricted', '--strict-mcp-config', '--no-session-persistence', '--tools', 'Read,Grep,Glob', '--allowedTools', 'Read,Grep,Glob',
-             '--disallowedTools', 'Read(**/.env*)', 'Read(**/*.pem)', 'Read(**/*.key)', '--model', 'sonnet', '--output-format', 'json']
+             '--disallowedTools', *[f'Read(**/{one})' for one in SECRETS], '--model', 'sonnet', '--output-format', 'json']
 
 
 def found():
@@ -113,7 +116,8 @@ Let them live through it: real moments in this product, what they notice today, 
 
 
 def clean(value, limit):
-    said = ' '.join(value.split()) if isinstance(value, str) else ''
+    # Now and then a quotation mark arrives escaped twice.
+    said = ' '.join(value.replace('\\"', '"').split()) if isinstance(value, str) else ''
     return said if len(said) <= limit else said[:limit - 1].rstrip() + '…'
 
 
@@ -275,7 +279,8 @@ class Readings:
 
     def settle(self):
         """After a restart nobody is working on what was still open."""
-        for project, mine in self.all().items():
+        for project in self.all():
+            mine = self.of(project)
             for kind, one in [('preview', mine.get('preview')), *[('explore', one) for one in reversed(mine.get('explores') or [])]]:
                 if one and one.get('status') == 'asked':
                     self.keep(project, kind, {**one, 'status': 'failed', 'why': 'The page was restarted while Claude was reading.'})
@@ -291,12 +296,22 @@ class Readings:
     def start(self, claude, scan, kind, one):
         """Puts it on the page as asked, and reads in the background."""
         with self.lock:
-            older = self.work.get(kind)
-            self.work[kind] = None
+            older, self.work[kind] = self.work.get(kind), (one['id'], None)
             self.keep(scan['project'], kind, one)
-        if older and older.poll() is None:
-            older.kill()
+        if older and older[1] and older[1].poll() is None:
+            older[1].kill()
         threading.Thread(target=self.read, args=(claude, scan, kind, one), daemon=True).start()
+
+    def hold(self, kind, one, work):
+        """Remembers what is running, so a newer press can stop it. One that was replaced before it started stops at once."""
+        with self.lock:
+            if self.is_wanted(kind, one):
+                self.work[kind] = (one['id'], work)
+                return
+        work.kill()
+
+    def is_wanted(self, kind, one):
+        return self.work.get(kind, ('',))[0] == one['id']
 
     def is_newest(self, project, kind, one):
         mine = self.of(project)
@@ -307,7 +322,7 @@ class Readings:
         scene = one.get('scene') if kind == 'preview' else None
         said = one['wish'] if kind == 'preview' else one['ask']
         try:
-            raw, why = run(claude, scan['path'], prompt(kind, said, scan, one.get('part', ''), scene), form(kind, [part['id'] for part in scan['structure']['parts']]), lambda work: self.work.update({kind: work}))
+            raw, why = run(claude, scan['path'], prompt(kind, said, scan, one.get('part', ''), scene), form(kind, [part['id'] for part in scan['structure']['parts']]), lambda work: self.hold(kind, one, work))
             if kind == 'preview':
                 done = estimate(raw, scan) if raw else None
             else:
@@ -316,5 +331,7 @@ class Readings:
         except (KeyError, TypeError, ValueError, AttributeError):
             done, why = None, ''
         with self.lock:
+            if not done and not self.is_wanted(kind, one):
+                why = 'A newer request took its place.'
             if self.is_newest(scan['project'], kind, one):
                 self.keep(scan['project'], kind, {**one, **(done or {}), 'status': 'ready' if done else 'failed', 'why': '' if done else why or 'Claude’s answer was incomplete, so it is not shown.', 'doneAt': int(time.time() * 1000)})
