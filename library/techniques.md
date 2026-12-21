@@ -130,6 +130,6 @@ Format: name / status / when to use / how / why / source.
 ## Learn from it
 - Status: draft (2026-12-20)
 - When to use: after "Prove it", once the goal is live (or merged and in use, when it does not go online) and her record is there.
-- How: write what worked, what went wrong and the one thing to change, from her record only, on the Review page. Keep at most one change: a check when a computer can decide it, otherwise a written rule or a technique here. No real lesson: say so and write nothing.
+- How: write what worked, what went wrong and the one thing to change, from her record only, on the Memory page. Keep at most one change: a check when a computer can decide it, otherwise a written rule or a technique here. No real lesson: say so and write nothing.
 - Why: a review that changes nothing is only a summary. The question is whether the same mistake would be caught by itself next time.
 - Source: the "Compound" step in Every's Compound Engineering; the Sprint Retrospective in the Scrum Guide. Nobody has measured that it pays off, so look after three goals whether it helped.
