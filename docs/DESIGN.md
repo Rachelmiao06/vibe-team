@@ -24,7 +24,8 @@ One font, Inter (free, from Google Fonts). The text size is set on `body` in `pa
 - The icons are `<symbol>`s in `panel/index.html`; the branch drawing and the map are made in `panel/app.js`. No drawing library.
 - One light theme, no dark one.
 - Motion is short and eases out: tabs glide, rows slide open, parts rise once as they come into view. All of it stops when the computer asks for less motion.
-- Small grey text stays readable: the faintest grey passes 4.5 to 1 on the canvas.
+- Small grey words use `--ink-soft`, which stays readable on the canvas; `--ink-faint` is for marks only, not words.
+- The token values are Rachel's: a new part uses the ones that exist, and a value changes only when she asks (20 December).
 
 ## References Rachel added on 2026-12-19 (these override Attio where they differ)
 - `reference/status-card.png`: soft white cards with a pale bezel; a header pill "project • main is going live…"; a checklist of plain sentences, each with a dashed circle and a check.
