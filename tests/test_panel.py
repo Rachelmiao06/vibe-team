@@ -1236,6 +1236,7 @@ class Panel(unittest.TestCase):
         run = {'target': 'the preview', 'ranAt': '2026-12-19T00:00:00Z', 'traces': [], 'failures': [finding(f'Button {n}', 'found') for n in range(9)],
                'testers': [{'id': 'maya', 'name': 'Maya', 'persona': '', 'method': '', 'status': 'done', 'found': 9}]}
         self.after(server, """
+            document.head.insertAdjacentHTML('beforeend', '<style>html::-webkit-scrollbar { width: 15px }</style>')
             const seen = {}, wait = ms => new Promise(done => setTimeout(done, ms)), views = ['verification', 'users', 'errors', 'prevention']
             const at = node => { const box = node.getBoundingClientRect(); return [Math.round(box.left), Math.round(box.top)] }
             const press = async view => { document.querySelector(`[data-tests="${view}"]`).click(); await wait(60) }
@@ -1253,7 +1254,7 @@ class Panel(unittest.TestCase):
             })()""")
         for size in ('1440,900', '800,900'):
             self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), tests=run, projects=['shop', 'cafe']), 'tests/users', size=size)
-            self.assertIn('data-same="1,1,60-60-60-60,true"', self.html['tests/users'], (size, re.findall(r'data-same="[^"]*"', self.html['tests/users'])))
+            self.assertEqual(re.findall(r'data-same="([^"]*)"', self.html['tests/users']), ['1,1,60-60-60-60,true'], size)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_the_sidebar_stays_in_place_and_says_how_to_connect(self):
