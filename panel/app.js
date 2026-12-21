@@ -935,7 +935,9 @@ for (const kind of ['input', 'compositionend']) document.addEventListener(kind, 
   if (!event.target.matches?.('[data-mem-search]') || event.isComposing) return
   memory.typed = event.target.value
   memory.words = event.target.value.trim().toLowerCase()
-  drawMemory()
+  // A press on a button ends the word too. A redraw before the release would take that button away, and the click with it.
+  const show = () => (isPressing ? setTimeout(show, 60) : drawMemory())
+  show()
 })
 document.addEventListener('change', event => {
   const name = event.target.dataset?.memChoose

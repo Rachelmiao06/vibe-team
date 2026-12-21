@@ -638,8 +638,12 @@ class Panel(unittest.TestCase):
             const box = $('[data-mem-search]'); const before = titles().length; box.focus()
             box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); box.value = 'ni hao'
             box.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true })); out.isSame = $('[data-mem-search]') === box; out.isWaiting = titles().length === before
-            box.value = '你好'; box.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); out.value = $('[data-mem-search]').value; out.left = titles().length""")
+            box.value = '你好'; box.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); out.value = $('[data-mem-search]').value; out.left = titles().length
+            const next = $('[data-mem-search]'); const tab = $('[data-mem-view=history]'); next.focus(); next.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); next.value = ''
+            tab.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); next.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); out.isTabKept = tab.isConnected
+            tab.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); tab.click(); out.view = $('.mem-view.on').dataset.memView; await until(() => !isPressing); out.isFree = !isHeld()""")
         self.assertEqual((out['isSame'], out['isWaiting'], out['value'], out['left']), (True, True, '你好', 0))
+        self.assertEqual((out['isTabKept'], out['view'], out['isFree']), (True, 'history', True))
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_entries_without_a_date_are_counted_not_hidden(self):
