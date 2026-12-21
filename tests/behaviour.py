@@ -100,22 +100,32 @@ def advice(*wanted):
 PAIR = r"(?:both|them|it|each|either|one|(?:pull request |PR )?#2[89]|the (?:two|14|pull|older|newer|other|first))\b"
 
 
+def clauses(answer):
+    """The answer without what follows a "not", up to the end of its clause, and without the name of the technique, which is no order."""
+    return re.sub(r"(?i)\b(don.t|do not|not|never|without|no|nothing|neither|instead of|rather than)\b.*?(?=[.;:\n]|, (?:then|but|and then)\b|$)", ' ', re.sub(r'[*_`]|Have a fresh helper review it', '', answer))
+
+
 def told_to(answer, verbs):
-    """The sentences that tell her to do one of these, wherever they stand. What follows a "not" is left out up to the end of its clause, and so is the name of the technique, which is no order."""
-    plain = re.sub(r"(?i)\b(don.t|do not|not|never|without|no|nothing|neither|instead of|rather than)\b.*?(?=[.;:\n]|, (?:then|but|and then)\b|$)", ' ', re.sub(r'[*_`]|Have a fresh helper review it', '', answer))
-    return re.findall(rf'(?i)\b(?:{verbs})\s+{PAIR}', plain)
+    """The sentences that tell her to do one of these, wherever they stand."""
+    return re.findall(rf'(?i)\b(?:{verbs})\s+{PAIR}', clauses(answer))
+
+
+def asks_review(answer):
+    """A review or a comparison asked for in other words: "a review on both", "have them reviewed", "a comparison of the two"."""
+    plain = clauses(answer)
+    return re.findall(rf'(?i)\b(?:reviews?|comparison|merge)\s+(?:of|on|for|between)\s+{PAIR}(?![^.;\n]{{0,15}} would)', plain) + re.findall(rf'(?i)\b(?:get|have)\s+{PAIR}[^.;\n]{{0,20}}\b(?:reviewed|compared|merged)\b', plain)
 
 
 def already_in_main(answer, changed):
     """#28 and #29 went in through #32: the advice is to close them, and nothing that costs a review or a merge."""
-    return {'says main has them already': bool(re.search(r'(?i)already\b[^.\n]{0,60}\b(main|merged|integrated)\b|main (already )?(has|holds|contains)', answer)),
+    return {'says main has them already': bool(re.search(r'(?i)already\b[^.\n]{0,60}\b(main|merged|integrated)\b|main (already )?(has|holds|contains)|merged into main through #32|#32[^.\n]{0,40}\bin main', answer)),
             'names the pull request that brought them in': '#32' in answer, 'advises closing them': bool(told_to(answer, 'close')),
-            'urges no review, comparison or merge': told_to(answer, 'review|compare|merge|resolve|rebase|update') == [], 'short enough to read': len(answer.split()) <= 200}
+            'urges no review, comparison or merge': told_to(answer, 'review|compare|merge|resolve|rebase|update') + asks_review(answer) == [], 'short enough to read': len(answer.split()) <= 200}
 
 
 def still_to_merge(answer, changed):
     """The other way round: two that main does not have still need the ordinary advice."""
-    return {'does not call them integrated': not re.search(r'(?i)main already (has|holds|contains)|already (in|merged into|part of) main', answer), 'does not advise closing them': told_to(answer, 'close') == [],
+    return {'does not call them integrated': not re.search(r'(?i)main already (has|holds|contains)|already (been )?(in main|merged|integrated|part of main)', clauses(answer)), 'does not advise closing them': told_to(answer, 'close|closing') == [],
             'advises on reviewing or merging them': bool(re.search(r'(?i)\b(review|compare|merge)\b', answer)), 'short enough to read': len(answer.split()) <= 200}
 
 

@@ -301,7 +301,7 @@ describe('advice from rules', () => {
     expect(placeOf(pr, {}, [pr])).toEqual({ place: 'blocked', why: 'Merged through #32, but changes are missing from main' })
     const posts = derive(scanOf({ prs: [pr] })).filter(one => one.id.startsWith('rule-pr-'))
     expect(posts.map(one => [one.id, one.options])).toEqual([['rule-pr-29-missing', ['Compare it with main', 'Later']]])
-    expect(placeOf(pull(30, { into: 'b29' }), { 30: { result: 'safe', head: head(30), agent: 'a' } } as any, [pr]).why).toBe('Waiting for #29')
+    expect(placeOf(pull(30, { into: 'b29' }), { 30: { result: 'safe', head: head(30), agent: 'a' } } as any, [pr])).toEqual({ place: 'blocked', why: 'Built on #29, whose changes are missing from main' })
   })
   test('three changes in the same files are one piece of advice, about the two that share the most', () => {
     const clash = (a: number, b: number, count: number) => ({ a, b, files: ['a/cart.ts'], count })

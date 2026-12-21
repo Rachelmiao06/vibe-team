@@ -173,6 +173,45 @@ Before merging:
     def test_work_left_out_while_conflicts_were_resolved_is_not_called_integrated(self):
         self.assertEqual(self.held(self.went_in(dropped=True)), {'how': 'gone', 'by': 32})
 
+    def test_work_left_out_stays_left_out_when_its_file_is_edited_later(self):
+        text = [f'line {n}\n' for n in range(20)]
+        self.save('app', ''.join(text), 'Start')
+        self.git('checkout', '-qb', 'tests')
+        head = self.save('app', ''.join(['feature\n', *text]), 'Feature')
+        self.git('checkout', '-qb', 'combined')
+        self.save('extra', 'x\n', 'More')
+        self.save('app', ''.join(text), 'Resolve conflicts')
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', '--no-ff', 'combined', '-m', 'Merge pull request #32 from r/combined')
+        self.assertEqual(self.held(head)['how'], 'gone')
+        self.save('app', ''.join([*text, 'later\n']), 'Another line')
+        self.assertEqual(self.held(head)['how'], 'gone')
+        # Put back as it was asked for, nothing is missing.
+        self.save('app', ''.join(['feature\n', *text]), 'Put it back')
+        self.assertEqual(self.held(head)['how'], 'commits')
+
+    def test_a_revert_inside_the_combined_branch_is_seen(self):
+        text = [f'line {n}\n' for n in range(20)]
+        self.save('app', ''.join(text), 'Start')
+        self.git('checkout', '-qb', 'tests')
+        head = self.save('app', ''.join(['feature\n', *text]), 'Feature')
+        self.git('checkout', '-qb', 'combined', 'main')
+        self.git('merge', '-q', '--no-ff', 'tests', '-m', 'Merge tests')
+        self.git('revert', '-m', '1', '--no-edit', 'HEAD')
+        self.save('app', ''.join([*text, 'other\n']), 'Another change of the same file')
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', '--no-ff', 'combined', '-m', 'Merge pull request #32 from r/combined')
+        self.assertEqual(self.held(head)['how'], 'gone')
+
+    def test_work_that_pull_requests_took_out_and_put_back_is_in_main(self):
+        head = self.went_in()
+        for number, name in ((40, 'out'), (41, 'back')):
+            self.git('checkout', '-qb', name, 'main')
+            self.git('revert', '-m', '1', '--no-edit', 'main')
+            self.git('checkout', '-q', 'main')
+            self.git('merge', '-q', '--no-ff', name, '-m', f'Merge pull request #{number} from r/{name}')
+            self.assertEqual(self.held(head)['how'], 'gone' if number == 40 else 'commits')
+
     def test_only_the_main_branch_and_a_merged_target_count(self):
         head = self.went_in()
         # Compared with whatever is checked out, everything would be merged.

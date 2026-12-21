@@ -386,6 +386,10 @@ class Panel(unittest.TestCase):
         integrated = {**old, 'prs': [{**kept, 'inMain': {'how': 'commits', 'by': 32}}]}
         server.ask = lambda script, *args: calls.append(script) or (integrated if script == 'scan.py' else {'ok': True, 'path': old['path']})
         self.assertEqual([post['id'] for post in after()['posts']], ['ask-1'])
+        # Reverted since: the card that asked to close it goes.
+        closing = {'id': f"rule-pr-{kept['number']}-close", 'kind': 'decision', 'text': 'x'}
+        lost = {**integrated, 'prs': [{**integrated['prs'][0], 'inMain': {'how': 'gone', 'by': 32}}]}
+        self.assertEqual([server.still_true(closing, integrated, now) for now in (integrated, lost)], [True, False])
         # Just read, or a project that cannot be read: nothing is done or lost.
         calls.clear()
         server.refresh()
@@ -1819,6 +1823,10 @@ print({json.dumps(answer)!r})
         self.assertRegex(self.words(self.html['now']), r'Lost work Merged through #32, but changes are missing from main')
         self.assertIn('Changes missing from main', self.words(self.html['git']))
         self.assertNotIn('Close this pull request', self.html['git'])
+        built = {**fine, 'number': 31, 'title': 'Built on it', 'branch': 'on-it', 'into': gone['branch']}
+        self.look(self.serve(), self.state_of({**scan, 'prs': [built, gone], 'collisions': []}), 'git')
+        self.assertIn('Compare it with main first', self.words(self.html['git']))
+        self.assertNotIn('Merge #27 first', self.words(self.html['git']))
         self.look(self.serve(), self.state_of(scan, posts=close), 'git')
         # Git opens on what is still to merge, not on what is only to close.
         self.assertNotIn('Close this pull request', self.html['git'].split('aria-label="Consultant"', 1)[1].split('</aside', 1)[0])

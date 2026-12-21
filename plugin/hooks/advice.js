@@ -41,6 +41,7 @@ export function placeOf(pr, verdicts = {}, prs = []) {
     const base = prs.find(one => one.branch === pr.into)
     // Its target has nothing left to merge, so waiting for it would never end.
     if (base?.inMain && !isGone(base)) return { place: 'waiting', why: `Change its target to main: #${base.number} is already there` }
+    if (isGone(base)) return { place: 'blocked', why: `Built on #${base.number}, whose changes are missing from main` }
     return { place: 'waiting', why: `Waiting for ${base ? `#${base.number}` : pr.into}` }
   }
   return { place: 'merge', why: '' }

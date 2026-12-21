@@ -1567,6 +1567,7 @@ import('./ready.js').then(rule => {
 
 const conflictOf = pr => pr.conflict ?? (pr.hasConflict ? 'yes' : 'no')
 const parentOf = (scan, pr) => scan.prs.find(one => one.branch === pr.into)
+const isLost = pr => pr?.inMain?.how === 'gone'
 const isMerged = pr => Boolean(pr?.inMain) && pr.inMain.how !== 'gone'
 const targetOf = (scan, pr) => ((pr.into ?? 'main') === 'main' ? 'main' : parentOf(scan, pr) ? `#${parentOf(scan, pr).number}` : shortBranch(pr.into))
 
@@ -1588,7 +1589,7 @@ function standing(state, pr) {
     : waits === 'checks-running' ? ['Waiting for checks', 'done']
     : waits !== '' ? ['Ready for Checker review', 'fixing']
     : conflict === 'unknown' ? ['Unknown', 'done']
-    : targetOf(state.scan, pr) !== 'main' ? [isMerged(parentOf(state.scan, pr)) ? 'Needs main as its target' : `Waiting for ${targetOf(state.scan, pr)}`, 'done']
+    : targetOf(state.scan, pr) !== 'main' ? [isMerged(parentOf(state.scan, pr)) ? 'Needs main as its target' : isLost(parentOf(state.scan, pr)) ? 'Blocked: base has missing changes' : `Waiting for ${targetOf(state.scan, pr)}`, 'done']
     : ['Ready to merge', 'fixing']
   return { verdict, waits, conflict, isBad, word, look, isReady: word === 'Ready to merge' }
 }
@@ -1633,7 +1634,7 @@ function mergeReview(state, pr, now) {
     : now.verdict === 'could-not-check' ? ['wait', 'The Checker review could not be completed', 'Run it again.']
     : held?.agent && held.head !== pr.head ? ['wait', 'The Checker review is out of date', 'Commits were added after it. Run a new review.']
     : ['wait', 'Checker review pending', 'An independent agent has not reviewed the latest commit yet.'])
-  if (target !== 'main') needs.push(['wait', `Built on ${target}`, isMerged(parentOf(scan, pr)) ? `${target} is already in main. Change the target branch to main.` : `Merge ${target} first.`])
+  if (target !== 'main') needs.push(['wait', `Built on ${target}`, isMerged(parentOf(scan, pr)) ? `${target} is already in main. Change the target branch to main.` : isLost(parentOf(scan, pr)) ? `Some changes of ${target} are missing from main. Compare it with main first.` : `Merge ${target} first.`])
   for (const said of pr.before ?? []) needs.push(['note', 'Noted in its description', said])
   for (const [clash, line] of [
     ['yes', (who, hits) => [`Conflicts with ${who}`, hits.length > 1 ? 'A trial merge found edits to the same lines.' : `A trial merge found edits to the same lines in ${count(hits[0].clashFiles || 1, 'file')}.`]],
@@ -1661,7 +1662,7 @@ function nextStep(state, pr, now) {
   const shares = overlapsOf(scan, pr)
   const target = targetOf(scan, pr)
   if (pr.inMain?.how === 'gone') return 'Compare this pull request with main. Some of its changes are missing there.'
-  if (pr.inMain) return 'Close this pull request without merging. Main already has its changes.'
+  if (pr.inMain) return 'Close this pull request without merging. Main already has its commits.'
   if (now.waits === undefined) return 'Merge status is loading.'
   if (pr.isDraft) return 'This is a draft. No action is needed yet.'
   if (now.conflict === 'yes') return `Update this branch from ${target} and resolve the conflicts. They block the merge.`
@@ -1673,6 +1674,7 @@ function nextStep(state, pr, now) {
   if (now.waits) return 'Run a Checker review before merging. The latest commit has no independent review.'
   if (now.conflict === 'unknown') return `Wait for the conflict check. It is not known yet whether this merges cleanly into ${target}.`
   if (pr.before?.length && target === 'main') return 'Settle the notes in its description, then merge.'
+  if (isLost(parentOf(scan, pr))) return `Compare ${target} with main first. Some of its changes are missing there, and this branch is built on it.`
   if (isMerged(parentOf(scan, pr))) return `Change the target branch to main. ${target} is already in main.`
   if (target !== 'main') return `Merge ${target} first. This branch is built on it.`
   if (shares.length) return `Merge this pull request, then check ${allOf(shares)}, which change${shares.length === 1 ? 's' : ''} the same files.`

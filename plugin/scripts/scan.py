@@ -322,17 +322,27 @@ def conflict_of(project, pr):
 LASTING = re.compile(r'^(dev|develop|development|next|staging|stage|prod|production|live|release|releases|gh-pages)([/.-]|$)', re.I)
 
 
-def is_undone(project, head, base, shas, number):
-    """Whether a later commit on main says that it reverts one of these commits or that pull request, and was not reverted itself."""
-    _, raw = run(['git', 'log', f'{head}..{base}', '--format=%x1e%H%x1f%s%x1f%b'], project)
-    undone = set()
-    for row in [one for one in raw.split('\x1e') if one.strip()]:  # Newest first.
-        sha, subject, body = (row.strip().split('\x1f') + ['', ''])[:3]
+def undone_since(project, head, base):
+    """The commits that a later one on main says it reverts. Reverting a merge takes out all that came with it, also the reverts in it:
+    so what was taken out and put back is not in here."""
+    _, raw = run(['git', 'log', '--topo-order', f'{head}..{base}', '--format=%x1e%H%x1f%P%x1f%s%x1f%b'], project)
+    rows = [(row.strip().split('\x1f') + [''] * 3)[:4] for row in raw.split('\x1e') if row.strip()]
+    merges = {sha for sha, parents, _, _ in rows if ' ' in parents}
+    numbers = {}
+    for sha, _, subject, _ in rows:
         own = re.search(r'^Merge pull request #(\d+)|\(#(\d+)\)\s*$', subject)
-        if sha not in undone and not (own and int(own[1] or own[2]) in undone):
-            undone.update(re.findall(r'This reverts commit ([0-9a-f]{40})', body))
-            undone.update(int(one) for one in re.findall(r'^Reverts \S*#(\d+)', body, re.M))
-    return bool(undone & {*shas, number})
+        if own:
+            numbers[own[1] or own[2]] = sha
+    undone = set()
+    for sha, _, _, body in rows:  # Newest first: what a later one took out no longer counts.
+        if sha in undone:
+            continue
+        named = [numbers.get(one) for one in re.findall(r'^Reverts \S*#(\d+)', body, re.M)]
+        for one in {*re.findall(r'This reverts commit ([0-9a-f]{40})', body), *filter(None, named)}:
+            undone.add(one)
+            if one in merges:
+                undone.update(lines(['git', 'rev-list', f'{one}^1..{one}'], project))
+    return undone
 
 
 def in_main(project, base, head, into='main'):
@@ -362,10 +372,11 @@ def in_main(project, base, head, into='main'):
             return None
         found = re.search(r'^Merge pull request #(\d+)|\(#(\d+)\)\s*$', run(['git', 'log', '-1', '--format=%s', first], project)[1])
         by = int(found[1] or found[2]) if found else None
-        # A file it changed that main has as it was before: left out when conflicts were resolved, or taken back later.
-        missing = (names(fork, head) & names(f'{first}^1', head)) - names(f'{first}^1', base)
-        shas = [first, *lines(['git', 'rev-list', f'{fork}..{head}'], project)]
-        return {'how': 'gone' if missing or is_undone(project, head, base, shas, by) else 'commits', 'by': by}
+        # A file it changed that stayed as it was when it went in (left out when conflicts were resolved), or is so again today.
+        before = f'{first}^1'
+        missing = (names(fork, head) & names(before, head) & names(base, head)) - (names(before, first) & names(before, base))
+        own = {first, *lines(['git', 'rev-list', f'{fork}..{head}'], project)}
+        return {'how': 'gone' if missing or own & undone_since(project, head, base) else 'commits', 'by': by}
     # Squashed or copied, its commits have other names in main. Then merging it changes no file. One without any change is just begun.
     code, fork = run(['git', 'merge-base', head, base], project)
     if code != 0 or not names(fork, head):
