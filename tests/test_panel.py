@@ -624,6 +624,30 @@ class Panel(unittest.TestCase):
             self.assertIn(part, page['review/history'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_four_memory_views_have_one_layout(self):
+        state = self.logged(*self.LOG)
+        state['scan']['tasks'] = [{'number': 4, 'title': 'Cart', 'isDone': True, 'doneOn': '2020-03-01', 'doneWhen': 'x', 'touches': [], 'after': [], 'needsYou': False}]
+        out = self.play(self.serve(), state, """
+            out.places = VIEWS.map(view => { Object.assign(memory, { view, id: '' }); drawMemory(); document.getAnimations().forEach(one => one.effect?.target?.closest?.('.memory') && one.finish()); const at = $('.mem-side').getBoundingClientRect(); const row = $('.mem-row > button')?.getBoundingClientRect()
+              return { side: [at.left, at.width, at.top].map(Math.round), isInside: !row || (row.left >= at.left && row.right <= at.right + 1) } })""")
+        self.assertEqual(len({str(one['side']) for one in out['places']}), 1, out['places'])
+        self.assertTrue(all(one['isInside'] for one in out['places']), out['places'])
+
+    def test_a_press_in_memory_glides_and_leaves_nothing_behind(self):
+        out = self.play(self.serve(), self.logged(*self.LOG), """
+            const moving = () => document.getAnimations().filter(one => one.effect?.target?.closest?.('.memory'))
+            const widths = () => [...document.querySelectorAll('.mem-view')].map(one => one.offsetWidth).join()
+            const before = widths(); moving().forEach(one => one.finish())
+            document.querySelectorAll('[data-mem-pick]')[1].click(); out.isGliding = Boolean($('.mem-side .mem-tint')); out.first = moving().length
+            for (const one of moving()) one.finish(); await new Promise(done => setTimeout(done, 50)); out.left = document.querySelectorAll('.mem-tint, .gliding').length
+            $('[data-mem-view=history]').click(); out.isTab = Boolean($('.mem-views .mem-tint')); out.isSteady = widths() === before
+            for (const one of moving()) one.finish(); await new Promise(done => setTimeout(done, 50)); out.tint = getComputedStyle($('.mem-view.on')).backgroundColor
+            drawMemory(); out.again = moving().length""")
+        self.assertTrue(out['isGliding'] and out['isTab'] and out['isSteady'], out)
+        self.assertGreater(out['first'], 0)
+        self.assertEqual((out['left'], out['again']), (0, 0))
+        self.assertNotEqual(out['tint'], 'rgba(0, 0, 0, 0)')
+
     def test_memory_shows_what_a_chat_was_given_and_why(self):
         shared = [{'isOpen': True, 'at': 2, 'ask': 'Let people log in', 'items': [{'id': 'ID1', 'words': ['login'], 'why': ''}, {'id': 'd-gone', 'words': [], 'why': 'x'}]},
                   {'isOpen': False, 'at': 1, 'ask': 'Change the form', 'items': [{'id': 'ID0', 'words': [], 'why': 'You asked for a <b>new</b> form.'}]}]

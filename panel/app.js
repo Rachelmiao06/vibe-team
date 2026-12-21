@@ -741,9 +741,10 @@ function memoryDetail(entry, entries, scan, chat) {
   const facts = [`<span class="mem-status${kind === 'decision' && !isOld ? ' active' : ''}">${status}</span>`, entry.scope && esc(entry.scope), entry.date ? shortDate(entry.date) : UNDATED].filter(Boolean).join('<i>·</i>')
   const given = chat?.given.find(one => one.entry === entry)
   const why = given ? cameUp(given, chat) : ''
+  const inside = `${why ? `<section class="mem-why">${icon('star')}<div><h4>Why this came up</h4><p>${esc(why)}</p></div></section>` : ''}${body}${part('Related', related.length ? `<div class="mem-pills">${related.join('')}</div>` : '')}`
   return `<article class="mem-detail" aria-label="${esc(entry.title)}">
       <header><i class="mem-mark of-${kind}">${icon(KIND_ICON[kind])}</i><div class="mem-name"><h3>${esc(entry.title)}</h3><div class="mem-facts">${facts}</div></div>${kind === 'decision' || kind === 'lesson' ? memoryButton(`edit:${id}`, 'Edit', 'small', 'pencil') : ''}</header>
-      <div class="mem-body">${why ? `<section class="mem-why">${icon('star')}<div><h4>Why this came up</h4><p>${esc(why)}</p></div></section>` : ''}${body}${part('Related', related.length ? `<div class="mem-pills">${related.join('')}</div>` : '')}</div>
+      ${inside ? `<div class="mem-body">${inside}</div>` : ''}
       <div class="mem-acts">${source}${more}</div>
       ${memoryNote(id)}
     </article>`
@@ -803,7 +804,9 @@ function memoryBlock(state, posts) {
   // The tab already names the view and counts it. A heading is needed only to tell the rest from what a chat was given.
   const act = isDecisions ? filter : view === 'completed' || (view === 'lessons' && views.lessons.length) ? review : ''
   const name = isDecisions && views.shared.length ? `<h3>Other decisions<span>${views.others.length}</span></h3>` : ''
-  const head = name || act ? `<div class="mem-top">${name || '<span></span>'}${act}</div>` : ''
+  const head = name ? `<div class="mem-top">${name}${act}</div>` : ''
+  // Without a heading the button stands beside the subtitle, so the list starts at the same height on every tab.
+  const line = `<div class="mem-line"><div><p>${about}</p>${name ? '' : act}</div></div>`
   const option = (value, words, now) => `<option value="${esc(value)}"${value === now ? ' selected' : ''}>${words}</option>`
   const of = scope => views.decided.filter(entry => (scope === '-' ? !entry.scope : entry.scope === scope)).length
   const choose = (what, name, now, options) => (options.length ? `<label class="mem-scope">${what}<select data-mem-choose="${name}">${option('', 'All', now)}${options.map(([value, words]) => option(value, words, now)).join('')}</select></label>` : '')
@@ -833,8 +836,8 @@ function memoryBlock(state, posts) {
   const all = isLong ? `<button class="link go mem-rest" data-mem-rest>${isDecisions ? `Show all decisions` : `Show all ${rows.length}`} →</button>` : ''
   return `<section class="memory">
     <div class="mem-head"><i class="mem-book">${icon('book')}</i><div><h2>Memory</h2><p>What your team remembers and learns as you build.</p></div><label class="mem-search">${icon('search')}<input type="search" data-mem-search placeholder="Search memory" value="${esc(memory.typed)}" aria-label="Search memory"><kbd>${isMac ? '⌘' : 'Ctrl'} K</kbd></label></div>
-    <div class="mem-bar"><div class="mem-views" role="group" aria-label="Memory views">${tabList}</div>${memoryButton('add', 'Add decision', 'small', 'plus')}<p class="mem-about">${about}</p></div>${general}
-    <div class="mem-cols${detail && isWideMemory.matches ? '' : ' mem-single'}"><div class="mem-side">${given}${isDecisions && !rows.length && !isNarrowed && shared.length ? '' : head}${tools}
+    <div class="mem-bar"><div class="mem-views" role="group" aria-label="Memory views">${tabList}</div>${memoryButton('add', 'Add decision', 'small', 'plus')}</div>${line}${general}
+    <div class="mem-cols${isWideMemory.matches ? '' : ' mem-single'}"><div class="mem-side">${given}${isDecisions && !rows.length && !isNarrowed && shared.length ? '' : head}${tools}
       <ul class="mem-list">${body}</ul>${all}${none}${foot}</div>${isWideMemory.matches ? detail : ''}</div>
     <p class="about"><a class="link" href="#why">Why I built Vibe Team</a></p>
   </section>`
@@ -860,10 +863,57 @@ async function copyText(text) {
 }
 
 // Only Memory is drawn again, never the page around it, and the search box keeps its place while she types.
+// What is on show before a press, so that the next picture can move on from it.
+const MEM_VIEW = '.mem-view.on'
+const MEM_ROW = '.mem-row.on > button'
+const memoryLook = box => {
+  const place = one => { const at = box.querySelector(one); return at && { x: at.offsetLeft, y: at.offsetTop, w: at.offsetWidth, h: at.offsetHeight } }
+  const detail = box.querySelector('.mem-detail')
+  return { view: box.querySelector(MEM_VIEW)?.dataset.memView, id: box.querySelector(MEM_ROW)?.dataset.memPick, tab: place(MEM_VIEW), row: place(MEM_ROW), height: detail?.offsetHeight }
+}
+const MEM_EASE = { duration: 260, easing: 'cubic-bezier(.16, 1, .3, 1)' }
+// The tint glides from the old place to the new one, under the words. It is there only while it moves.
+function glideTint(at, from) {
+  if (!at || !from) return
+  const tint = Object.assign(document.createElement('i'), { className: 'mem-tint' })
+  const to = { x: at.offsetLeft, y: at.offsetTop, w: at.offsetWidth, h: at.offsetHeight }
+  const frame = one => ({ transform: `translate(${one.x}px, ${one.y}px)`, width: `${one.w}px`, height: `${one.h}px` })
+  at.offsetParent.append(tint)
+  at.classList.add('gliding')
+  const end = () => {
+    // The real tint is back in the same frame: with its usual fade there would be a blink.
+    at.style.transition = 'none'
+    at.classList.remove('gliding')
+    void at.offsetWidth
+    at.style.transition = ''
+    tint.remove()
+  }
+  tint.animate([frame(from), frame(to)], { ...MEM_EASE, fill: 'both' }).finished.then(end, end)
+}
+// Only a press moves anything: fresh facts from the server are drawn without motion.
+function glide(box, was) {
+  const now = memoryLook(box)
+  const isNewView = was.view !== undefined && was.view !== now.view
+  const rise = (at, delay = 0) => at?.animate([{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }], { ...MEM_EASE, delay, fill: 'backwards' })
+  if (isNewView) {
+    glideTint(box.querySelector(MEM_VIEW), was.tab)
+    rise(box.querySelector('.mem-line > div'))
+    rise(box.querySelector('.mem-side'))
+  }
+  if (was.view === undefined || !now.id || (was.id === now.id && !isNewView)) return
+  const detail = box.querySelector('.mem-detail')
+  if (!isNewView && isWideMemory.matches) glideTint(box.querySelector(MEM_ROW), was.row)
+  for (const part of detail.children) rise(part, 40)
+  // The card grows or shrinks to its new length instead of jumping.
+  const from = isWideMemory.matches ? was.height : 0
+  if (from !== undefined && from !== detail.offsetHeight) detail.animate([{ height: `${from}px`, overflow: 'hidden' }, { height: `${detail.offsetHeight}px`, overflow: 'hidden' }], MEM_EASE)
+}
+
 function drawMemory(focus) {
   const box = document.getElementById('sheet-review')
   if (!lastState || !box) return
   const typing = document.activeElement?.matches?.('[data-mem-search]') ? document.activeElement.selectionStart : null
+  const was = memoryLook(box)
   fill('sheet-review', memoryBlock(lastState, lastState.posts.filter(post => !skipped.has(post.id))))
   if (typing !== null) {
     const search = box.querySelector('[data-mem-search]')
@@ -871,6 +921,7 @@ function drawMemory(focus) {
     search?.setSelectionRange(typing, typing)
   } else if (focus) box.querySelector(focus)?.focus({ preventScroll: true })
   holdDetail()
+  if (!isCalm.matches && typing === null) glide(box, was)
 }
 // The open entry stays in view beside a long list. One taller than the window scrolls until its end shows, then stays.
 function holdDetail() {
