@@ -673,6 +673,18 @@ class Panel(unittest.TestCase):
         self.assertNotIn('Run history', ' '.join(page.values()))
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_address_names_the_view_of_tests_so_back_and_a_reload_find_it(self):
+        server = self.serve()
+        # The browser goes back a moment after it is asked: the last lines wait for it.
+        self.after(server, """
+            const was = [], note = () => was.push(location.hash + ' ' + document.querySelector('.test-views .on').dataset.tests)
+            const press = view => { document.querySelector(`[data-tests="${view}"]`).click(); note() }
+            press('errors'); press('prevention'); history.back()
+            setTimeout(() => { note(); document.querySelector('.tests').dataset.was = was.join(', ') }, 400)""")
+        self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), tests=None), 'tests/users')
+        self.assertIn('data-was="#tests/errors errors, #tests/prevention prevention, #tests/errors errors"', self.html['tests/users'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_big_goal_is_one_job_with_its_parts_inside(self):
         step = lambda text, status: {'text': text, 'status': status}
         part = lambda name, status, after, *steps, prs=(): {'name': name, 'note': '', 'status': status, 'after': after, 'steps': list(steps), 'prs': list(prs)}

@@ -1957,6 +1957,8 @@ const TEST_VIEWS = {
 }
 const askedView = () => (location.hash.startsWith('#tests/') && Object.hasOwn(TEST_VIEWS, location.hash.slice(7)) ? location.hash.slice(7) : null)
 let testView = { project: null, name: 'verification' }
+// The address names the view too, so a reload and the back button find it again.
+const addressOf = name => (name === 'tests' && testView.project ? `tests/${testView.name}` : name)
 
 // What was agreed: what the chat read in the plan, and every "Done when" of a task. A closed task only means built; whether it does what was agreed has to be tried.
 const REQUIREMENTS = { failed: ['cross', 'Failed', 'bad'], 'not-tested': ['', 'Not tested', 'found'], passed: ['check', 'Verified', 'fixed'], open: ['', 'Not built', 'found'] }
@@ -2387,7 +2389,10 @@ function testsPage(held, scan) {
   const list = agreedOn(scan, held)
   const all = run?.failures ?? []
   if (testView.project !== scan.project) {
-    testView = { project: scan.project, name: askedView() ?? (list.some(one => one.look !== 'open') ? 'verification' : 'users') }
+    // Only the first drawing follows the address: another project starts at its own first view.
+    const asked = testView.project ? null : askedView()
+    testView = { project: scan.project, name: asked ?? (list.some(one => one.look !== 'open') ? 'verification' : 'users') }
+    if (askedView()) history.replaceState(null, '', `#${addressOf('tests')}`)
     form = null
   }
   const { awaiting, unproven } = preventing(run)
@@ -2490,7 +2495,14 @@ document.addEventListener('click', event => {
   const button = event.target.closest?.('[data-tests], [data-find], [data-find-all], [data-group]')
   if (!button || !lastState) return
   const { tests: view, find, group } = button.dataset
-  if (view) { testView.name = view; form = null }
+  if (view) {
+    if (view !== testView.name || page() !== 'tests') {
+      history.replaceState(null, '', `#${addressOf('tests')}`)
+      testView.name = view
+      history.pushState(null, '', `#${addressOf('tests')}`)
+    }
+    form = null
+  }
   else if (group) grouping = group
   else findings.isAll = !find
   if (find) findings.view = find
@@ -2499,7 +2511,7 @@ document.addEventListener('click', event => {
   if (!isCalm.matches) for (const part of document.querySelectorAll(view ? '.tests .asks, .tests-grid' : '.tests-grid > :first-child .patterns, .tests-grid > :first-child .finding')) part.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
   if (view || find || group) document.querySelector(view ? `[data-tests="${view}"]` : find ? `[data-find="${find}"]` : `[data-group="${group}"]`)?.focus({ preventScroll: true })
 })
-window.addEventListener('hashchange', () => { if (askedView()) testView.name = askedView() }, true)
+window.addEventListener('hashchange', () => { if (askedView() && askedView() !== testView.name) { testView.name = askedView(); form = null } }, true)
 
 // Why I built this: her reasons and what she borrowed (why.md), then whether Vibe Team is worth it. About the tool, not about the project on show.
 let why = ''
@@ -2830,8 +2842,10 @@ window.addEventListener('resize', () => markTab(true))
 document.fonts?.ready.then(() => markTab(true))
 window.addEventListener('hashchange', () => {
   if (!lastState) return
+  const isSamePart = isSheets() && page() === 'tests' && shown === 'tests'
   draw(lastState)
-  if (isSheets()) go(page(), false)
+  // From one view of Tests to another, by address or the back button, the page stays where it is.
+  if (isSheets() && !isSamePart) go(page(), false)
 })
 
 // Tell the Coordinator which button was pressed. True only when a chat is there to take it.
@@ -3032,7 +3046,7 @@ function spy() {
   if (found === shown) return
   shown = found
   markTab(false)
-  history.replaceState(null, '', `#${found}`)
+  history.replaceState(null, '', `#${addressOf(found)}`)
 }
 let isSpyQueued = false
 window.addEventListener('scroll', () => {
@@ -3055,11 +3069,11 @@ document.addEventListener('click', event => {
   if (!PAGES.includes(name) || !lastState) return
   event.preventDefault()
   if (isSheets()) {
-    history.replaceState(null, '', `#${name}`)
+    history.replaceState(null, '', `#${addressOf(name)}`)
     return go(name, true)
   }
   // From a page of its own back into the long page.
-  history.pushState(null, '', `#${name}`)
+  history.pushState(null, '', `#${addressOf(name)}`)
   draw(lastState)
   go(name, false)
 })
