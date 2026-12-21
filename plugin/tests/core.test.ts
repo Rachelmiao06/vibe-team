@@ -86,7 +86,7 @@ describe('asleep until she asks', () => {
     expect((await compose($)).sections).toHaveLength(1)
   })
 
-  for (const text of ['vibe coding', 'open the panel', '打开面板', 'spy coding', 'Tiny PM', 'open Tiny PM', 'Vibe Team']) {
+  for (const text of ['vibe coding', 'open the panel', '打开面板', 'spy coding', 'Tiny PM', 'open Tiny PM', 'open tiny-pm', '怎么用 tiny-pm', 'Vibe Team', 'open vibe-team']) {
     test(`"${text}" wakes it`, async ($, on) => {
       const at = world(on)
       await says($, text)
@@ -94,7 +94,7 @@ describe('asleep until she asks', () => {
     })
   }
 
-  for (const text of ['what is vibe coding?', 'vibe coding 是什么?', 'add a panel to the settings page']) {
+  for (const text of ['what is vibe coding?', 'vibe coding 是什么?', 'add a panel to the settings page', 'open vibe-team/panel/app.js']) {
     test(`"${text}" does not`, async ($, on) => {
       const at = world(on)
       await says($, text)

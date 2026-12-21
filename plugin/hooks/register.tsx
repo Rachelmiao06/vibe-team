@@ -1076,7 +1076,7 @@ async function scanNow($: EngineInterface): Promise<void> {
 // --- Asleep until she asks, and one panel shared by every chat that is awake ---
 
 // What opens Tiny PM in a chat. Her dictation writes "vibe coding" in several ways.
-const OPENS_PANEL = /(打开|开启|开一下|开)\s*(一下)?\s*(这个|那个)?\s*(tiny\s*pm|vibe\s*team|面板)|\bopen\s+(the\s+)?(panel|tiny\s*pm|vibe\s*team)\b|\bstart\s+(tiny\s*pm|vibe\s*(team|coding))\b/i
+const OPENS_PANEL = /(打开|开启|开一下|开)\s*(一下)?\s*(这个|那个)?\s*(tiny[\s-]*pm|vibe[\s-]*team|面板)|\bopen\s+(the\s+)?(panel|tiny[\s-]*pm|vibe[\s-]*team)\b(?!\/)|\bstart\s+(tiny[\s-]*pm|vibe[\s-]*(team|coding))\b/i
 const SAYS_VIBE = /\b(vibe|spy|wipe|vibes|five|bye)\s*-?\s*cod(e|ing)\b|\b(vibe\s*team|tiny\s*pm)\b/i
 const opensPanel = (text: string) => OPENS_PANEL.test(text) || (text.length <= 120 && SAYS_VIBE.test(text) && !/[?？]|什么是|what is/i.test(text))
 
@@ -1088,7 +1088,7 @@ const ITSELF = String.raw`(?=\s*(?:$|[.,;:!?，。！？\n)]|(?:and|for|on|in|wi
 const HOW_TO = new RegExp(String.raw`\b(?:how\s+(?:do|can|should|would)\s+(?:i|we)|how\s+to|help\s+me(?:\s+to)?|(?:want|like|need)\s+to|let'?s|can\s+you|please)\s+(?:get\s+started\s+with|get\s+into|start(?:\s+using)?|begin(?:\s+with)?|use|using|try|open|launch|run|find|see|set\s+up|connect)\s+${NAME}${ITSELF}`, 'i')
 const INSTALLED = /\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|now\s+|newly\s+)?(?:installed|added|downloaded|got)\b|刚(?:刚)?(?:装|安装|下载)|(?:装|安装)(?:好)?了/i
 const WANTS_HELP = /\b(?:get(?:ting)?\s+started|help\s+me|where\s+do\s+i|how\s+(?:do|can)\s+(?:i|we)|what\s+(?:now|next|do\s+i\s+do)|(?:isn'?t|is)\s+there\s+a)\b|怎么|如何|帮我|开始/i
-const HOW_TO_ZH = /(?:怎么|如何|想|帮我)\s*(?:使用|用|打开|开始|启动)\s*(?:一下)?\s*(?:tiny\s*pm|vibe\s*team)/i
+const HOW_TO_ZH = /(?:怎么|如何|想|帮我)\s*(?:使用|用|打开|开始|启动)\s*(?:一下)?\s*(?:tiny[\s-]*pm|vibe[\s-]*team)/i
 const NAMES_IT = new RegExp(NAME, 'i')
 // "Do not open Tiny PM" opened it, because it holds "open Tiny PM".
 const NOT_NOW = new RegExp(String.raw`\b(?:don['’]?t|do\s+not|never|without)\s+(?:\w+\s+)?(?:open|start|us|launch)(?:e|ing)?\s+${NAME}`, 'i')

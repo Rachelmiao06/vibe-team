@@ -588,13 +588,13 @@ class Panel(unittest.TestCase):
 
         html, words = first(['shop', 'blog'], owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
         self.assertIn('Tiny PM is connected', words)
-        self.assertNotIn('/vibe-team', words)
+        self.assertNotIn('/tiny-pm', words)
         self.assertIn('data-watch="shop"', html)
         self.assertRegex(html, r'data-copy-text="[^"]*Open Tiny PM')
         self.assertNotIn('personal-site', words)
         _, words = first([])
         self.assertIn('No chat is connected yet', words)
-        self.assertIn('/vibe-team', words)
+        self.assertIn('/tiny-pm', words)
         self.assertIn('None found', words)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')

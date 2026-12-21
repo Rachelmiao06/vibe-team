@@ -4351,7 +4351,7 @@ function startPage() {
   return `<div class="start">
     <section><h2>${head}</h2>
       <p>This page shows what your Claude Code chats are working on and what needs your decision.</p>
-      ${hasChat === false ? '<p>To connect a chat, type <code>/vibe-team</code> in it, or send the message below.</p>' : ''}</section>
+      ${hasChat === false ? '<p>To connect a chat, type <code>/tiny-pm</code> in it, or send the message below.</p>' : ''}</section>
     <section><h3>Start a new project</h3>
       <p>${hasChat ? 'If you already told Claude what you want to build, continue in that chat: the project appears here once its folder is created. Otherwise, send this message.' : 'Send this message in a Claude Code chat.'} Claude asks what you want to build, and creates nothing until you agree.</p>
       <blockquote>${esc(FIRST_MESSAGE)}</blockquote>
