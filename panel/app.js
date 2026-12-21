@@ -54,6 +54,14 @@ const day = date => {
 const clock = stamp => new Date(stamp).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
 const shortBranch = branch => branch.replace(/^(claude|rachel)\//, '').replace(/-[0-9a-f]{6}$/, '')
 const headline = title => title.split(/[,:(]/)[0].trim() || title
+// The name of a task says what is done. One word before a colon ("Now: …") does not, so then the words after it stand too.
+const workName = title => {
+  const first = headline(title)
+  if (/\s/.test(first)) return first
+  const rest = title.slice(first.length).match(/^:\s*(.+)/)
+  const name = rest ? `${first}: ${headline(rest[1])}` : title
+  return name.length <= 60 ? name : `${name.slice(0, 59).replace(/\s+\S*$/, '')}…`
+}
 const icon = (name, extra = '') => `<svg class="icon ${extra}"><use href="#i-${name}"/></svg>`
 const chev = `<svg class="chev"><use href="#i-chev"/></svg>`
 const page = () => {
@@ -120,30 +128,18 @@ function pill(scan, projects) {
 const OLD_MS = 10 * 60_000
 function age(scan) {
   const at = Date.parse(scan.scannedAt ?? '')
-  if (!at || Date.now() - at < OLD_MS) return ''
+  if (!at) return ''
   const isToday = new Date(at).toDateString() === new Date().toDateString()
-  return ` · Last updated ${isToday ? 'at' : `${new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })},`} ${clock(at)}`
+  return `${Date.now() - at < OLD_MS ? 'Updated' : 'Last updated'} ${isToday ? '' : `${new Date(at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, `}${clock(at)}`
 }
 
-function strip(scan, stepNote, projects) {
-  // A scan from before the stages shows no path until the next look at the project, rather than a wrong one.
-  const stages = scan.stages ?? []
-  const now = stages.findIndex(step => !step.isDone)
-  const steps = stages
-    .map((step, index) => {
-      const state = step.isDone ? 'done' : index === now ? 'now' : ''
-      return `<div class="step ${state}"><i>${step.isDone ? '<svg><use href="#i-check"/></svg>' : ''}</i>${esc(step.name)}</div>`
-    })
-    .join('')
-  const saved = `${scan.versions ?? 0} commit${scan.versions === 1 ? '' : 's'}${scan.current?.uncommitted ? ` · ${scan.current.uncommitted} uncommitted file${scan.current.uncommitted === 1 ? '' : 's'}` : ''}`
-  const offline = scan.lastSeen === undefined ? '' : scan.lastSeen ? ` · GitHub unavailable: showing data from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ' · GitHub unavailable: pull requests and tasks unknown'
-  // The Structure page shows the same path larger, so the small one rests there.
-  const isOwnPath = page() === 'structure' && !isSheets()
-  const note = !stages.length ? saved : now < 0 ? `All ${stages.length} stages complete` : `Stage ${now + 1} of ${stages.length} · ${esc(stepNote || stages[now].name)}`
+// The top says which project this is and how fresh it is. How far the project is stands on Structure.
+function strip(scan, projects) {
+  const offline = scan.lastSeen === undefined ? '' : scan.lastSeen ? `GitHub unavailable: showing data from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} · ` : 'GitHub unavailable: pull requests and tasks unknown · '
   return `
     <div class="top">
       ${pill(scan, projects)}
-      <div class="progress">${steps && !isOwnPath ? `<div class="steps">${steps}</div>` : ''}<div class="meta">${isOwnPath ? saved : note}${offline}<span data-age>${age(scan)}</span></div></div>
+      <div class="meta fresh">${offline}<span data-age>${age(scan)}</span></div>
     </div>`
 }
 
@@ -282,17 +278,21 @@ function decision(post, isFirst) {
     .map((choice, index) => `<button class="btn ${look(index)}"${off(isSent)} data-act="choice" data-post="${esc(post.id)}" data-choice="${index}" data-copy="${esc(choice.copy)}" data-log="${esc(post.advice)}" data-decision="Chose: ${esc(choice.label)}">${esc(choice.label)}</button>`)
     .join('')
   const pr = prOf(post)
-  const about = post.about || (pr ? `Pull request #${pr.number}` : '')
+  // Whether it is ready to merge is judged by looking: only that question needs to say that there are no pictures.
+  const isMerge = pr && post.id === `rule-pr-${pr.number}`
+  const changes = pr && /^https:\/\/github\.com\//.test(pr.url ?? '') ? `<a class="link" href="${esc(pr.url)}/files" target="_blank" rel="noopener">View changes ↗</a>` : ''
+  const explain = `<button class="btn ghost"${explainOff(post, isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">${icon('help')}Explain</button>`
+  const about = post.about || (pr ? `PR #${pr.number}` : '')
   const more = [post.full && `<div class="full">${plain(post.full)}</div>`, post.detail && `<p>${esc(post.detail)}</p>`].filter(Boolean).join('')
   return `
     <details class="need" ${keepFirst(`need-${post.id}`, isFirst)}>
       <summary>${sign('you')}<span class="from">${roleName[speaker(post)]}${about ? ` · ${esc(about)}` : ''}</span><b class="q">${esc(post.text)}</b>${chev}</summary>
       <div class="need-in">
         ${post.context ? `<div class="ctx">${esc(post.context)}</div>` : ''}
-        ${pr ? proofBlock(pr) : lookLink(post)}
+        ${!pr ? lookLink(post) : isMerge || pr.proof ? proofBlock(pr) : tryLink(pr) && `<p class="look-at">${tryLink(pr)}</p>`}
         ${recommend}
-        <div class="choices">${choices}<button class="btn ghost"${explainOff(post, isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">${icon('help')}Explain</button>
-          ${more ? `<details class="context" ${keep(`tech-${post.id}`)}><summary>Context${chev}</summary><div>${more}</div></details>` : ''}</div>
+        <div class="choices">${choices}${changes}${changes && more ? '' : explain}
+          ${more ? `<details class="context" ${keep(`tech-${post.id}`)}><summary>Context${chev}</summary><div>${more}${changes && explain}</div></details>` : ''}</div>
         ${hint(post.id)}
         ${explained(post)}
       </div>
@@ -492,12 +492,12 @@ function doingBlock(state, rows) {
   const list = `<ol class="rows list">${rows.map(row => row.html).join('')}</ol>`
   // A failure in a chat that is closed is history, not something at work.
   const isActive = row => row.tone !== 'off' && !(hasChat === false && row.tone === 'bad')
-  if (rows.some(isActive)) return `<section class="doing"><h2>In progress<span class="count">${rows.length}</span></h2>${list}</section>`
+  if (rows.some(isActive)) return `<section class="doing"><h2>Agents<span class="count">${rows.length}</span></h2>${list}</section>`
   const seenAt = Math.max(0, ...chatsOf(state).flatMap(chat => [chat.main?.at ?? 0, ...(chat.helpers ?? []).map(one => one.endedAt ?? one.at ?? 0)]))
-  const connect = hasChat === false ? `<button class="link go" data-mem-copy="${esc(WAKE.trim())}">Copy the message that connects a chat</button>` : ''
+  const connect = hasChat === false ? `<button class="link go" data-mem-copy="${esc(WAKE.trim())}">Copy connection prompt</button>` : ''
   return `
-    <section class="doing rest" aria-label="In progress">
-      <p class="quiet-line"><i class="dot" aria-hidden="true"></i><span>No active agents${seenAt ? ` · Last activity ${when(seenAt)}` : ''}</span>${connect}</p>
+    <section class="doing rest" aria-label="Agents">
+      <p class="quiet-line"><i class="dot" aria-hidden="true"></i><span>${hasChat === false ? 'No agents connected' : `No active agents${seenAt ? ` · Last activity ${when(seenAt)}` : ''}`}</span>${connect}</p>
       ${rows.length ? `<details class="more" ${keep('agents-stopped')}><summary>${chev}${count(rows.length, 'agent')} stopped before finishing</summary>${list}</details>` : ''}
     </section>`
 }
@@ -532,22 +532,23 @@ function tipCard(one) {
     : one.copy ? `<button class="link go"${off(isSent)} data-act="do" data-post="${esc(one.id)}" data-copy="${esc(one.copy)}">Ask for a plan →</button>` : ''
   return `
     <li class="tip-body">
-      <span class="tag">${esc(one.source)}</span>
       <b>${esc(one.title)}</b>
       ${one.why ? `<p>${esc(one.why)}</p>` : ''}
-      <p class="then">${esc(one.then)}</p>
-      <div class="acts">${action}<button class="link"${off(isSent)} data-act="skip" data-post="${esc(one.id)}" data-skip="${esc(one.id)}">Dismiss</button>
-        <button class="link"${explainOff(one, isSent)} data-act="explain" data-post="${esc(one.id)}" data-copy="${esc(one.explain)}">Explain</button></div>
+      <div class="acts">${action}
+        <details class="reason" ${keep(`why-${one.id}`)}><summary>Why?</summary><div>${one.more ? `<p>${esc(one.more)}</p>` : ''}<p>${esc(one.then)}</p>
+          <button class="link go"${explainOff(one, isSent)} data-act="explain" data-post="${esc(one.id)}" data-copy="${esc(one.explain)}">Explain with an example</button></div></details>
+        <button class="link"${off(isSent)} data-act="skip" data-post="${esc(one.id)}" data-skip="${esc(one.id)}">Dismiss</button></div>
+      <span class="tag">${esc(one.source.replace(/^(Your library|Course path)(?= · )/, name => ({ 'Your library': 'From your library', 'Course path': 'From your course path' })[name]))}</span>
       ${hint(one.id)}
       ${explained(one)}
     </li>`
 }
 
-// Beside the page they all stand; on a narrow one the first, and the rest behind one press.
+// The first stands, the rest behind one press: advice must not compete with what needs her.
 function consultantBlock(state, work) {
   const tips = tipsNow(state, work)
   return `
-    <aside class="advisor" aria-labelledby="advisor-name"><h2 id="advisor-name">${icon('star')}Consultant${tips.length ? `<span class="count">${tips.length}</span>` : ''}</h2>
+    <aside class="advisor" aria-labelledby="advisor-name"><h2 id="advisor-name">${icon('star')}Consultant</h2>
       ${tips.length ? `<ol class="tips${opened.has('more-tips') ? ' all' : ''}">${tips.map(tipCard).join('')}</ol>` : '<p class="empty">No recommendations for the current state of this project.</p>'}
       ${tips.length > 1 && !opened.has('more-tips') ? `<button class="link more-tips" data-more-tips>${tips.length - 1} more ${chev}</button>` : ''}
       ${askBox(state, 'now')}
@@ -575,20 +576,22 @@ function askedRow(state, ask, place) {
   return `<li><span class="meta">You asked${place === 'now' && ask.tab !== 'now' ? ` on ${TAB_NAME[ask.tab] ?? 'the page'}` : ''}</span><b>${esc(ask.text)}</b>${answer}</li>`
 }
 
+const askCopy = text => `${WAKE}Ask the Consultant about ${lastState?.scan.project ?? ''}: ${text}`
 function askBox(state, place) {
   const { typed, note } = asking[place]
   const all = (state.asks ?? []).filter(one => place === 'now' || one.tab === asking.tab).toReversed()
   const isNew = one => !one.answer || Date.now() - one.answeredAt < 24 * 3600_000
   const [first, rest] = all[0] && isNew(all[0]) ? [all.slice(0, 1), all.slice(1)] : [[], all]
-  const copy = `${WAKE}Ask the Consultant about ${state.scan.project}: ${typed.trim()}`
+  const copy = askCopy(typed.trim())
   return `
     ${first.length ? `<ol class="asked">${first.map(one => askedRow(state, one, place)).join('')}</ol>` : ''}
     ${rest.length ? `<details class="more earlier" ${keep(`asked-${place}`)}><summary>${chev}Earlier questions<span class="count">${rest.length}</span></summary><ol class="asked">${rest.map(one => askedRow(state, one, place)).join('')}</ol></details>` : ''}
-    <div class="ask-box" data-ask="${place}"><input type="text" maxlength="300" autocomplete="off" placeholder="Ask Consultant…" aria-label="Ask the Consultant a question" value="${esc(typed)}"><button data-ask-send aria-label="Send the question"${off(typed.trim().length < 2)}>${icon('send')}</button></div>
+    <div class="ask-box" data-ask="${place}"><input type="text" maxlength="300" autocomplete="off" placeholder="Ask Consultant…" aria-label="Ask the Consultant a question" value="${esc(typed)}"><button data-ask-send aria-label="${hasChat === false ? 'Copy the question' : 'Send the question'}"${off(typed.trim().length < 2)}>${icon(hasChat === false ? 'copy' : 'send')}</button></div>
     <div class="ask-note" role="status">${
       note === 'sent' ? 'Sent. The answer appears here.'
+      : note === 'copied' ? 'Copied. Paste it into Claude Code.'
       : note ? `${note === 'no chat' ? 'Not sent: no Vibe Team chat is open.' : 'Not sent: it could not be passed on.'} <button class="link go" data-mem-copy="${esc(copy)}">Copy it for a chat</button>`
-      : hasChat === false ? 'No chat is connected. Type a question, then copy it into Claude Code.' : ''}</div>`
+      : hasChat === false ? 'Copy your question into Claude Code.' : ''}</div>`
 }
 
 // The button at the corner of every part, and the small sheet it opens. On Now the box itself is on the page.
@@ -634,6 +637,11 @@ async function sendAsk(place) {
   const box = asking[place]
   const text = box.typed.replace(/\s+/g, ' ').trim()
   if (text.length < 2 || sending || switcher.pending || !lastState) return
+  // With no chat there is nobody to send it to: the press copies it, and what she wrote stays in the box.
+  if (hasChat === false && (await copyText(askCopy(text)))) {
+    box.note = 'copied'
+    return draw(lastState)
+  }
   sending += 1
   let answer = { ok: false, why: '' }
   try {
@@ -657,6 +665,7 @@ document.addEventListener('input', event => {
   const box = event.target.closest?.('[data-ask]')
   if (!box) return
   asking[box.dataset.ask].typed = event.target.value
+  if (asking[box.dataset.ask].note === 'copied') asking[box.dataset.ask].note = ''
   box.querySelector('[data-ask-send]').disabled = event.target.value.trim().length < 2
 })
 // Letters still being put together (Chinese, Japanese) are lost when the box is drawn again: the page waits for them.
@@ -734,8 +743,8 @@ function openWork(state, posts) {
     ...named(decisions, post => post.text), ...named(night.back, one => one.title), ...named(groups.you, task => task.title), ...named(turns, one => one.part.name), ...named(notes.filter(post => post.doIt && !isAdvice(post)), post => post.text),
     ...named((scan.gate?.items ?? []).filter(item => scan.stages?.length && scan.gate.stage === 'Plan' && item.isDone === false), item => item.text),
     ...named([...groups.working, ...partsNow.map(part => ({ title: part.name }))], task => task.title).map(one => ({ ...one, isDoing: hasChat !== false })),
-    ...named(prs.filter(pr => !pr.isDraft), pr => headline(pr.title)), ...named([...groups.ready, ...groups.later], task => task.title),
-    ...named(prs.filter(pr => pr.isDraft), pr => headline(pr.title)), ...(wantsVercel ? [{ name: ONLINE }] : []), ...named(better, one => one.name),
+    ...named(prs.filter(pr => !pr.isDraft), pr => workName(pr.title)), ...named([...groups.ready, ...groups.later], task => task.title),
+    ...named(prs.filter(pr => pr.isDraft), pr => workName(pr.title)), ...(wantsVercel ? [{ name: ONLINE }] : []), ...named(better, one => one.name),
   ][0] ?? null
   return { sorted, decisions, notes, night, prs, wantsVercel, better, next, goals, turns }
 }
@@ -824,12 +833,12 @@ function tasksBlock(state, work, agents) {
   const own = new Set(agreed.flatMap(goal => goal.parts.filter(part => part.status !== 'done').flatMap(part => part.prs ?? [])))
   const prs = work.prs.filter(pr => !own.has(pr.number)).map(pr => ({ pr, ...placeOf(state, pr) }))
   const inGit = (pr, label) => `<a class="link go" href="#git" data-pick="pr-${pr.number}">${label} →</a>`
-  const titleOf = number => { const found = scan.prs.find(one => one.number === number); return found ? `#${number} ${headline(found.title)}` : `#${number}` }
+  const titleOf = number => { const found = scan.prs.find(one => one.number === number); return found ? `#${number} ${workName(found.title)}` : `#${number}` }
   const prRow = ({ pr, place, why }) => {
     const shares = scan.collisions.filter(hit => hit.a === pr.number || hit.b === pr.number).map(hit => titleOf(hit.a === pr.number ? hit.b : hit.a))
     const status = { merge: 'Reviewed by the Checker at its newest commit', review: why ? '' : 'Its newest commit has no Checker review' }[place] ?? ''
     return jobRow({
-      key: `pr-${pr.number}`, name: headline(pr.title), note: why || `#${pr.number}`, isBad: place === 'blocked',
+      key: `pr-${pr.number}`, name: workName(pr.title), note: why || `#${pr.number}`, isBad: place === 'blocked',
       look: { merge: 'built', review: 'now', blocked: 'bad' }[place] ?? 'open',
       end: inGit(pr, { review: 'Review', blocked: 'Investigate' }[place] ?? 'Open in Git'),
       about: [['Description', esc(pr.about)], ['Status', esc(status)], ['Pull request', `#${pr.number} · ${count(pr.fileCount, 'file')}`], ['Same files as', esc(shares.join(', '))],
@@ -845,24 +854,25 @@ function tasksBlock(state, work, agents) {
     about: [['Why', 'You get a link to share, and a preview of every pull request.'], ['Not added yet', missing.map(text => `<span>${esc(text)}</span>`).join('')]] })] : []
   const queued = (state.queued ?? []).map((text, index) => jobRow({ key: `queued-${index}`, look: 'open', name: text, note: 'Queued by you' }))
   const list = [
+    ['drafts', 'In progress', at('draft')],
     ['merge', 'Ready to merge', at('merge')],
     ['review', 'Ready for Checker review', at('review')],
-    ['blocked', 'Blocked', at('blocked')],
     ['next', 'Up next', [...queued, ...groups.ready.map((task, index) => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: 'Ready to start', end: startButton(scan, task, index === 0 && canStart), about: taskAbout(task) }))]],
     ['waiting', 'Waiting', [...at('waiting'), ...groups.later.map(task => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: task.why, about: taskAbout(task) }))]],
-    ['drafts', 'Drafts', at('draft')],
     ['unknown', 'Unknown', at('unknown')],
     ['ideas', 'Proposed goals', ideas.map(goal => jobRow({ key: `idea-${goal.id}`, look: 'idea', name: goal.title, note: 'Not approved', end: goalButton(scan, goal, goal.parts.length ? 1 : 0, false), about: [['Parts', goal.parts.map(part => `<span>${esc(part.name)}</span>`).join('')]] }))],
     ['suggested', 'Suggested', [...vercel, ...better.map((one, index) => jobRow({ key: one.key, look: 'suggested', name: one.name, note: isSite(scan) ? 'Production readiness' : 'Project setup', end: partButton(scan, one.key, one.name, index === 0 && canStart && work.next?.name === one.name), about: [['Why', esc(one.why)]] }))]],
   ].filter(([, , rows]) => rows.length)
+  // What stops progress comes first, before the goals.
+  const blocked = at('blocked')
   // What waits for a review or is blocked is never cut; of a longer list the first three show.
-  const isWhole = ['merge', 'review', 'blocked']
+  const isWhole = ['blocked', 'merge', 'review']
   const few = (key, rows) => {
     const shown = isWhole.includes(key) || rows.length <= 4 ? rows.length : 3
     return `<ol class="rows jobs">${rows.slice(0, shown).join('')}</ol>${rows.length > shown ? `<details class="more" ${keep(`more-${key}`)}><summary>${chev}${rows.length - shown} more</summary><ol class="rows jobs">${rows.slice(shown).join('')}</ol></details>` : ''}`
   }
   // Suggestions stand folded, unless there is nothing else to do.
-  const isAlone = canStart && !agents.length && !agreed.length && list.length === 1
+  const isAlone = canStart && !agents.length && !agreed.length && !blocked.length && list.length === 1
   const group = ([key, title, rows]) => {
     const name = `${title}<span class="count">${rows.length}</span>`
     return key === 'suggested'
@@ -870,10 +880,11 @@ function tasksBlock(state, work, agents) {
       : `<div class="group"><h3>${name}</h3>${few(key, rows)}</div>`
   }
   // The number beside the title is what is listed here.
-  const total = agreed.length + list.reduce((sum, [, , rows]) => sum + rows.length, 0)
+  const total = blocked.length + agreed.length + list.reduce((sum, [, , rows]) => sum + rows.length, 0)
   return `
     <section class="who-does"><h2>Project tasks${total ? `<span class="count">${total}</span>` : ''}</h2>
       ${total ? '' : `<p class="empty">${(scan.tasks ?? []).length ? 'No other open tasks.' : 'No other open tasks, and this project has no task list yet.'}</p>`}
+      ${blocked.length ? group(['blocked', 'Blocked', blocked]) : ''}
       ${agreed.length ? `<div class="group"><h3>Goals<span class="count">${agreed.length}</span></h3><ol class="rows list">${agreed.map(goal => goalRows(state, goal, turns, prRow)).join('')}</ol></div>` : ''}
       ${list.map(group).join('')}
     </section>`
@@ -1676,7 +1687,7 @@ function pick(id) {
 function redrawTop(focus) {
   const top = document.querySelector('.top')
   if (!top || !lastState) return
-  fill('top', strip(lastState.scan, lastState.stepNote, lastState.projects ?? []))
+  fill('top', strip(lastState.scan, lastState.projects ?? []))
   if (focus) document.querySelector(focus)?.focus()
 }
 
@@ -1783,7 +1794,7 @@ function draw(state) {
   const isTurned = drawnPage !== null && drawnPage !== view
   drawnFor = scan.project
   drawnPage = view
-  fill('top', strip(scan, state.stepNote, state.projects ?? []))
+  fill('top', strip(scan, state.projects ?? []))
   markTab(fill('tabs', tabs(counts)))
   // Where she had moved the map to on a narrow screen stays.
   const slid = document.querySelector('.map')?.scrollLeft ?? 0

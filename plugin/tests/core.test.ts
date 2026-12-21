@@ -366,7 +366,7 @@ describe('when the page offers a merge', () => {
   test('no merge is offered before the Checker, only a review', async ($, on) => {
     const at = world(on, { scan: scanOf({ prs: [pull()] }) })
     await open($)
-    expect(texts(at)).toContain('Have the Checker review "Add the cart"?')
+    expect(texts(at)).toContain('Request a Checker review of "Add the cart"?')
     expect(texts(at)).not.toContain('Merge "Add the cart"?')
   })
 

@@ -5,6 +5,8 @@ export type Tip = {
   source: string
   title: string
   why: string
+  /** The reasoning behind it, shown when she asks why. */
+  more?: string
   /** What happens when she accepts it. */
   then: string
   /** What the chat is asked. Absent when accepting only opens another part of the page (`go`). */

@@ -331,7 +331,7 @@ class Panel(unittest.TestCase):
             json.dump({'shop': [{'title': 'Write the help page', 'note': '', 'status': 'working'}]}, out)
         cloud = self.look(server, self.state_of(scan, verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head']}}), 'now')['now']
         os.remove(os.path.join(server.HERE, 'overnight.json'))
-        self.assertIn('In progress 1 ', cloud)
+        self.assertIn('Agents 1 ', cloud)
         self.assertIn('Cloud agent Write the help page Working', cloud)
         # A verdict without the run that gave it does not count for a merge, so the page does not call it safe.
         self.assertNotIn('Ready to merge', cloud)
@@ -455,7 +455,7 @@ class Panel(unittest.TestCase):
                       'Add up the total', 'Which technique fits?', 'To finish Build', 'Rules written down', 'Deploy this project to Vercel'):
             self.assertIn(words, now)
         # Who works on what: the main agent with its step and the task it belongs to, and the helper with what it was told.
-        doing = now.split('In progress', 1)[1].split('Project tasks', 1)[0]
+        doing = now.split(' Agents ', 1)[1].split('Project tasks', 1)[0]
         for words in ('Main agent Add up the total', 'Consultant Cart Advising', 'Instructions Which technique fits?'):
             self.assertIn(words, doing)
         # What waits for her or is being done is not listed a second time.
@@ -491,8 +491,8 @@ class Panel(unittest.TestCase):
                  {'id': 'd', 'isHere': False, 'isWorking': False, 'plan': [], 'queued': [], 'main': None, 'helpers': []}]
         state = self.state_of(self.script('scan.py', '~/dev/shop'), chats=chats, isWorking=True, posts=[question])
         page = self.look(server, state, 'now')['now']
-        doing = page.split('In progress', 1)[1].split('Project tasks', 1)[0]
-        self.assertTrue(doing.startswith(' 7 '), doing[:20])
+        doing = page.split(' Agents ', 1)[1].split('Project tasks', 1)[0]
+        self.assertTrue(doing.startswith('7 '), doing[:20])
         for said in ('Main agent Draw the logo Working', 'Files art/logo.svg', 'Prices The same step failed 4 times in a row: “Run the tests”. Stuck', 'Menu Another helper is changing menu.ts. Waiting',
                      'Waiting for Another helper is changing menu.ts.', 'Search It ended before it was finished. Failed', 'Checker Footer Reviewing', 'Which look? Your decision, under Needs you. Waiting', 'Instructions Do Menu.'):
             self.assertIn(said, doing)
@@ -500,11 +500,11 @@ class Panel(unittest.TestCase):
         self.assertRegex(doing, r'Map Last active [^ ]+ [AP]M\. Working')
         self.assertNotIn('Old one', doing)
         # What keeps failing is the first advice.
-        self.assertIn('Your library · No fake fixes Find the cause before trying again', page.split('Consultant', 1)[1])
+        self.assertRegex(page.split('Consultant', 1)[1], r'Find the cause before trying again .*From your library · No fake fixes')
         # The chat is gone: nobody is called at work.
         self.remember(server, owner=None)
         gone = self.words(self.look(server, state, 'now') and self.html['now'].split('<section class="doing', 1)[1].split('</section', 1)[0])
-        self.assertRegex(gone, r'No active agents · Last activity .*Copy the message that connects a chat .*agents stopped before finishing')
+        self.assertRegex(gone, r'No agents connected Copy connection prompt .*agents stopped before finishing')
         self.assertNotRegex(gone, r'Working|Reviewing|Stuck|Waiting')
         self.assertIn('Its chat is closed.', gone)
 
@@ -541,7 +541,7 @@ class Panel(unittest.TestCase):
         self.assertIn('Consultant recommends Build one small piece first', needs)
         # Asked in a question, so not a second time beside it. What the Consultant noted is there, with where it comes from.
         self.assertNotIn('Build one small piece', column)
-        self.assertIn('Your library Name the library', column)
+        self.assertRegex(column, r'Name the library .*Your library')
         self.assertNotIn('Name the library', needs)
         self.assertIn('Checker says It is safe', page({**post, 'id': 'rule-pr-12', 'role': 'coordinator', 'advice': 'Checker says it is safe to merge', 'isFromRules': True})[0])
         self.assertIn('Build one small piece', page()[1])
@@ -557,7 +557,7 @@ class Panel(unittest.TestCase):
                 {'id': 'q-2', 'tab': 'now', 'text': 'What slows us down?', 'at': at - 3_600_000}]
         self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), asks=asks), 'now', 'git')
         column = self.words(self.html['now'].split('<aside', 1)[1].split('</aside', 1)[0])
-        for said in ('You asked on Git Which one first?', 'Main agent ·', 'What slows us down? No answer was recorded here. Check the chat.', 'No chat is connected.'):
+        for said in ('You asked on Git Which one first?', 'Main agent ·', 'What slows us down? No answer was recorded here. Check the chat.', 'Copy your question into Claude Code.'):
             self.assertIn(said, column)
         # What an agent wrote is text, never part of the page.
         self.assertIn('The cart &lt;b&gt;first&lt;/b&gt;.', self.html['now'])
@@ -744,10 +744,11 @@ class Panel(unittest.TestCase):
         self.assertIn(f'Next {first} Open it on Now', page['structure'])
         self.assertNotIn('data-act=', self.html['structure'].split('id="body"', 1)[1])
         self.assertNotIn('Add a page for a wrong address', page['structure'])
-        # One path, the same on both pages.
+        # How far the project is stands on Structure only.
         self.assertIn('Online You are here Ready for many people', page['structure'])
         top = self.words(self.html['now'].split('id="top"', 1)[1].split('id="body"', 1)[0])
-        self.assertIn('Plan Build Online Ready for many people Stage 3 of 4', top)
+        self.assertNotIn('Stage 3 of 4', top)
+        self.assertRegex(top, r'pdated .*\d:\d\d [AP]M')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_structure_names_a_suggestion_when_it_is_first_on_now(self):

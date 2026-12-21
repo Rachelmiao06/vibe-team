@@ -3,7 +3,7 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { adviceFor } from './advice.js'
 import { factsOf, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
-import { answer, ANSWER_MAX, askFrom, askWords, keepAsk } from './asks'
+import { answer, ANSWER_MAX, askFrom, askWords, keepAsk, QUESTION_MAX } from './asks'
 import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
@@ -1226,6 +1226,9 @@ export const register: Register = on => {
       verdict?: unknown
       tool_use_id: string
     }
+    // Read at a glance, or not read at all: refused before anything is kept, so the chat sends it once more.
+    if (input.kind === 'decision' && input.replyTo === undefined && String(input.text ?? '').trim().length > QUESTION_MAX)
+      return { result: `Not posted: the question has ${String(input.text).trim().length} letters, and ${QUESTION_MAX} is the most. Ask one direct question that names the thing and the action, such as "Approve the README demo video?", put the rest in context, and post it again.` }
     await catchUp($)
     const said: string[] = []
     if (input.answers && typeof input.answers === 'object') {

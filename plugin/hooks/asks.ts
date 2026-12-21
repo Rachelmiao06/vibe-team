@@ -5,6 +5,8 @@ const TABS = { now: 'Now', structure: 'Structure', git: 'Git', tests: 'Tests', r
 const MOST = 10
 const LONGEST = 300
 export const ANSWER_MAX = 1500
+// A question she decides on is read at a glance.
+export const QUESTION_MAX = 80
 
 /** Her question from the page, or null. The server checked it too: this file can be written by others. */
 export function askFrom(click: Click): Ask | null {

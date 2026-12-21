@@ -254,6 +254,16 @@ describe('advice from rules', () => {
 
   test('a quiet project gets none', () => expect(ids({})).toEqual([]))
   test('two open changes in one file', () => expect(ids({ scan: scanOf({ prs: [pull(12), pull(13)], collisions: [{ a: 13, b: 12, files: ['a/cart.ts'], count: 1 }] }) })).toEqual(['tip-files-12-13']))
+  test('a confirmed conflict stands under Blocked, and a change built on another belongs with it: neither may still conflict', () => {
+    const both = (one: object, other: object) => ids({ scan: scanOf({ prs: [pull(12, one), pull(13, other)], collisions: [{ a: 13, b: 12, files: ['a/cart.ts'], count: 1 }] }) })
+    expect(both({ hasConflict: true }, {})).toEqual([])
+    expect(both({}, { into: 'b12' })).toEqual([])
+  })
+  test('three changes in the same files are one piece of advice, about the two that share the most', () => {
+    const clash = (a: number, b: number, count: number) => ({ a, b, files: ['a/cart.ts'], count })
+    const found = adviceFor({ scan: scanOf({ prs: [pull(12), pull(13), pull(14)], collisions: [clash(12, 13, 2), clash(12, 14, 9), clash(13, 14, 4)] }) } as any)
+    expect(found.map(one => [one.id, one.title, one.prs])).toEqual([['tip-files-12-13-14', '3 changes may conflict', [12, 14]]])
+  })
   test('three finished changes that wait; a draft and a broken one do not count', () => {
     expect(ids({ scan: scanOf({ prs: [pull(3), pull(2), pull(4)] }) })).toEqual(['tip-finish-2'])
     expect(ids({ scan: scanOf({ prs: [pull(3), pull(2), pull(4, { isDraft: true }), pull(5, { checks: 'failed' })] }) })).toEqual([])
@@ -277,12 +287,12 @@ describe('advice from rules', () => {
   })
 
   test('the same advice never stands in a question and in the column', () => {
-    const scan = scanOf({ prs: [pull(12, { hasConflict: true }), pull(13)], collisions: [{ a: 12, b: 13, files: ['cart.ts'], count: 1 }] })
+    const scan = scanOf({ prs: [pull(12), pull(13)], collisions: [{ a: 12, b: 13, files: ['cart.ts'], count: 1 }] })
     const [files] = adviceFor({ scan })
     const [small] = adviceFor({ scan: scanOf(), goals: [goal()] })
     if (!files || !small) throw new Error('no advice')
     expect(isAsked(files, [{ id: 'rule-pr-12', text: 'Update "Change 12" first?', advice: 'Update the branch first' }])).toBe(true)
-    expect(isAsked(files, [{ id: 'rule-pr-13-review', text: 'Have the Checker review "Change 13"?', advice: 'Have it reviewed first' }])).toBe(false)
+    expect(isAsked(files, [{ id: 'rule-pr-13-review', text: 'Request a Checker review of "Change 13"?', advice: 'Have it reviewed first' }])).toBe(false)
     expect(isAsked(small, [{ id: 'post-1', text: 'How do we begin?', advice: 'Build one small piece first' }])).toBe(true)
     // Advice the Consultant posted twice: as a note and inside a question.
     expect(isAsked({ id: 'post-2', title: 'Name the library!' }, [{ id: 'post-1', text: 'Which one?', advice: 'name the library' }])).toBe(true)

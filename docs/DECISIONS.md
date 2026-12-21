@@ -23,3 +23,7 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · An agent is called stuck only after the same step failed three times; otherwise the page shows when it was last active · Show only what was read · not: inferring it from silence
 - 2026-12-20 · A recommendation carries the Consultant's name only when the Consultant gave it · The name has to be reliable · not: the name a chat typed
 - 2026-12-20 · Every recommendation names a technique from the library or a phase of the course path; a fact that matches none is shown as a fact · Requested for all redesigns · not: a source that was not read
+- 2026-12-20 · The stage tracker leaves the top of every page; Structure keeps it · It used attention without helping to decide what to do next · not: clearer words for it
+- 2026-12-20 · Blocked comes first in Project tasks · Blocked tasks prevent progress · not: Ready to merge first
+- 2026-12-20 · The Consultant shows one recommendation, with its reasoning behind "Why?" · Several recommendations competed with the decisions · not: up to three side by side
+- 2026-12-20 · A question on the page has at most 80 letters, checked when it is posted · "Take the stage line (Plan, Build, …) off the top of every page?" was hard to read · not: an instruction alone

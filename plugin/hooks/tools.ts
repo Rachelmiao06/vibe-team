@@ -83,7 +83,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
       properties: {
         role: { type: 'string', enum: ['coordinator', 'consultant', 'checker'] },
         kind: { type: 'string', enum: ['report', 'decision', 'note'] },
-        text: { type: 'string', description: 'A short headline that makes sense to someone who was not in the chat: what happened, one direct question for a decision ("Merge the navigation update?"), or the action advised. Name the component or change, not only its number; put file names in detail' },
+        text: { type: 'string', description: 'A short headline that makes sense to someone who was not in the chat: what happened, one direct question of at most 80 letters for a decision, that starts with a verb and lists nothing in brackets ("Remove the progress tracker from every page?"), or the action advised. Name the component or change, not only its number; put file names in detail' },
         options: { type: 'array', items: { type: 'string' }, description: 'For a decision: 2 or 3 short choices, each a verb and an object (40 letters at most)' },
         context: { type: 'string', description: 'One sentence under the headline: what the reader must know to decide, and what happens if they do nothing. No file names' },
         advice: { type: 'string', description: 'For a decision: the recommendation as a short headline, e.g. "Update it first". Not who says it: the page writes that above it' },

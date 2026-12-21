@@ -128,14 +128,13 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
                 reason: 'The review found nothing to fix, and waiting makes a merge conflict more likely.',
                 detail,
               })
-            : rule(`pr-${pr.number}-review`, 'coordinator', 'decision', `Have the Checker review "${name}"?`, {
+            : rule(`pr-${pr.number}-review`, 'coordinator', 'decision', `Request a Checker review of "${name}"?`, {
                 context:
                   verdict === 'could-not-check'
                     ? 'The Checker could not complete its review.'
-                    : `Its newest commit has no Checker review.${pr.checks === 'failed' ? ' Its automated checks failed.' : ''}`,
-                options: ['Run Checker review', 'Later'],
-                advice: verdict === 'could-not-check' ? 'Run the review again' : 'Review it before merging',
-                reason: 'An agent that did not write the code finds problems the Builder misses.',
+                    : `The Checker looks for problems the Builder missed. The newest commit has no review yet.${pr.checks === 'failed' ? ' Its automated checks failed.' : ''}`,
+                options: ['Request review', 'Later'],
+                advice: '',
                 detail,
               }),
     )
