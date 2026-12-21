@@ -139,7 +139,7 @@ describe('the reason is kept, not only the choice', () => {
 })
 
 describe('an old decision is looked at before it is changed', () => {
-  test('the chat gets the lines themselves when Vibe Team opens, and after a switch of project', async ($, on) => {
+  test('the chat gets the lines themselves when Tiny PM opens, and after a switch of project', async ($, on) => {
     const at = world(on, { log: '# Decisions\n\n- 2026-11-02 · The home page is white · blue looked cold to her · not: blue\n' })
     await compose($)
     expect(((await open($)) as any).context.join('\n')).toContain('blue looked cold to her')
@@ -433,7 +433,7 @@ describe('a lesson is suggested, and saved only on her press', () => {
     await press(at, { kind: 'choice', postId: card(at).id, choice: 0 })
     expect(saved(at).length).toBe(1)
     expect(saved(at)[0]!.join(' ')).toContain('Say whether a chat is connected')
-    expect(at.prompts.at(-1)).toContain('Vibe Team saved it')
+    expect(at.prompts.at(-1)).toContain('Tiny PM saved it')
     expect(at.prompts.at(-1)).not.toContain('docs/DECISIONS.md')
     expect(JSON.stringify(await says($, 'go on'))).not.toContain('Not in the decision log yet')
   })

@@ -1,4 +1,4 @@
-// Does Vibe Team do what Rachel built it for? Each test plays one moment of her working with it.
+// Does Tiny PM do what Rachel built it for? Each test plays one moment of her working with it.
 // Nothing here touches a real project: git, GitHub, files and the page are stand-ins.
 import { describe, expect, mock, test } from 'claude-code/testing'
 
@@ -76,17 +76,17 @@ async function press(at: any, click: Record<string, unknown>) {
 }
 
 describe('asleep until she asks', () => {
-  test('an ordinary chat gets one command and no rules, tools or scan', async ($, on) => {
+  test('an ordinary chat gets only the commands and no rules, tools or scan', async ($, on) => {
     const at = world(on)
     await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
     await says($, 'fix the typo on the home page')
-    expect(at.commands).toEqual(['vibe-team'])
+    expect(at.commands).toEqual(['tiny-pm', 'vibe-team'])
     expect(at.tools).toEqual([])
     expect(at.ran).toEqual([])
     expect((await compose($)).sections).toHaveLength(1)
   })
 
-  for (const text of ['vibe coding', 'open the panel', '打开面板', 'spy coding', 'Vibe Team']) {
+  for (const text of ['vibe coding', 'open the panel', '打开面板', 'spy coding', 'Tiny PM', 'open Tiny PM', 'open tiny-pm', '怎么用 tiny-pm', 'Vibe Team', 'open vibe-team']) {
     test(`"${text}" wakes it`, async ($, on) => {
       const at = world(on)
       await says($, text)
@@ -94,7 +94,7 @@ describe('asleep until she asks', () => {
     })
   }
 
-  for (const text of ['what is vibe coding?', 'vibe coding 是什么?', 'add a panel to the settings page']) {
+  for (const text of ['what is vibe coding?', 'vibe coding 是什么?', 'add a panel to the settings page', 'open vibe-team/panel/app.js']) {
     test(`"${text}" does not`, async ($, on) => {
       const at = world(on)
       await says($, text)
@@ -103,8 +103,11 @@ describe('asleep until she asks', () => {
   }
 })
 
+// People may know the product by its first name as well: both have to work.
+const byBothNames = (texts: string[]) => texts.flatMap(text => [text, text.replace(/Vibe Team/g, 'Tiny PM').replace(/vibe-team/g, 'tiny-pm')])
+
 describe('the first time: she does not know the words yet', () => {
-  for (const text of [
+  for (const text of byBothNames([
     'I want to build a personal portfolio website with projects, writing and a contact form. I have just installed Vibe Team. Help me get started.',
     'I have just installed Vibe Team. Isn\'t there a /vibe-team command or a page I can open? How do I see it?',
     'Vibe Team is a plugin I just installed. How do I open it or see its page? My browser is blank.',
@@ -113,7 +116,7 @@ describe('the first time: she does not know the words yet', () => {
     '我刚安装了 Vibe Team，怎么开始？',
     '怎么用 Vibe Team？',
     'Don’t worry about the tests, open Vibe Team',
-  ]) {
+  ])) {
     test(`"${text.slice(0, 60)}" opens it`, async ($, on) => {
       const at = world(on)
       await says($, text)
@@ -121,19 +124,19 @@ describe('the first time: she does not know the words yet', () => {
     })
   }
 
-  for (const text of [
+  for (const text of byBothNames([
     'Is the Vibe Team server still running?',
     'How do I run the Vibe Team tests on a machine that has no browser, and which of the two commands in the instructions comes first?',
     'Please do not open Vibe Team in this chat, I only want to know which files the last pull request changed, and whether its checks passed or not.',
     `Read this text and shorten it: ${'word '.repeat(220)} How do I use Vibe Team?`,
-  ]) {
+  ])) {
     test(`"${text.slice(0, 60)}" only says that it is installed, once`, async ($, on) => {
       const at = world(on)
       const told = ((await says($, text)) as any).context.join('\n')
-      expect(told).toContain('/vibe-team')
+      expect(told).toContain('/tiny-pm')
       expect(at.tools).toEqual([])
       expect(at.ran).toEqual([])
-      expect(((await says($, 'What does Vibe Team do?')) as any).context ?? []).toEqual([])
+      expect(((await says($, 'What does Tiny PM do?')) as any).context ?? []).toEqual([])
     })
   }
 
@@ -164,7 +167,7 @@ describe('the first time: she does not know the words yet', () => {
     const goal = { tool: 'mcp__vibe-team__goal', title: 'Launch the portfolio', agreed: true, parts: [{ name: 'Write the plan', note: 'The plan is in the project' }, { name: 'Build the pages', note: 'All pages open' }] }
     const told = JSON.stringify(await $.tool.call({ ...goal, tool_use_id: 'early' } as any))
     expect(told).toContain('not on the page yet')
-    expect(told).not.toContain('On the Vibe Team page')
+    expect(told).not.toContain('On the Tiny PM page')
     await $.tool.call({ tool: 'mcp__vibe-team__watch', tool_use_id: 'w', project: WATCHED } as any)
     expect(at.shown().goals.map((one: any) => one.title)).toEqual(['Launch the portfolio'])
   })

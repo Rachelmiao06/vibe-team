@@ -1,4 +1,4 @@
-// A chat with Vibe Team opens a new chat for her work: does the new one join the page, and does the old one let the work go?
+// A chat with Tiny PM opens a new chat for her work: does the new one join the page, and does the old one let the work go?
 // Nothing here starts a real chat: the app's tool is a stand-in that keeps what it was sent.
 import { describe, expect, mock, test } from 'claude-code/testing'
 import { briefWithPanel, NEW_CHAT_TOOL, WAKE } from '../hooks/handover'
@@ -44,7 +44,7 @@ const start = ($: any, more: Record<string, unknown> = {}) =>
 const told = (answer: any) => (answer.context ?? []).join('\n')
 
 describe('the new chat', () => {
-  test('wakes Vibe Team and knows the project, from its first message', async ($, on) => {
+  test('wakes Tiny PM and knows the project, from its first message', async ($, on) => {
     const seen = world(on)
     await open($)
     await start($)
@@ -59,7 +59,7 @@ describe('the new chat', () => {
     expect(brief).toBe(`Vibe coding, open the panel. Build it in ${SHOP}.`)
   })
 
-  test('nothing is changed while Vibe Team sleeps in this chat', async ($, on) => {
+  test('nothing is changed while Tiny PM sleeps in this chat', async ($, on) => {
     const seen = world(on)
     await start($)
     expect(seen.started[0].prompt).toBe('Build the blog: one post page, then the list, then the editor.')

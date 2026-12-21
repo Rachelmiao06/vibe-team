@@ -570,7 +570,7 @@ export type PanelState = {
   isWorking?: boolean
   /** What she asked while it was working, until its task list is written again. */
   queued?: string[]
-  /** True once she opened Vibe Team in this chat. Until then the plugin adds nothing to it. */
+  /** True once she opened Tiny PM in this chat. Until then the plugin adds nothing to it. */
   isAwake?: boolean
   /** Folder names directly inside ~/dev that are git projects, most recently worked on first: what she can switch to. */
   projects?: string[]

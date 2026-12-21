@@ -1,4 +1,4 @@
-// The Vibe Team page. It only reads state.json (written by the panel mod) and draws it.
+// The Tiny PM page. It only reads state.json (written by the panel mod) and draws it.
 // Buttons send Rachel's choice to the Coordinator (POST act); if the server is down they copy a sentence
 // for her to paste into the chat instead. Nothing here changes a project.
 
@@ -35,7 +35,7 @@ const usualSwitch = () => Number(localStorage.getItem('switch-ms')) || 3000
 const seconds = ms => { const count = Math.max(1, Math.round(ms / 1000)); return `${count} second${count === 1 ? '' : 's'}` }
 const SENT = 'Sent to the main agent.'
 const SENT_BUSY = 'Queued. The main agent starts it after the current step.'
-// Whether a chat with Vibe Team is there. Unknown until the server has said so.
+// Whether a chat with Tiny PM is there. Unknown until the server has said so.
 let hasChat = null
 // The chats are connected to another copy of this page. And how many Claude sessions run in this project, connected or not.
 let isPreview = false
@@ -45,7 +45,7 @@ let canRead = null
 const COPIED = 'Copied. Paste it into your chat and send it.'
 const NO_CHAT = 'Copied, not sent. No chat is connected: paste it into a chat and send it.'
 const NOT_SENT = 'Not sent and not copied. Select this request, copy it, and send it in a chat.'
-// Wakes Vibe Team in the chat it is pasted into.
+// Wakes Tiny PM in the chat it is pasted into.
 const WAKE = 'Vibe coding, open the panel. '
 const EXPLAINING = 'Preparing an explanation…'
 const off = isOff => (isOff ? ' disabled' : '')
@@ -149,7 +149,7 @@ const HEAD = {
   git: ['Git', 'What changed, and is it safe to merge?'],
   tests: ['Tests', 'Does your product work?'],
   review: ['Memory', 'What did you decide and learn?'],
-  why: ['About Vibe Team', ''],
+  why: ['About Tiny PM', ''],
 }
 function bar(scan) {
   const [name, asks] = HEAD[page()]
@@ -168,12 +168,12 @@ function tabs(counts) {
   return `<nav class="tabs" aria-label="Pages">${PAGES.map(name => `<a href="#${name}">${icon(TAB_MARK[name], 'tab-icon')}<b>${HEAD[name][0]}</b>${counts[name] ? `<span>${counts[name]}</span>` : ''}</a>`).join('')}<i class="tab-line" aria-hidden="true"></i></nav>`
 }
 
-// The end of the sidebar: whether a press on this page reaches a chat, and what Vibe Team is.
+// The end of the sidebar: whether a press on this page reaches a chat, and what Tiny PM is.
 function foot() {
   const [look, says] = hasChat === null ? ['', 'Checking the connection'] : hasChat ? [' lit', 'Connected to Claude Code'] : ['', unconnected()]
   return `<div class="link-state" role="status"><i class="dot${look}" aria-hidden="true"></i><span>${says}</span></div>
     ${hasChat === false && !isPreview ? `<button class="link go" data-copy-text="${esc(WAKE.trim())}">Copy connection prompt</button>` : ''}
-    <a class="link side-about" href="#why">${icon('info')}About Vibe Team</a>`
+    <a class="link side-about" href="#why">${icon('info')}About Tiny PM</a>`
 }
 
 // The line under the open tab slides to the next one, so it is moved, never drawn again.
@@ -527,7 +527,7 @@ function agentRows(state, work) {
   return [...chats, ...work.night.away.map(one => agentRow('Cloud agent', 'cloud', one.title, ['Working', 'on', one.note ?? ''], {}, ''))]
 }
 
-// Why nobody is connected, as far as it can be read. A Claude session works without Vibe Team until it is opened there.
+// Why nobody is connected, as far as it can be read. A Claude session works without Tiny PM until it is opened there.
 const unconnected = () =>
   isPreview ? 'This is a preview. Your sessions are connected to localhost:8770.'
   : sessions ? `${count(sessions, 'Claude session')} running, none connected`
@@ -593,7 +593,7 @@ function howFar(one) {
   switch (one.state) {
     case 'failed': return ['Not sent', 'bad', 'No session took it, and the browser refused the copy. Try again.']
     case 'copied': return ['Copied', 'off', 'Not sent. Paste it into a Claude session.']
-    case 'sent': return Date.now() - one.at < SURE_MS ? ['Sent', 'on', 'Waiting for the Main agent to receive it.'] : ['Sent', 'wait', 'Not confirmed. The connected session may use an older version of Vibe Team. Check it there.']
+    case 'sent': return Date.now() - one.at < SURE_MS ? ['Sent', 'on', 'Waiting for the Main agent to receive it.'] : ['Sent', 'wait', 'Not confirmed. The connected session may use an older version of Tiny PM. Check it there.']
     case 'received': return isGone ? ['Interrupted', 'bad', 'The session closed before it started.'] : ['Received', 'on', 'The Main agent starts it after its current step.']
     case 'started': return isGone ? ['Interrupted', 'bad', 'The session closed before it reported a result.'] : ['Started', 'on', '']
     case 'completed': return ['Completed', 'done', one.note || 'Reported by the Main agent.']
@@ -737,7 +737,7 @@ function askBox(state, place) {
     <div class="ask-note" role="status">${
       note === 'sent' ? 'Sent. The answer appears here.'
       : note === 'copied' ? 'Copied. Paste it into Claude Code.'
-      : note ? `${note === 'no chat' ? 'Not sent: no Vibe Team chat is open.' : 'Not sent: it could not be passed on.'} <button class="link go" data-copy-text="${esc(copy)}">Copy it for a chat</button>`
+      : note ? `${note === 'no chat' ? 'Not sent: no Tiny PM chat is open.' : 'Not sent: it could not be passed on.'} <button class="link go" data-copy-text="${esc(copy)}">Copy it for a chat</button>`
       : hasChat === false ? 'Copy your question into Claude Code.' : ''}</div>`
 }
 
@@ -1286,7 +1286,7 @@ function memoryBlock(state, posts) {
   const tools = canFilter && (memory.isFiltered || isNarrowed) ? `<div class="mem-tools">${choose('Feature', 'scope', views.scope, views.scopes.length ? [...views.scopes, ...(of('-') ? ['-'] : [])].map(scope => [scope, `${scope === '-' ? 'Not recorded' : esc(scope)} (${of(scope)})`]) : [])}${choose('Status', 'status', views.status, views.statuses.map(([value, words, found]) => [value, `${words} (${found.length})`]))}</div>` : ''
 
   // What a chat was given for what she asked in it. With several chats she can look at each.
-  const asked = chat => esc(chat.ask || 'Opened Vibe Team')
+  const asked = chat => esc(chat.ask || 'Opened Tiny PM')
   const given = shared.length ? `<section class="mem-given"><h3>${views.chat.isOpen ? 'Shared with this chat' : 'Shared with your last chat'}<span>${views.shared.length}</span></h3>
       ${views.chats.length > 1 ? `<label class="mem-chat">${icon('chat')}<select data-mem-choose="chat" aria-label="Chat">${views.chats.map((chat, at) => option(String(at), asked(chat), String(views.chats.indexOf(views.chat)))).join('')}</select>${chev}</label>` : `<p class="mem-chat">${icon('chat')}<span>${asked(views.chat)}</span></p>`}
       <ul class="mem-list">${shared.map(entry => row(entry, true)).join('')}</ul></section>` : ''
@@ -2356,7 +2356,7 @@ function whereInCode(scan, one, stand) {
 
 // Said before she presses: who reads the code, how long it takes, or that nobody can.
 const whoReads = otherwise => (canRead ? 'Claude reads the code on this Mac and changes nothing. It usually takes about a minute and counts toward your Claude plan.'
-  : hasChat === false ? `Claude Code was not found on this Mac, and no Vibe Team chat is open. ${otherwise}` : hasChat ? 'The open Vibe Team chat reads the code and changes nothing. This can take a minute.' : '')
+  : hasChat === false ? `Claude Code was not found on this Mac, and no Tiny PM chat is open. ${otherwise}` : hasChat ? 'The open Tiny PM chat reads the code and changes nothing. This can take a minute.' : '')
 
 const wishLink = (wish, label) => `<button class="link go" data-wish-for="${esc(wish)}">${label}</button>`
 
@@ -3980,11 +3980,11 @@ document.addEventListener('click', event => {
 })
 window.addEventListener('hashchange', () => { if (askedTestView() && askedTestView() !== testView.name) { testView.name = askedTestView(); form = null } }, true)
 
-// Why I built this: her reasons and what she borrowed (why.md), then whether Vibe Team is worth it. About the tool, not about the project on show.
+// Why I built this: her reasons and what she borrowed (why.md), then whether Tiny PM is worth it. About the tool, not about the project on show.
 let why = ''
 let reviews = {}
 
-// The five problems Vibe Team was built for, on one sheet of glass floating over the review: does it really solve them?
+// The five problems Tiny PM was built for, on one sheet of glass floating over the review: does it really solve them?
 function problemNotes(review) {
   const asked = reviews['vibe-team']?.problems ?? []
   const notes = review?.problems ?? asked.map(one => ({ title: one.title }))
@@ -4029,15 +4029,15 @@ function whyPage(review) {
   return `
     <div class="review">
       <section>
-        <h2 class="titled">Why I built Vibe Team</h2>
+        <h2 class="titled">Why I built Tiny PM</h2>
         ${told || '<p class="empty">Not written yet.</p>'}
         <h2 class="sub">Assessment</h2>
         <p class="lede">${review?.verdict ? `<b>${esc(review.verdict)}</b> ${esc(review.reason)}` : 'Not assessed.'}</p>
-        ${compare ? `<div class="vs vs-head meta"><span></span><span>Without Vibe Team</span><span>With Vibe Team</span></div>${compare}
+        ${compare ? `<div class="vs vs-head meta"><span></span><span>Without Tiny PM</span><span>With Tiny PM</span></div>${compare}
         ${review.basis ? `<p class="meta basis">${esc([review.basis, review.at ? day(review.at) : ''].filter(Boolean).join(' · '))}</p>` : ''}` : ''}
         ${review?.good?.length ? `<h2 class="sub">Benefits</h2><ul class="marks good">${review.good.map(text => `<li>${icon('check')}<span>${esc(text)}</span></li>`).join('')}</ul>` : ''}
         <h2 class="sub">Friction</h2>
-        <p class="soft">Problems with Vibe Team itself.</p>
+        <p class="soft">Problems with Tiny PM itself.</p>
         ${friction || '<p class="empty">No problems recorded. Report one in a chat to add it.</p>'}
         ${review?.past?.length ? `<p class="soft past">Resolved: ${esc(review.past.join(' · '))}</p>` : ''}
       </section>
@@ -4329,8 +4329,8 @@ document.addEventListener('compositionend', () => {
 })
 
 // The first page, before there is a project: what this is, whether a chat is connected, and the two ways to begin.
-// The message opens Vibe Team by itself, so it works in a chat that is not connected as well.
-const FIRST_MESSAGE = 'I want to start a new project. Open Vibe Team and ask me what you need to know first.'
+// The message opens Tiny PM by itself, so it works in a chat that is not connected as well.
+const FIRST_MESSAGE = 'I want to start a new project. Open Tiny PM and ask me what you need to know first.'
 const NEWEST = 5
 let startList = null
 let startAt = 0
@@ -4347,11 +4347,11 @@ async function loadStart() {
 function startPage() {
   const rows = names => `<ul class="rows start-list">${names.map(name => `<li><button class="link go" data-watch="${esc(name)}"${off(switcher.pending)}>${esc(name)}</button></li>`).join('')}</ul>`
   const says = switcher.pending ? `Opening ${esc(switcher.pending)}…` : esc(switcher.note)
-  const head = hasChat === null ? 'Checking the connection' : hasChat ? 'Vibe Team is connected' : 'No chat is connected yet'
+  const head = hasChat === null ? 'Checking the connection' : hasChat ? 'Tiny PM is connected' : 'No chat is connected yet'
   return `<div class="start">
     <section><h2>${head}</h2>
       <p>This page shows what your Claude Code chats are working on and what needs your decision.</p>
-      ${hasChat === false ? '<p>To connect a chat, type <code>/vibe-team</code> in it, or send the message below.</p>' : ''}</section>
+      ${hasChat === false ? '<p>To connect a chat, type <code>/tiny-pm</code> in it, or send the message below.</p>' : ''}</section>
     <section><h3>Start a new project</h3>
       <p>${hasChat ? 'If you already told Claude what you want to build, continue in that chat: the project appears here once its folder is created. Otherwise, send this message.' : 'Send this message in a Claude Code chat.'} Claude asks what you want to build, and creates nothing until you agree.</p>
       <blockquote>${esc(FIRST_MESSAGE)}</blockquote>
@@ -4359,14 +4359,14 @@ function startPage() {
     ${startList === null ? '' : `<section><h3>Open an existing project</h3>
       ${startList.length ? `<p>Git projects in your <code>~/dev</code> folder, newest work first.</p>${rows(startList.slice(0, NEWEST))}
       ${startList.length > NEWEST ? `<details ${keep('start-all')}><summary class="link">Show ${startList.length - NEWEST} more</summary>${rows(startList.slice(NEWEST))}</details>` : ''}`
-      : '<p>None found. Vibe Team looks for Git projects in your <code>~/dev</code> folder.</p>'}
+      : '<p>None found. Tiny PM looks for Git projects in your <code>~/dev</code> folder.</p>'}
       <p class="meta" role="status">${says}</p></section>`}
   </div>`
 }
 
 function drawStart() {
   void loadStart()
-  fill('bar', '<div class="bar-name"><h1>Vibe Team</h1></div>')
+  fill('bar', '<div class="bar-name"><h1>Tiny PM</h1></div>')
   fill('body', startPage())
 }
 
@@ -4468,7 +4468,7 @@ document.addEventListener('click', async event => {
   if (!button || button.disabled) return
   // While the panel is moving to another project, what is on screen is the old one: no press is sent about it.
   if (switcher.pending) return
-  // The advice record is written by the Vibe Team mod when it accepts the press (choice, Do it, Not now),
+  // The advice record is written by the Tiny PM mod when it accepts the press (choice, Do it, Not now),
   // never from here: two writers made two rows for one press.
   if (button.dataset.skip) {
     send(button)

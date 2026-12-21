@@ -227,7 +227,7 @@ def one_chat(copy, dev, shop, tools, page, sessions):
     session = Session(copy, shop, tools, '--resume', session.id)
     sessions.append(session)
     session.tell('Reply with the single word ready.')
-    until('the same conversation, started again, is connected without opening Vibe Team', lambda: page.ask('GET', '/alive')['hasChat'], 60)
+    until('the same conversation, started again, is connected without opening Tiny PM', lambda: page.ask('GET', '/alive')['hasChat'], 60)
     assert next(one for one in page.state()['requests'] if one['id'] == plan['id'])['state'] == 'completed'
     session.rows.get(timeout=120)
 

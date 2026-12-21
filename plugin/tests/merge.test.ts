@@ -184,7 +184,7 @@ describe('what it leaves alone', () => {
     })
   }
 
-  test('a chat where Vibe Team is asleep', async ($, on) => {
+  test('a chat where Tiny PM is asleep', async ($, on) => {
     const at = world(on, { checks: 'failed' })
     expect(await why($, at)).toBe('')
     expect(at.bash[0]).toBe(MERGE)

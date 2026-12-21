@@ -84,7 +84,7 @@ A session touching one of these says so first; PRs that change them merge before
 | CI fails | Claude reads the failure, fixes, pushes; the PR updates | Claude (or the app's Auto-fix if she turns it on) |
 | **Merge** | **Never automatic. Rachel decides after the preview.** | Rachel ("merge it" or the button) |
 | PR merged | issue closes (`Closes #n`); branch deleted (repo setting); Vercel deploys production | GitHub + Vercel |
-| After a merge | the page shows which branches are behind or clash | Vibe Team |
+| After a merge | the page shows which branches are behind or clash | Tiny PM |
 | Weekly / when it feels messy | clean-up of merged branches and old worktrees | the Git page shows them, Rachel approves |
 
 Repo settings to switch on once at setup (each needs Rachel's yes, since they change GitHub settings):

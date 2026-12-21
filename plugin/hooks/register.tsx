@@ -56,7 +56,7 @@ const CLICK_MAX_AGE_MS = 10 * 60_000
 const EMPTY: PanelState = { status: 'idle', scan: null, note: '', posts: [], helpers: [], dismissed: [] }
 
 const panel = atom({ plugin: 'vibe-team', key: 'panel' } as const, EMPTY, { shape: 'panel-2' })
-// Vibe Team was opened in this conversation. Kept with the conversation, because the app ends a chat's process while it rests
+// Tiny PM was opened in this conversation. Kept with the conversation, because the app ends a chat's process while it rests
 // and starts a new one with the next message: without it the chat came back asleep, and the page said that nobody was connected.
 const opened = atom({ plugin: 'vibe-team', key: 'awake' } as const, false, { shape: 'awake-1' })
 
@@ -120,7 +120,7 @@ async function otherWork($: EngineInterface, isPress = false) {
   }
   if (toldShown === shown && !isPress) return ''
   toldShown = shown
-  return `Vibe Team: the page shows ${shown}, and you are working on ${workOn}. If this is work for ${shown}, call ${WATCH_TOOL} with "${shown}" first: until then all you report is kept with ${workOn}.`
+  return `Tiny PM: the page shows ${shown}, and you are working on ${workOn}. If this is work for ${shown}, call ${WATCH_TOOL} with "${shown}" first: until then all you report is kept with ${workOn}.`
 }
 
 // The panel as it is for the project this chat works on. While the page shows another one, that is what was put away for it.
@@ -289,7 +289,7 @@ async function submitClick($: EngineInterface, label: string, sentence: string, 
   // What is tracked says by itself that it waits.
   if (!isTracked) await queueAsk($, `You pressed "${label}"`)
   await $.prompt
-    .submit({ text: `Panel click: Rachel pressed "${label}" on the Vibe Team page.\n${sentence}${note && `\n${note}`}` })
+    .submit({ text: `Panel click: Rachel pressed "${label}" on the Tiny PM page.\n${sentence}${note && `\n${note}`}` })
     .catch(() => null)
 }
 
@@ -385,7 +385,7 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
 // pull request's rule posts: an old answer or "Not now" was about the state before it. Answers with what the chat is told.
 async function keepVerdict($: EngineInterface, report: string, agent: string): Promise<string> {
   const found = verdictIn(report)
-  if ('why' in found) return `Vibe Team kept no verdict: ${found.why}. If this was a pull request, ask the same Checker to end with that line. Never write one for it.`
+  if ('why' in found) return `Tiny PM kept no verdict: ${found.why}. If this was a pull request, ask the same Checker to end with that line. Never write one for it.`
   await catchUp($)
   const { result, head } = found
   const pr = String(found.pr)
@@ -408,7 +408,7 @@ async function keepVerdict($: EngineInterface, report: string, agent: string): P
     const memory = await loadMemory($, found.project)
     await $.store.set(bundleKey(found.project), { ...memory, ...keep(memory) })
   }
-  const kept = `Vibe Team kept this verdict: ${found.project} #${pr} is ${result} at commit ${head.slice(0, 7)}. It stops counting when anything newer is pushed.`
+  const kept = `Tiny PM kept this verdict: ${found.project} #${pr} is ${result} at commit ${head.slice(0, 7)}. It stops counting when anything newer is pushed.`
   return [kept, await picturesMissing($, found.project, found.pr, head)].filter(part => part !== '').join(' ')
 }
 
@@ -762,7 +762,7 @@ async function handleClick($: EngineInterface, line: string) {
     const saved = await settleLesson($, scan.project, post, option)
     await publish($)
     const sentence = say.pick(scan, post, option) + saved + askReason(post, option)
-    // Vibe Team saves or dismisses a lesson itself: nothing is handed over.
+    // Tiny PM saves or dismisses a lesson itself: nothing is handed over.
     if (post.lesson) return submitClick($, option, sentence)
     if (waiting && isWork(option)) return submitClick($, option, withReport(sentence)(waiting.id))
     if (!isWork(option)) return submitClick($, option, sentence)
@@ -1075,28 +1075,28 @@ async function scanNow($: EngineInterface): Promise<void> {
 
 // --- Asleep until she asks, and one panel shared by every chat that is awake ---
 
-// What opens Vibe Team in a chat. Her dictation writes "vibe coding" in several ways.
-const OPENS_PANEL = /(打开|开启|开一下|开)\s*(一下)?\s*(这个|那个)?\s*(vibe\s*team|面板)|\bopen\s+(the\s+)?(panel|vibe\s*team)\b|\bstart\s+vibe\s*(team|coding)\b/i
-const SAYS_VIBE = /\b(vibe|spy|wipe|vibes|five|bye)\s*-?\s*cod(e|ing)\b|\bvibe\s*team\b/i
+// What opens Tiny PM in a chat. Her dictation writes "vibe coding" in several ways.
+const OPENS_PANEL = /(打开|开启|开一下|开)\s*(一下)?\s*(这个|那个)?\s*(tiny[\s-]*pm|vibe[\s-]*team|面板)|\bopen\s+(the\s+)?(panel|tiny[\s-]*pm|vibe[\s-]*team)\b(?!\/)|\bstart\s+(tiny[\s-]*pm|vibe[\s-]*(team|coding))\b/i
+const SAYS_VIBE = /\b(vibe|spy|wipe|vibes|five|bye)\s*-?\s*cod(e|ing)\b|\b(vibe\s*team|tiny\s*pm)\b/i
 const opensPanel = (text: string) => OPENS_PANEL.test(text) || (text.length <= 120 && SAYS_VIBE.test(text) && !/[?？]|什么是|what is/i.test(text))
 
 // Someone who has just installed it does not know those words. A clear wish to begin opens it as well, also as a question and in a longer message.
-// Not in a very long one: that is mostly pasted text, which can hold "how to use Vibe Team" without anyone asking.
-const NAME = String.raw`(?:the\s+)?\/?vibe[\s-]*team\b`
-// What follows the name says whether it is the plugin that is meant: "open the Vibe Team README" is about a file.
+// Not in a very long one: that is mostly pasted text, which can hold "how to use Tiny PM" without anyone asking.
+const NAME = String.raw`(?:the\s+)?\/?(?:tiny[\s-]*pm|vibe[\s-]*team)\b`
+// What follows the name says whether it is the plugin that is meant: "open the Tiny PM README" is about a file.
 const ITSELF = String.raw`(?=\s*(?:$|[.,;:!?，。！？\n)]|(?:and|for|on|in|with|to|so|here|now|from|page|panel|plugin)\b))`
 const HOW_TO = new RegExp(String.raw`\b(?:how\s+(?:do|can|should|would)\s+(?:i|we)|how\s+to|help\s+me(?:\s+to)?|(?:want|like|need)\s+to|let'?s|can\s+you|please)\s+(?:get\s+started\s+with|get\s+into|start(?:\s+using)?|begin(?:\s+with)?|use|using|try|open|launch|run|find|see|set\s+up|connect)\s+${NAME}${ITSELF}`, 'i')
 const INSTALLED = /\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|now\s+|newly\s+)?(?:installed|added|downloaded|got)\b|刚(?:刚)?(?:装|安装|下载)|(?:装|安装)(?:好)?了/i
 const WANTS_HELP = /\b(?:get(?:ting)?\s+started|help\s+me|where\s+do\s+i|how\s+(?:do|can)\s+(?:i|we)|what\s+(?:now|next|do\s+i\s+do)|(?:isn'?t|is)\s+there\s+a)\b|怎么|如何|帮我|开始/i
-const HOW_TO_ZH = /(?:怎么|如何|想|帮我)\s*(?:使用|用|打开|开始|启动)\s*(?:一下)?\s*vibe\s*team/i
+const HOW_TO_ZH = /(?:怎么|如何|想|帮我)\s*(?:使用|用|打开|开始|启动)\s*(?:一下)?\s*(?:tiny[\s-]*pm|vibe[\s-]*team)/i
 const NAMES_IT = new RegExp(NAME, 'i')
-// "Do not open Vibe Team" opened it, because it holds "open Vibe Team".
+// "Do not open Tiny PM" opened it, because it holds "open Tiny PM".
 const NOT_NOW = new RegExp(String.raw`\b(?:don['’]?t|do\s+not|never|without)\s+(?:\w+\s+)?(?:open|start|us|launch)(?:e|ing)?\s+${NAME}`, 'i')
 const LONGEST_WISH = 1000
 const wantsToBegin = (text: string) =>
   text.length <= LONGEST_WISH && NAMES_IT.test(text) && (HOW_TO.test(text) || HOW_TO_ZH.test(text) || (INSTALLED.test(text) && WANTS_HELP.test(text)))
 // Named, and not asked for: the chat only learns that it exists, so it never says that there is no such plugin.
-const IS_INSTALLED = 'Vibe Team is a plugin that is installed in this Claude Code. It is not open in this chat, so none of its tools are listed. Typing /vibe-team opens it: a page that shows what the chats are working on and what needs a decision. Only if the message asks about using it, say this. Otherwise carry on and do not mention it.'
+const IS_INSTALLED = 'Tiny PM is a plugin that is installed in this Claude Code. It is not open in this chat, so none of its tools are listed. Typing /tiny-pm opens it: a page that shows what the chats are working on and what needs a decision. Only if the message asks about using it, say this. Otherwise carry on and do not mention it.'
 
 const PAGE_URL = 'http://localhost:8770'
 // $.store keys shared by all her chats: who wrote last, which chat gets her presses, and who is editing which file.
@@ -1111,7 +1111,7 @@ const CLAIM_MS = 45 * 60_000
 type Claim = { session: string; agent: string; at: number }
 
 let wasComposedAsleep = false
-// Told once in a chat: someone who works on Vibe Team itself names it all the time.
+// Told once in a chat: someone who works on Tiny PM itself names it all the time.
 let wasToldInstalled = false
 let beats = 0
 // How many times she has spoken since this copy loaded: a refused edit goes through once she has answered.
@@ -1221,8 +1221,8 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
 // --- The merge guard: a merge typed as a command follows the same rules as the Merge button on the page ---
 
 const PLAIN_SHAPE = 'Run the merge with Bash, as a command of its own, with the number written out: cd <project folder> && gh pr merge 12 --merge.'
-const MERGE_UNCHECKED = 'Merge blocked: Vibe Team couldn\'t check this pull request. Report this in the chat.'
-const refuseMerge = (why: string) => ({ deny: `Merge blocked by Vibe Team. ${why} Do not merge it another way.` })
+const MERGE_UNCHECKED = 'Merge blocked: Tiny PM couldn\'t check this pull request. Report this in the chat.'
+const refuseMerge = (why: string) => ({ deny: `Merge blocked by Tiny PM. ${why} Do not merge it another way.` })
 // Pull request number -> the commit that was refused, and those she then let through.
 const refusedMerges = new Map<string, string>()
 const anyway = new Map<string, string>()
@@ -1342,8 +1342,8 @@ async function settleLesson($: EngineInterface, project: string, post: Post, cho
   const row = { at: new Date().toISOString().slice(0, 10), ...Object.fromEntries(Object.entries(post.lesson).filter(([, value]) => value)) }
   const ran = await $.process.run(['python3', '-B', `${$.plugin.root}/scripts/lessons.py`, project, JSON.stringify(row)], { timeoutMs: 10_000 }).catch(() => null)
   return ran?.exitCode === 0
-    ? ' Vibe Team saved it: it is on the Memory page, and new chats get it. When a computer could catch the mistake, offer an automated check once, in one line. Otherwise nothing is left to do.'
-    : ` Vibe Team could not save it. Add it to ${lessonsFile($)} yourself, as guides/finish.md says: ${JSON.stringify(row)}`
+    ? ' Tiny PM saved it: it is on the Memory page, and new chats get it. When a computer could catch the mistake, offer an automated check once, in one line. Otherwise nothing is left to do.'
+    : ` Tiny PM could not save it. Add it to ${lessonsFile($)} yourself, as guides/finish.md says: ${JSON.stringify(row)}`
 }
 
 // Remembers that the reason was asked for.
@@ -1356,7 +1356,7 @@ const noteLogged = (input: unknown) => {
   if (owed !== '' && JSON.stringify(input).includes('DECISIONS.md')) owed = ''
 }
 
-// A chat that opens Vibe Team gets them whatever was told before.
+// A chat that opens Tiny PM gets them whatever was told before.
 const decidedAgain = ($: EngineInterface) => {
   decidedFor = ''
   return decided($)
@@ -1364,7 +1364,7 @@ const decidedAgain = ($: EngineInterface) => {
 
 // The first time, there is no project to say anything about.
 const NO_PROJECT = [
-  `Vibe Team is open in this chat, at ${PAGE_URL}. No project is on the page yet: never name one as if there were. The page is not empty: it shows how to begin, with a first message to copy and the projects that can be opened. Show it in the browser pane and say in one line that Vibe Team is open. In another chat, typing /vibe-team opens it.`,
+  `Tiny PM is open in this chat, at ${PAGE_URL}. No project is on the page yet: never name one as if there were. The page is not empty: it shows how to begin, with a first message to copy and the projects that can be opened. Show it in the browser pane and say in one line that Tiny PM is open. In another chat, typing /tiny-pm opens it.`,
   'If the message says what to build, or asks to begin a new project, go on with that. Otherwise ask one question: start something new, or open a project that already exists?',
   `A project that exists: open it with ${WATCH_TOOL}. A new one: once its folder is a Git project, call ${WATCH_TOOL} with its name, and the page shows it.`,
 ].join('\n')
@@ -1381,7 +1381,7 @@ async function standing($: EngineInterface) {
   const stage = stageOf(state.scan)
   const taken = Object.entries(await openChats($)).filter(([id]) => id !== me).map(([, chat]) => chat.onGoal)
   return [
-    `Vibe Team is open in this chat. The panel is on ${project}, at ${PAGE_URL}: show that page to Rachel in the browser pane, and say in one line where things stand.`,
+    `Tiny PM is open in this chat. The panel is on ${project}, at ${PAGE_URL}: show that page to Rachel in the browser pane, and say in one line where things stand.`,
     `If she means another project, switch with ${WATCH_TOOL}.`,
     ...state.posts.filter(post => post.kind === 'report').slice(-3).map(post => `- Done before: ${post.text}`),
     ...openDecisions(state).slice(0, 4).map(post => `- Waiting for her: ${post.text}`),
@@ -1395,7 +1395,7 @@ async function standing($: EngineInterface) {
 
 const rules = ($: EngineInterface) => COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`).replaceAll('SCRIPTS/', `${$.plugin.root}/scripts/`).replaceAll('PANEL/', `${panelFolder($)}/`)
 
-// Opens Vibe Team in this chat: its tools, its helpers, and the project as the last chat left it.
+// Opens Tiny PM in this chat: its tools, its helpers, and the project as the last chat left it.
 async function wake($: EngineInterface, isFirst: boolean) {
   await registerTools($)
   await update($, panel, (was): PanelState => ({ ...was, isAwake: true }))
@@ -1452,9 +1452,11 @@ async function registerTools($: EngineInterface) {
 }
 
 export const register: Register = on => {
-  // A chat starts with the command alone. Everything else waits until she opens Vibe Team.
+  // A chat starts with the command alone. Everything else waits until she opens Tiny PM.
   on('session.start', async ($, e, next) => {
-    await $.command.register({ name: 'vibe-team', description: 'Open the Vibe Team panel in this chat' })
+    await $.command.register({ name: 'tiny-pm', description: 'Open the Tiny PM panel in this chat' })
+    // The command under the product's first name, which she may still type.
+    await $.command.register({ name: 'vibe-team', description: 'The same as /tiny-pm, under its first name' })
     const state = await read($, panel)
     if (state.isAwake || state.scan !== null || (await read($, opened))) await wake($, false)
 
@@ -1506,11 +1508,13 @@ export const register: Register = on => {
     return next(e)
   }).catch(($, e, next) => next(e))
 
-  on('command.run', { command: 'vibe-team' }, async $ => {
-    await wake($, true)
+  for (const command of ['tiny-pm', 'vibe-team']) {
+    on('command.run', { command }, async $ => {
+      await wake($, true)
 
-    return { text: `Vibe Team is open in this chat: ${PAGE_URL}` }
-  })
+      return { text: `Tiny PM is open in this chat: ${PAGE_URL}` }
+    })
+  }
 
   on('prompt.compose', async ($, e, next) => {
     const composed = await next(e)
@@ -1646,7 +1650,7 @@ export const register: Register = on => {
       }
       const away = await otherWork($, true)
       if (away !== '') said.push(`Kept with ${workOn}, so she does not see it on the page now${post.kind === 'decision' ? `: ask her in the chat too. This decision's id is ${post.id}` : ''}. ${away}`)
-      else said.push(post.kind === 'decision' ? `Shown in the Vibe Team panel. This decision's id is ${post.id}.` : 'Shown in the Vibe Team panel.')
+      else said.push(post.kind === 'decision' ? `Shown in the Tiny PM panel. This decision's id is ${post.id}.` : 'Shown in the Tiny PM panel.')
     }
 
     await publish($)
@@ -1669,7 +1673,7 @@ export const register: Register = on => {
     const away = await otherWork($, true)
     const what = isRun ? `Test report: ${tests.testers.length} testers, ${tests.failures.length} findings, ${tests.traces.length} traces.` : 'Findings updated.'
 
-    return { result: [away === '' ? 'Shown on the Vibe Team page.' : `${away} Kept with ${workOn}, not on the page now.`, what, ...notes].join(' ') }
+    return { result: [away === '' ? 'Shown on the Tiny PM page.' : `${away} Kept with ${workOn}, not on the page now.`, what, ...notes].join(' ') }
   })
 
   // Something big she wants, or a change to it.
@@ -1699,7 +1703,7 @@ export const register: Register = on => {
     const isFinished = isAllDone(goal) && !isAllDone(state.goals?.find(one => one.id === goal?.id))
     const away = await otherWork($, true)
     if (goal && (await watchedProject($)) === '') return { result: `${NOT_YET} ${goalLine(goal)}` }
-    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
+    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Tiny PM page. ${goalLine(goal)}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Tiny PM page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // The chat reads past decisions in full, and says why they matter now.
@@ -1930,7 +1934,7 @@ export const register: Register = on => {
     return { ...result, context: [...(result.context ?? []), handedOver(title)] }
   }).catch(($, e, next) =>
     // Once the chat is opened, a second try would open another one.
-    next.called ? { deny: 'Vibe Team could not finish handing this work over. Look in the sidebar for the new chat before starting another.' } : next(e),
+    next.called ? { deny: 'Tiny PM could not finish handing this work over. Look in the sidebar for the new chat before starting another.' } : next(e),
   )
 
   // Files being edited in the watched project: read it again once the editing pauses.

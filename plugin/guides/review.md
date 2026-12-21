@@ -1,6 +1,6 @@
-# Is Vibe Team worth it
+# Is Tiny PM worth it
 
-Does Vibe Team really solve the problems it was built for? Write the answer into ~/dev/vibe-team/panel/reviews.json, under "vibe-team": one review of the tool, whichever project it was tried on (name the project in the reason). It shows on the page "Why I built this", opened from the tab list, within 5 seconds. Her reasons and what she borrowed are in ~/dev/vibe-team/panel/why.md: when she names a new source, add a line there in her own words.
+Does Tiny PM really solve the problems it was built for? Write the answer into ~/dev/vibe-team/panel/reviews.json, under "vibe-team": one review of the tool, whichever project it was tried on (name the project in the reason). It shows on the page "Why I built this", opened from the tab list, within 5 seconds. Her reasons and what she borrowed are in ~/dev/vibe-team/panel/why.md: when she names a new source, add a line there in her own words.
 
 - problems: the five in ~/dev/vibe-team/docs/PROBLEMS.md, same titles and order. Each has parts: what it takes to solve it, every one {text, isDone}. The page counts them ("3 of 4"), so never grade by feel. isDone is true only when you saw it work. Parts say what exists; whether it helped goes in the reason, from what happened in a real project.
 - verdict and reason: take a side, starting from those five. It may be "not worth it".

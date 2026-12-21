@@ -688,7 +688,7 @@ describe('handing advice over, and what became of it', () => {
   })
 })
 
-describe('a chat that opened Vibe Team stays connected', () => {
+describe('a chat that opened Tiny PM stays connected', () => {
   test('its mark names the page it writes to', async ($, on) => {
     const { owners: marks } = world(on)
     await open($)

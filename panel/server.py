@@ -1,4 +1,4 @@
-"""Serves the Vibe Team page to this computer only, records which advice Rachel takes,
+"""Serves the Tiny PM page to this computer only, records which advice Rachel takes,
 and passes her button presses to the Coordinator through inbox.jsonl.
 
 Run:  python3 panel/server.py   then open http://127.0.0.1:8770
@@ -200,7 +200,7 @@ def owner():
 
 
 def has_chat():
-    """Whether a chat with Vibe Team awake is there to take a press from this page."""
+    """Whether a chat with Tiny PM awake is there to take a press from this page."""
     held = owner()
     return held is not None and is_ours(held.get('panel'))
 
