@@ -1567,7 +1567,8 @@ export const register: Register = on => {
       const open = (own.requests ?? []).find(one => one.chat === chat && one.state === 'started')
       if (open) said.push(`Request ${open.id} (${open.label}) has no result yet. When it is over, call this tool again with only request {"id": "${open.id}", "status": "completed" or "blocked"}.`)
     }
-    if (post.text.trim() !== '') lastSaid = post.text
+    // Words beside a lesson, in a call that does not say it reports, are a name for the card and no result.
+    if (post.text.trim() !== '' && (input.lesson === undefined || input.kind !== undefined)) lastSaid = post.text
     if (input.lesson !== undefined) {
       const state = await mine($)
       const lesson = lessonFrom(input.lesson, state.posts, (await lessonsOf($, state.scan?.project ?? '')).map(one => String((one as { title?: unknown } | null)?.title ?? '')))
@@ -1576,19 +1577,21 @@ export const register: Register = on => {
         const report = { ...post }
         await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, report]) }))
         post.id += '-lesson'
-        if (typeof lesson === 'string') {
-          await publish($)
-          said.push('The report is kept, the lesson is not.')
-        }
+        if (typeof lesson === 'string') said.push('The report is kept, the lesson is not.')
+      } else if (post.text.trim() !== '' && !input.request) said.push('Its text is not on the page: beside a lesson, only a call with kind "report" posts one.')
+      if (typeof lesson === 'string') {
+        // What else this call changed is on the page now, not with the next update.
+        await publish($)
+        return { result: [...said, lesson].join(' ') }
       }
-      if (typeof lesson === 'string') return { result: [...said, lesson].join(' ') }
       Object.assign(post, { role: 'coordinator', kind: 'decision', text: `A lesson worth remembering: ${lesson.title}`, options: LESSON_CHOICES, advice: '', reason: '', context: [lesson.wrong || lesson.worked, `Next time: ${lesson.change}`].filter(Boolean).join(' '), detail: '', source: '', lesson })
     }
     // A call that only answers a decision may come without words of its own.
     if (post.text.trim() !== '') {
       await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, post]) }))
       if (post.kind === 'decision') {
-        askedNow = post.id
+        // A lesson is not this turn's question: one asked at its end still has to come on the page.
+        if (!post.lesson) askedNow = post.id
         const chat = chatName(await $.session.id())
         // No work waits for a lesson: her answer to it lets nothing go on.
         if (!input.request && !post.lesson) await changeRequests($, was => attach(was.requests ?? [], chat, atWork, post.id))
