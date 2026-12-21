@@ -519,6 +519,8 @@
                 transition: transform .42s cubic-bezier(.2, .7, .2, 1), height .42s cubic-bezier(.2, .7, .2, 1); }
     .tabs .tab-icon { display: block; color: var(--ink-faint); } .tabs a.on .tab-icon { color: var(--ink); }
     .tabs a { justify-content: flex-start; gap: 12px; } .tabs a span { margin-left: auto; }
+    /* the panel of Why I built this keeps to its own column of the wider page */
+    .notes { right: max(36px, calc((100vw - 1340px) / 2 + 36px)); } .notes-light { right: max(0px, calc((100vw - 1340px) / 2 - 4px)); }
     .side-about { display: inline-block; margin: 22px 0 0 4px; }
     .memory .about { display: none; }
     .sheet { scroll-margin-top: 28px; }
