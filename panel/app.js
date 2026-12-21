@@ -894,7 +894,7 @@ const PARTS = {
   quality: ['AI quality', 'Real answers are read, the mistakes are grouped and counted. This is error analysis.', 'as soon as the app has AI in it'],
   watching: ['Watching', 'Looks at the live app and tells you when something breaks.', ''],
 }
-const LINKS = [['checks', 'hosting', 'lets it in'], ['screens', 'safety', 'asks'], ['safety', 'server', 'lets in'], ['server', 'ai', 'asks'], ['server', 'outside', 'asks'],
+const LINKS = [['checks', 'hosting', 'before merge'], ['screens', 'safety', 'asks'], ['safety', 'server', 'lets in'], ['server', 'ai', 'asks'], ['server', 'outside', 'asks'],
   ['server', 'login', 'asks'], ['server', 'payments', 'charges'], ['server', 'email', 'sends'], ['server', 'files', 'stores'], ['server', 'data', 'saves'], ['server', 'arts', 'shows'],
   ['jobs', 'data', 'refreshes'], ['ai', 'quality', 'answers'], ['hosting', 'watching', 'shows what happens']]
 // Why a part matters, said in the consultant's note when the part's own line does not say it already.
@@ -1119,25 +1119,27 @@ function whereInCode(scan, one, stand) {
   return `${one.where.slice(0, 3).map(path => `<span class="path">${esc(path)}</span>`).join('')}${more > 0 ? `<span class="soft">and ${more} more</span>` : ''}`
 }
 
-// One row for each numbered part on the drawing. Opened, it says what the part is for and what hangs on it.
-function notesBlock(scan, real, ids) {
-  const wishLink = (wish, label) => `<button class="link go" data-wish-for="${esc(wish)}">${label}</button>`
-  return `<h3 class="sub">The parts</h3><ol class="part-notes">${ids.map((id, index) => {
-    const one = real.get(id)
-    const stand = standOf(scan, one)
-    const name = partName(real, id)
-    const about = stand === 'own' ? 'Where it runs. There is no public address, and it does not need one.' : one?.about ?? PARTS[id][1]
-    const why = stand === 'own' ? 'It has to run somewhere, and nobody else needs to reach it.' : id === 'hosting' ? (isSite(scan) ? 'Without it, only your own computer can show it.' : 'It is the only way somebody else gets it.') : one?.why || (isSite(scan) || !/visitor/.test(WHY[id] ?? '') ? WHY[id] ?? '' : '')
-    const users = one ? usersOf(id, real).map(other => partName(real, other)) : []
-    const say = (title, words) => (words ? `<div><dt>${title}</dt><dd>${words}</dd></div>` : '')
-    const body = one
-      ? `${say('What it does', esc(about))}${say('Why it is needed', esc(why || (id === 'server' ? 'It is the reason the rest is there.' : '')))}
-         ${say('What depends on it', users.length ? esc(joined(users)) : 'No other part stops without it.')}
-         ${say('Where in the code', whereInCode(scan, one, stand))}
-         ${say('If it were removed', `${esc(stand === 'own' ? 'It would need another place to run.' : byKind(scan, GONE[id]))} <span class="soft">A general estimate.</span> ${id === 'hosting' && stand === 'own' ? '' : wishLink(`Take out “${name}”`, 'Preview taking it out')}`)}`
-      : `${say('What it does', esc(about))}${say('When it is needed', `An app needs it ${esc(PARTS[id][2] || 'as it grows')}.`)}${say('Not used here', wishLink(`Add “${name}”`, 'Preview adding it'))}`
-    return `<li id="note-${id}" class="${stand}${part === id ? ' picked' : ''}"><details ${keep(`part-${id}`)}><summary><i class="nr">${index + 1}</i><span class="says-it"><h4>${esc(name)}<span class="stand ${stand}">${standWord(scan, stand)}</span></h4><span class="soft">${esc(about)}</span></span>${chev}</summary><dl class="says-more">${body}</dl></details></li>`
-  }).join('')}</ol>`
+// The one card under the map: the part she picked, and nothing about the others. In a preview the Consultant's advice closes it.
+const card = (title, tag, end, body, foot = '') => `<div class="part-card" id="part-card"><div class="pc-head"><h3>${esc(title)}</h3>${tag}${end}</div>${body}${foot}</div>`
+const wishLink = (wish, label) => `<button class="link go" data-wish-for="${esc(wish)}">${label}</button>`
+
+// What a part is for and what hangs on it.
+function partCard(scan, real, id) {
+  const one = real.get(id)
+  const stand = standOf(scan, one)
+  const name = partName(real, id)
+  const about = stand === 'own' ? 'It runs here. There is no public address, and it does not need one.' : one?.about ?? PARTS[id][1]
+  const why = stand === 'own' ? 'It has to run somewhere, and nobody else needs to reach it.' : id === 'hosting' ? (isSite(scan) ? 'Without it, only your own computer can show it.' : 'It is the only way somebody else gets it.') : one?.why || (isSite(scan) || !/visitor/.test(WHY[id] ?? '') ? WHY[id] ?? '' : '')
+  const users = one ? usersOf(id, real).map(other => partName(real, other)) : []
+  const say = (title, words) => (words ? `<div><dt>${title}</dt><dd>${words}</dd></div>` : '')
+  const body = one
+    ? `${say('Why it is needed', esc(why || (id === 'server' ? 'It is the reason the rest is there.' : '')))}
+       ${say('What depends on it', users.length ? esc(joined(users)) : 'No other part stops without it.')}
+       ${say('Where in the code', whereInCode(scan, one, stand))}
+       ${say('If it were removed', `${esc(stand === 'own' ? 'It would need another place to run.' : byKind(scan, GONE[id]))} <span class="soft">A general estimate.</span>`)}`
+    : say('When it is needed', `An app needs it ${esc(PARTS[id][2] || 'as it grows')}.`)
+  const end = !one ? wishLink(`Add “${name}”`, 'Preview adding it') : id === 'hosting' && stand === 'own' ? '' : wishLink(`Take out “${name}”`, 'Preview removing it')
+  return card(name, `<span class="tag ${stand}">${standWord(scan, stand)}</span>`, end, `<p>${esc(about)}</p><dl>${body}</dl>`)
 }
 
 // What is missing, judged for this kind of project: the facts of all parts, sorted once. Starting one of them is on Now.
@@ -1171,33 +1173,47 @@ function structurePage(state, posts) {
   if (!found) return `<section class="structure"><div class="st-head"><div><h2>Structure</h2><p>${kindLine(scan)}</p></div></div>${stageBlock(scan)}${nextLine(state, posts)}<p class="empty">${isSite(scan) ? 'This project has no web pages, so there is no app to draw.' : 'There is no code in this project, so there is nothing to draw.'}</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
   const isPreview = preview.isOn()
-  const { map, ids, full } = mapBlock(state, real, isPreview ? planned(state) : null)
+  const plan = isPreview ? planned(state) : null
+  const keys = [...real.keys(), ...(isFull() && isSite(scan) ? Object.keys(PARTS) : [])]
+  // One part is always open, so the card is never empty: hers, or the first the page has something to say about.
+  const isThere = id => keys.includes(id) || (isPreview && /^new-\d$/.test(id ?? '') && Number(id.slice(4)) < plan.added.length)
+  if (part !== null && !isThere(part)) part = null
+  const first = isPreview ? plan.changed[0]?.part ?? (plan.added.length ? 'new-0' : null) : ['screens', 'safety', 'server', ...real.keys()].find(id => real.get(id)?.facts?.some(fact => fact.is === false) && standOf(scan, real.get(id)) !== 'own') ?? 'screens'
+  const open = part ?? first
+  const { map, full } = mapBlock(state, real, plan, open)
   const views = `<div class="switch" role="group" aria-label="What the map shows"><button data-view="current" aria-pressed="${!isPreview}">Current</button><button data-view="preview" aria-pressed="${isPreview}">Preview change</button></div>`
   const head = `<div class="st-head"><div><h2>Structure</h2><p>${kindLine(scan)}</p></div>${views}</div>`
-  if (isPreview) return `<section class="structure preview">${head}${wishBox(state)}${effectBlock(state, real, map, ids)}</section>`
+  if (isPreview) return `<section class="structure preview">${head}${wishBox(state)}${effectBlock(state, real, map, open)}</section>`
   return `
     <section class="structure">
       ${head}
-      ${stageBlock(scan)}${nextLine(state, posts)}
-      <div class="map-head">${readingBlock(scan, real)}${isSite(scan) ? `<a class="link" href="#structure${full ? '' : '/full'}">${full ? 'Only this app' : 'Full structure'}</a>` : ''}</div>
       ${map}
-      <div class="scale"><span><i class="ready"></i>${isSite(scan) ? 'Ready for many people' : 'Nothing is missing'}</span><span><i class="demo"></i>${isSite(scan) ? 'Works, not ready for many people yet' : 'Works, or cannot be told from here'}</span><span><i class="none"></i>Not there yet</span><span><i class="building"></i>Being built now</span>${full ? '<span class="soft">Grey text: not used here</span>' : ''}</div>
-      ${notesBlock(scan, real, ids)}
+      <div class="map-foot">${legendBlock(state, real, full)}${readingBlock(scan, real)}${isSite(scan) ? `<a class="link" href="#structure${full ? '' : '/full'}">${full ? 'Only this app' : 'Full structure'}</a>` : ''}</div>
+      ${partCard(scan, real, open)}
+      <div class="where">${stageBlock(scan)}${nextLine(state, posts)}</div>
       ${missingBlock(scan, real)}
     </section>`
 }
 
+// Only the marks that are on this map.
+function legendBlock(state, real, full) {
+  const { scan } = state
+  const stands = new Set([...real.values()].map(one => standOf(scan, one)))
+  const isBuilding = agentsOn(state, real).size + openOn(scan, real).size > 0
+  const key = (isOn, kind, word) => (isOn ? `<span><i class="${kind}"></i>${word}</span>` : '')
+  return `<div class="scale">${key(stands.has('ready'), 'ready', isSite(scan) ? 'Ready for many people' : 'Nothing is missing')}${key(stands.has('none'), 'none', 'Not there yet')}${key(isBuilding, 'building', 'Being built now')}${full ? '<span>Grey text: not used here</span>' : ''}</div>`
+}
+
 // The drawing. With a plan (a change she is previewing) the parts it touches are marked and the new ones stand below it.
-function mapBlock(state, real, plan) {
+function mapBlock(state, real, plan, open) {
   const { scan } = state
   // The full list is a website's; another kind shows its own parts only.
   const full = isFull() && isSite(scan) && !plan
   const shown = Object.keys(PARTS).filter(id => (full && id !== 'arts') || real.has(id))
   const on = id => shown.includes(id)
-  if (part !== null && !on(part)) part = null
   const agents = plan ? new Map() : agentsOn(state, real)
   const waiting = plan ? new Map() : openOn(scan, real)
-  const effect = new Map((plan?.changed ?? []).map(one => [one.part, one]))
+  const effect = new Map([...(plan?.unknown ?? []).map(one => [one.part, { ...one, isUnknown: true }]), ...(plan?.changed ?? []).map(one => [one.part, one])])
 
   // Where each part is drawn. What the server uses stands in one column; saved data is last, beside the jobs that refresh it.
   const W = 150, H = 50, STEP = 64, TOP = 128
@@ -1211,6 +1227,8 @@ function mapBlock(state, real, plan) {
   if (on('server')) at.server = [S, y(middle)]
   if (on('jobs')) at.jobs = [S, y(rows - 1)]
   used.forEach((id, index) => { at[id] = [U, y(rows - used.length + index)] })
+  // The arrows back to her run down the left side; without them the box begins at the edge.
+  const L = on('watching') || on('quality') ? 56 : 20
   const right = on('server') ? (used.length || on('safety') ? U + 192 : S + W + 22) : 476
   const bottom = y(rows - 1) + H + 22
   const low = bottom + 46
@@ -1236,39 +1254,38 @@ function mapBlock(state, real, plan) {
     return [(at[from][0] + W + at[to][0]) / 2, mid(from) - 8, 'middle']
   }
   const isReal = id => real.has(id)
-  const near = new Set([part])
+  const near = new Set()
   const line = (d, from, to, says) => {
-    const isLit = from === part || to === part
+    const isLit = !plan && part !== null && (from === part || to === part)
     if (isLit) { near.add(from); near.add(to) }
     return `<path class="way${isLit ? ' lit' : ''}${(isReal(from) || from === 'you') && (isReal(to) || to === 'you') ? '' : ' off'}" d="${d}" marker-end="url(#tip-${isLit ? 'lit' : 'way'})"/>${says ? `<text class="says" x="${says[1][0]}" y="${says[1][1]}" text-anchor="${says[1][2] ?? 'start'}">${says[0]}</text>` : ''}`
   }
   const back = (id, from) => line(from, id, 'you', null)
   const ways = [
-    line('M170 41H298', 'you', 'checks', ['sends a change', [235, 33, 'middle']]),
-    ...(on('safety') ? LINKS : [['screens', 'server', 'asks'], ...LINKS]).filter(([from, to]) => on(from) && on(to)).map(([from, to, says]) => line(path(from, to), from, to, [says, word(from, to)])),
+    line('M170 41H298', 'you', 'checks', ['submit changes', [235, 33, 'middle']]),
+    ...(on('safety') ? LINKS : [['screens', 'server', isSite(scan) ? 'asks' : 'starts'], ...LINKS]).filter(([from, to]) => on(from) && on(to)).map(([from, to, says]) => line(path(from, to), from, to, [says, word(from, to)])),
     ...(on('watching') ? [back('watching', `M300 ${low + H / 2}H40V68`)] : []),
     ...(on('quality') ? [back('quality', `M${U + 75} ${low + H}V${low + H + 20}H40V68`)] : []),
   ].join('')
-  // Numbers follow the road a request takes, and each one has its note under the drawing.
-  const ids = ['screens', 'safety', 'server', 'jobs', ...used, 'hosting', 'checks', 'watching', 'quality'].filter(on)
-  const mark = (id, x, top) => `<g class="num"><circle cx="${x}" cy="${top}" r="10"/><text x="${x}" y="${top + 4}" text-anchor="middle">${ids.indexOf(id) + 1}</text></g>`
   const nowOn = id => agents.get(id)?.join(', ') ?? (waiting.has(id) ? 'being built' : '')
-  const touched = id => (effect.has(id) ? (effect.get(id).isGone ? ' gone' : ' changed') : '')
-  const wordOf = (id, stand) => (effect.has(id) ? (effect.get(id).isGone ? 'Would go' : esc(effect.get(id).note)) : nowOn(id) || standWord(scan, stand))
+  const touched = id => (effect.has(id) ? (effect.get(id).isGone ? ' gone' : effect.get(id).isUnknown ? ' maybe' : ' changed') : '')
+  const wordOf = (id, stand) => (effect.has(id) ? (effect.get(id).isGone ? 'Removed' : effect.get(id).isUnknown ? 'Impact unknown' : esc(effect.get(id).note)) : plan ? '' : nowOn(id) || standWord(scan, stand))
   // A long note is drawn a little closer together, so it never leaves its box.
   const fit = (text, room) => (text.length * 6.3 > room ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : '')
-  const classes = (id, stand) => `part ${stand}${touched(id)}${near.has(id) ? ' near' : ''}${part === id ? ' picked' : ''}${nowOn(id) ? ' building' : ''}${agents.has(id) ? ' busy' : ''}`
+  // In a preview only the change is coloured: how far a part is belongs to Current.
+  const classes = (id, stand) => `part ${plan ? 'plain' : stand}${touched(id)}${near.has(id) ? ' near' : ''}${open === id ? ' picked' : ''}${nowOn(id) ? ' building' : ''}${agents.has(id) ? ' busy' : ''}`
   const node = id => {
     const [x, top] = at[id]
     if (id === 'you') return `<g class="part plain you"><rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2}" y="${top + 30}" text-anchor="middle">You and agents</text></g>`
     const stand = standOf(scan, real.get(id))
     const now = effect.has(id) ? wordOf(id, stand) : nowOn(id)
+    const isUnknown = effect.get(id)?.isUnknown
     return `<g class="${classes(id, stand)}" data-part="${id}" tabindex="0" role="button" aria-label="${esc(partName(real, id))}, ${standWord(scan, stand)}${now ? `, ${now}` : ''}">
-      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2}" y="${top + 21}" text-anchor="middle">${esc(partName(real, id))}</text><text class="word" x="${x + W / 2}" y="${top + 39}" text-anchor="middle"${fit(wordOf(id, stand), W - 12)}>${wordOf(id, stand)}</text>${mark(id, x + 2, top + 2)}</g>`
+      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2 + (isUnknown ? 9 : 0)}" y="${top + (wordOf(id, stand) ? 21 : 30)}" text-anchor="middle">${esc(partName(real, id))}</text>${isUnknown ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - partName(real, id).length * 4 - 13}" y="${top + 8}" width="16" height="16"/>` : ''}<text class="word" x="${x + W / 2}" y="${top + 39}" text-anchor="middle"${fit(wordOf(id, stand), W - 12)}>${wordOf(id, stand)}</text></g>`
   }
   const home = standOf(scan, real.get('hosting'))
   const house = `<g class="${classes('hosting', home)} house" data-part="hosting" tabindex="0" role="button" aria-label="${esc(partName(real, 'hosting'))}, ${standWord(scan, home)}">
-    <rect x="56" y="${TOP}" width="${right - 56}" height="${bottom - TOP}" rx="22"/><text x="76" y="${TOP + 27}">${esc(partName(real, 'hosting'))}</text><text class="word" x="${isSite(scan) ? 136 : 76 + partName(real, 'hosting').length * 8 + 8}" y="${TOP + 27}">${wordOf('hosting', home)}</text>${mark('hosting', 62, TOP + 4)}</g>`
+    <rect x="${L}" y="${TOP}" width="${right - L}" height="${bottom - TOP}" rx="22"/><use class="place-mark" href="#i-${home === 'own' ? 'laptop' : 'cloud'}" x="${L + 18}" y="${TOP + 12}" width="20" height="20"/><text x="${L + 46}" y="${TOP + 27}">${esc(partName(real, 'hosting'))}</text><text class="word" x="${L + 46 + partName(real, 'hosting').length * 8 + 10}" y="${TOP + 27}">${wordOf('hosting', home)}</text></g>`
   const drawn = ['you', ...shown.filter(id => id !== 'hosting')]
   const tip = kind => `<marker id="tip-${kind}" class="${kind}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>`
   let wide = Math.max(right + 4, on('server') && on('safety') ? 960 : 510)
@@ -1276,7 +1293,7 @@ function mapBlock(state, real, plan) {
   const NW = 184, ROW = height + 44
   const middleOf = id => (id === 'hosting' ? null : at[id]?.[0] + W / 2)
   let edge = 210
-  const news = [...(plan?.added ?? [])].sort((a, b) => (middleOf(a.from) || 0) - (middleOf(b.from) || 0)).map((one, index) => {
+  const news = (plan?.added ?? []).map((one, nr) => ({ ...one, id: `new-${nr}` })).sort((a, b) => (middleOf(a.from) || 0) - (middleOf(b.from) || 0)).map((one, index) => {
     const x = Math.max(edge, (middleOf(one.from) || 0) - NW / 2)
     edge = x + NW + 20
     return { ...one, x, index }
@@ -1295,11 +1312,12 @@ function mapBlock(state, real, plan) {
     return `M${x + W} ${top + H - 12}H${x + W + 12}V${bus}H${to}V${ROW - 2}`
   }
   const places = [...new Set(news.map(one => one.place).filter(Boolean))]
-  const added = news.map(one => `<g class="part new"><rect x="${one.x}" y="${ROW}" width="${NW}" height="${H}" rx="14"/><text x="${one.x + NW / 2}" y="${ROW + 21}" text-anchor="middle"${one.name.length * 8 > NW - 16 ? ` textLength="${NW - 16}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(one.name)}</text><text class="word" x="${one.x + NW / 2}" y="${ROW + 39}" text-anchor="middle"${fit(one.note, NW - 12)}>${esc(one.note)}</text></g>`).join('')
-    + (news.length ? `<g class="part place">${places.length === 1 ? `<text x="20" y="${ROW + 21}">${esc(places[0])}</text>` : ''}<text class="word" x="20" y="${ROW + (places.length === 1 ? 39 : 30)}">Proposed</text></g>` : '')
+  const isMac = /mac|laptop|computer/i.test(places[0] ?? '')
+  const added = news.map(one => `<g class="part new${open === one.id ? ' picked' : ''}" data-part="${one.id}" tabindex="0" role="button" aria-label="${esc(one.name)}, new"><rect x="${one.x}" y="${ROW}" width="${NW}" height="${H}" rx="14"/><text x="${one.x + NW / 2}" y="${ROW + 21}" text-anchor="middle"${one.name.length * 8 > NW - 16 ? ` textLength="${NW - 16}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(one.name)}</text><text class="word" x="${one.x + NW / 2}" y="${ROW + 39}" text-anchor="middle"${fit(one.note, NW - 12)}>${esc(one.note)}</text></g>`).join('')
+    + (news.length ? `<g class="part place">${places.length === 1 ? `<use class="place-mark" href="#i-${isMac ? 'laptop' : 'cloud'}" x="20" y="${ROW + 7}" width="20" height="20"/><text x="48" y="${ROW + 21}">${esc(places[0])}</text>` : ''}<text class="word" x="${places.length === 1 ? 48 : 20}"y="${ROW + (places.length === 1 ? 39 : 30)}">Proposed</text></g>` : '')
   const newWays = news.map(toNew).filter(Boolean).map(d => `<path class="way new" d="${d}" marker-end="url(#tip-new)"/>`).join('')
-  const map = `<div class="map"><svg viewBox="0 0 ${wide} ${tall}" style="max-width:${wide * 1.09}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}${tip('new')}</defs>${house}${ways}${newWays}${drawn.map(node).join('')}${added}</svg></div>`
-  return { map, ids, full }
+  const map = `<div class="map"><svg viewBox="0 0 ${wide} ${tall}" style="max-width:${Math.max(wide * 1.09, Math.min(1000, wide * 1.35))}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}${tip('new')}</defs>${house}${ways}${newWays}${drawn.map(node).join('')}${added}</svg></div>`
+  return { map, full }
 }
 
 // Preview a change: she types a wish, a chat reads the code and estimates what it would touch. Until then nothing is marked on the map.
@@ -1313,12 +1331,13 @@ const preview = {
 }
 function setView(name) {
   sessionStorage.setItem(viewKey(), name)
+  part = null
   if (lastState) draw(lastState)
 }
 // The estimate on show: only one a chat really gave, never while a different wish is waiting.
 const planned = state => {
   const kept = state.preview
-  return kept && !isWaitingWish(state) && (kept.status === 'ready' || kept.changed.length + kept.added.length > 0) ? kept : { changed: [], added: [] }
+  return kept && !isWaitingWish(state) && (kept.status === 'ready' || kept.changed.length + kept.added.length > 0) ? kept : { changed: [], added: [], unknown: [] }
 }
 const isWaitingWish = state => preview.asked?.project === state.scan.project && !((state.preview?.at ?? 0) >= preview.asked.at)
 // What to paste when no chat is there to ask: the same request, in words.
@@ -1338,8 +1357,8 @@ function wishBox(state) {
   return `${box}${note ? `<p class="soft wish-note">${esc(note)}</p>` : ''}${paste}`
 }
 
-// What the change would do: how much, the map, a sentence for each part, and what the Consultant asks.
-function effectBlock(state, real, map, ids) {
+// What the change would do: how much, the map, and one card with the part she picked and the Consultant's advice.
+function effectBlock(state, real, map, open) {
   const { scan } = state
   const kept = state.preview
   const isAsked = isWaitingWish(state)
@@ -1349,43 +1368,49 @@ function effectBlock(state, real, map, ids) {
   if (isAsked) return line('Sent. The chat reads the code first, so this can take a minute.') + map
   if (!kept) return `<p class="soft wish-note">A chat reads the code and marks on this map what would change and what would be new. It is an estimate, and nothing is built.</p>${map}`
   const { changed, added } = planned(state)
+  const unknown = (kept.unknown ?? []).filter(one => !changed.some(other => other.part === one.part))
   const isWaiting = kept.status === 'asked'
   const status = !isWaiting ? '' : hasChat === false ? line('The chat that was reading the code is closed.', again)
     : line(`${kept.answers.length ? `You chose “${esc(kept.answers.at(-1).choice)}”. The chat is working out what that changes.` : 'The chat is reading the code. The marks show here when it is done.'} Asked at ${clock(kept.at)}.`, again)
   if (isWaiting && !changed.length && !added.length) return status + map
   const [gone, stays] = [changed.filter(one => one.isGone), changed.filter(one => !one.isGone)]
-  const said = [stays.length && `${count(stays.length, 'part')} would change`, added.length && `${count(added.length, 'new part')}`, gone.length && `${count(gone.length, 'part')} would go`].filter(Boolean)
+  // Something unsure that belongs to no part is counted too: it must not be found only by opening the list.
+  const unsure = unknown.length + (kept.unsure ? 1 : 0)
+  const said = [stays.length && count(stays.length, 'change'), added.length && count(added.length, 'addition'), gone.length && count(gone.length, 'removal'), unsure && `${unsure} unknown`].filter(Boolean)
   const key = (kind, word) => `<span><i class="${kind}"></i>${word}</span>`
-  const legend = `<div class="scale">${stays.length ? key('changed', 'Changed') : ''}${added.length ? key('new', 'New') : ''}${gone.length ? key('gone', 'Would go') : ''}</div>`
+  const legend = `<div class="scale">${stays.length ? key('changed', 'Changes') : ''}${added.length ? key('new', 'New') : ''}${gone.length ? key('gone', 'Removed') : ''}${unknown.length ? `<span class="maybe">${icon('help')}Unknown</span>` : ''}</div>`
   const isOld = kept.sha && scan.live?.sha && kept.sha !== scan.live.sha
-  const rows = [...changed.map(one => ({ id: one.part, nr: ids.indexOf(one.part) + 1, name: partName(real, one.part), note: one.isGone ? 'Would go' : one.note, why: one.why })), ...added.map(one => ({ nr: 0, name: one.name, note: `New${one.place ? ` · ${one.place}` : ''}`, why: one.why }))]
-  // The other half of saying it back: what the change leaves alone.
-  const same = ids.filter(id => real.has(id) && !changed.some(one => one.part === id)).map(id => partName(real, id))
+  const rows = [...changed.map(one => ({ id: one.part, name: partName(real, one.part), tag: one.isGone ? 'Removed' : 'Changes', why: one.why })),
+    ...added.map((one, index) => ({ id: `new-${index}`, name: one.name, tag: 'New', why: one.why })), ...unknown.map(one => ({ id: one.part, name: partName(real, one.part), tag: 'Unknown', why: one.why }))]
+  const same = [...real.keys()].filter(id => !rows.some(one => one.id === id)).map(id => partName(real, id))
+  const picked = rows.find(one => one.id === open) ?? (real.has(open) ? { name: partName(real, open), tag: '', why: 'No change expected here.' } : null)
+  const isAll = opened.has('all-changes') || !picked
+  const tag = one => (one.tag ? `<span class="tag ${one.tag.toLowerCase()}">${one.tag}</span>` : '')
+  const more = rows.length ? `<button class="link" data-all-changes aria-expanded="${isAll}">${isAll ? 'Show one part' : 'View all changes'}${icon('chev')}</button>` : ''
+  const all = `<ul class="effects">${rows.map(one => `<li><b>${esc(one.name)}</b>${tag(one)}<span class="why">${esc(one.why)}</span></li>`).join('')}
+    ${kept.unsure ? `<li><b>Not known yet</b><span class="why">${esc(kept.unsure)}</span></li>` : ''}${rows.length && same.length ? `<li><b>No change expected</b><span class="why">${esc(joined(same))}</span></li>` : ''}</ul>`
+  const body = isAll ? card(rows.length ? 'All changes' : 'No part was marked', '', picked ? more : '', all, askBlock(scan, kept)) : card(picked.name, tag(picked), more, `<p>${esc(picked.why)}</p>`, askBlock(scan, kept))
   return `${status}
-    <div class="effect"><p>${said.map(words => `<span>${words}</span>`).join('<i></i>') || 'No part was marked'}</p>${said.length ? legend : ''}</div>
+    <div class="effect"><p>${said.map(words => `<span>${words}</span>`).join('<i></i>')}</p>${legend}</div>
     ${map}
-    ${rows.length ? `<ul class="effects">${rows.map(one => `<li${one.id ? ` id="note-${one.id}"` : ''}><i class="nr${one.nr ? '' : ' new'}">${one.nr || '+'}</i><span><b>${esc(one.name)}</b> <span class="soft">${esc(one.note)}</span>${one.why ? `<span class="why">${esc(one.why)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
-    ${rows.length && same.length ? `<p class="not-sure"><b>No change expected in</b> ${esc(joined(same))}</p>` : ''}
-    ${kept.unsure ? `<p class="not-sure"><b>Not sure</b> ${esc(kept.unsure)}</p>` : ''}
-    ${askBlock(scan, kept)}
-    <p class="soft only">Estimate by a chat that read the code${isOld ? '. The project has changed since, so ask again before you decide' : ''} · Preview only, no code changed${isWaiting ? '' : ` ${again}`}</p>`
+    ${body}
+    <p class="soft only">Estimate from the code${isOld ? '. The project has changed since, so ask again before you decide' : ''} · Preview only, no code changed${isWaiting ? '' : ` ${again}`}</p>`
 }
 
-// The Consultant's question about the change, or, when nothing is open any more, the way to have it planned.
+// The last line of the card: what the Consultant would do, with the buttons to answer. When no question is open, the way to have it planned.
 function askBlock(scan, kept) {
   if (kept.status !== 'ready') return ''
   const about = `In ${scan.path}: about the change I am previewing, ${JSON.stringify(kept.wish)}`
-  const chosen = kept.answers.length ? `<p class="soft">${kept.answers.map(one => `${esc(one.question)} ${esc(one.choice)}.`).join(' ')}</p>` : ''
-  const card = (title, words, source, buttons, id) => `<div class="tip by-consultant ask"><div class="badge">${icon(roleIcon.consultant)}</div><div class="tip-body"><div class="role">${roleName.consultant}</div>${title ? `<div class="title">${esc(title)}</div>` : ''}${words}${source ? `<div class="source">${icon('book')}${esc(source)}</div>` : ''}<div class="choices">${buttons}</div>${hint(id)}</div></div>`
+  const row = (title, words, source, buttons, id) => `<div class="tip-body pc-ask"><div class="pc-advice">${icon('star')}<b class="role">${roleName.consultant}</b><div><b>${esc(title)}</b> ${esc(words)}${source ? `<span class="soft source">${esc(source)}</span>` : ''}</div></div><div class="choices">${buttons}</div>${hint(id)}</div>`
   if (kept.question) {
     const id = `preview-${kept.id}:${kept.answers.length}`
     const done = sent.get(id)
     const buttons = kept.question.options.map((option, index) => `<button class="btn ${done === index ? 'picked' : index === 0 && done === undefined ? 'main' : ''}"${off(done !== undefined)} data-act="choice" data-post="${esc(id)}" data-choice="${index}" data-copy="${esc(`${about}: "${kept.question.text}" My answer: "${option}". Call mcp__vibe-team__impact with project "${scan.project}" and id "${kept.id}" for the whole estimate with that choice. Change no file.`)}">${esc(option)}</button>`).join('')
-    return card(kept.question.text, `${kept.question.advice ? `<div>${esc(kept.question.advice)}</div>` : ''}${chosen}`, kept.question.source, buttons, id)
+    return row(kept.question.text, kept.question.advice, kept.question.source, buttons, id)
   }
   if (!kept.changed.length && !kept.added.length) return ''
   const id = `preview-${kept.id}:go`
-  return card('Do you want this change?', `<div>The main agent says first what it would do, and starts when you say yes.</div>${chosen}`, 'Your library · Restate before starting',
+  return row('Do you want this change?', 'You hear the plan first. Nothing starts before you say yes.', 'Your library · Restate before starting',
     `<button class="btn main"${off(sent.has(id))} data-act="do" data-post="${esc(id)}" data-copy="${esc(`${about}: I want it. Say back what you would do and in which parts. Start when I say yes.`)}">Plan this change</button>`, id)
 }
 
@@ -1444,6 +1469,11 @@ document.addEventListener('keydown', event => {
 document.addEventListener('focusout', event => { if (event.target.matches?.('[data-wish]')) lastUpdate = 0 })
 // The buttons of Structure that only change what is shown. True when the click was one of them.
 function clickPreview(target) {
+  if (target.closest('[data-all-changes]')) {
+    if (!opened.delete('all-changes')) opened.add('all-changes')
+    if (lastState) draw(lastState)
+    return true
+  }
   const view = target.closest('[data-view]')
   if (view) { setView(view.dataset.view); return true }
   const wanted = target.closest('[data-wish-for]')
@@ -1467,10 +1497,10 @@ function clickPreview(target) {
 
 function pickPart(id) {
   part = id
-  opened.add(`part-${id}`)
+  opened.delete('all-changes')
   if (lastState) draw(lastState)
   document.querySelector(`[data-part="${id}"]`)?.focus({ preventScroll: true })
-  document.getElementById(`note-${id}`)?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
+  document.getElementById('part-card')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' })
 }
 
 // The Tests page: who tried the site, what broke, and (for a project with AI output) how the AI answered.

@@ -204,7 +204,9 @@ export type Preview = {
   changed: { part: string; note: string; why: string; isGone: boolean }[]
   /** Parts the project does not have yet; `from` is the part on the map that would use it, '' when none was named. */
   added: { name: string; note: string; why: string; from: string; place: string }[]
-  /** What the chat could not tell. */
+  /** Parts it may touch, where the code does not say; missing in previews from before this was added. */
+  unknown?: { part: string; why: string }[]
+  /** What else the chat could not tell, about no part in particular. */
   unsure: string
   /** source: the technique the advice comes from, with "(draft)" when she has not approved it; '' when none fits. */
   question: { text: string; advice: string; source: string; options: string[] } | null

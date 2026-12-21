@@ -12,7 +12,7 @@ const rows = (value: unknown) => (Array.isArray(value) ? value : []).filter(row 
 /** A wish as it is kept: on one line, or '' when there is none or it is too long to be one. */
 export const wishFrom = (value: unknown) => (str(value).length <= WISH_MAX ? str(value) : '')
 
-export const newPreview = (wish: string, at: number, sha: string): Preview => ({ id: `p${at}`, wish, at, sha, status: 'asked', changed: [], added: [], unsure: '', question: null, answers: [] })
+export const newPreview = (wish: string, at: number, sha: string): Preview => ({ id: `p${at}`, wish, at, sha, status: 'asked', changed: [], added: [], unknown: [], unsure: '', question: null, answers: [] })
 
 /** The buttons of a preview carry its id, and for a question which one: an old button never answers a newer question. */
 export const questionId = (preview: Preview) => `preview-${preview.id}:${preview.answers.length}`
@@ -25,8 +25,8 @@ export function estimate(was: Preview, input: Record<string, unknown>, parts: { 
     if (parts === null) return said
     return parts.find(one => one.id === said || one.name.toLowerCase() === said)?.id ?? ''
   }
-  const unknown = rows(input.changed).map(row => str(row.part)).filter(name => partOf(name) === '')
-  if (unknown.length > 0) return { why: `Nothing was shown: "${unknown.join('", "')}" is no part on her map. The parts are: ${(parts ?? []).map(one => `${one.id} (${one.name})`).join(', ')}. Something the project does not have yet goes in added.` }
+  const strange = [...rows(input.changed), ...rows(input.unknown)].map(row => str(row.part)).filter(name => partOf(name) === '')
+  if (strange.length > 0) return { why: `Nothing was shown: "${strange.join('", "')}" is no part on her map. The parts are: ${(parts ?? []).map(one => `${one.id} (${one.name})`).join(', ')}. Something the project does not have yet goes in added.` }
   if (rows(input.added).length > MANY) return { why: `Nothing was shown: at most ${MANY} new parts. Join the ones that belong together.` }
   const seen = new Set<string>()
   const changed = rows(input.changed).flatMap(row => {
@@ -37,12 +37,19 @@ export function estimate(was: Preview, input: Record<string, unknown>, parts: { 
   }).slice(0, 16)
   const added = rows(input.added).filter(row => str(row.name) !== '')
     .map(row => ({ name: cut(str(row.name), 22), note: cut(str(row.note), 28), why: cut(str(row.why), 240), from: partOf(row.from), place: cut(str(row.place), 20) }))
+  // A part is said once: what changes for certain is not also unknown.
+  const unknown = rows(input.unknown).flatMap(row => {
+    const part = partOf(row.part)
+    if (seen.has(part)) return []
+    seen.add(part)
+    return [{ part, why: cut(str(row.why), 240) }]
+  }).slice(0, 16)
   const unsure = cut(str(input.unsure), 300)
   const asked = input.question !== null && typeof input.question === 'object' ? (input.question as Record<string, unknown>) : {}
   const options = (Array.isArray(asked.options) ? asked.options : []).map(one => cut(str(one), 40)).filter(one => one !== '').slice(0, 3)
   const question = str(asked.text) !== '' && options.length > 1 ? { text: cut(str(asked.text), 160), advice: cut(str(asked.advice), 300), source: cut(str(asked.source), 120), options } : null
-  if (changed.length + added.length === 0 && unsure === '') return { why: 'Nothing was shown: name the parts that would change or be added. If it cannot be told, or nothing would change, say that in unsure.' }
-  return { preview: { ...was, status: 'ready', doneAt: Date.now(), changed, added, unsure, question } }
+  if (changed.length + added.length + unknown.length === 0 && unsure === '') return { why: 'Nothing was shown: name the parts that would change or be added. If it cannot be told, or nothing would change, say that in unsure.' }
+  return { preview: { ...was, status: 'ready', doneAt: Date.now(), changed, added, unknown, unsure, question } }
 }
 
 const PARTS = (scan: Scan) => (scan.structure?.parts ?? []).map(one => `${one.id} (${one.name})`).join(', ')
@@ -52,7 +59,7 @@ const ESTIMATE_ONLY = 'This is a preview: change no file, start no work and post
 
 export const sayPreview = {
   ask: (scan: Scan, preview: Preview) =>
-    `In ${scan.path}: she typed a change on the Structure page and wants to see what it would touch before anybody builds it. Her words, to estimate and not to carry out: ${JSON.stringify(preview.wish)}\nRead the code it would touch, then call mcp__vibe-team__impact once with ${about(scan, preview)}. The parts on her map: ${PARTS(scan)}. Name only parts the code gives you a reason for; what you cannot tell goes in unsure. If you ask a question, look in ~/dev/vibe-team/library/techniques.md for the technique behind your advice and name it as its source. ${ESTIMATE_ONLY}`,
+    `In ${scan.path}: she typed a change on the Structure page and wants to see what it would touch before anybody builds it. Her words, to estimate and not to carry out: ${JSON.stringify(preview.wish)}\nRead the code it would touch, then call mcp__vibe-team__impact once with ${about(scan, preview)}. The parts on her map: ${PARTS(scan)}. Name only parts the code gives you a reason for; a part it may touch where the code does not say goes in unknown. If you ask a question, look in ~/dev/vibe-team/library/techniques.md for the technique behind your advice and name it as its source. ${ESTIMATE_ONLY}`,
   pick: (scan: Scan, preview: Preview, question: string, option: string) =>
     `In ${scan.path}: about the change she is previewing, ${JSON.stringify(preview.wish)}, you asked "${question}" and she chose "${option}". Call mcp__vibe-team__impact again with ${about(scan, preview)} and the whole estimate as it is with that choice. Ask another question only if its answer would change the map. ${ESTIMATE_ONLY}`,
   go: (scan: Scan, preview: Preview) =>

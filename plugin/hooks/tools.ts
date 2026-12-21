@@ -246,8 +246,8 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             type: 'object',
             properties: {
               part: { type: 'string', description: 'Its id on the map, e.g. "server"' },
-              note: { type: 'string', description: 'What changes, at most 24 letters: "Keep a local copy"' },
-              why: { type: 'string', description: 'One sentence of at most 180 letters for someone who does not read code, so no file or code names: what would be different and what could break' },
+              note: { type: 'string', description: 'What is done to it, two or three everyday words that begin with a verb, at most 24 letters: "Add sync", "Keep local copy". Never a riddle such as "No longer the only home"' },
+              why: { type: 'string', description: 'One sentence of at most 180 letters for someone who does not read code, so no file or code names: how it works after the change, and what stays. Say something the note does not: "Projects stay on your Mac. A copy of each project you select is also kept in the cloud."' },
               isGone: { type: 'boolean', description: 'true when the part would be taken out' },
             },
             required: ['part', 'note', 'why'],
@@ -259,8 +259,8 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           items: {
             type: 'object',
             properties: {
-              name: { type: 'string', description: 'At most 22 letters: "Cloud storage"' },
-              note: { type: 'string', description: 'What it does, at most 28 letters: "Sync projects"' },
+              name: { type: 'string', description: 'What people call it, at most 22 letters: "Sign-in", "Cloud storage"' },
+              note: { type: 'string', description: 'What it does, begins with a verb, at most 28 letters: "Store synced copies"' },
               why: { type: 'string', description: 'One sentence of at most 180 letters, without file or code names: why the change needs it' },
               from: { type: 'string', description: 'The id of the part on the map that would use it' },
               place: { type: 'string', description: 'Where it would run, in a word or two: "Cloud", "Your Mac"' },
@@ -268,15 +268,27 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             required: ['name', 'note', 'why'],
           },
         },
-        unsure: { type: 'string', description: 'What you could not tell from the code, or that nothing would change. One sentence' },
+        unknown: {
+          type: 'array',
+          description: 'Parts on her map it may touch, where the code does not tell you',
+          items: {
+            type: 'object',
+            properties: {
+              part: { type: 'string', description: 'Its id on the map' },
+              why: { type: 'string', description: 'One plain sentence: what is not known, and what would settle it' },
+            },
+            required: ['part', 'why'],
+          },
+        },
+        unsure: { type: 'string', description: 'Only for something not known that belongs to no part, or that nothing would change. One sentence' },
         question: {
           type: 'object',
           description: 'The one choice of hers that would change this map most, if there is one',
           properties: {
             text: { type: 'string', description: 'e.g. "Which projects should sync?"' },
-            advice: { type: 'string', description: 'What you would choose and why, one sentence' },
+            advice: { type: 'string', description: 'What you would do, one short sentence: "Start with one project to test sync."' },
             source: { type: 'string', description: 'The technique the advice comes from, by its name in ~/dev/vibe-team/library/techniques.md: "Your library · Try a small piece first". Add " (draft)" when its status there is draft. Leave it out when you did not read it there or none fits' },
-            options: { type: 'array', items: { type: 'string' }, description: '2 or 3 short answers, the one you recommend first' },
+            options: { type: 'array', items: { type: 'string' }, description: '2 or 3 answers of one to three words, the one you recommend first' },
           },
           required: ['text', 'advice', 'options'],
         },
