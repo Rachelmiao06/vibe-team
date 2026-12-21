@@ -12,13 +12,13 @@ sys.path.insert(0, SCRIPTS)
 sys.dont_write_bytecode = True
 import scan  # noqa: E402
 
-NAMES = ['Plan', 'Build', 'Online', 'Ready for many people']
+NAMES = ['Plan', 'Build', 'Online', 'Production ready']
 
 
 def app(is_open, *others):
     """What structure.py says of an app: whether it is open, and one fact for each other part."""
     facts = [[{'text': 'x', 'is': is_true, 'note': ''}] for is_true in others]
-    return {'parts': [{'id': 'hosting', 'facts': [{'text': 'It is open to the world', 'is': is_open, 'note': ''}]}, {'id': 'server', 'facts': None},
+    return {'parts': [{'id': 'hosting', 'facts': [{'text': 'It is publicly accessible', 'is': is_open, 'note': ''}]}, {'id': 'server', 'facts': None},
                       *({'id': f'part-{index}', 'facts': one} for index, one in enumerate(facts))], 'links': []}
 
 

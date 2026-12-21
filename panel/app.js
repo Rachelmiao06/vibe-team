@@ -139,7 +139,7 @@ function strip(scan, stepNote, projects) {
     .join('')
   const saved = `${scan.versions ?? 0} version${scan.versions === 1 ? '' : 's'} saved${scan.current?.uncommitted ? ` · ${scan.current.uncommitted} file${scan.current.uncommitted === 1 ? '' : 's'} changed since` : ''}`
   const offline = scan.lastSeen === undefined ? '' : scan.lastSeen ? ` · No connection to GitHub: its part is from ${clock(scan.lastSeen)}, ${new Date(scan.lastSeen).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ' · No connection to GitHub: pull requests and tasks are unknown'
-  // The Structure page shows the same path larger, so the small one rests there.
+  // How far the project is belongs to Now; Structure says what it is made of.
   const isOwnPath = page() === 'structure' && !isSheets()
   const note = !stages.length ? saved : now < 0 ? `All ${stages.length} stages done` : `Stage ${now + 1} of ${stages.length} · ${esc(stepNote || stages[now].name)}`
   return `
@@ -877,83 +877,83 @@ function project(scan, copy, focusPr) {
 // The Structure page: the parts of the app, how they connect, and where each one stands.
 // Every part a web app can have. "when" is said for a part this project does not use.
 const PARTS = {
-  screens: ['Screens', 'What people see and touch.', ''],
-  safety: ['Safety', 'The door between the screens and everything behind them.', ''],
-  server: ['Server', 'Works behind the screens, like a kitchen.', 'when the app must save something, keep a secret key, or ask another service'],
-  jobs: ['Background jobs', 'Work that runs on a clock, even when nobody is using the app.', 'when something must happen without anybody pressing a button, such as a nightly update'],
-  ai: ['AI', 'The AI model the server asks.', 'when the app has to read, write or judge something a fixed rule cannot'],
-  outside: ['Outside services', 'Made by others and asked for help, such as maps or weather.', 'when somebody else already has the data or does the job better'],
-  login: ['Login', 'Knows who someone is, so their things are theirs on any device.', 'when people must find their own things again on another phone, or see things others may not'],
-  payments: ['Payments', 'Takes money. The card number stays with a payment company such as Stripe.', 'when people pay inside the app'],
-  email: ['Email', 'Letters the app sends by itself, such as a password reset.', 'when the app must reach someone who is not looking at it'],
-  files: ['File storage', 'The photos, videos and PDFs themselves. Saved data only notes where each one is.', 'when people upload something and expect to find it later'],
-  arts: ['Art and sound', 'The pictures, sounds and letters.', ''],
-  data: ['Saved data', 'The records: who wrote what, and when. It is still there tomorrow.', 'when something must still be there tomorrow, or be seen by someone else'],
-  hosting: ['Hosting', 'Keeps the app open to the world.', ''],
-  checks: ['Checks', 'Stand between a change and the live app.', ''],
-  quality: ['AI quality', 'Real answers are read, the mistakes are grouped and counted. This is error analysis.', 'as soon as the app has AI in it'],
-  watching: ['Watching', 'Looks at the live app and tells you when something breaks.', ''],
+  screens: ['User interface', 'Pages and controls people use.', ''],
+  safety: ['Security', 'Protects the app and its secret keys from misuse.', ''],
+  server: ['Backend', 'Server code that handles requests from the user interface.', 'when it has to save data, keep a key secret, or call another service'],
+  jobs: ['Background jobs', 'Tasks that run on a schedule, without anyone using the app.', 'when something has to happen automatically, such as a nightly update'],
+  ai: ['AI', 'The AI model that the backend calls.', 'when it has to read, write or judge something a fixed rule cannot'],
+  outside: ['External services', 'APIs run by others, such as maps or weather.', 'when someone else already has the data or does the job better'],
+  login: ['Authentication', 'Sign-in and identity.', 'when people need their own data on another device, or see things others may not'],
+  payments: ['Payments', 'Takes payments through a payment company such as Stripe, which keeps the card numbers.', 'when people pay inside the app'],
+  email: ['Email', 'Emails the app sends automatically, such as a password reset.', 'when it has to reach someone who is not using it'],
+  files: ['File storage', 'Uploaded photos, videos and documents. Saved data only records where each one is.', 'when people upload files and expect to find them later'],
+  arts: ['Assets', 'Images, sounds and fonts.', ''],
+  data: ['Saved data', 'The database: records that are kept between visits.', 'when data has to be kept between visits, or shared with someone else'],
+  hosting: ['Hosting', 'Serves the app at a public address.', ''],
+  checks: ['Automated checks', 'Automated checks that run before a change is merged.', ''],
+  quality: ['AI evaluation', 'Real AI answers are reviewed, and the mistakes are grouped and counted (error analysis).', 'as soon as the app uses AI'],
+  watching: ['Monitoring', 'Error alerts and usage numbers for the live app.', ''],
 }
-const LINKS = [['checks', 'hosting', 'before merge'], ['screens', 'safety', 'asks'], ['safety', 'server', 'lets in'], ['server', 'ai', 'asks'], ['server', 'outside', 'asks'],
+const LINKS = [['checks', 'hosting', 'before merge'], ['screens', 'safety', 'asks'], ['safety', 'server', 'allows'], ['server', 'ai', 'asks'], ['server', 'outside', 'asks'],
   ['server', 'login', 'asks'], ['server', 'payments', 'charges'], ['server', 'email', 'sends'], ['server', 'files', 'stores'], ['server', 'data', 'saves'], ['server', 'arts', 'shows'],
-  ['jobs', 'data', 'refreshes'], ['ai', 'quality', 'answers'], ['hosting', 'watching', 'shows what happens']]
+  ['jobs', 'data', 'refreshes'], ['ai', 'quality', 'answers'], ['hosting', 'watching', 'reports']]
 // Why a part matters, said in the consultant's note when the part's own line does not say it already.
 const WHY = {
-  screens: 'It is all a visitor ever sees.', outside: 'Others already have this data, or do this job better.', payments: 'People can pay, and you never hold a card number.',
-  files: 'Photos and videos are too big to keep with the records.', arts: 'It is most of what people remember.', safety: 'Without it, a stranger could read a secret key or use up what you pay for.',
-  server: 'The screens ask and it does the work, so secrets never reach a visitor.', jobs: 'Nobody watches it run, so it can fail quietly.',
-  ai: 'It can be wrong and still sound sure.', login: 'If it goes wrong, one person sees what belongs to another.', email: 'If it fails, people wait for a letter that never comes.',
-  data: 'It is the part you cannot make again.', checks: 'Without them, a mistake goes in before anybody sees it.', quality: 'It is the only way to know whether the AI is good, not just working.',
-  watching: 'Without it, you hear about a problem from a visitor.',
+  screens: 'It is the only part of the app that visitors see.', outside: 'They already have this data, or do this job better.', payments: 'People can pay without you storing a card number.',
+  files: 'Photos and videos are too large for the database.', arts: 'They decide most of the first impression.', safety: 'Without it, a stranger could read a secret key or use up the services you pay for.',
+  server: 'It keeps secret keys away from the browser and handles what the user interface cannot do alone.', jobs: 'It keeps data current without anyone pressing a button. It can fail without anyone noticing.',
+  ai: 'It handles what fixed rules cannot. It can be wrong and still sound certain.', login: 'It keeps each person’s data separate.', email: 'It reaches people who are not using the app.',
+  data: 'It keeps your data between uses. Lost data cannot be recreated.', checks: 'They find a mistake before it is merged.', quality: 'It shows whether the AI answers are good, not only whether they arrive.',
+  watching: 'It tells you about a problem before a visitor does.',
 }
 // What stops without a part, in general. The page cannot try it, so it is called an estimate; asking about this project is one press away.
 // Two sentences where a website's differs from the other kinds'.
 const GONE = {
-  screens: 'Nobody could use it. What is behind it would still be there, with no way in.',
-  safety: 'It would still open, with nothing in front of it to protect it.',
-  server: ['The screens would still open, and everything that asks for something would fail.', 'Nothing would happen any more. This is where the work is done.'],
-  jobs: 'It would go on with the last data it got, and that data would grow old.',
-  ai: 'What the AI writes or judges would stop. The rest goes on where it does not wait for an answer.',
+  screens: 'No one could use the project. The code behind it would remain, but nothing could start it.',
+  safety: 'The app would still open, without protection against misuse.',
+  server: ['Pages would still open, but every request for data would fail.', 'The commands would start, and then do nothing.'],
+  jobs: 'The app would keep the last data it received, which would go out of date.',
+  ai: 'Everything the AI writes or judges would stop.',
   outside: 'The places that show their data would be empty.',
-  login: 'Nobody could be told apart, so everybody would see everything, or nobody their own things.',
-  payments: 'Nobody could pay. What was paid before stays with the payment company.',
-  email: 'It could only reach people who are looking at it.',
-  files: 'Uploaded photos and documents would be gone, and their places empty.',
-  arts: 'It would look unfinished, and might stop where it waits for a picture.',
-  data: 'It would forget everything each time, and what is saved now would be lost.',
-  hosting: ['Nobody could open it any more. The code stays safe on GitHub.', 'Nobody new could get it. What people already have goes on working.'],
-  checks: 'It would go on working. A mistake would be found later, by using it.',
-  quality: 'The AI would go on answering, and you would not know how often it is wrong.',
-  watching: 'It would go on working. You would hear about a problem from somebody it failed.',
+  login: 'The app could not tell people apart, so personal data could not stay private.',
+  payments: 'No one could pay. Earlier payments stay with the payment company.',
+  email: 'The app could not reach people who are not using it.',
+  files: 'Uploaded files would be lost.',
+  arts: 'The project would look unfinished, and could stop where it waits for an image.',
+  data: 'Everything saved so far would be lost, and nothing would be kept between uses.',
+  hosting: ['No one could open the app. The code stays on GitHub.', 'No one new could install it. Installed copies keep working.'],
+  checks: 'The project would keep working. Mistakes would be found later, by using it.',
+  quality: 'The AI would keep answering, but you would not know how often it is wrong.',
+  watching: 'The app would keep working. You would learn about problems from visitors.',
 }
 // Every fact the look at the code can bring: its short name, why it matters, when it is needed and how to get it.
 // The last mark: only needed once other people use the project.
 const GAPS = {
-  'A page of its own when something crashes': ['A crash page', 'Without one, a crash shows a blank or technical page, and people leave.', 'Before you share the link', 'One small page that says sorry and offers a way back.', true],
-  'A page of its own for a wrong address': ['A “not found” page', 'An old or mistyped link ends in a page that does not look like yours.', 'Before you share the link', 'One small page with a link home.', true],
-  'Secret keys stay on the server': ['Secret keys kept on the server', 'A key that reaches the browser can be copied, and you pay for what others do with it.', 'Now', 'Move the key to the server, and make a new one, since the old one may be known.'],
-  'Browser protections sent with every page': ['Browser protections', 'They stop another site from wrapping yours or running its own code in it.', 'Before many people use it', 'A few lines of settings, sent with every page. Nothing changes in how it looks.', true],
-  'A limit on how often one person can ask': ['A limit on how often one person can ask', 'One person, or a robot, could use up what you pay for.', 'Before strangers can reach it', 'The server counts requests and answers “try later” after too many.', true],
-  'GitHub warns if a key is saved by mistake': ['A warning when a key is saved by mistake', 'A key in the code can be found and used by others, and it stays in the history.', 'As soon as it uses a secret key', 'A switch in the settings of the project on GitHub.'],
-  'A backup that has been tried once': ['A backup that was tried', 'What is saved is the one thing nobody can write again.', 'Before it holds anything you would miss', 'Turn on backups where the data is kept, then bring one back once to see that it works.'],
-  'Each person sees only their own things': ['Each person sees only their own things', 'A mistake here shows one person what belongs to another.', 'Before a second person signs in', 'Sign in with two accounts, and try to open the other one’s things.', true],
-  'The app checks that a payment message is real': ['Payment messages are checked', 'Otherwise anybody could send a false “paid” message.', 'Before the first real payment', 'The server checks the signature the payment company puts on each message.'],
-  'Letters arrive, and not as spam': ['Letters arrive, and not as spam', 'People would wait for a letter that never comes.', 'Before anybody depends on a letter', 'Send one to two real inboxes and look.'],
-  'Private files open only for their owner': ['Private files open only for their owner', 'Otherwise a link may be enough to open somebody else’s file.', 'Before people upload anything private', 'Try to open one account’s file from another account.', true],
-  'A run that failed says so': ['A failed background job says so', 'Nobody watches it, so old data would look new.', 'As soon as you rely on what it brings', 'Let the job end as failed, so GitHub writes to you.'],
-  'It is open to the world': ['A public address', 'Without one, only you can open it.', 'When you want to show it to somebody', 'Connect it to a service that keeps it online.', true],
-  'A saved change goes live by itself': ['A saved change goes live by itself', 'Otherwise people can see something older than what you saved.', 'Once it is online', 'Connect the hosting service to GitHub.', true],
-  'Every change is built and checked by itself': ['Every change is built and checked', 'A change can look fine and still keep the whole thing from starting.', 'Once more than one change is made at a time', 'A short recipe that GitHub runs on every change.'],
-  'Tests run on every change': ['Tests run on every change', 'A test that nobody runs finds nothing.', 'Once there are tests', 'A short recipe on GitHub runs them each time.'],
-  'A change that fails cannot go live': ['A failed change is stopped', 'A red mark is easy to miss, and the broken change goes in anyway.', 'Before people depend on it', 'A rule on GitHub that keeps a failed change out.', true],
-  'Answers read and sorted into good and bad': ['AI answers read and sorted', 'An AI can be wrong and still sound sure. Only reading shows how often.', 'As soon as there are real answers', 'Read them one by one, and write down what is wrong with each.'],
-  'The common mistakes are checked by themselves': ['The AI’s common mistakes are tested', 'A fix for one answer can break another, and nobody sees it.', 'After answers were read', 'Turn each mistake that comes back into a test with a right answer.'],
-  'You are told when it breaks': ['An alert when it breaks', 'Otherwise you hear of it from the people it failed.', 'Before others depend on it', 'A service that writes to you when an error happens.', true],
-  'You can see how many people use it': ['A count of the people who use it', 'Without it you cannot tell whether anybody comes back.', 'Once you share it', 'A small counter that keeps no names.', true],
-  'How to start it is written down': ['The steps to start it', 'In a month, neither you nor a new chat will remember them.', 'Now: it takes a few lines', 'A short “how to start” part in its README.'],
-  'It survives an update': ['What is saved survives an update', 'A new version can fail to read what an old one saved.', 'Before the way it saves things changes', 'Open the new version with something saved by the old one.'],
-  'A version others can get': ['A version others can get', 'Others cannot use what they cannot download.', 'When somebody else wants it', 'Publish a version with a number, on GitHub or in a store.', true],
-  'There are tests': ['Automatic tests', 'Without them, each change is tried by hand or not at all.', 'When a change breaks something that worked', 'Begin with one test, for the thing you would miss most.'],
+  'A page of its own when something crashes': ['Error page', 'Without one, a crash shows a blank or technical page, and visitors leave.', 'Before you share the link', 'Add one page with a short apology and a link back.', true],
+  'A page of its own for a wrong address': ['“Page not found” page', 'An old or mistyped link opens a page that does not look like yours.', 'Before you share the link', 'Add one page with a link home.', true],
+  'Secret keys stay on the server': ['Secret keys kept on the server', 'A key that reaches the browser can be copied, and you pay for how others use it.', 'Now', 'Move the key to the backend and replace it, because the old one may already be known.'],
+  'Browser protections sent with every page': ['Browser security headers', 'They stop another site from embedding yours or running its own code in it.', 'Before public use', 'Add a few lines of configuration. The design does not change.', true],
+  'A limit on how often one person can ask': ['Rate limiting', 'One person or a bot could use up the services you pay for.', 'Before strangers can reach it', 'Count requests in the backend and refuse them above a limit.', true],
+  'GitHub warns if a key is saved by mistake': ['Secret scanning on GitHub', 'A key committed by mistake stays in the history, where others can find it.', 'As soon as the project uses a secret key', 'Turn on secret scanning in the project settings on GitHub.'],
+  'A backup that has been tried once': ['Tested backup', 'Saved data cannot be recreated if it is lost.', 'Before it holds data you would miss', 'Turn on database backups, then restore one to confirm that it works.'],
+  'Each person sees only their own things': ['Access limited to each account', 'A mistake here shows one person another person’s data.', 'Before a second person signs in', 'Sign in with two accounts, and try to open the other account’s data.', true],
+  'The app checks that a payment message is real': ['Payment verification', 'Without it, anyone could send a false “paid” message.', 'Before the first real payment', 'Verify the payment company’s signature on each message in the backend.'],
+  'Letters arrive, and not as spam': ['Email delivery', 'An email that lands in spam looks like a broken app.', 'Before anyone depends on an email', 'Send one to two real inboxes and check where it arrives.'],
+  'Private files open only for their owner': ['Private file access', 'Otherwise a link may be enough to open someone else’s file.', 'Before people upload private files', 'Try to open one account’s file from another account.', true],
+  'A run that failed says so': ['Failed background jobs are reported', 'Without a report, old data looks up to date.', 'As soon as you rely on the data it brings', 'Let the job end as failed, so GitHub emails you.'],
+  'It is publicly accessible': ['Public deployment', 'Without one, only you can open it.', 'When you want to share it', 'Connect it to a hosting service such as Vercel.', true],
+  'A saved change goes live by itself': ['Automatic deployment', 'Without it, visitors may see an older version than the one in main.', 'Once it is online', 'Connect the hosting service to GitHub.', true],
+  'Every change is built and checked by itself': ['Automated build', 'A change can look correct and still stop the project from starting.', 'Once you make more than one change at a time', 'Add a GitHub workflow that builds every pull request.'],
+  'Tests run on every change': ['Continuous integration', 'A test that does not run finds no problems.', 'Once there are tests', 'Add a GitHub workflow that runs them on every pull request.'],
+  'A change that fails cannot go live': ['Failed changes blocked from merging', 'A failed check is easy to miss, and the change can still be merged.', 'Before people depend on it', 'Protect main on GitHub, so a failed check blocks the merge.', true],
+  'Answers read and sorted into good and bad': ['Reviewed AI answers', 'AI can be wrong and still sound certain. Reading real answers shows how often.', 'As soon as there are real answers', 'Read them one by one, and record what is wrong with each.'],
+  'The common mistakes are checked by themselves': ['Tests for common AI mistakes', 'A fix for one answer can break another.', 'After the answers were reviewed', 'Turn each repeated mistake into a test with a correct answer.'],
+  'You are told when it breaks': ['Error alerts', 'Without them, you learn about a problem from the people it affected.', 'Before others depend on it', 'Add a service that emails you when an error happens.', true],
+  'Usage is measured': ['Usage analytics', 'Without them, you do not know whether people come back.', 'Once you share it', 'Add a small counter that stores no names.', true],
+  'How to start it is written down': ['Setup instructions', 'Without them, you or a new chat must work out how to start it again.', 'Now: it takes a few lines', 'Add a short “How to start” section to the README.'],
+  'Saved data is preserved after updates': ['Saved data after an update', 'A new version may fail to read data that an older one saved.', 'Before the format of the saved data changes', 'Open the new version with data saved by the old one.'],
+  'A version others can get': ['Public distribution', 'Other people cannot use what they cannot download.', 'When someone else wants it', 'Publish a numbered version on GitHub or in a store.', true],
+  'There are tests': ['Automated tests', 'Without them, each change is tested by hand or not at all.', 'When a change breaks something that worked', 'Start with one test for the most important feature.'],
 }
 const isFull = () => location.hash === '#structure/full'
 let part = null
@@ -975,19 +975,25 @@ const TODO = {
   'Every change is built and checked by itself': 'Build and check every change automatically', 'Tests run on every change': 'Run tests on every change', 'A change that fails cannot go live': 'Stop a failed change from going live',
   'Answers read and sorted into good and bad': 'Read the AI’s answers and sort good from bad', 'The common mistakes are checked by themselves': 'Check the AI’s common mistakes automatically',
   'How to start it is written down': 'Write down how to start this project', 'A version others can get': 'Make a version other people can download', 'There are tests': 'Add a first automatic test',
-  'You are told when it breaks': 'Get told when the app breaks', 'You can see how many people use it': 'See how many people use it',
+  'You are told when it breaks': 'Get told when the app breaks', 'Usage is measured': 'Add usage analytics',
 }
-const STANDS = { off: 'Not used here', none: 'Not yet', demo: 'Demo', nearly: 'Nearly ready', ready: 'Ready', plain: 'In use', own: 'On your Mac', unsure: 'Cannot tell' }
-// The words on a part. A website's are its own; another kind brings the names that fit it.
-const standWord = (scan, stand) => (!isSite(scan) && { demo: 'Works', nearly: 'Nearly there', own: 'Runs here' }[stand]) || STANDS[stand]
+// What a component is called at each stand. Only what the scan saw: "configured" is in the code, "unverified" has not been checked.
+function standWord(scan, stand, one) {
+  if (stand === 'off') return 'Not used'
+  if (stand === 'own') return ''
+  if (stand === 'unsure') return 'Unverified'
+  if (one?.id === 'hosting') return isSite(scan) ? (stand === 'none' ? 'Not online' : 'Online') : stand === 'none' ? 'Not published' : 'Published'
+  if (stand === 'none') return 'Not configured'
+  if (stand === 'ready') return 'Configured'
+  if (stand === 'plain' || one?.id === 'screens' && !isSite(scan)) return one?.label || (isSite(scan) ? 'In use' : 'Available')
+  return `${one.facts.filter(fact => fact.is === true).length} of ${one.facts.length} configured`
+}
 const partName = (real, id) => real.get(id)?.name ?? PARTS[id][0]
 // One word for where a part stands. A tool for herself runs on her Mac, so being open to the world is not missing there.
 function standOf(scan, one) {
   if (!one) return 'off'
-  if (!isSite(scan)) {
-    if (one.id === 'hosting' && !scan.structure.isForOthers) return 'own'
-    if (one.facts?.every(fact => fact.is === null)) return 'unsure'
-  }
+  if (!isSite(scan) && one.id === 'hosting' && !scan.structure.isForOthers) return 'own'
+  if (one.facts?.length && one.facts.every(fact => fact.is === null)) return 'unsure'
   if (isSite(scan) && one.id === 'hosting' && scan.where !== 'live' && !isOnline(scan)) return 'own'
   const level = levelOf(one)
   return level === null ? 'plain' : level === 0 ? 'none' : level === 1 ? 'demo' : level === 1.5 ? 'nearly' : 'ready'
@@ -1039,67 +1045,40 @@ function agentsOn(state, parts) {
   return at
 }
 
-// Where the whole project is: the stages the scan worked out, the one she is in, and one sentence about it.
-function stageBlock(scan) {
-  const stages = scan.stages ?? []
-  if (!stages.length) return ''
-  const here = stages.findIndex(stage => !stage.isDone)
-  const name = stages[here]?.name
-  const isShown = stages.some(stage => stage.name === 'Online')
-  const judged = (scan.structure?.parts ?? []).filter(one => one.facts)
-  const ready = judged.filter(one => standOf(scan, one) === 'ready').length
-  const built = scan.issues.total ? `${scan.issues.closed} of ${count(scan.issues.total, 'task')} ${scan.issues.closed === 1 ? 'is' : 'are'} done.` : ''
-  const says = name === 'Plan' ? 'There is no written plan yet.'
-    : !isSite(scan) ? kindSays(scan, name, ready, judged.length, built)
-    : isShown && name === 'Build' ? `It is being built. ${built}`
-    : isShown ? `${name ? `${ready} of its ${judged.length} parts ${ready === 1 ? 'is' : 'are'} ready for many people.` : 'Every part is ready for many people.'} ${built}`
-    : !name ? `Everything on its list is done. ${built}`
-    : built || 'It has no task list, so how far along it is cannot be seen.'
-  return `<div class="stages"><ol>${stages.map((stage, index) => `<li class="${stage.isDone ? 'done' : index === here ? 'here' : ''}"${index === here ? ' aria-current="step"' : ''}><i>${stage.isDone ? icon('check') : ''}</i><b>${esc(stage.name)}</b>${index === here ? `<span>You are here</span>` : ''}</li>`).join('')}</ol><p>${says}</p></div>`
-}
-
 // Who can use it, as far as the look at the code could tell.
 const isPersonal = scan => (isSite(scan) ? Boolean(scan.stages?.length) && !scan.stages.some(stage => stage.name === 'Online') : !scan.structure?.isForOthers)
 function whereItRuns(scan) {
   const open = openFact(scan)
   if (isPersonal(scan) && open !== true) return 'Runs on your Mac'
-  if (isSite(scan)) return open === true ? 'Open to everyone' : open === false ? 'Not online yet' : 'Cannot tell whether it is online'
-  return open === true ? 'Others can get it' : open === false ? 'Nobody else can get it yet' : 'Cannot tell whether others can get it: a link to the store in its README would show it'
+  if (isSite(scan)) return open === true ? 'Open to everyone' : open === false ? 'Not online yet' : 'Not verified whether it is online'
+  return open === true ? 'Published' : open === false ? 'Not published yet' : 'Not verified whether it is published: a store link in the README would show it'
+}
+const scannedWhen = scan => {
+  const at = new Date(scan.scannedAt)
+  return Number.isNaN(at.getTime()) ? 'recently' : `${at.toDateString() === new Date().toDateString() ? '' : `${at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}, `}${clock(at)}`
 }
 // The line under the title: what kind of project this is, and where it runs.
 function kindLine(scan) {
   const { kind, structure } = scan
-  if (kind?.kind === 'unknown') return `Cannot tell what kind of project this is${structure ? ', so the map is a general one' : ''}`
+  if (kind?.kind === 'unknown') return `Unknown kind of project${structure ? ', so this is a general map' : ''}`
   const name = (kind?.name ?? 'a website').replace(/^an? /, '')
-  return `${esc(name[0].toUpperCase() + name.slice(1))}${kind?.madeWith ? `, made with ${esc(kind.madeWith)}` : ''}<i></i>${whereItRuns(scan)}`
+  return `${esc(name[0].toUpperCase() + name.slice(1))}${kind?.madeWith ? `, made with ${esc(kind.madeWith)}` : ''}<i></i>${whereItRuns(scan)}${scan.structure && scan.scannedAt ? `<i></i>Map updated ${esc(scannedWhen(scan))}` : ''}`
 }
-// The sentence under the stages for a project that is not a website.
-function kindSays(scan, name, ready, parts, built) {
-  if (!scan.structure?.isForOthers) return !name ? `Everything on its list is done. ${built}` : built || 'It has no task list, so how far along it is cannot be seen.'
-  if (name === 'Build') return `It is being built. ${built}`
-  return `${name ? `${ready} of its ${parts} parts ${ready === 1 ? 'is' : 'are'} ready for many people.` : 'Every part is ready for many people.'} ${built}`
-}
-
-// The one next thing, by the name it has on the Now page. Starting it, and everything after it, is there.
-function nextLine(state, posts) {
-  const { next } = openWork(state, posts)
-  return next ? `<p class="next-one"><span class="soft">${next.isDoing ? 'Being done now' : 'Next'}</span><b>${esc(next.name)}</b><a class="link go" href="#now">Open it on Now</a></p>` : ''
-}
-
 // How to read the drawing, in the order a visitor's request travels.
-function readingBlock(scan, real) {
+function readingBlock(state, real, full) {
+  const { scan } = state
   const asks = ['ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(id => real.has(id)).map(id => PARTS[id][0])
-  const road = real.has('server') ? `A visitor opens Screens. What they ask passes Safety and reaches the Server${asks.length ? `, which turns to ${asks.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : ''}.` : 'A visitor opens Screens, and Safety protects them. There is no server behind it.'
+  const road = real.has('server') ? `A visitor opens the user interface. Requests pass Security and reach the Backend${asks.length ? `, which uses ${asks.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : ''}.` : 'A visitor opens the user interface, which Security protects. There is no backend.'
   if (!isSite(scan)) {
     const names = ['arts', 'ai', 'data'].filter(id => real.has(id)).map(id => `“${partName(real, id)}”`).join(', ').replace(/, ([^,]*)$/, ' and $1')
-    const way = `It begins at “${esc(partName(real, 'screens'))}” and reaches “${esc(partName(real, 'server'))}”${names ? `, which uses ${esc(names)}` : ''}.`
-    return readingTip(way, real.has('quality') ? '<dt>Below it</dt><dd>Whether the AI answers well.</dd>' : '')
+    const way = `It starts at “${esc(partName(real, 'screens'))}” and reaches “${esc(partName(real, 'server'))}”${names ? `, which uses ${esc(names)}` : ''}.`
+    return readingTip(way, real.has('quality') ? '<dt>Below it</dt><dd>Whether the AI answers well.</dd>' : '', legendBlock(state, real, full))
   }
-  return readingTip(road, '<dt>Below it</dt><dd>What tells you how the app is doing.</dd>')
+  return readingTip(road, '<dt>Below it</dt><dd>How the live app is performing.</dd>', legendBlock(state, real, full))
 }
-function readingTip(road, below) {
-  return `<details class="reading" ${keep('read-map')}><summary>${chev}How to read the map</summary>
-    <dl><dt>Inside the box</dt><dd>${road}</dd><dt>Above it</dt><dd>What a change goes through before it gets in.</dd>${below}</dl></details>`
+function readingTip(road, below, legend) {
+  return `<details class="reading" ${keep('read-map')}><summary>${icon('help')}How to read the map</summary>
+    <div class="float">${legend}<dl><dt>Inside the box</dt><dd>${road}</dd><dt>Above it</dt><dd>Checks required before merging.</dd>${below}<dt>Arrows</dt><dd>Inferred from the components found. They are not traced in the code.</dd></dl></div></details>`
 }
 
 // The parts that need this one: the arrows of the map, read as "uses". Three arrows show something else, so they are turned or left out.
@@ -1113,8 +1092,8 @@ const byKind = (scan, words) => (Array.isArray(words) ? words[isSite(scan) ? 0 :
 
 // Where a part is in the code: only files the look at the code really found.
 function whereInCode(scan, one, stand) {
-  if (one.where === undefined) return 'It shows here after the next look at the code.'
-  if (!one.where.length) return one.id === 'hosting' ? (stand === 'own' ? 'Not in the code: it is your Mac.' : 'Not in the code: it is a place outside it.') : stand === 'none' ? 'Nothing in the code yet.' : 'Cannot tell from here.'
+  if (one.where === undefined) return 'It shows here after the next scan of the code.'
+  if (!one.where.length) return one.id === 'hosting' ? (stand === 'own' ? 'Not in the code. It runs on your Mac.' : 'Not in the code. It is a service outside the project.') : stand === 'none' ? 'No code yet.' : 'Unknown. The scan found no file for it.'
   const more = one.where.length - 3
   return `${one.where.slice(0, 3).map(path => `<span class="path">${esc(path)}</span>`).join('')}${more > 0 ? `<span class="soft">and ${more} more</span>` : ''}`
 }
@@ -1123,54 +1102,83 @@ function whereInCode(scan, one, stand) {
 const card = (title, tag, end, body, foot = '') => `<div class="part-card" id="part-card"><div class="pc-head"><h3>${esc(title)}</h3>${tag}${end}</div>${body}${foot}</div>`
 const wishLink = (wish, label) => `<button class="link go" data-wish-for="${esc(wish)}">${label}</button>`
 
-// What a part is for and what hangs on it.
+const MARKS = { screens: 'window', server: 'code', data: 'data', safety: 'shield', checks: 'check', quality: 'flask', files: 'data', watching: 'bolt' }
+const markOf = (scan, id, stand) => (id === 'hosting' ? (stand === 'own' ? 'laptop' : 'cloud') : id === 'screens' && ['plugin', 'tool', 'library'].includes(scan.kind?.kind) ? 'terminal' : MARKS[id] ?? 'layers')
+const small = words => words[0].toLowerCase() + words.slice(1)
+
+// What a component is, and the first thing about it that is missing or unverified. The rest is one click further.
 function partCard(scan, real, id) {
   const one = real.get(id)
   const stand = standOf(scan, one)
   const name = partName(real, id)
-  const about = stand === 'own' ? 'It runs here. There is no public address, and it does not need one.' : one?.about ?? PARTS[id][1]
-  const why = stand === 'own' ? 'It has to run somewhere, and nobody else needs to reach it.' : id === 'hosting' ? (isSite(scan) ? 'Without it, only your own computer can show it.' : 'It is the only way somebody else gets it.') : one?.why || (isSite(scan) || !/visitor/.test(WHY[id] ?? '') ? WHY[id] ?? '' : '')
-  const users = one ? usersOf(id, real).map(other => partName(real, other)) : []
+  const about = stand === 'own' ? 'The project runs here. It does not need a public address.' : one?.about ?? PARTS[id][1]
+  const why = stand === 'own' ? 'You are the only user, so your own computer is enough.' : id === 'hosting' ? (isSite(scan) ? 'Without it, only you can open the app.' : 'It is how other people get the project.') : one?.why || (isSite(scan) || !/visitor/.test(WHY[id] ?? '') ? WHY[id] ?? '' : '')
+  const gap = stand === 'own' ? undefined : (one?.facts ?? []).filter(fact => fact.is !== true && GAPS[fact.text]).sort((a, b) => Number(a.is === null) - Number(b.is === null))[0]
+  const [gapName, gapWhy] = GAPS[gap?.text] ?? []
+  const note = !one ? `Add it ${PARTS[id][2] || 'as the project grows'}.` : !gap ? '' : gap.is === null ? `${gapWhy} This has not been verified.` : `Missing: ${gapName.startsWith('AI') || gapName.startsWith('“') ? gapName : small(gapName)}. ${gapWhy}`
+  const names = ids => esc(joined(ids.map(other => partName(real, other))))
+  const [usedBy, uses] = one ? [usersOf(id, real), [...real.keys()].filter(other => other !== 'hosting' && usersOf(other, real).includes(id))] : [[], []]
+  const linked = [usedBy.length && `Used by ${names(usedBy)}.`, uses.length && `Uses ${names(uses)}.`].filter(Boolean).join(' ')
   const say = (title, words) => (words ? `<div><dt>${title}</dt><dd>${words}</dd></div>` : '')
-  const body = one
-    ? `${say('Why it is needed', esc(why || (id === 'server' ? 'It is the reason the rest is there.' : '')))}
-       ${say('What depends on it', users.length ? esc(joined(users)) : 'No other part stops without it.')}
-       ${say('Where in the code', whereInCode(scan, one, stand))}
-       ${say('If it were removed', `${esc(stand === 'own' ? 'It would need another place to run.' : byKind(scan, GONE[id]))} <span class="soft">A general estimate.</span>`)}`
-    : say('When it is needed', `An app needs it ${esc(PARTS[id][2] || 'as it grows')}.`)
-  const end = !one ? wishLink(`Add “${name}”`, 'Preview adding it') : id === 'hosting' && stand === 'own' ? '' : wishLink(`Take out “${name}”`, 'Preview removing it')
-  return card(name, `<span class="tag ${stand}">${standWord(scan, stand)}</span>`, end, `<p>${esc(about)}</p><dl>${body}</dl>`)
+  const more = !one ? '' : `<details class="more-on" ${keep(`more-${id}`)}><summary>${chev}Details</summary><dl>
+      ${say('Purpose', esc(why || (id === 'server' ? 'It does the main job of the project. The other components support it.' : '')))}
+      ${say('Dependencies', linked ? `${linked} <span class="soft">Inferred from the map.</span>` : 'None on this map.')}
+      ${say('Source files', whereInCode(scan, one, stand))}
+      ${say('Impact of removal', `${esc(stand === 'own' ? 'The project would need another place to run.' : byKind(scan, GONE[id]))} <span class="soft">A general estimate.</span>`)}</dl></details>`
+  const end = !one ? wishLink(`Add “${name}”`, `Preview adding it${icon('arrow')}`) : id === 'hosting' && stand === 'own' ? '' : wishLink(`Remove “${name}”`, `Preview removal${icon('arrow')}`)
+  return `<div class="part-card has-mark" id="part-card">${icon(markOf(scan, id, stand))}<div>
+    <div class="pc-head"><h3>${esc(name)}</h3><span class="tag">Selected</span>${end}</div><p>${esc(about)}</p>${note ? `<p class="soft">${esc(note)}</p>` : ''}${more}</div></div>`
 }
 
-// What is missing, judged for this kind of project: the facts of all parts, sorted once. Starting one of them is on Now.
+// What to press for a fact that is missing. It opens Preview change with the wish filled in: the effect first, then the work.
+const ADD = {
+  'How to start it is written down': 'Add instructions', 'There are tests': 'Add a test', 'Tests run on every change': 'Add workflow', 'Every change is built and checked by itself': 'Add workflow',
+  'A change that fails cannot go live': 'Protect main', 'You are told when it breaks': 'Add alerts', 'Usage is measured': 'Add analytics', 'A page of its own when something crashes': 'Add page', 'A page of its own for a wrong address': 'Add page',
+  'Secret keys stay on the server': 'Move keys', 'Browser protections sent with every page': 'Add headers', 'A limit on how often one person can ask': 'Add limit', 'GitHub warns if a key is saved by mistake': 'Turn on scanning',
+  'It is publicly accessible': 'Deploy', 'A saved change goes live by itself': 'Connect GitHub', 'A version others can get': 'Publish version', 'The app checks that a payment message is real': 'Add verification',
+  'Answers read and sorted into good and bad': 'Review answers', 'The common mistakes are checked by themselves': 'Add tests', 'A run that failed says so': 'Report failures',
+}
+// One list of what this kind of project needs: missing first, then unverified, then what the scan found. A row opens to why, when and how.
 function missingBlock(scan, real) {
   const rank = urgency(scan)
-  const all = [...real.values()].sort((one, other) => rank(one.id) - rank(other.id)).flatMap(one => (one.facts ?? []).map(fact => {
+  const all = [...real.values()].sort((one, other) => rank(one.id) - rank(other.id)).flatMap(one => (one.facts ?? []).map((fact, index) => {
     const [name, why, when, how, isForPeople] = GAPS[fact.text] ?? [fact.text]
-    return { fact, part: partName(real, one.id), name, why, when, how, isForPeople }
+    return { fact, id: one.id, key: `part-${one.id}:${index}`, name, why, when, how, isForPeople }
   }))
   if (!all.length) return ''
   const isLater = gap => gap.isForPeople && gap.fact.is !== true && isPersonal(scan)
   const later = all.filter(isLater)
   const of = is => all.filter(gap => gap.fact.is === is && !isLater(gap))
-  const row = gap => `<li><details ${keep(`gap-${gap.part}-${gap.fact.text}`)}><summary>${icon(gap.fact.is === null ? 'help' : 'ring')}<span class="says-it"><h4>${esc(gap.name)}<span class="stand">${esc(gap.part)}</span></h4>${gap.when ? `<span class="soft">Needed ${esc(gap.when[0].toLowerCase() + gap.when.slice(1))}</span>` : ''}</span>${chev}</summary>
-    <dl class="says-more">${gap.why ? `<div><dt>Why it matters</dt><dd>${esc(gap.why)}</dd></div><div><dt>${gap.fact.is === null ? 'How to find out' : 'How to get it'}</dt><dd>${esc(gap.how)}</dd></div>` : ''}${gap.fact.note ? `<div><dt>Seen here</dt><dd>${esc(gap.fact.note)}</dd></div>` : ''}
-    ${gap.fact.is === false ? `<div><dt></dt><dd><button class="link go" data-wish-for="${esc(TODO[gap.fact.text] ?? `Add: ${gap.name}`)}">Preview adding it</button></dd></div>` : ''}</dl></details></li>`
-  const group = (title, gaps) => (gaps.length ? `<h4 class="group">${title} <span>${gaps.length}</span></h4><ul class="gaps">${gaps.map(row).join('')}</ul>` : '')
   const [no, unsure, yes] = [of(false), of(null), of(true)]
-  const names = gaps => gaps.map(gap => esc(gap.name)).join(' · ')
-  return `<section class="missing"><h3 class="sub">What is missing</h3>
-    ${no.length ? '' : `<p>${unsure.length ? 'Nothing was found missing.' : 'Nothing.'}</p>`}
-    ${group('Missing', no)}${group('Cannot tell from here', unsure)}
-    ${yes.length ? `<details class="have" ${keep('gaps-have')}><summary>${chev}In place <span>${yes.length}</span></summary><ul class="marks">${yes.map(gap => `<li class="ok">${icon('check')}<span>${esc(gap.name)}</span></li>`).join('')}</ul></details>` : ''}
-    ${later.length ? `<p class="soft later">Not needed while only you use it: ${names(later)}</p>` : ''}</section>`
+  const arrow = icon('arrow')
+  const act = ({ fact, key, id, name }) => {
+    if (fact.is === false) return wishLink(TODO[fact.text] ?? `Add: ${name}`, `${ADD[fact.text] ?? 'Preview adding it'}${arrow}`)
+    if (fact.is === null) return `<button class="link go"${off(sent.has(key))} data-act="part" data-post="${esc(key)}" data-copy="${esc(`In ${scan.path}: check whether this is true: "${fact.text}". Tell me how you would test it. Start when I say yes.`)}">${sent.has(key) ? 'Sent' : `Run check${arrow}`}</button>`
+    if (fact.text === 'There are tests') return `<a class="link go" href="#tests">View tests${arrow}</a>`
+    if (/^https:\/\/github\.com\//.test(fact.url ?? '')) return `<a class="link go" href="${esc(fact.url)}" target="_blank" rel="noreferrer">View workflow${arrow}</a>`
+    return `<button class="link go" data-part="${esc(id)}">View component${arrow}</button>`
+  }
+  const status = fact => (fact.is === false ? `<span class="is no">${icon('ring')}Missing</span>` : fact.is === null ? `<span class="is">${icon('help')}Unverified</span>` : `<span class="is yes">${icon('check')}${fact.verified ? 'Verified' : 'Configured'}</span>`)
+  const say = (title, words) => (words ? `<div><dt>${title}</dt><dd>${esc(words)}</dd></div>` : '')
+  const row = gap => `<li><details ${keep(`gap-${gap.id}-${gap.fact.text}`)}><summary><b>${esc(gap.name)}${chev}</b>${status(gap.fact)}</summary>
+    <dl class="says-more">${say('Why it matters', gap.why)}${gap.fact.is === true ? '' : say('When to add it', gap.when) + say(gap.fact.is === null ? 'How to check' : 'How to add it', gap.how)}${say('Scan result', gap.fact.note)}</dl></details><div class="end">${act(gap)}</div>${hint(gap.key)}</li>`
+  const list = gaps => `<ul class="ready-list">${gaps.map(row).join('')}</ul>`
+  // A long list keeps what needs attention in view and folds the rest.
+  const isLong = all.length > 8 && yes.length > 0
+  const verified = yes.filter(gap => gap.fact.verified).length
+  const said = [yes.length - verified && `${yes.length - verified} configured`, verified && `${verified} verified`, no.length + unsure.length && `${no.length + unsure.length} ${no.length + unsure.length === 1 ? 'needs' : 'need'} attention`].filter(Boolean)
+  const what = (scan.kind?.name ?? 'project').replace(/^an? |Claude Code /g, '').replace(/,.*$/, '') || 'project'
+  return `<section class="missing"><div class="ready-head"><h3>Project readiness</h3><p>${said.map(words => `<span>${words}</span>`).join('<i></i>')}</p></div>
+    ${list(isLong ? [...no, ...unsure] : [...no, ...unsure, ...yes])}
+    ${isLong ? `<details class="have" ${keep('gaps-have')}><summary>${chev}Show ${yes.length} configured</summary>${list(yes)}</details>` : ''}
+    ${later.length ? `<p class="soft later">${later.length === 1 ? `${esc(later[0].name)} is optional for a local ${esc(what)}.` : `Optional for a local ${esc(what)}: ${esc(joined(later.map(gap => small(gap.name))))}.`}</p>` : ''}</section>`
 }
 
-function structurePage(state, posts) {
+function structurePage(state) {
   const { scan } = state
   const found = scan.structure
-  if (found === undefined) return '<section class="structure"><div class="st-head"><h2>Structure</h2></div><p class="empty">Reading the project. It shows here after the next look at the code.</p></section>'
-  if (!found) return `<section class="structure"><div class="st-head"><div><h2>Structure</h2><p>${kindLine(scan)}</p></div></div>${stageBlock(scan)}${nextLine(state, posts)}<p class="empty">${isSite(scan) ? 'This project has no web pages, so there is no app to draw.' : 'There is no code in this project, so there is nothing to draw.'}</p></section>`
+  if (found === undefined) return '<section class="structure"><div class="st-head"><h2>Structure</h2></div><p class="empty">Scanning the project. The map shows here when the scan is done.</p></section>'
+  if (!found) return `<section class="structure"><div class="st-head"><div><h2>Structure</h2><p>${kindLine(scan)}</p></div></div><p class="empty">${isSite(scan) ? 'No web pages in this project yet, so there is no map.' : 'No code in this project yet, so there is no map.'}</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
   const isPreview = preview.isOn()
   const plan = isPreview ? planned(state) : null
@@ -1187,10 +1195,8 @@ function structurePage(state, posts) {
   return `
     <section class="structure">
       ${head}
-      ${map}
-      <div class="map-foot">${legendBlock(state, real, full)}${readingBlock(scan, real)}${isSite(scan) ? `<a class="link" href="#structure${full ? '' : '/full'}">${full ? 'Only this app' : 'Full structure'}</a>` : ''}</div>
+      <div class="map-box"><div class="map-help">${readingBlock(state, real, full)}${isSite(scan) ? `<a class="link" href="#structure${full ? '' : '/full'}">${full ? 'Only this app' : 'Full structure'}</a>` : ''}</div>${map}</div>
       ${partCard(scan, real, open)}
-      <div class="where">${stageBlock(scan)}${nextLine(state, posts)}</div>
       ${missingBlock(scan, real)}
     </section>`
 }
@@ -1201,7 +1207,7 @@ function legendBlock(state, real, full) {
   const stands = new Set([...real.values()].map(one => standOf(scan, one)))
   const isBuilding = agentsOn(state, real).size + openOn(scan, real).size > 0
   const key = (isOn, kind, word) => (isOn ? `<span><i class="${kind}"></i>${word}</span>` : '')
-  return `<div class="scale">${key(stands.has('ready'), 'ready', isSite(scan) ? 'Ready for many people' : 'Nothing is missing')}${key(stands.has('none'), 'none', 'Not there yet')}${key(isBuilding, 'building', 'Being built now')}${full ? '<span>Grey text: not used here</span>' : ''}</div>`
+  return `<div class="scale">${key(stands.has('ready'), 'ready', 'Configured')}${key(stands.has('none'), 'none', 'Not configured')}${key(isBuilding, 'building', 'In development')}${stands.has('unsure') ? `<span class="maybe">${icon('help')}Unverified</span>` : ''}${full ? '<span>Grey text: not used</span>' : ''}</div>`
 }
 
 // The drawing. With a plan (a change she is previewing) the parts it touches are marked and the new ones stand below it.
@@ -1267,9 +1273,9 @@ function mapBlock(state, real, plan, open) {
     ...(on('watching') ? [back('watching', `M300 ${low + H / 2}H40V68`)] : []),
     ...(on('quality') ? [back('quality', `M${U + 75} ${low + H}V${low + H + 20}H40V68`)] : []),
   ].join('')
-  const nowOn = id => agents.get(id)?.join(', ') ?? (waiting.has(id) ? 'Being built' : '')
+  const nowOn = id => agents.get(id)?.join(', ') ?? (waiting.has(id) ? 'In development' : '')
   const touched = id => (effect.has(id) ? (effect.get(id).isGone ? ' gone' : effect.get(id).isUnknown ? ' maybe' : ' changed') : '')
-  const wordOf = (id, stand) => (effect.has(id) ? (effect.get(id).isGone ? 'Removed' : effect.get(id).isUnknown ? 'Impact unknown' : esc(effect.get(id).note)) : plan ? '' : nowOn(id) || standWord(scan, stand))
+  const wordOf = (id, stand) => (effect.has(id) ? (effect.get(id).isGone ? 'Removed' : effect.get(id).isUnknown ? 'Impact unknown' : esc(effect.get(id).note)) : plan ? '' : nowOn(id) || standWord(scan, stand, real.get(id)))
   // A long note is drawn a little closer together, so it never leaves its box.
   const fit = (text, room) => (text.length * 6.3 > room ? ` textLength="${room}" lengthAdjust="spacingAndGlyphs"` : '')
   // In a preview only the change is coloured: how far a part is belongs to Current.
@@ -1280,11 +1286,12 @@ function mapBlock(state, real, plan, open) {
     const stand = standOf(scan, real.get(id))
     const now = effect.has(id) ? wordOf(id, stand) : nowOn(id)
     const isUnknown = effect.get(id)?.isUnknown
-    return `<g class="${classes(id, stand)}" data-part="${id}" tabindex="0" role="button" aria-label="${esc(partName(real, id))}, ${standWord(scan, stand)}${now ? `, ${now}` : ''}">
-      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2 + (isUnknown ? 9 : 0)}" y="${top + (wordOf(id, stand) ? 21 : 30)}" text-anchor="middle">${esc(partName(real, id))}</text>${isUnknown ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - partName(real, id).length * 4.5 - 13}" y="${top + 8}" width="16" height="16"/>` : ''}<text class="word" x="${x + W / 2}" y="${top + 39}" text-anchor="middle"${fit(wordOf(id, stand), W - 12)}>${wordOf(id, stand)}</text></g>`
+    const isOpen = !plan && stand === 'unsure' && !nowOn(id)
+    return `<g class="${classes(id, stand)}" data-part="${id}" tabindex="0" role="button" aria-label="${esc(partName(real, id))}, ${standWord(scan, stand, real.get(id))}${now ? `, ${now}` : ''}">
+      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2 + (isUnknown ? 9 : 0)}" y="${top + (wordOf(id, stand) ? 21 : 30)}" text-anchor="middle">${esc(partName(real, id))}</text>${isUnknown ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - Math.min(72, partName(real, id).length * 4.5 + 13)}" y="${top + 8}" width="16" height="16"/>` : ''}${isOpen ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - 42}" y="${top + 27.5}" width="15" height="15"/>` : ''}<text class="word" x="${x + W / 2 + (isOpen ? 9 : 0)}" y="${top + 39}" text-anchor="middle"${fit(wordOf(id, stand), W - 12)}>${wordOf(id, stand)}</text></g>`
   }
   const home = standOf(scan, real.get('hosting'))
-  const house = `<g class="${classes('hosting', home)} house" data-part="hosting" tabindex="0" role="button" aria-label="${esc(partName(real, 'hosting'))}, ${standWord(scan, home)}">
+  const house = `<g class="${classes('hosting', home)} house" data-part="hosting" tabindex="0" role="button" aria-label="${esc(partName(real, 'hosting'))}, ${standWord(scan, home, real.get('hosting'))}">
     <rect x="${L}" y="${TOP}" width="${right - L}" height="${bottom - TOP}" rx="22"/><use class="place-mark" href="#i-${home === 'own' ? 'laptop' : 'cloud'}" x="${L + 18}" y="${TOP + 12}" width="20" height="20"/><text x="${L + 46}" y="${TOP + 27}">${esc(partName(real, 'hosting'))}</text><text class="word" x="${L + 46 + partName(real, 'hosting').length * 8 + 10}" y="${TOP + 27}">${wordOf('hosting', home)}</text></g>`
   const drawn = ['you', ...shown.filter(id => id !== 'hosting')]
   const tip = kind => `<marker id="tip-${kind}" class="${kind}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>`
@@ -1350,10 +1357,10 @@ function wishBox(state) {
   const wish = isAsked ? preview.asked.wish : kept?.wish
   const isOpen = preview.isEditing || !wish
   const box = isOpen
-    ? `<form class="wish" data-wish-form>${icon('star')}<textarea data-wish rows="1" maxlength="${WISH_MAX}" aria-label="The change you want" placeholder="What do you want to change? For example: I want to use it on another device">${esc(preview.typed ?? wish ?? '')}</textarea><button class="btn main" type="submit">See what it touches</button></form>`
+    ? `<form class="wish" data-wish-form>${icon('star')}<textarea data-wish rows="1" maxlength="${WISH_MAX}" aria-label="The change you want" placeholder="What do you want to change? For example: I want to use it on another device">${esc(preview.typed ?? wish ?? '')}</textarea><button class="btn main" type="submit">Preview impact</button></form>`
     : `<div class="wish">${icon('star')}<p>${esc(wish)}</p><button class="link go" data-wish-edit>Edit</button></div>`
   const paste = preview.copy ? `<p class="paste">${esc(preview.copy)}</p>` : ''
-  const note = preview.note || (isOpen && hasChat === false ? 'No Vibe Team chat is open, so nobody can read the code just now. You can still write it: you get words to paste into a new chat.' : '')
+  const note = preview.note || (isOpen && hasChat === false ? 'No Vibe Team chat is open to read the code. You can still describe the change, and you get text to paste into a new chat.' : '')
   return `${box}${note ? `<p class="soft wish-note">${esc(note)}</p>` : ''}${paste}`
 }
 
@@ -1380,16 +1387,16 @@ function effectBlock(state, real, map, open) {
   const key = (kind, word) => `<span><i class="${kind}"></i>${word}</span>`
   const legend = `<div class="scale">${stays.length ? key('changed', 'Changes') : ''}${added.length ? key('new', 'New') : ''}${gone.length ? key('gone', 'Removed') : ''}${unknown.length ? `<span class="maybe">${icon('help')}Unknown</span>` : ''}</div>`
   const isOld = kept.sha && scan.live?.sha && kept.sha !== scan.live.sha
-  const rows = [...changed.map(one => ({ id: one.part, name: partName(real, one.part), tag: one.isGone ? 'Removed' : 'Changes', why: one.why })),
+  const rows = [...changed.map(one => ({ id: one.part, name: partName(real, one.part), tag: one.isGone ? 'Removed' : 'Changes', why: one.why, basis: one.where ? `Based on ${one.where}` : 'Inferred. The estimate names no source file for this.' })),
     ...added.map((one, index) => ({ id: `new-${index}`, name: one.name, tag: 'New', why: one.why })), ...unknown.map(one => ({ id: one.part, name: partName(real, one.part), tag: 'Unknown', why: one.why }))]
   const same = [...real.keys()].filter(id => !rows.some(one => one.id === id)).map(id => partName(real, id))
-  const picked = rows.find(one => one.id === open) ?? (real.has(open) ? { name: partName(real, open), tag: '', why: 'No change expected here.' } : null)
+  const picked = rows.find(one => one.id === open) ?? (real.has(open) ? { name: partName(real, open), tag: '', why: 'Unchanged, or not assessed. The estimate does not mention this component.' } : null)
   const isAll = opened.has('all-changes') || !picked
   const tag = one => (one.tag ? `<span class="tag ${one.tag.toLowerCase()}">${one.tag}</span>` : '')
-  const more = rows.length ? `<button class="link" data-all-changes aria-expanded="${isAll}">${isAll ? 'Show one part' : 'View all changes'}${icon('chev')}</button>` : ''
-  const all = `<ul class="effects">${rows.map(one => `<li><b>${esc(one.name)}</b>${tag(one)}<span class="why">${esc(one.why)}</span></li>`).join('')}
-    ${kept.unsure ? `<li><b>Not known yet</b><span class="why">${esc(kept.unsure)}</span></li>` : ''}${rows.length && same.length ? `<li><b>No change expected</b><span class="why">${esc(joined(same))}</span></li>` : ''}</ul>`
-  const body = isAll ? card(rows.length ? 'All changes' : 'No part was marked', '', picked ? more : '', all, askBlock(scan, kept)) : card(picked.name, tag(picked), more, `<p>${esc(picked.why)}</p>`, askBlock(scan, kept))
+  const more = rows.length ? `<button class="link" data-all-changes aria-expanded="${isAll}">${isAll ? 'Show one component' : 'View all changes'}${icon('chev')}</button>` : ''
+  const all = `<ul class="effects">${rows.map(one => `<li><b>${esc(one.name)}</b>${tag(one)}<span class="why">${esc(one.why)}</span>${one.basis ? `<span class="soft basis">${esc(one.basis)}</span>` : ''}</li>`).join('')}
+    ${kept.unsure ? `<li><b>Not known yet</b><span class="why">${esc(kept.unsure)}</span></li>` : ''}${rows.length && same.length ? `<li><b>Unchanged or not assessed</b><span class="why">${esc(joined(same))}</span></li>` : ''}</ul>`
+  const body = isAll ? card(rows.length ? 'All changes' : 'No component is affected', '', picked ? more : '', all, askBlock(scan, kept)) : card(picked.name, tag(picked), more, `<p>${esc(picked.why)}</p>${picked.basis ? `<p class="soft basis">${esc(picked.basis)}</p>` : ''}`, askBlock(scan, kept))
   return `${status}
     <div class="effect"><p>${said.map(words => `<span>${words}</span>`).join('<i></i>')}</p>${legend}</div>
     ${map}
@@ -1820,7 +1827,7 @@ function draw(state) {
   const focusPr = Number((lead?.detail ?? '').match(/#(\d+)/)?.[1] ?? 0)
   const views = {
     now: () => nowPage(state, posts),
-    structure: () => (isTyping && filled[isSheets() ? 'sheet-structure' : 'body']) || structurePage(state, posts),
+    structure: () => (isTyping && filled[isSheets() ? 'sheet-structure' : 'body']) || structurePage(state),
     git: () => shotBlock(scan.shot, scan.live) + project(scan, state.copy, focusPr) + checksBlock(state.checks),
     tests: () => testsPage(state.tests ?? null, scan?.ai),
     review: () => memoryBlock(state, posts),

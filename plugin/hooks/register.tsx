@@ -6,7 +6,7 @@ import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, kee
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { keepChat, openChats } from './chats'
-import { estimate, goId, newPreview, questionId, sayPreview, wishFrom } from './preview'
+import { estimate, goId, newPreview, questionId, sayCheck, sayPreview, wishFrom } from './preview'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import type { Click, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Role, Scan, Verdict } from '../types'
@@ -487,6 +487,7 @@ async function handleClick($: EngineInterface, line: string) {
     if (index === undefined) return id === 'hosting' ? submitClick($, 'Put it online with Vercel', say.part(scan, part.name, null)) : undefined
     const fact = part.facts?.[Number(index)]
     if (fact?.is === false) await submitClick($, `${part.name}: ${fact.text}`, say.part(scan, part.name, fact.text))
+    if (fact?.is === null) await submitClick($, 'Run check', sayCheck(scan, part.name, fact.text))
     return
   }
   // She typed a change on the Structure page: it is on the page as asked at once, and the chat estimates it.
@@ -496,7 +497,7 @@ async function handleClick($: EngineInterface, line: string) {
     const preview = newPreview(wish, click.at ?? Date.now(), scan.live.sha)
     await update($, panel, (was): PanelState => ({ ...was, preview }))
     await publish($)
-    return submitClick($, 'See what it touches', sayPreview.ask(scan, preview))
+    return submitClick($, 'Preview impact', sayPreview.ask(scan, preview))
   }
   if (click.postId?.startsWith('preview-')) {
     const preview = state.preview

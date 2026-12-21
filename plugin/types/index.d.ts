@@ -72,7 +72,7 @@ export type Scan = {
   ai?: { has: boolean; evidence: string[] }
   /** The parts of the project and how they connect; null for a website with no pages. isForOthers is set only when it is not a website: whether others are meant to have it. Absent in a scan kept from before this field. */
   structure?: {
-    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string }[] | null; why?: string; where?: string[] }[]
+    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string; url?: string; verified?: string }[] | null; label?: string; why?: string; where?: string[] }[]
     links: [string, string, string][]
     isForOthers?: boolean
     isWriting?: boolean
@@ -200,8 +200,8 @@ export type Preview = {
   sha: string
   status: 'asked' | 'ready'
   doneAt?: number
-  /** Parts on the map that would change; isGone: it would be taken out. */
-  changed: { part: string; note: string; why: string; isGone: boolean }[]
+  /** Parts on the map that would change; isGone: it would be taken out; where: the file the estimate rests on, '' when it is inferred. */
+  changed: { part: string; note: string; why: string; where?: string; isGone: boolean }[]
   /** Parts the project does not have yet; `from` is the part on the map that would use it, '' when none was named. */
   added: { name: string; note: string; why: string; from: string; place: string }[]
   /** Parts it may touch, where the code does not say; missing in previews from before this was added. */

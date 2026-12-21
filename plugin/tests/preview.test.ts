@@ -8,7 +8,7 @@ const scanOf = (project: string) => ({
   project, path: `/Users/r/dev/${project}`, ok: true, problems: [], where: 'github', versions: 4, live: { sha: 'abc1234', date: '2026-12-19', subject: 'x', pr: 3 },
   laptopMain: { ahead: 0, behind: 0 }, current: { branch: 'main', uncommitted: 0 }, prs: [], collisions: [], laptopOnly: [], recentMerges: [],
   cleanup: { laptopBranches: 0, githubBranches: 0, worktrees: 0 }, hardCodedColours: 0, hasStyles: true, issues: { total: 1, closed: 0 }, tasks: [], steps: [],
-  structure: { parts: PARTS.map(one => ({ ...one, about: '', from: 1, paths: [], facts: null })), links: [] },
+  structure: { parts: PARTS.map(one => ({ ...one, about: '', from: 1, paths: [], facts: one.id === 'data' ? [{ text: 'Saved data is preserved after updates', is: null, note: '' }] : one.id === 'server' ? [{ text: 'There are tests', is: true, note: '' }] : null })), links: [] },
   library: { total: 1, drafts: 0 }, shot: { sha: 'abc1234' }, scannedAt: 'now',
 })
 const WISH = 'I want my projects on another device'
@@ -101,6 +101,18 @@ describe('preview a change', () => {
     await press(at, { kind: 'preview', text: 'Another wish', at: Date.now() + 5 })
     expect(await impact($, { id: old, ...ANSWER })).toContain('something else since')
     expect(at.preview()).toMatchObject({ wish: 'Another wish', status: 'asked' })
+  })
+
+  test('Run check asks the chat to test one unverified claim and to write down what happened', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, { kind: 'part', postId: 'part-data:0' })
+    expect(at.seen.prompts[0]).toContain('"Saved data is preserved after updates" (Saved data) is unverified')
+    expect(at.seen.prompts[0]).toContain('Start when she says yes')
+    expect(at.seen.prompts[0]).toContain('docs/CHECKS.md')
+    // What is already known has nothing to run.
+    await press(at, { kind: 'part', postId: 'part-server:0' })
+    expect(at.seen.prompts).toHaveLength(1)
   })
 
   test('it stays with its own project', async ($, on) => {

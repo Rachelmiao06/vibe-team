@@ -5,7 +5,7 @@ Vault root: `/Users/mac/Library/Mobile Documents/iCloud~md~obsidian/Documents/ra
 Index of every note: `1 Maps/AI web coding Map.md`. Notes live in `5 Knowledge/AI web coding/` (abbreviated `AWC/` below).
 Full step-by-step with prompts: `plan for vibecoding.md` (vault root) and `AWC/00 Workflow & setup/00 The end-to-end workflow.md`.
 
-This file is the only copy that Vibe Team reads. The page's own stages (Plan, Build, Online, Ready for many people) say where a project is; these phases say what to learn and do inside them: 0 is Plan, 1 to 10 are Build, 11 comes after.
+This file is the only copy that Vibe Team reads. The page's own stages (Plan, Build, Online, Production ready) say where a project is; these phases say what to learn and do inside them: 0 is Plan, 1 to 10 are Build, 11 comes after.
 
 Use it in two ways:
 1. **Idea → roadmap:** lay her idea onto the phases below, skip the ones it does not need, say why.

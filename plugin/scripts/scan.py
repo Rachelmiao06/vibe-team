@@ -224,7 +224,7 @@ def stages_of(found, is_site, is_planned, total, closed):
         judged = [part['facts'] for part in found['parts'] if part['facts'] is not None]
         is_ready = is_open and all(fact['is'] is True for facts in judged for fact in facts)
         # A site people can open is past planning and building, whatever file is missing. It stays at Online until every part is ready.
-        path = [('Plan', is_planned or is_open), ('Build', is_open), ('Shared' if is_shared else 'Online', is_ready), ('Ready for many people', is_ready)]
+        path = [('Plan', is_planned or is_open), ('Build', is_open), ('Shared' if is_shared else 'Online', is_ready), ('Production ready', is_ready)]
     else:
         is_built = total > 0 and closed == total
         path = [('Plan', is_planned), ('Build', is_built), ('Finished', is_built)]

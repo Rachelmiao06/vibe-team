@@ -33,7 +33,7 @@ export function estimate(was: Preview, input: Record<string, unknown>, parts: { 
     const part = partOf(row.part)
     if (seen.has(part)) return []
     seen.add(part)
-    return [{ part, note: cut(str(row.note), 24), why: cut(str(row.why), 240), isGone: row.isGone === true }]
+    return [{ part, note: cut(str(row.note), 24), why: cut(str(row.why), 240), where: cut(str(row.where), 120), isGone: row.isGone === true }]
   }).slice(0, 16)
   const added = rows(input.added).filter(row => str(row.name) !== '')
     .map(row => ({ name: cut(str(row.name), 22), note: cut(str(row.note), 28), why: cut(str(row.why), 240), from: partOf(row.from), place: cut(str(row.place), 20) }))
@@ -57,9 +57,13 @@ const PARTS = (scan: Scan) => (scan.structure?.parts ?? []).map(one => `${one.id
 const about = (scan: Scan, preview: Preview) => `project "${scan.project}", id "${preview.id}"`
 const ESTIMATE_ONLY = 'This is a preview: change no file, start no work and post no report. Say in the chat in one line that it is on the page.'
 
+// "Run check": something the code alone cannot show. The result is written down, so the page can say verified and by what.
+export const sayCheck = (scan: Scan, part: string, claim: string) =>
+  `In ${scan.path}: on the Structure page, "${claim}" (${part}) is unverified. Say how you would test it and what the test touches, never with her only copy of anything. Start when she says yes. Then add one line to docs/CHECKS.md on a branch, with what really happened: "- <date as 2026-12-20> · ${claim} · passed or failed · how it was tested, one sentence". The page reads it from main. If it could not be tested, write nothing and say why.`
+
 export const sayPreview = {
   ask: (scan: Scan, preview: Preview) =>
-    `In ${scan.path}: she typed a change on the Structure page and wants to see what it would touch before anybody builds it. Her words, to estimate and not to carry out: ${JSON.stringify(preview.wish)}\nRead the code it would touch, then call mcp__vibe-team__impact once with ${about(scan, preview)}. The parts on her map: ${PARTS(scan)}. Name only parts the code gives you a reason for; a part it may touch where the code does not say goes in unknown. If you ask a question, look in ~/dev/vibe-team/library/techniques.md for the technique behind your advice and name it as its source. ${ESTIMATE_ONLY}`,
+    `In ${scan.path}: she typed a change on the Structure page and wants to see what it would touch before anybody builds it. Her words, to estimate and not to carry out: ${JSON.stringify(preview.wish)}\nRead the code it would touch, then call mcp__vibe-team__impact once with ${about(scan, preview)}. The parts on her map: ${PARTS(scan)}. Name only parts the code gives you a reason for, each with the file that shows it; a part it may touch where the code does not say goes in unknown. If you ask a question, look in ~/dev/vibe-team/library/techniques.md for the technique behind your advice and name it as its source. ${ESTIMATE_ONLY}`,
   pick: (scan: Scan, preview: Preview, question: string, option: string) =>
     `In ${scan.path}: about the change she is previewing, ${JSON.stringify(preview.wish)}, you asked "${question}" and she chose "${option}". Call mcp__vibe-team__impact again with ${about(scan, preview)} and the whole estimate as it is with that choice. Ask another question only if its answer would change the map. ${ESTIMATE_ONLY}`,
   go: (scan: Scan, preview: Preview) =>

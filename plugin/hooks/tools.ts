@@ -248,6 +248,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
               part: { type: 'string', description: 'Its id on the map, e.g. "server"' },
               note: { type: 'string', description: 'What is done to it, two or three everyday words that begin with a verb, at most 24 letters: "Add sync", "Keep local copy". Never a riddle such as "No longer the only home"' },
               why: { type: 'string', description: 'One sentence of at most 180 letters for someone who does not read code, so no file or code names: how it works after the change, and what stays. Say something the note does not: "Projects stay on your Mac. A copy of each project you select is also kept in the cloud."' },
+              where: { type: 'string', description: 'The one file you read that shows this, e.g. "panel/server.py". Leave it out when you infer it: the page then says so' },
               isGone: { type: 'boolean', description: 'true when the part would be taken out' },
             },
             required: ['part', 'note', 'why'],

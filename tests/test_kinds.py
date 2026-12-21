@@ -128,7 +128,7 @@ class Kinds(unittest.TestCase):
 
     def test_the_parts_of_a_game(self):
         parts, links = self.facts(GAME)
-        self.assertEqual([one['name'] for one in parts.values()], ['Controls', 'Game rules', 'Art and sound', 'Saved progress', 'Sharing', 'Checks'])
+        self.assertEqual([one['name'] for one in parts.values()], ['Controls', 'Game logic', 'Assets', 'Saved progress', 'Distribution', 'Automated checks'])
         self.assertEqual(self.facts(TOOL)[0]['hosting']['name'], 'Your Mac')
         self.assertTrue(parts['screens']['facts'][0]['is'])
         self.assertFalse(parts['hosting']['facts'][0]['is'])
@@ -140,7 +140,7 @@ class Kinds(unittest.TestCase):
             saved = self.read(files, tag)
             stages = scan.stages_of(kinds.parts_of(saved, kinds.kind_of(saved)), False, True, total, closed)
             return [one['name'] for one in stages], next((one['name'] for one in stages if not one['isDone']), None)
-        shared = ['Plan', 'Build', 'Shared', 'Ready for many people']
+        shared = ['Plan', 'Build', 'Shared', 'Production ready']
         self.assertEqual(path(GAME), (shared, 'Build'))
         self.assertEqual(path(GAME, tag=True), (shared, 'Shared'))
         self.assertEqual(path({**LIBRARY, 'README.md': '# Dates\n## Install\npip\n'}, tag=True), (shared, None))
