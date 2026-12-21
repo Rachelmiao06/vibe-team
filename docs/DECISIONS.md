@@ -19,3 +19,4 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · Git answers what changed, what to merge and whether it can be undone; tidying up is one closed row · reason not given · not: comparing two versions, finding which change broke something, restoring one feature, a merge order for several agents (left for later)
 - 2026-12-20 · The page, the cards and the merge guard use one test for "ready to merge" · the page must never call ready what the guard would stop · not: a second copy of the rule in the page
 - 2026-12-20 · Undoing a version asks the chat for a new pull request · later work stays and the merge guard stays as strong · not: the page changing git itself
+- 2026-12-20 · Every redesigned page stays grounded in the frameworks already used: "What I borrowed" in panel/why.md and library/techniques.md; advice names the one it comes from · she asked for it for all the redesigns · not: new frameworks of their own
