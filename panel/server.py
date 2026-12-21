@@ -24,7 +24,7 @@ PORT = int(os.environ.get("PORT", 8770))
 INBOX = os.path.join(HERE, 'inbox.jsonl')
 INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
-NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version')
+NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots', 'compare')
 NO_POST = ('sync', 'tidy')
 # What a typed line is about: the scenario a change starts from (may be left out), or the component a question is about.
 ABOUT = {'preview': re.compile(r'scene-[a-z]{2,20}:\d|explore-e\d{1,20}'), 'explore': re.compile(r'ask-[a-z]{2,20}')}
