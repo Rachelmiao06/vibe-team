@@ -1616,10 +1616,13 @@ async function askWish(typed, from = '') {
     setTimeout(() => lastState && !isHeld() && draw(lastState), TAKEN_MS + 500)
   } else {
     preview.copy = WAKE + wishCopy(scan, wish) + sceneCopy(from)
-    const isCopied = await copyText(preview.copy)
-    preview.note = `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'These words are copied: paste them' : 'Copy these words and paste them'} into a new chat and press send.`
-    preview.typed = wish
-    preview.isEditing = true
+    const say = isCopied => `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'These words are copied: paste them' : 'Copy these words and paste them'} into a new chat and press send.`
+    Object.assign(preview, { note: say(false), typed: wish, isEditing: true })
+    // The words are on the page first: a browser can take long to answer about the clipboard, or never do.
+    const copy = preview.copy
+    if (lastState?.scan.project === scan.project) draw(lastState)
+    if (!(await copyText(copy)) || preview.copy !== copy) return
+    preview.note = say(true)
   }
   if (lastState?.scan.project === scan.project) draw(lastState)
 }
@@ -1648,9 +1651,13 @@ async function askExplore(id, typed) {
     setTimeout(() => lastState && !isHeld() && draw(lastState), TAKEN_MS + 500)
   } else {
     explore.copy = WAKE + askCopy(scan, scan.structure.parts.find(one => one.id === id)?.name ?? id, ask)
-    const isCopied = await copyText(explore.copy)
-    explore.isAsking = true
-    explore.note = `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'This text is copied: paste it' : 'Copy this text and paste it'} into a new chat and press send.`
+    const say = isCopied => `${answer?.why === 'no chat' || hasChat === false ? 'No Vibe Team chat took it.' : 'It could not be sent.'} ${isCopied ? 'This text is copied: paste it' : 'Copy this text and paste it'} into a new chat and press send.`
+    Object.assign(explore, { isAsking: true, note: say(false) })
+    // On the page first, as above.
+    const copy = explore.copy
+    if (lastState?.scan.project === scan.project) draw(lastState)
+    if (!(await copyText(copy)) || explore.copy !== copy) return
+    explore.note = say(true)
   }
   if (lastState?.scan.project === scan.project) draw(lastState)
 }

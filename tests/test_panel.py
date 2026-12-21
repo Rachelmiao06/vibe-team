@@ -789,6 +789,11 @@ class Panel(unittest.TestCase):
         self.assertRegex(words, r'Vibe coding, open the panel\. In .*/shop: .*Sell gift cards.*mcp__vibe-team__impact')
         self.assertIn('data-wish-form', html)
         self.assertNotIn('Sent.', words)
+        # A browser that never answers about the clipboard still leaves her the words.
+        silent = "navigator.clipboard.writeText = () => new Promise(() => {})"
+        words, _ = self.structure(self.state_of(scan), f"{silent}; setView('preview'); document.querySelector('[data-wish]').value = 'Sell gift cards'; document.querySelector('[data-wish-form]').requestSubmit()")
+        self.assertIn('No Vibe Team chat took it. Copy these words and paste them', words)
+        self.assertRegex(words, r'Sell gift cards.*mcp__vibe-team__impact')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_personal_tool_is_not_asked_for_what_only_a_public_one_needs(self):
