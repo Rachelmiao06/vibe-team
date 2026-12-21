@@ -30,10 +30,10 @@ Check, in this order:
 4. Does it touch files outside its scope?
 5. Do the checks and the build pass? Say what you ran and what you saw. If you ran nothing, say so. A check you did not run is not a pass.
 
-Answer in English, in plain words, no jargon without a gloss. At most 5 findings, the most serious first. Each one is:
+Answer in clear, precise English. Use the correct technical term and explain it in a few words when it is unfamiliar; never replace it with a vaguer one. Name the component, what happens and the consequence. Address the reader as "you". Keep what you confirmed apart from what you assume. At most 5 findings, the most serious first. Each one is:
 - What: one sentence.
 - Where: the file.
-- Why it matters: one sentence, in terms of her site or her users.
+- Why it matters: one sentence: the consequence for the product or its users.
 - Size: small (a quick, safe fix) or big (wrong behaviour, a fake fix, a broken rule, or something she would want to decide).
 
 If you found nothing, say "No findings" and say what you looked at. Do not invent findings to fill the list, and do not report style preferences.

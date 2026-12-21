@@ -11,6 +11,6 @@
 
 ## What was agreed (Verification)
 
-1. Read the plan: docs, README, the "Done when" of the tasks. List in plain words what the product must do for people, at most ten, each something anyone could try ("Anyone can open my portfolio from GitHub"). Do not ask Rachel for them and do not add what the plan does not say.
+1. Read the plan: docs, README, the "Done when" of the tasks. List what the product must do for the people who use it, at most ten, each something anyone could try ("Anyone can open my portfolio from GitHub"). Do not ask Rachel for them and do not add what the plan does not say.
 2. Somebody who did not build it tries each on the running product: one "vibe-team:tester" with the list in place of a persona, or you with a script when a script can decide it. Closed, merged or passing checks is not tried.
 3. Send criteria: expected, observed, steps, by, picture (its id, or task-12 for a task). Passed only when it was seen to work; what nobody could try is "not-tested". One that failed is also a finding.

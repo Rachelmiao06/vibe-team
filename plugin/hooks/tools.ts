@@ -93,7 +93,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'test_report',
     description:
-      'Write what a test found on the Tests page, which Rachel reads. After a run: target, kind, did, testers, failures (the findings; the same problem from several testers is one). Findings from before stay until you drop them, so send only this run\'s. When one finding moves on, send only update with its id. status: "found", "fixing" (you are fixing it now), "retesting" (its steps are being done again now), "verified" (they were done again after the fix and passed: only together with retest), "fixed" (the fix is made, nobody tried it again yet), "needs-you" (her decision). impact is how bad it is for one person who meets it, never how many did: one person locked out comes before four who saw an overlap. traces only for a project that uses AI. Plain words, no file names in title.',
+      'Write what a test found on the Tests page, which Rachel reads. After a run: target, kind, did, testers, failures (the findings; the same problem from several testers is one). Findings from before stay until you drop them, so send only this run\'s. When one finding moves on, send only update with its id. status: "found", "fixing" (you are fixing it now), "retesting" (its steps are being done again now), "verified" (they were done again after the fix and passed: only together with retest), "fixed" (the fix is made, nobody tried it again yet), "needs-you" (her decision). impact is how bad it is for one person who meets it, never how many did: one person locked out comes before four who saw an overlap. traces only for a project that uses AI. Follow ~/dev/vibe-team/plugin/guides/writing.md; no file names in title.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -122,7 +122,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             type: 'object',
             properties: {
               id: { type: 'string', description: 'Short words and dashes, e.g. "login-screen". The same finding keeps its id in every call, also when a later run meets it again' },
-              title: { type: 'string', description: 'The problem in a few plain words' },
+              title: { type: 'string', description: 'The problem in a few concrete words' },
               seen: { type: 'number', description: 'How many times it was seen across testers' },
               testers: { type: 'array', items: { type: 'string' }, description: 'Names of the testers who met it' },
               example: { type: 'string', description: 'One concrete case: what a tester did and what happened' },
@@ -174,7 +174,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         notChecked: {
           type: 'array',
           items: { type: 'string' },
-          description: 'Once every tester has answered: what nobody tried, from the testers\' last lines and from what you left out. One to five short plain lines, the most important first, e.g. "Sending the contact form"',
+          description: 'Once every tester has answered: what was not tested, from the testers\' last lines and from what you left out. One to five short plain lines, the most important first, e.g. "Sending the contact form"',
         },
         traces: {
           type: 'array',
@@ -202,7 +202,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
     inputSchema: {
       type: 'object',
       properties: {
-        title: { type: 'string', description: 'What is done to what, clear to someone who was not in this chat: "Keep bad code out of the shop", not "A solid base". A new title is a new goal' },
+        title: { type: 'string', description: 'The outcome, with the component named, clear to someone who was not in this chat: "Block merges that fail automated checks", not "A solid base". A new title is a new goal' },
         agreed: { type: 'boolean', description: 'false: an idea she has not said yes to. Left out on a new goal: true' },
         parts: {
           type: 'array',
@@ -211,7 +211,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             type: 'object',
             properties: {
               name: { type: 'string', description: 'Its name as she knows it, then what is done: "Layer 2: stop fixed mistakes from coming back", not "Layer 2: checks"' },
-              note: { type: 'string', description: 'One short plain line: what it gives her' },
+              note: { type: 'string', description: 'One precise sentence: the result of this part. No metaphors' },
               after: { type: 'array', items: { type: 'number' }, description: 'The numbers of the parts it waits for. Left out: the one before it. []: it can run at the same time' },
               status: { type: 'string', enum: ['next', 'doing', 'done'] },
             },

@@ -254,7 +254,7 @@ class Panel(unittest.TestCase):
         server.ask = lambda script, *args: calls.append(script) or (old if script == 'scan.py' else {'ok': True, 'path': old['path']})
         posts = [{'id': name, 'kind': 'decision', 'text': name} for name in (f"rule-pr-{kept['number']}-review", f"rule-pr-{kept['number']}", 'rule-pr-99-review', 'rule-pr-99', 'rule-live', 'ask-1')]
         held = {**self.state_of({**old, 'prs': [kept, gone]}), 'posts': posts, 'isWorking': True, 'helpers': [{'id': 'h', 'isDone': False}], 'goals': [{'id': 'g1'}],
-                'stepNote': '3 of 8 agreed tasks done', 'checks': [{'text': '4 hand-typed colours', 'tone': 'bad'}]}
+                'stepNote': '3 of 8 tasks done', 'checks': [{'text': '4 hard-coded colors', 'tone': 'bad'}]}
 
         def after(**chat):
             with open(server.STATE, 'w') as out:
@@ -325,7 +325,7 @@ class Panel(unittest.TestCase):
         self.assertNotIn('Last read', self.words(self.html['now']))
         self.remember(server, owner=None)
         old = self.look(server, {**state, 'scan': {**scan, 'scannedAt': '2026-01-01T12:00:00+00:00'}}, 'now')['now']
-        self.assertIn('Last read Jan 1,', self.words(self.html['now']))
+        self.assertIn('Last updated Jan 1,', self.words(self.html['now']))
         self.assertNotIn('being done', old)
         # A cloud agent goes on without any chat: it has not stopped.
         with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
@@ -461,15 +461,15 @@ class Panel(unittest.TestCase):
             return self.look(server, self.state_of(scan, tests=run), 'tests/users')['tests/users']
 
         page = shows([who('Maya', 'done', 1), who('Sam', 'could-not-test')], [problem], notChecked=['Sending the contact form'])
-        self.assertIn('Could not test', page)
-        self.assertNotIn('Found 0', page)
+        self.assertIn('Couldn’t test', page)
+        self.assertNotIn('0 findings', page)
         self.assertIn('1 of 1 AI tester', page)
-        self.assertRegex(page, r'Not checked\s+Sending the contact form')
+        self.assertRegex(page, r'Not tested\s+Sending the contact form')
         page = shows([who('Sam', 'could-not-test')])
-        self.assertIn('Nobody could test', page)
-        self.assertNotIn('No problems found', page)
-        self.assertRegex(shows([who('Maya', 'done')]), r'Not checked\s+Nobody wrote this down')
-        self.assertNotIn('Not checked', shows([who('Maya', 'running')]))
+        self.assertIn('No tester could open the site', page)
+        self.assertNotIn('No findings', page)
+        self.assertRegex(shows([who('Maya', 'done')]), r'Not tested\s+Test coverage wasn’t recorded')
+        self.assertNotIn('coverage wasn’t recorded', shows([who('Maya', 'running')]))
 
     def test_a_press_on_the_tests_page_names_what_to_do_and_with_what(self):
         server = self.serve()
@@ -543,9 +543,9 @@ class Panel(unittest.TestCase):
         server = self.serve()
         scan = self.script('scan.py', '~/dev/shop')
         page = self.look(server, self.state_of({**scan, 'tasks': []}), 'tests', 'tests/verification', 'tests/errors')
-        self.assertIn('Nothing tested yet', page['tests'])
-        self.assertRegex(self.html['tests'], r'data-act="test" data-post="(browser|ai|manual)"[^>]*>Start the first test<')
-        self.assertIn('Nobody has listed yet what was agreed', page['tests/verification'])
+        self.assertIn('No test results', page['tests'])
+        self.assertRegex(self.html['tests'], r'data-act="test" data-post="(browser|ai|manual)"[^>]*>Run the first test<')
+        self.assertIn('No requirements recorded', page['tests/verification'])
         self.assertIn('This project uses AI', page['tests/errors'])
         self.assertNotIn('Run history', ' '.join(page.values()))
 
@@ -631,7 +631,7 @@ class Panel(unittest.TestCase):
     def test_review_is_about_the_project_and_why_is_about_the_tool(self):
         page = self.look(self.serve(), self.state_of(self.script('scan.py', '~/dev/shop')), 'review', 'why')
         self.assertIn('Skeleton Completed', page['review'])
-        for words in ('The problems you started with', 'Is it working?', 'Friction'):
+        for words in ('Original problems', 'Assessment', 'Friction'):
             self.assertNotIn(words, page['review'])
             self.assertIn(words, page['why'])
         for words in ('Hamel Husain', 'Andrej Karpathy', 'Where it shows up'):
@@ -646,7 +646,7 @@ class Panel(unittest.TestCase):
             {'date': '2020-01-02', 'what': 'Use cards', 'why': 'easier to scan', 'not': 'a <i>table</i>'},
             {'date': '2020-01-01', 'what': 'No accounts', 'why': 'a login lost buyers', 'not': ''}]}
         page = self.look(self.serve(), self.state_of(scan), 'review')['review']
-        for words in ('Decisions 2', 'Thu, Jan 2, 2020 Use cards Decision', 'Why easier to scan', 'Why a login lost buyers', 'Date not recorded'):
+        for words in ('Decisions 2', 'Thu, Jan 2, 2020 Use cards Decision', 'Reason easier to scan', 'Reason a login lost buyers', 'Date not recorded'):
             self.assertIn(words, page)
         self.assertLess(page.index('Use cards'), page.index('No accounts'))
         self.assertNotIn('<i>table', self.html['review'])
@@ -660,7 +660,7 @@ class Panel(unittest.TestCase):
             json.dump({'shop': [{'at': '2026-12-20', 'goal': 'Make the cart work', 'record': 'I bought <b>two</b> hats.', 'wrong': 'The total was late.', 'change': 'Check the total on a phone.'}],
                        'blog': [{'goal': 'Another project', 'worked': 'Not here'}]}, out)
         page = self.look(server, state, 'review')['review']
-        for words in ('Lessons 1', 'Make the cart work Lesson', 'Copy: make it a rule or check', 'You tried I bought', 'What went wrong The total was late.', 'Next time Check the total on a phone.'):
+        for words in ('Lessons 1', 'Make the cart work Lesson', 'Copy request for a rule or check', 'What you tested I bought', 'What went wrong The total was late.', 'What to change Check the total on a phone.'):
             self.assertIn(words, page)
         for words in ('Another project', 'What worked'):
             self.assertNotIn(words, page)
@@ -753,7 +753,7 @@ class Panel(unittest.TestCase):
         scan['prs'] = [{**fine, 'number': 30 - n, 'title': f'Change {n}', 'branch': f'change-{n}'} for n in range(7)] + [{**broken, 'title': 'Old search'}]
         scan['collisions'] = []
         # What a chat opened before 20 December still sends.
-        checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hand-typed colours', 'tone': 'bad'}]
+        checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hard-coded colors', 'tone': 'bad'}]
         page = self.look(self.serve(), self.state_of(scan, checks=checks), 'git')['git']
         drawing, rest = self.html['git'].split('<svg class="graph"', 1)[1].split('</svg>', 1)
         self.assertIn('Old search · conflict, checks failed', self.words(drawing))
@@ -762,7 +762,7 @@ class Panel(unittest.TestCase):
         self.assertIn('Old search conflict, checks failed', rest)
         self.assertNotIn('Branches that need attention', page)
         self.assertNotIn('#30 checks passed', rest)
-        self.assertIn('Checks 14 hand-typed colours', rest)
+        self.assertIn('Checks 14 hard-coded colors', rest)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_scan_from_before_the_stages_draws_without_a_path(self):
@@ -771,7 +771,7 @@ class Panel(unittest.TestCase):
         scan['steps'] = [{'name': 'Plan', 'isDone': True}, {'name': 'Skeleton', 'isDone': False}]
         scan['gate'] = {'stage': 'Skeleton', 'items': [{'text': 'Vercel connected', 'isDone': False}]}
         page = self.look(self.serve(), self.state_of(scan))
-        for name, words in {'now': 'The whole picture', 'structure': 'how to read the map', 'git': 'Add the cart', 'tests': 'Nothing tested yet', 'review': 'Why I built Vibe Team'}.items():
+        for name, words in {'now': 'The whole picture', 'structure': 'how to read the map', 'git': 'Add the cart', 'tests': 'No test results', 'review': 'Why I built Vibe Team'}.items():
             self.assertIn(words, page[name], name)
             for wrong in ('You are here', 'class="step ', 'To finish Skeleton'):
                 self.assertNotIn(wrong, self.html[name].split('<body', 1)[1].split('<script', 1)[0], name)
