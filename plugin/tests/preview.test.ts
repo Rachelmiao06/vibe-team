@@ -15,7 +15,7 @@ const WISH = 'I want my projects on another device'
 const ANSWER = {
   changed: [{ part: 'server', note: 'Add sync logic', why: 'It has to send each change.' }, { part: 'Saved data', note: 'Keep a local copy', why: 'It must work offline.' }],
   added: [{ name: 'Sign-in', note: 'Know who it is', why: 'Others must not see it.', from: 'server', place: 'Cloud' }],
-  question: { text: 'Which projects should sync?', advice: 'Start with the ones you pick.', options: ['Selected projects', 'All projects'] },
+  question: { text: 'Which projects should sync?', advice: 'Start with the ones you pick.', source: 'Your library · Try a small piece first', options: ['Selected projects', 'All projects'] },
 }
 
 function world(on: any, kept: Record<string, unknown> = {}) {
@@ -77,7 +77,7 @@ describe('preview a change', () => {
     await press(at, { kind: 'preview', text: WISH })
     const id = at.preview().id
     expect(await impact($, { project: 'shop', id, ...ANSWER })).toContain('marked as an estimate')
-    expect(at.preview()).toMatchObject({ status: 'ready', changed: [{ part: 'server' }, { part: 'data' }], added: [{ name: 'Sign-in', from: 'server' }] })
+    expect(at.preview()).toMatchObject({ status: 'ready', changed: [{ part: 'server' }, { part: 'data' }], added: [{ name: 'Sign-in', from: 'server' }], question: { source: 'Your library · Try a small piece first' } })
     // A button of an older question does nothing.
     await press(at, { kind: 'choice', postId: `preview-${id}:1`, choice: 0 })
     expect(at.seen.prompts).toHaveLength(1)

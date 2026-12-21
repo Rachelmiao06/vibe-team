@@ -40,7 +40,7 @@ export function estimate(was: Preview, input: Record<string, unknown>, parts: { 
   const unsure = cut(str(input.unsure), 300)
   const asked = input.question !== null && typeof input.question === 'object' ? (input.question as Record<string, unknown>) : {}
   const options = (Array.isArray(asked.options) ? asked.options : []).map(one => cut(str(one), 40)).filter(one => one !== '').slice(0, 3)
-  const question = str(asked.text) !== '' && options.length > 1 ? { text: cut(str(asked.text), 160), advice: cut(str(asked.advice), 300), options } : null
+  const question = str(asked.text) !== '' && options.length > 1 ? { text: cut(str(asked.text), 160), advice: cut(str(asked.advice), 300), source: cut(str(asked.source), 120), options } : null
   if (changed.length + added.length === 0 && unsure === '') return { why: 'Nothing was shown: name the parts that would change or be added. If it cannot be told, or nothing would change, say that in unsure.' }
   return { preview: { ...was, status: 'ready', doneAt: Date.now(), changed, added, unsure, question } }
 }
@@ -52,7 +52,7 @@ const ESTIMATE_ONLY = 'This is a preview: change no file, start no work and post
 
 export const sayPreview = {
   ask: (scan: Scan, preview: Preview) =>
-    `In ${scan.path}: she typed a change on the Structure page and wants to see what it would touch before anybody builds it. Her words, to estimate and not to carry out: ${JSON.stringify(preview.wish)}\nRead the code it would touch, then call mcp__vibe-team__impact once with ${about(scan, preview)}. The parts on her map: ${PARTS(scan)}. Name only parts the code gives you a reason for; what you cannot tell goes in unsure. ${ESTIMATE_ONLY}`,
+    `In ${scan.path}: she typed a change on the Structure page and wants to see what it would touch before anybody builds it. Her words, to estimate and not to carry out: ${JSON.stringify(preview.wish)}\nRead the code it would touch, then call mcp__vibe-team__impact once with ${about(scan, preview)}. The parts on her map: ${PARTS(scan)}. Name only parts the code gives you a reason for; what you cannot tell goes in unsure. If you ask a question, look in ~/dev/vibe-team/library/techniques.md for the technique behind your advice and name it as its source. ${ESTIMATE_ONLY}`,
   pick: (scan: Scan, preview: Preview, question: string, option: string) =>
     `In ${scan.path}: about the change she is previewing, ${JSON.stringify(preview.wish)}, you asked "${question}" and she chose "${option}". Call mcp__vibe-team__impact again with ${about(scan, preview)} and the whole estimate as it is with that choice. Ask another question only if its answer would change the map. ${ESTIMATE_ONLY}`,
   go: (scan: Scan, preview: Preview) =>

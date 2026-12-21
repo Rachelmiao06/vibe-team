@@ -722,9 +722,9 @@ class Panel(unittest.TestCase):
         # A chat answered.
         ready = {**kept, 'status': 'ready', 'unsure': 'Which phones they use.', 'changed': [{'part': 'screens', 'note': 'A sign-in page', 'why': 'They need a door.', 'isGone': False}, {'part': 'safety', 'note': '', 'why': 'Not needed.', 'isGone': True}],
                  'added': [{'name': 'Accounts', 'note': 'Who is who', 'why': 'To tell them apart.', 'from': 'screens', 'place': 'Cloud'}],
-                 'question': {'text': 'Who may sign in?', 'advice': 'Begin with friends.', 'options': ['Friends', 'Everyone']}}
+                 'question': {'text': 'Who may sign in?', 'advice': 'Begin with friends.', 'source': 'Your library · Try a small piece first', 'options': ['Friends', 'Everyone']}}
         words, html = self.structure(self.state_of(scan, preview=ready), turn)
-        for one in ('Let &lt;b&gt;people&lt;/b&gt; sign in', '1 part would change', '1 new part', '1 part would go', 'They need a door.', 'Cloud Proposed', 'Not sure Which phones they use.', 'Who may sign in?', 'Begin with friends.',
+        for one in ('Let &lt;b&gt;people&lt;/b&gt; sign in', '1 part would change', '1 new part', '1 part would go', 'They need a door.', 'Cloud Proposed', 'No change expected in Hosting, Checks, Watching and AI quality', 'Not sure Which phones they use.', 'Your library · Try a small piece first', 'Who may sign in?', 'Begin with friends.',
                     'Estimate by a chat that read the code · Preview only, no code changed'):
             self.assertIn(one, words)
         self.assertIn('data-post="preview-p1:0"', html)

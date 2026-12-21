@@ -206,7 +206,8 @@ export type Preview = {
   added: { name: string; note: string; why: string; from: string; place: string }[]
   /** What the chat could not tell. */
   unsure: string
-  question: { text: string; advice: string; options: string[] } | null
+  /** source: the technique the advice comes from, with "(draft)" when she has not approved it; '' when none fits. */
+  question: { text: string; advice: string; source: string; options: string[] } | null
   answers: { question: string; choice: string }[]
 }
 

@@ -1359,10 +1359,13 @@ function effectBlock(state, real, map, ids) {
   const legend = `<div class="scale">${stays.length ? key('changed', 'Changed') : ''}${added.length ? key('new', 'New') : ''}${gone.length ? key('gone', 'Would go') : ''}</div>`
   const isOld = kept.sha && scan.live?.sha && kept.sha !== scan.live.sha
   const rows = [...changed.map(one => ({ id: one.part, nr: ids.indexOf(one.part) + 1, name: partName(real, one.part), note: one.isGone ? 'Would go' : one.note, why: one.why })), ...added.map(one => ({ nr: 0, name: one.name, note: `New${one.place ? ` · ${one.place}` : ''}`, why: one.why }))]
+  // The other half of saying it back: what the change leaves alone.
+  const same = ids.filter(id => real.has(id) && !changed.some(one => one.part === id)).map(id => partName(real, id))
   return `${status}
     <div class="effect"><p>${said.map(words => `<span>${words}</span>`).join('<i></i>') || 'No part was marked'}</p>${said.length ? legend : ''}</div>
     ${map}
     ${rows.length ? `<ul class="effects">${rows.map(one => `<li${one.id ? ` id="note-${one.id}"` : ''}><i class="nr${one.nr ? '' : ' new'}">${one.nr || '+'}</i><span><b>${esc(one.name)}</b> <span class="soft">${esc(one.note)}</span>${one.why ? `<span class="why">${esc(one.why)}</span>` : ''}</span></li>`).join('')}</ul>` : ''}
+    ${rows.length && same.length ? `<p class="not-sure"><b>No change expected in</b> ${esc(joined(same))}</p>` : ''}
     ${kept.unsure ? `<p class="not-sure"><b>Not sure</b> ${esc(kept.unsure)}</p>` : ''}
     ${askBlock(scan, kept)}
     <p class="soft only">Estimate by a chat that read the code${isOld ? '. The project has changed since, so ask again before you decide' : ''} · Preview only, no code changed${isWaiting ? '' : ` ${again}`}</p>`
@@ -1373,16 +1376,16 @@ function askBlock(scan, kept) {
   if (kept.status !== 'ready') return ''
   const about = `In ${scan.path}: about the change I am previewing, ${JSON.stringify(kept.wish)}`
   const chosen = kept.answers.length ? `<p class="soft">${kept.answers.map(one => `${esc(one.question)} ${esc(one.choice)}.`).join(' ')}</p>` : ''
-  const card = (title, words, buttons, id) => `<div class="tip by-consultant ask"><div class="badge">${icon(roleIcon.consultant)}</div><div class="tip-body"><div class="role">${roleName.consultant}</div>${title ? `<div class="title">${esc(title)}</div>` : ''}${words}<div class="choices">${buttons}</div>${hint(id)}</div></div>`
+  const card = (title, words, source, buttons, id) => `<div class="tip by-consultant ask"><div class="badge">${icon(roleIcon.consultant)}</div><div class="tip-body"><div class="role">${roleName.consultant}</div>${title ? `<div class="title">${esc(title)}</div>` : ''}${words}${source ? `<div class="source">${icon('book')}${esc(source)}</div>` : ''}<div class="choices">${buttons}</div>${hint(id)}</div></div>`
   if (kept.question) {
     const id = `preview-${kept.id}:${kept.answers.length}`
     const done = sent.get(id)
     const buttons = kept.question.options.map((option, index) => `<button class="btn ${done === index ? 'picked' : index === 0 && done === undefined ? 'main' : ''}"${off(done !== undefined)} data-act="choice" data-post="${esc(id)}" data-choice="${index}" data-copy="${esc(`${about}: "${kept.question.text}" My answer: "${option}". Call mcp__vibe-team__impact with project "${scan.project}" and id "${kept.id}" for the whole estimate with that choice. Change no file.`)}">${esc(option)}</button>`).join('')
-    return card(kept.question.text, `${kept.question.advice ? `<div>${esc(kept.question.advice)}</div>` : ''}${chosen}`, buttons, id)
+    return card(kept.question.text, `${kept.question.advice ? `<div>${esc(kept.question.advice)}</div>` : ''}${chosen}`, kept.question.source, buttons, id)
   }
   if (!kept.changed.length && !kept.added.length) return ''
   const id = `preview-${kept.id}:go`
-  return card('Do you want this change?', `<div>The main agent says first what it would do, and starts when you say yes.</div>${chosen}`,
+  return card('Do you want this change?', `<div>The main agent says first what it would do, and starts when you say yes.</div>${chosen}`, 'Your library · Restate before starting',
     `<button class="btn main"${off(sent.has(id))} data-act="do" data-post="${esc(id)}" data-copy="${esc(`${about}: I want it. Say back what you would do and in which parts. Start when I say yes.`)}">Plan this change</button>`, id)
 }
 

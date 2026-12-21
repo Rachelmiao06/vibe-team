@@ -25,8 +25,10 @@ NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version')
 NO_POST = ('sync', 'tidy', 'preview')
 # A project's folder name inside ~/dev: what "watch" may carry. The mod checks that the folder exists.
 PROJECT = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')
-# The one press that carries words she typed: a change she wants to see the effect of. Also the length of the box on the page.
+# The presses that carry words she typed: a change she wants to see the effect of. Also the length of the box on the page.
 WISH_MAX = 300
+
+TYPED = ('preview',)
 
 
 def wish(text):
@@ -43,11 +45,11 @@ def action(body):
     if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown', 'text'}:
         return None
     kind, post_id, choice = body.get('kind'), body.get('postId'), body.get('choice')
-    # Words are taken for this one press only.
-    if ('text' in body) != (kind == 'preview'):
+    # Words are taken for these presses only.
+    if ('text' in body) != (kind in TYPED):
         return None
-    said = wish(body['text']) if kind == 'preview' else None
-    if kind == 'preview' and said is None:
+    said = wish(body['text']) if kind in TYPED else None
+    if kind in TYPED and said is None:
         return None
     if kind == 'watch':
         # Switch the panel to another project: a folder name and nothing else.

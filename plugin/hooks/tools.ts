@@ -275,6 +275,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           properties: {
             text: { type: 'string', description: 'e.g. "Which projects should sync?"' },
             advice: { type: 'string', description: 'What you would choose and why, one sentence' },
+            source: { type: 'string', description: 'The technique the advice comes from, by its name in ~/dev/vibe-team/library/techniques.md: "Your library · Try a small piece first". Add " (draft)" when its status there is draft. Leave it out when you did not read it there or none fits' },
             options: { type: 'array', items: { type: 'string' }, description: '2 or 3 short answers, the one you recommend first' },
           },
           required: ['text', 'advice', 'options'],
