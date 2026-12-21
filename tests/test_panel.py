@@ -43,6 +43,7 @@ ISSUES = [
 class Panel(unittest.TestCase):
     def setUp(self):
         self.html = {}
+        self.whole = {}
 
     @classmethod
     def setUpClass(cls):
@@ -550,6 +551,7 @@ class Panel(unittest.TestCase):
             for name, html in zip(names, pool.map(draw, names)):
                 # Every page is in the document, and all but one are hidden: each is its own section.
                 mark = f'id="sheet-{name.split("/")[0]}"'
+                self.whole[name] = html
                 if mark in html:
                     head, rest = html.split('id="body"', 1)
                     html = f'{head}id="body"{rest.split(mark, 1)[1].split("<section class=\"sheet\"", 1)[0].split("<script", 1)[0]}'
@@ -649,7 +651,7 @@ class Panel(unittest.TestCase):
                      'Waiting for Another helper is changing menu.ts.', 'Search It ended before it was finished. Failed', 'Checker Footer Reviewing', 'Which look? Your decision, under Needs you. Waiting', 'Instructions Do Menu.'):
             self.assertIn(said, doing)
         # Silent for long is not called stuck: only when it was last seen.
-        self.assertRegex(doing, r'Map Last active [^ ]+ [AP]M\. Working')
+        self.assertRegex(doing, r'Map Last active ([A-Z][a-z]+ \d+, )?[^ ]+ [AP]M\. Working')
         self.assertNotIn('Old one', doing)
         # What keeps failing is the first advice.
         self.assertRegex(page.split('Consultant', 1)[1], r'Find the cause before trying again .*From your library · No fake fixes')
@@ -704,7 +706,7 @@ class Panel(unittest.TestCase):
         scan['collisions'] = []
         self.assertEqual(page(tips={'gone': ['tip-small-g1'], 'explained': {}, 'explaining': []})[1], '')
         # The column is gone with the last recommendation; the Consultant can still be asked, with the button in the corner.
-        self.assertIn('data-ask-open', self.html['now'])
+        self.assertRegex(self.whole['now'], r'<button class="ask-open"[^>]*data-ask-open')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_an_answer_comes_back_to_where_she_asked(self):
