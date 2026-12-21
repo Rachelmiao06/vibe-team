@@ -681,6 +681,24 @@ function memoryBlock(state, posts) {
   </section>`
 }
 
+// Some browsers, the one inside the Claude app among them, refuse the clipboard to a page: then the older way is tried.
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text)
+    return true
+  } catch {
+    const box = Object.assign(document.createElement('textarea'), { value: text })
+    box.style.cssText = 'position:fixed;top:0;opacity:0'
+    const back = document.activeElement
+    document.body.append(box)
+    box.select()
+    const isCopied = document.execCommand('copy')
+    box.remove()
+    back?.focus?.({ preventScroll: true })
+    return isCopied
+  }
+}
+
 // Filtering and searching act on what is drawn, so typing never redraws the page under her.
 function applyMemory() {
   document.querySelectorAll('.mem-filter').forEach(one => {
@@ -710,13 +728,16 @@ document.addEventListener('click', async event => {
   const button = event.target.closest?.('[data-mem-copy]')
   if (!button) return
   event.stopPropagation()
-  const isCopied = await navigator.clipboard.writeText(button.dataset.memCopy).then(() => true, () => false)
+  if (button.dataset.isBusy) return
+  button.dataset.isBusy = '1'
+  const isCopied = await copyText(button.dataset.memCopy)
   const was = button.innerHTML
   button.textContent = isCopied ? 'Copied. Paste it into a chat' : 'Could not copy'
-  button.classList.add('done-copy')
+  button.classList.toggle('done-copy', isCopied)
   setTimeout(() => {
     button.innerHTML = was
     button.classList.remove('done-copy')
+    delete button.dataset.isBusy
   }, 1800)
 }, true)
 
