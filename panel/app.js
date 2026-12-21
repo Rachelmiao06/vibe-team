@@ -1097,21 +1097,28 @@ function kindLine(scan) {
   const name = (kind?.name ?? 'a website').replace(/^an? /, '')
   return `${esc(name[0].toUpperCase() + name.slice(1))}${kind?.madeWith ? `, made with ${esc(kind.madeWith)}` : ''}<i></i>${whereItRuns(scan)}${scan.structure && scan.scannedAt ? `<i></i>Map updated ${esc(scannedWhen(scan))}` : ''}`
 }
+// The number of each part on the whole map: the road a request takes first, then what stands around it.
+const numbered = (real, full) => ['screens', 'safety', 'server', 'jobs', 'arts', 'ai', 'outside', 'login', 'payments', 'email', 'files', 'data', 'hosting', 'checks', 'watching', 'quality'].filter(id => real.has(id) || (full && id !== 'arts'))
 // How to read the drawing, in the order a visitor's request travels.
 function readingBlock(state, real, full) {
   const { scan } = state
-  const asks = ['ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(id => real.has(id)).map(id => PARTS[id][0])
-  const road = real.has('server') ? `A visitor opens the user interface. Requests pass Security and reach the Backend${asks.length ? `, which uses ${asks.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : ''}.` : 'A visitor opens the user interface, which Security protects. There is no backend.'
+  // The same numbers as on the map, so a step can be found on it.
+  const order = numbered(real, full)
+  const nr = id => ` <i class="nr">${order.indexOf(id) + 1}</i>`
+  const above = `Checks required before merging${nr('checks')}.`
+  const asks = ['ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(id => real.has(id)).map(id => PARTS[id][0] + nr(id))
+  const road = real.has('server') ? `A visitor opens the user interface${nr('screens')}. Requests pass Security${nr('safety')} and reach the Backend${nr('server')}${asks.length ? `, which uses ${asks.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : ''}.` : `A visitor opens the user interface${nr('screens')}, which Security${nr('safety')} protects. There is no backend.`
   if (!isSite(scan)) {
-    const names = ['arts', 'ai', 'data'].filter(id => real.has(id)).map(id => `“${partName(real, id)}”`).join(', ').replace(/, ([^,]*)$/, ' and $1')
-    const way = `It starts at “${esc(partName(real, 'screens'))}” and reaches “${esc(partName(real, 'server'))}”${names ? `, which uses ${esc(names)}` : ''}.`
-    return readingTip(way, real.has('quality') ? '<dt>Below it</dt><dd>Whether the AI answers well.</dd>' : '', legendBlock(state, real, full))
+    const names = ['arts', 'ai', 'data'].filter(id => real.has(id)).map(id => `“${esc(partName(real, id))}”${nr(id)}`).join(', ').replace(/, ([^,]*)$/, ' and $1')
+    const way = `It starts at “${esc(partName(real, 'screens'))}”${nr('screens')} and reaches “${esc(partName(real, 'server'))}”${nr('server')}${names ? `, which uses ${names}` : ''}.`
+    return readingTip(way, real.has('checks') ? above : '', real.has('quality') ? `Whether the AI answers well${nr('quality')}.` : '')
   }
-  return readingTip(road, '<dt>Below it</dt><dd>How the live app is performing.</dd>', legendBlock(state, real, full))
+  return readingTip(road, above, `How the live app is performing${nr('watching')}${real.has('quality') ? `, and whether the AI answers well${nr('quality')}` : ''}.`)
 }
-function readingTip(road, below, legend) {
+function readingTip(road, above, below) {
+  const say = (title, words) => (words ? `<dt>${title}</dt><dd>${words}</dd>` : '')
   return `<details class="reading" ${keep('read-map')}><summary>${icon('help')}How to read the map</summary>
-    <div class="float">${legend}<dl><dt>Inside the box</dt><dd>${road}</dd><dt>Above it</dt><dd>Checks required before merging.</dd>${below}<dt>Arrows</dt><dd>Inferred from the components found. They are not traced in the code.</dd></dl></div></details>`
+    <div class="float"><dl>${say('Inside the box', road)}${say('Above it', above)}${say('Below it', below)}<dt>Arrows</dt><dd>Inferred from the components found. They are not traced in the code.</dd></dl></div></details>`
 }
 
 // The parts that need this one: the arrows of the map, read as "uses". Three arrows show something else, so they are turned or left out.
@@ -1327,7 +1334,7 @@ function structurePage(state) {
     <section class="structure">
       ${head}
       <div class="map-head"><h3>${isFull() ? 'Full structure' : title}</h3><div class="map-help">${ways}</div></div>
-      ${map}
+      ${map}${isFocused() ? '' : legendBlock(state, real, isFull() && isSite(scan))}
       ${explore.isOpen ? partCard(state, real, open) : `<button class="link go ex-way" data-explore-open>${esc(way)}${icon('arrow')}</button>`}
       ${missingBlock(scan, real)}
     </section>`
@@ -1339,7 +1346,7 @@ function legendBlock(state, real, full) {
   const stands = new Set([...real.values()].map(one => standOf(scan, one)))
   const isBuilding = agentsOn(state, real).size + openOn(scan, real).size > 0
   const key = (isOn, kind, word) => (isOn ? `<span><i class="${kind}"></i>${word}</span>` : '')
-  return `<div class="scale">${key(stands.has('ready'), 'ready', 'Configured')}${key(stands.has('none'), 'none', 'Not configured')}${key(isBuilding, 'building', 'In development')}${stands.has('unsure') ? `<span class="maybe">${icon('help')}Unverified</span>` : ''}${full ? '<span>Grey text: not used</span>' : ''}</div>`
+  return `<div class="scale">${key(stands.has('ready'), 'ready', 'Configured')}${key(['demo', 'nearly', 'plain'].some(one => stands.has(one)), 'plain', 'In use or partly configured')}${key(stands.has('none'), 'none', 'Not configured')}${key(isBuilding, 'building', 'In development')}${stands.has('unsure') ? `<span class="maybe">${icon('help')}Unverified</span>` : ''}${full ? '<span>Grey text: not used</span>' : ''}</div>`
 }
 
 // The drawing. With a plan (a change she is previewing) the parts it touches are marked and the new ones stand below it.
@@ -1354,6 +1361,10 @@ function mapBlock(state, real, plan, open) {
   // Only what runs, unless she asked for everything, or what is picked or changed stands outside it.
   const OUTSIDE = ['checks', 'quality', 'watching']
   const isBare = (plan ? !isFull() : isFocused()) && !OUTSIDE.some(id => id === open || (effect.has(id) && !effect.get(id).isUnknown) || (plan?.added ?? []).some(one => one.from === id))
+  // The whole map has a number on each part and a purple edge on what is being built.
+  const isWhole = !plan && !isFocused()
+  const order = numbered(real, full)
+  const mark = (id, x, top) => (isWhole ? `<g class="num"><circle cx="${x + 3}" cy="${top + 3}" r="10"/><text x="${x + 3}" y="${top + 7}" text-anchor="middle">${order.indexOf(id) + 1}</text></g>` : '')
   const shown = Object.keys(PARTS).filter(id => ((full && id !== 'arts') || real.has(id)) && !(isBare && OUTSIDE.includes(id)))
   const on = id => shown.includes(id)
 
@@ -1426,11 +1437,11 @@ function mapBlock(state, real, plan, open) {
     const isUnknown = effect.get(id)?.isUnknown
     const isOpen = !plan && !isMain(id) && stand === 'unsure' && !nowOn(id)
     return `<g class="${classes(id, stand)}" data-part="${id}" tabindex="0" role="button" aria-label="${esc(partName(real, id))}, ${standWord(scan, stand, real.get(id))}${now ? `, ${now}` : ''}">
-      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2 + (isUnknown ? 9 : 0)}" y="${top + (wordOf(id, stand) ? 21 : 30)}" text-anchor="middle">${esc(partName(real, id))}</text>${isUnknown ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - Math.min(72, partName(real, id).length * 4.5 + 13)}" y="${top + 8}" width="16" height="16"/>` : ''}${isOpen ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - 42}" y="${top + 27.5}" width="15" height="15"/>` : ''}<text class="word" x="${x + W / 2 + (isOpen ? 9 : 0)}" y="${top + 39}" text-anchor="middle"${fit(wordOf(id, stand), W - 12)}>${wordOf(id, stand)}</text></g>`
+      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2 + (isUnknown ? 9 : 0)}" y="${top + (wordOf(id, stand) ? 21 : 30)}" text-anchor="middle">${esc(partName(real, id))}</text>${isUnknown ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - Math.min(72, partName(real, id).length * 4.5 + 13)}" y="${top + 8}" width="16" height="16"/>` : ''}${isOpen ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - 42}" y="${top + 27.5}" width="15" height="15"/>` : ''}<text class="word" x="${x + W / 2 + (isOpen ? 9 : 0)}" y="${top + 39}" text-anchor="middle"${fit(wordOf(id, stand), W - 12)}>${wordOf(id, stand)}</text>${mark(id, x, top)}</g>`
   }
   const home = standOf(scan, real.get('hosting'))
   const house = `<g class="${classes('hosting', home)} house" data-part="hosting" tabindex="0" role="button" aria-label="${esc(partName(real, 'hosting'))}, ${standWord(scan, home, real.get('hosting'))}">
-    <rect x="${L}" y="${TOP}" width="${right - L}" height="${bottom - TOP}" rx="22"/><use class="place-mark" href="#i-${home === 'own' ? 'laptop' : 'cloud'}" x="${L + 18}" y="${TOP + 12}" width="20" height="20"/><text x="${L + 46}" y="${TOP + 27}">${esc(partName(real, 'hosting'))}</text><text class="word" x="${L + 46 + partName(real, 'hosting').length * 8 + 10}" y="${TOP + 27}">${wordOf('hosting', home)}</text></g>`
+    <rect x="${L}" y="${TOP}" width="${right - L}" height="${bottom - TOP}" rx="22"/><use class="place-mark" href="#i-${home === 'own' ? 'laptop' : 'cloud'}" x="${L + 18}" y="${TOP + 12}" width="20" height="20"/><text x="${L + 46}" y="${TOP + 27}">${esc(partName(real, 'hosting'))}</text><text class="word" x="${L + 46 + partName(real, 'hosting').length * 8 + 10}" y="${TOP + 27}">${wordOf('hosting', home)}</text>${mark('hosting', L, TOP)}</g>`
   const drawn = [...(isBare ? [] : ['you']), ...shown.filter(id => id !== 'hosting')]
   const tip = kind => `<marker id="tip-${kind}" class="${kind}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>`
   let wide = Math.max(right + 4, on('server') && on('safety') ? 960 : 510)
@@ -1476,7 +1487,8 @@ function mapBlock(state, real, plan, open) {
     }
   })
   const newWays = isBeside ? beside.map(one => one.way).join('') : news.map(toNew).filter(Boolean).map(d => `<path class="way new" d="${d}" marker-end="url(#tip-new)"/>`).join('')
-  const map = `<div class="map"><svg viewBox="${L - 20 ? 0 : 18} 0 ${wide - (L - 20 ? 0 : 18)} ${tall}" style="max-width:${Math.max(wide * 1.09, Math.min(1040, wide * 1.45))}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}${tip('new')}</defs>${house}${ways}${newWays}${drawn.map(node).join('')}${isBeside ? beside.map(one => one.box).join('') : below}</svg></div>`
+  const from = L - 20 ? 0 : isWhole ? 10 : 18
+  const map = `<div class="map${isWhole ? ' whole' : ''}"><svg viewBox="${from} 0 ${wide - from} ${tall}" style="max-width:${Math.max(wide * 1.09, Math.min(1040, wide * 1.45))}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}${tip('new')}</defs>${house}${ways}${newWays}${drawn.map(node).join('')}${isBeside ? beside.map(one => one.box).join('') : below}</svg></div>`
   return { map, full }
 }
 

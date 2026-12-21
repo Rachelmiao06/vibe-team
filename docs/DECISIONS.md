@@ -25,3 +25,4 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · Structure is for understanding how the product works and exploring what happens if it changes; Explore is in both tabs with the same scenario · The difference a change makes is then visible at once · not: a separate simulation page
 - 2026-12-20 · The whole coloured map stays the first view; the short map of main components is one click · Rachel missed the earlier map when the short one replaced it · not: the short map as the default
 - 2026-12-20 · Project readiness is ranked by consequence, with two risks in view · A list by status does not say what matters now · not: all missing items first
+- 2026-12-20 · The whole map keeps its numbers, purple edges and visible legend; the part picked glows instead · Rachel finds the earlier map better looking, and what is being built is seen at once · not: a legend behind a click, one purple edge for two meanings

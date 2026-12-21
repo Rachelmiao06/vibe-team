@@ -782,6 +782,23 @@ class Panel(unittest.TestCase):
         self.assertNotIn('Project readiness', words)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_numbers_on_the_whole_map_are_those_that_explain_it(self):
+        state = self.state_of(self.script('scan.py', '~/dev/shop'))
+        _, html = self.structure(state, "localStorage.removeItem('map-focus'); setView('current')")
+        numbers = dict(re.findall(r'data-part="(\w+)"(?:(?!data-part=).)*?class="num">.*?<text[^>]*>(\d+)<', html, re.S))
+        self.assertEqual(sorted(map(int, numbers.values())), list(range(1, len(numbers) + 1)))
+        self.assertEqual(numbers['screens'], '1')
+        help_text = html.split('class="reading"', 1)[1].split('</details>', 1)[0]
+        for name, part in (('user interface', 'screens'), ('Security', 'safety'), ('Checks required before merging', 'checks'), ('How the live app is performing', 'watching')):
+            self.assertRegex(help_text, rf'{name} <i class="nr">{numbers[part]}<')
+        # The legend is seen without a click, once.
+        self.assertNotIn('class="scale"', help_text)
+        self.assertEqual(html.count('class="scale"'), 1)
+        # The short map and a preview carry no numbers.
+        _, bare = self.structure(state, "localStorage.setItem('map-focus', '1'); setView('current')")
+        self.assertNotIn('class="num"', bare)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_with_no_chat_a_wish_is_given_back_as_words_to_copy(self):
         scan = self.script('scan.py', '~/dev/shop')
         words, html = self.structure(self.state_of(scan), "setView('preview'); document.querySelector('[data-wish]').value = 'Sell gift cards'; document.querySelector('[data-wish-form]').requestSubmit()")
