@@ -696,9 +696,11 @@ class Panel(unittest.TestCase):
         cases = [({}, safe, 'Ready to merge'), ({'checks': 'none'}, safe, 'Ready to merge'), ({}, None, 'Ready for review'),
                  ({}, {**safe, 'head': 'd' * 40}, 'Ready for review'), ({}, {**safe, 'agent': ''}, 'Ready for review'), ({'checks': 'running'}, safe, 'Checks running'),
                  ({'checks': 'failed'}, safe, 'Needs fixes'), ({}, {**safe, 'result': 'fix-first'}, 'Needs fixes'), ({'checks': 'odd'}, safe, 'Not known yet'),
-                 ({'hasConflict': True, 'conflict': 'yes'}, safe, 'Needs fixes'), ({'conflict': 'unknown'}, safe, 'Not known yet'), ({'isDraft': True}, safe, 'In progress')]
-        scan['prs'] = [{**fine, 'number': 40 + n, 'title': 'Change', 'head': head, **more} for n, (more, _, _) in enumerate(cases)]
-        scan['collisions'] = []
+                 ({'hasConflict': True, 'conflict': 'yes'}, safe, 'Needs fixes'), ({'conflict': 'unknown'}, safe, 'Not known yet'), ({'isDraft': True}, safe, 'In progress'),
+                 ({'into': 'cart'}, safe, 'Waits for #12')]
+        scan['prs'] = [{**fine, 'number': 40 + n, 'branch': f'change-{n}', 'title': 'Change', 'head': head, 'task': 2, **more} for n, (more, _, _) in enumerate(cases)] + [scan['prs'][1]]
+        # The change built on #12 shares its files, which is no overlap; the first two share one with each other.
+        scan['collisions'] = [{'a': 40 + len(cases) - 1, 'b': 12, 'files': ['x'], 'count': 1}, {'a': 40, 'b': 41, 'files': ['x'], 'count': 1}]
         verdicts = {str(40 + n): held for n, (_, held, _) in enumerate(cases) if held}
         merge = [{'id': f'rule-pr-{40 + n}', 'role': 'coordinator', 'kind': 'decision', 'text': 'Merge "Change"?', 'choices': [{'label': 'Merge', 'copy': 'x'}], 'isFromRules': True, 'explain': 'x'}
                  for n in range(len(cases))]
@@ -707,7 +709,18 @@ class Panel(unittest.TestCase):
             card = self.html['git'].split(f'data-for="pr-{40 + n}"', 1)[1].split('data-for=', 1)[0]
             self.assertIn(f'Change {word} ', self.words(card).replace('Open preview ↗', ''), (more, held))
             self.assertEqual('Merge it' in card, word == 'Ready to merge', (more, held))
-        self.assertIn('Changed after the Checker looked', self.words(self.html['git']))
+        words = self.words(self.html['git'])
+        self.assertIn('Changed after the Checker looked', words)
+        self.assertIn('Done when the total is right', words)
+        self.assertEqual(words.count('possible overlap'), 2)
+        # Advice names only techniques she really has and has agreed to.
+        with open(os.path.join(ROOT, 'library', 'techniques.md'), encoding='utf-8') as library:
+            agreed = set(re.findall(r'^## (.+)\n- Status: approved', library.read(), re.M))
+        named = set(re.findall(r'From your techniques: ([^<]+)', self.html['git']))
+        self.assertEqual(named, {'Have a fresh helper review it', 'No fake fixes', 'Skeleton first, features in parallel after'})
+        with open(os.path.join(ROOT, 'panel', 'app.js'), encoding='utf-8') as page:
+            offered = re.findall(r"'([^']+)'", re.search(r'const TECHNIQUES = \{(.+)\}', page.read())[1])
+        self.assertEqual(set(offered) - agreed, set())
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_an_older_version_is_undone_only_after_asking(self):

@@ -270,6 +270,12 @@ def unsaved_of(project):
             for index, (folder, count) in enumerate(zip(folders, counts)) if count]
 
 
+def task_of(body):
+    """The task a pull request says it finishes, in the words GitHub itself acts on ("Closes #4"). None when it names none or several."""
+    found = set(re.findall(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b', body or '', re.I))
+    return int(found.pop()) if len(found) == 1 else None
+
+
 def maker_of(project, base, branch):
     """Who wrote the versions of a branch: Claude when they are signed that way, else the name on the newest one."""
     said = lines(['git', 'log', f'{base}..origin/{branch}', '-50', '--format=%an%x1f%(trailers:key=Co-authored-by,valueonly,separator=%x2C)'], project)
@@ -481,7 +487,7 @@ def main():
                 'into': pr.get('baseRefName') or 'main',
                 'by': maker_of(project, base, pr['headRefName']),
                 'checks': check_word(pr.get('statusCheckRollup')),
-                'preview': preview, 'url': pr.get('url'), 'about': in_words(pr.get('body')),
+                'preview': preview, 'url': pr.get('url'), 'about': in_words(pr.get('body')), 'task': task_of(pr.get('body')),
                 'files': [f['path'] for f in pr.get('files') or []],
             })
     prs.sort(key=lambda p: p['number'], reverse=True)

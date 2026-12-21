@@ -18,6 +18,8 @@ export type PullRequest = {
   url: string
   /** The first plain sentences of its description. Absent in a scan kept from before this field. */
   about?: string
+  /** The task it says it finishes ("Closes #4"). */
+  task?: number | null
   fileCount: number
   /** Up to 40 of its files. Absent in a scan kept from before this field. */
   paths?: string[]

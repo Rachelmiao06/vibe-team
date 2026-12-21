@@ -19,7 +19,7 @@ The test for every feature: **"Does this help me see what needs me, or act on it
 | **Simon Brown**, C4: draw software as boxes and the links between them | One simple map instead of reading code | Structure: how the map is drawn |
 | **Vercel, Supabase and Google** launch checklists | "It works" and "ready for many people" are different things | Structure: how far along each part is |
 | **PhotoCraft**, an app whose way of working is public: every task says when it is done | Write "Done when" before starting | Tasks on the Now page |
-| **Squadra**, a tool for running a team of AI agents | Whoever builds it never reviews it; questions for me come with options and a recommendation | The Checker, the cards under "Needs you", and the merge review on Git with its one recommendation |
+| **Squadra**, a tool for running a team of AI agents | Whoever builds it never reviews it; questions for me come with options and a recommendation | The Checker, and the cards under "Needs you" |
 | **The Bun rewrite**, six rules for working with AI agents | Plan first, try a small piece, use a fresh reviewer, no fake fixes | The techniques library, the Checker |
 | **Lauren Tan**, "All Code Is Slop (Except Mine)" | When a mistake happens twice, make it an automatic check | The offer to "make this a check". Memory: a lesson copies a request to make it a check or a rule |
 | **My vibe-coding course** | Connect Vercel on day one; set colours once, in one place | The checklist for each stage |

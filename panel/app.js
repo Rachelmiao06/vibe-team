@@ -786,6 +786,11 @@ const conflictOf = pr => pr.conflict ?? (pr.hasConflict ? 'yes' : 'no')
 const parentOf = (scan, pr) => scan.prs.find(one => one.branch === pr.into)
 const targetOf = (scan, pr) => ((pr.into ?? 'main') === 'main' ? 'main' : parentOf(scan, pr) ? `#${parentOf(scan, pr).number}` : shortBranch(pr.into))
 
+// Other open changes in the same files. The one it is built on is not among them: it holds that work already.
+const overlapsOf = (scan, pr) => scan.collisions.filter(hit => hit.a === pr.number || hit.b === pr.number)
+  .map(hit => ({ ...hit, other: scan.prs.find(one => one.number === (hit.a === pr.number ? hit.b : hit.a)) ?? { number: hit.a === pr.number ? hit.b : hit.a } }))
+  .filter(({ other }) => !(other.branch && other.branch === pr.into) && other.into !== pr.branch)
+
 // Where an open change stands. "Ready to merge" only when the guard would let it through and git says that it fits.
 function standing(state, pr) {
   const verdict = mergeRule?.verdictFor(state.verdicts?.[pr.number], pr.head) ?? 'none'
@@ -798,6 +803,7 @@ function standing(state, pr) {
     : waits === 'checks-running' ? ['Checks running', 'done']
     : waits !== '' ? ['Ready for review', 'needs']
     : conflict === 'unknown' ? ['Not known yet', 'done']
+    : targetOf(state.scan, pr) !== 'main' ? [`Waits for ${targetOf(state.scan, pr)}`, 'done']
     : ['Ready to merge', 'fixed']
   return { verdict, waits, conflict, isBad, word, look, isReady: word === 'Ready to merge' }
 }
@@ -821,14 +827,13 @@ function mergeReview(state, pr, now) {
   const last = scan.lastSeen === undefined ? '' : ' when GitHub was last read'
   const held = state.verdicts?.[pr.number]
   const since = pr.mergesSince ?? 0
-  const overlaps = scan.collisions.filter(hit => hit.a === pr.number || hit.b === pr.number)
   return reviewLines([
     { passed: ['ok', `Automatic checks passed${last}`], failed: ['bad', `Automatic checks failed${last}`], running: ['wait', 'Automatic checks are still running'],
       none: ['info', 'This project has no automatic checks'] }[pr.checks] ?? ['wait', 'Automatic checks could not be read'],
     { yes: ['bad', `Conflicts with ${target}: both changed the same lines`], no: ['ok', `No conflicts with ${target}`] }[now.conflict] ?? ['wait', `Conflicts with ${target}: not known yet`],
     { safe: ['ok', 'The Checker called this version safe'], 'fix-first': ['bad', 'The Checker asked for fixes'], 'could-not-check': ['wait', 'The Checker could not check it'] }[now.verdict]
       ?? ['wait', held?.agent && held.head !== pr.head ? 'Changed after the Checker looked: it needs a new look' : 'The Checker has not looked at it yet'],
-    ...overlaps.map(hit => ['overlap', `${count(hit.count ?? hit.files.length, 'file')} also changed in #${hit.a === pr.number ? hit.b : hit.a}: possible overlap`]),
+    ...overlapsOf(scan, pr).map(hit => ['overlap', `${count(hit.count ?? hit.files.length, 'file')} also changed in #${hit.other.number}: possible overlap`]),
     since ? ['info', `${since >= scan.recentMerges.length ? `${since} or more versions were` : since === 1 ? '1 version was' : `${since} versions were`} added to main since it started`] : ['ok', 'Nothing was added to main since it started'],
     ['info', goesLive(scan, pr)],
   ])
@@ -837,7 +842,7 @@ function mergeReview(state, pr, now) {
 // One recommendation, and the button that does it: the same press as the card about this change on Now.
 function nextStep(state, pr, now) {
   const { scan } = state
-  const shares = scan.collisions.filter(hit => hit.a === pr.number || hit.b === pr.number).map(hit => `#${hit.a === pr.number ? hit.b : hit.a}`)
+  const shares = overlapsOf(scan, pr).map(hit => `#${hit.other.number}`)
   const target = targetOf(scan, pr)
   if (now.waits === undefined) return 'Still reading.'
   if (pr.isDraft) return 'Still being built. There is nothing to decide yet.'
@@ -852,6 +857,16 @@ function nextStep(state, pr, now) {
   if (target !== 'main') return `Merge ${target} first: this one is built on it.`
   if (shares.length) return `You can merge it. ${shares.join(' and ')} may need an update after that.`
   return !pr.proof && /^https:/.test(pr.preview ?? '') ? 'Look at the preview once, then merge it.' : 'You can merge it.'
+}
+
+// Which of her techniques (library/techniques.md) the recommendation comes from; nothing when it is only common sense.
+const TECHNIQUES = { review: 'Have a fresh helper review it', fix: 'No fake fixes', share: 'Skeleton first, features in parallel after' }
+function techniqueOf(scan, pr, now) {
+  if (pr.isDraft || now.waits === undefined || now.conflict === 'yes' || now.waits === 'checks-running' || now.waits === 'checks-unread') return ''
+  if (now.waits === 'checks-failed' || now.waits === 'fix-first') return TECHNIQUES.fix
+  if (now.waits) return TECHNIQUES.review
+  if (!now.isReady) return ''
+  return overlapsOf(scan, pr).length ? TECHNIQUES.share : TECHNIQUES.review
 }
 
 const STEP_WORDS = { Merge: 'Merge it', 'Review it': 'Ask the Checker', 'Update it': 'Update it', 'Fix it': 'Fix the checks' }
@@ -869,7 +884,7 @@ function stepButton(state, pr, now) {
   return [button, hint(post.id)]
 }
 
-const cardFoot = (advice, acts) => `<div class="gfoot"><b class="who">${icon('star')}Consultant</b><span class="says">${esc(advice)}</span><span class="gacts">${acts}</span></div>`
+const cardFoot = (advice, acts, technique = '') => `<div class="gfoot"><b class="who">${icon('star')}Consultant</b><span class="says">${esc(advice)}${technique ? ` <span class="soft">From your techniques: ${esc(technique)}</span>` : ''}</span><span class="gacts">${acts}</span></div>`
 const outLink = (address, words) => (/^https:\/\//.test(address ?? '') ? `<a class="link go" href="${esc(address)}" target="_blank" rel="noopener">${words} ↗</a>` : '')
 // The checks of a new version run first; its preview may still be the one before.
 const previewLink = pr => tryLink(pr) || outLink(pr.preview, 'Open preview, maybe of an older version')
@@ -879,17 +894,18 @@ function changeCard(state, pr) {
   const now = standing(state, pr)
   const name = headline(pr.title)
   const [button, note] = stepButton(state, pr, now)
+  const task = state.scan.tasks?.find(one => one.number === pr.task)
   const facts = [pr.by && `Made by ${pr.by}`, `${count(pr.fileCount, 'file')} changed`, `last updated ${day(pr.updated)}`].filter(Boolean)
   return `
     <div class="card gcard" data-for="pr-${pr.number}">
       <div class="ghead"><h3><span>#${pr.number}</span> ${esc(name)}</h3><span class="state ${now.look}">${now.word}</span>${previewLink(pr)}</div>
       <div class="soft">${facts.map(esc).join(' · ')}</div>
       <div class="gcols">
-        <div><h4>What changed</h4>${name === pr.title ? '' : `<p>${esc(pr.title)}</p>`}${pr.about ? `<p>${esc(pr.about)}</p>` : ''}
+        <div><h4>What changed</h4>${name === pr.title ? '' : `<p>${esc(pr.title)}</p>`}${pr.about ? `<p>${esc(pr.about)}</p>` : ''}${task?.doneWhen ? `<p><b>Done when</b> ${esc(task.doneWhen)}</p>` : ''}
           ${picturesOf(pr.proof, pr.head) || '<p class="soft">There are no before and after pictures of this change.</p>'}</div>
         <div><h4>Merge review</h4>${mergeReview(state, pr, now)}</div>
       </div>
-      ${cardFoot(nextStep(state, pr, now), `${outLink(pr.url && `${pr.url}/files`, 'See the files')}${button}`)}
+      ${cardFoot(nextStep(state, pr, now), `${outLink(pr.url && `${pr.url}/files`, 'See the files')}${button}`, techniqueOf(state.scan, pr, now))}
       ${note}
     </div>`
 }
