@@ -1808,7 +1808,7 @@ function findingsBlock(scan, run) {
   return `
     <h2>Findings<span class="count">${all.length}</span></h2>
     <div class="find-tabs">${tab('open', 'Open')}${groups.later.length ? tab('later', 'Later') : ''}${tab('fixed', 'Fixed')}${tab('all', 'All')}<span class="soft">Highest impact first</span></div>
-    ${few.length ? `<div class="flow">${few.map((one, index) => findingRow(scan, one, testers, index)).join('')}</div>` : `<p class="empty">${view === 'open' ? 'No open findings.' : 'No findings.'}</p>`}
+    ${few.length ? `<div class="tests-flow">${few.map((one, index) => findingRow(scan, one, testers, index)).join('')}</div>` : `<p class="empty">${view === 'open' ? 'No open findings.' : 'No findings.'}</p>`}
     ${list.length > few.length ? `<button class="link go more-found" data-find-all>Show ${list.length - few.length} more</button>` : ''}`
 }
 
@@ -1955,7 +1955,7 @@ const TEST_VIEWS = {
   errors: ['Error analysis', 'Why are these problems happening?'],
   prevention: ['Prevention', 'How do we prevent this from happening again?'],
 }
-const askedView = () => (location.hash.startsWith('#tests/') && Object.hasOwn(TEST_VIEWS, location.hash.slice(7)) ? location.hash.slice(7) : null)
+const askedTestView = () => (location.hash.startsWith('#tests/') && Object.hasOwn(TEST_VIEWS, location.hash.slice(7)) ? location.hash.slice(7) : null)
 let testView = { project: null, name: 'verification' }
 // The address names the view too, so a reload and the back button find it again.
 const addressOf = name => (name === 'tests' && testView.project ? `tests/${testView.name}` : name)
@@ -2053,7 +2053,7 @@ function sourcesOf(scan) {
   const plans = files.filter(file => file !== 'README.md')
   return [files.includes('README.md') && ['readme', 'note-file', 'README.md'], plans.length && ['plan', 'note-file', plans.join(', ')], scan.tasks?.length && ['tasks', 'list', `Agreed tasks (${scan.tasks.length})`]].filter(Boolean)
 }
-const sourceRows = scan => `<ul class="sources">${sourcesOf(scan).map(([id, mark, name]) => `<li><button data-source="${id}" role="checkbox" aria-checked="${!unticked.has(id)}"><i>${unticked.has(id) ? '' : icon('check')}</i>${icon(mark)}${esc(name)}</button></li>`).join('')}</ul>`
+const sourceRows = scan => `<ul class="plan-sources">${sourcesOf(scan).map(([id, mark, name]) => `<li><button data-source="${id}" role="checkbox" aria-checked="${!unticked.has(id)}"><i>${unticked.has(id) ? '' : icon('check')}</i>${icon(mark)}${esc(name)}</button></li>`).join('')}</ul>`
 function draftButton(scan, look) {
   const all = sourcesOf(scan)
   const chosen = all.filter(([id]) => !unticked.has(id))
@@ -2082,7 +2082,7 @@ function verificationView(scan, run, list) {
       <div class="example">${icon('star')}<div><span class="soft">Example requirement</span><b>${hasPages(scan, run) ? 'Visitors can open the site without signing in.' : 'Saved data is still there after a restart.'}</b><span class="soft">${hasPages(scan, run) ? 'Tested in a signed-out browser.' : 'Tested by closing and opening the app.'}</span></div></div>` : `
       <h2>Requirements<span class="count">${passed} of ${list.length} verified</span></h2>
       <div class="req-bar" aria-hidden="true">${signs.map(one => `<i class="is-${one.look}"></i>`).join('')}</div>
-      <div class="reqs flow">${list.map(one => requirementRow(scan, one)).join('')}</div>
+      <div class="reqs tests-flow">${list.map(one => requirementRow(scan, one)).join('')}</div>
       ${add || `<div class="req-more test-acts"><button class="link go" data-form="add">Add requirement</button>${(run?.criteria ?? []).some(one => !one.isHers) ? '' : draftButton(scan, 'link go')}${extracting}</div>`}
       ${silent > 0 ? `<p class="soft unsaid">${count(silent, 'task')} ${silent === 1 ? 'has' : 'have'} no "Done when" and ${silent === 1 ? 'is' : 'are'} not listed here.</p>` : ''}`
   return `<div class="tests-grid"><div>${filled}</div>${reviewBlock(scan, run)}</div>`
@@ -2239,7 +2239,7 @@ function errorsView(scan, run) {
   const alone = by === 'page' && shown.length ? open.filter(one => !onPages(one)).length : 0
   const sums = [onTwo && `${onTwo} of the ${count(open.length, 'open finding')} ${onTwo === 1 ? 'is' : 'are'} on more than one page and counted on each.`, alone && `${alone} ${alone === 1 ? 'is' : 'are'} not listed, because no other finding is on the same page.`].filter(Boolean).join(' ')
   const wrong = (run?.causes ?? []).filter(cause => cause.status === 'ruled-out' && !groups.cause.some(group => group.cause === cause))
-  const listed = shown.length ? `<div class="patterns flow">${shown.map(group => patternRow(scan, run, group)).join('')}</div>`
+  const listed = shown.length ? `<div class="patterns tests-flow">${shown.map(group => patternRow(scan, run, group)).join('')}</div>`
     : `<p class="empty">${run?.failures?.length ? 'No recurring findings.' : 'No findings yet. Run a user test to find recurring problems.'}</p>`
   return `
     <div class="tests-grid"><div>
@@ -2247,7 +2247,7 @@ function errorsView(scan, run) {
       ${shown.length ? `<div class="find-tabs">${groups.cause.length ? tab('cause', 'By cause') : ''}${tab('page', 'By page')}<span class="soft">Highest impact first</span></div>` : ''}
       ${listed}
       ${sums ? `<p class="soft unsaid">${sums}</p>` : ''}
-    </div><div class="stack">${by === 'cause' ? firstFix(run, shown) : ''}${check ? `<section class="advice"><h2>${icon(check.by === 'consultant' ? 'star' : 'bulb')}${check.by === 'consultant' ? 'Consultant' : 'Main agent'}</h2>
+    </div><div class="stack">${by === 'cause' ? firstFix(run, shown) : ''}${check ? `<section class="cause-advice"><h2>${icon(check.by === 'consultant' ? 'star' : 'bulb')}${check.by === 'consultant' ? 'Consultant' : 'Main agent'}</h2>
       <div class="advice-box"><b>${esc(check.title)}</b><p>${esc(check.why)}</p>${check.detail ? `<details ${keep(`why-${focused.id}`)}><summary class="link go">How this will be tested${chev}</summary><p>${esc(check.detail)}</p></details>` : ''}</div></section>` : ''}
       <section><h2>Analysis coverage</h2><ul class="covers">
         ${coverRow('search', 'Last analysis', run?.analyzedAt || groups.cause.length ? [run?.analyzedAt && dayOf(run.analyzedAt), open.length && (loose ? `${count(loose, 'open finding')} ${loose === 1 ? 'belongs' : 'belong'} to no cause yet` : 'Every open finding has a cause')].filter(Boolean).join(' · ') : 'Not run yet')}
@@ -2333,7 +2333,7 @@ function preventionView(scan, run) {
     if (!list.length) return ''
     const top = isFirst && fixes.length ? bar : ''
     isFirst = false
-    return `<section><h2>${title}<span class="count">${list.length}${top && fixes.length > list.length ? ` of ${fixes.length} fixes` : ''}</span></h2>${top}${lede ? `<p class="soft lede">${lede}</p>` : ''}<div class="flow">${body}</div></section>`
+    return `<section><h2>${title}<span class="count">${list.length}${top && fixes.length > list.length ? ` of ${fixes.length} fixes` : ''}</span></h2>${top}${lede ? `<p class="soft lede">${lede}</p>` : ''}<div class="tests-flow">${body}</div></section>`
   }
   const plainRow = (one, note, act) => `<li class="test-acts"><div class="what"><b>${esc(one.title)}</b>${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>${act}</li>`
   return `
@@ -2390,9 +2390,9 @@ function testsPage(held, scan) {
   const all = run?.failures ?? []
   if (testView.project !== scan.project) {
     // Only the first drawing follows the address: another project starts at its own first view.
-    const asked = testView.project ? null : askedView()
+    const asked = testView.project ? null : askedTestView()
     testView = { project: scan.project, name: asked ?? (list.some(one => one.look !== 'open') ? 'verification' : 'users') }
-    if (askedView()) history.replaceState(null, '', `#${addressOf('tests')}`)
+    if (askedTestView()) history.replaceState(null, '', `#${addressOf('tests')}`)
     form = null
   }
   const { awaiting, unproven } = preventing(run)
@@ -2511,7 +2511,7 @@ document.addEventListener('click', event => {
   if (!isCalm.matches) for (const part of document.querySelectorAll(view ? '.tests .asks, .tests-grid' : '.tests-grid > :first-child .patterns, .tests-grid > :first-child .finding')) part.animate([{ opacity: .4 }, { opacity: 1 }], { duration: 160, easing: 'ease-out' })
   if (view || find || group) document.querySelector(view ? `[data-tests="${view}"]` : find ? `[data-find="${find}"]` : `[data-group="${group}"]`)?.focus({ preventScroll: true })
 })
-window.addEventListener('hashchange', () => { if (askedView() && askedView() !== testView.name) { testView.name = askedView(); form = null } }, true)
+window.addEventListener('hashchange', () => { if (askedTestView() && askedTestView() !== testView.name) { testView.name = askedTestView(); form = null } }, true)
 
 // Why I built this: her reasons and what she borrowed (why.md), then whether Vibe Team is worth it. About the tool, not about the project on show.
 let why = ''

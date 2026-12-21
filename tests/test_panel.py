@@ -680,8 +680,10 @@ class Panel(unittest.TestCase):
             const was = [], note = () => was.push(location.hash + ' ' + document.querySelector('.test-views .on').dataset.tests)
             const press = view => { document.querySelector(`[data-tests="${view}"]`).click(); note() }
             press('errors'); press('prevention'); history.back()
-            setTimeout(() => { note(); document.querySelector('.tests').dataset.was = was.join(', ') }, 400)""")
-        self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), tests=None), 'tests/users')
+            setTimeout(() => { note(); document.querySelector('.tests').dataset.was = was.join(', '); document.querySelector('.tests').dataset.light = getComputedStyle(document.querySelector('.tests-top .switcher'), '::before').display }, 400)""")
+        self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), tests=None, projects=['shop', 'cafe']), 'tests/users')
+        # The light of the pill at the top does not shine on the projects beside the title.
+        self.assertIn('data-light="none"', self.html['tests/users'])
         self.assertIn('data-was="#tests/errors errors, #tests/prevention prevention, #tests/errors errors"', self.html['tests/users'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
