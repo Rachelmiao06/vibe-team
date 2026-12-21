@@ -1,10 +1,10 @@
 # Tiny PM
 
-**Run multiple Claude Code agents without losing track of what you're building.**
+**A project management plugin for Claude Code, built for vibe coders.**
 
 One chat built the cart. Another built checkout. Both say they're done. Can anyone actually place an order?
 
-Tiny PM is a tiny product manager for Claude Code. It brings your chats together on one page, shows where their changes overlap and sends AI testers through the whole flow in a real browser. You can see what works, what's still untested and what needs your decision.
+Tiny PM brings your chats together in a local dashboard. It helps you plan features, coordinate agents, review changes, test your app and remember decisions. You can see what's happening, what needs your attention and what to do next.
 
 <!-- DEMO VIDEO: on GitHub, edit this file and drag the video in here. Then delete the line below. -->
 > 🎬 **Demo video coming soon**
