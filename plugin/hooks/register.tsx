@@ -1,13 +1,14 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { allPosts, chips, clip, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
+import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
 import { keepChat, openChats } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
+import { verdictFor, waitsFor, type Waits } from './ready.js'
 import { briefWithPanel, handedOver, ifStarted, NEW_CHAT_TOOL } from './handover'
 import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
 
@@ -341,7 +342,7 @@ async function mirrorAsk($: EngineInterface, input: Record<string, unknown>, id:
   // The Coordinator already put this turn's question on the page itself.
   if (text === '' || options.length === 0 || askedNow !== '') return
   askedNow = `${ASK}${id}`
-  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: String(input.recap ?? '').slice(0, 300), isFromRules: false }
+  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: cut(String(input.recap ?? ''), 300), isFromRules: false }
   await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
   await publish($)
 }
@@ -459,7 +460,7 @@ async function handleClick($: EngineInterface, line: string) {
     await unlock()
     return submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`)
   }
-  if (click.kind === 'sync') return submitClick($, 'Update laptop main', say.syncMain(scan))
+  if (click.kind === 'sync') return submitClick($, 'Update local main', say.syncMain(scan))
   if (click.kind === 'tidy') return submitClick($, 'Clean up old branches', say.tidy(scan))
   if (click.kind === 'task') {
     const task = scan.tasks?.find(one => `task-${one.number}` === click.postId && !one.isDone)
@@ -493,6 +494,27 @@ async function handleClick($: EngineInterface, line: string) {
     const [, pr, version] = /^version-(\d{1,6}):(\d{1,2})$/.exec(click.postId ?? '') ?? []
     if (pr && version) await submitClick($, `Go back to version ${version}`, say.version(scan, Number(pr), Number(version)))
     return
+  }
+  if (click.kind === 'shots') {
+    const pr = scan.prs.find(one => `shots-${one.number}` === click.postId && !one.isFork)
+    if (!pr) return
+    if (!scan.say?.shots) return unlock()
+    return submitClick($, `Request screenshots for #${pr.number}`, say.shots(scan, pr))
+  }
+  if (click.kind === 'compare') {
+    // "compare-29-28": two open changes that share files, as the page named them.
+    const pair = scan.collisions.find(one => `compare-${one.a}-${one.b}` === click.postId)
+    const [one, other] = [pair?.a, pair?.b].map(number => scan.prs.find(pr => pr.number === number))
+    if (!one || !other) return
+    if (!scan.say?.compare) return unlock()
+    return submitClick($, `Compare #${one.number} and #${other.number}`, say.compare(scan, one, other))
+  }
+  if (click.kind === 'undo') {
+    // "undo-<commit>" is one version of main that the page showed. One that cannot be taken out has no button.
+    const point = scan.recentMerges.find(one => one.sha && `undo-${one.sha}` === click.postId && one.undo !== 'first' && one.undo !== 'gone')
+    if (!point) return
+    if (!scan.say?.undo) return unlock()
+    return submitClick($, `Revert ${point.pr ? `#${point.pr}` : point.title ?? point.branch}`, say.undo(scan, point))
   }
   const post = allPosts(state, scan).find(one => one.id === click.postId)
   if (!post) return
@@ -721,7 +743,7 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
       id: `post-watch-${Date.now()}`,
       role: 'coordinator',
       kind: 'report',
-      text: `Now watching ${to}.`,
+      text: `Switched to ${to}.`,
       options: [],
       advice: '',
       isFromRules: false,
@@ -732,7 +754,7 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
     }))
     await publish($)
     try {
-      $.ui.toast(`Now watching ${to}.`)
+      $.ui.toast(`Switched to ${to}.`)
     } catch {
       // No toasts in this version of the app: the post says it.
     }
@@ -779,7 +801,7 @@ async function scanNow($: EngineInterface): Promise<void> {
         : { ...was, status: 'failed', scan: null, projects, note: scan.problems.join('; ') },
     )
   } catch {
-    await update($, panel, (was): PanelState => ({ ...was, status: 'failed', note: 'Could not read the project' }))
+    await update($, panel, (was): PanelState => ({ ...was, status: 'failed', note: 'Couldn’t read the project. Check that its folder is still in ~/dev.' }))
   }
   await publish($, true)
   const latest = (await read($, panel)).scan
@@ -914,8 +936,8 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
 // --- The merge guard: a merge typed as a command follows the same rules as the Merge button on the page ---
 
 const PLAIN_SHAPE = 'Run the merge with Bash, as a command of its own, with the number written out: cd <project folder> && gh pr merge 12 --merge.'
-const MERGE_UNCHECKED = 'Vibe Team could not check this merge, so it did not run it. Tell Rachel.'
-const refuseMerge = (why: string) => ({ deny: `Vibe Team did not run this merge. ${why} Do not look for another way to merge it.` })
+const MERGE_UNCHECKED = 'Merge blocked: Vibe Team couldn\'t check this pull request. Report this in the chat.'
+const refuseMerge = (why: string) => ({ deny: `Merge blocked by Vibe Team. ${why} Do not merge it another way.` })
 // Pull request number -> the commit that was refused, and those she then let through.
 const refusedMerges = new Map<string, string>()
 const anyway = new Map<string, string>()
@@ -924,6 +946,17 @@ function hearAnyway(text: string) {
   const number = anywayNumber(text)
   const head = refusedMerges.get(number)
   if (head !== undefined) anyway.set(number, head)
+}
+
+// Why a merge waits, for each answer of the one test in ready.js.
+const MERGE_WAITS: Record<Waits, string> = {
+  '': '',
+  'checks-failed': 'Its automated checks failed. Fix the cause.',
+  'checks-running': 'Its automated checks are still running. Wait for them to finish.',
+  'checks-unread': 'Its automated checks could not be read. Check them on GitHub, then try again.',
+  'fix-first': 'The Checker requested changes. Fix its findings, then run another Checker review.',
+  'could-not-check': 'The Checker review could not be completed. Run it again.',
+  'not-reviewed': 'The Checker has not reviewed its latest commit. Run the vibe-team:checker agent on it; the result is recorded automatically.',
 }
 
 // What to do with a command: leave it alone, refuse it, or run it pinned to the commit that was checked.
@@ -944,7 +977,7 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
     pr = {}
   }
   const head = pr.head ?? ''
-  if (pr.ok !== true || !/^[0-9a-f]{7,40}$/.test(head)) return refuseMerge('GitHub could not be read, so nobody knows whether it is ready. Check the number and the folder, then try again.')
+  if (pr.ok !== true || !/^[0-9a-f]{7,40}$/.test(head)) return refuseMerge('The pull request could not be read from GitHub, so its status is unknown. Check the number and the folder, then try again.')
   // Already merged or closed: GitHub answers that itself. Still tied, in case the shell stands in another project.
   if (pr.state !== 'OPEN') return { command: pinned(typed, head) }
 
@@ -953,24 +986,11 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
     await catchUp($)
     const project = /\/dev\/([^/]+)/.exec(folder)?.[1] ?? ''
     const held = [(await read($, panel)).verdicts?.[number], project === '' ? undefined : (await loadMemory($, project)).verdicts[number]]
-    const verdict = held.find(one => one?.agent && one.head === head)?.result
-    const why =
-      pr.checks === 'failed'
-        ? 'its automatic checks failed. Fix the cause.'
-        : pr.checks === 'running'
-          ? 'its automatic checks are still running. Wait for them to finish.'
-          : pr.checks !== 'passed' && pr.checks !== 'none'
-            ? 'its automatic checks could not be read.'
-            : verdict === 'fix-first'
-              ? 'the Checker asked for fixes.'
-              : verdict === 'could-not-check'
-                ? 'the Checker could not check it.'
-                : verdict !== 'safe'
-                  ? 'the Checker has not reviewed its newest version. Have the vibe-team:checker helper review it; its verdict is kept by itself.'
-                  : ''
+    const verdict = held.map(one => verdictFor(one, head)).find(one => one !== 'none') ?? 'none'
+    const why = MERGE_WAITS[waitsFor(pr.checks, verdict)]
     if (why !== '') {
       refusedMerges.set(number, head)
-      return refuseMerge(`#${number} is not ready: ${why} Tell Rachel why it waits. If she still wants it, she types "merge ${number} anyway".`)
+      return refuseMerge(`Pull request #${number} is not ready to merge. ${why} Explain this in the chat. Only the project owner can override it, by typing "merge ${number} anyway" as the whole message.`)
     }
   }
   return { command: pinned(typed, head) }
@@ -1172,10 +1192,10 @@ export const register: Register = on => {
       role: input.role ?? 'coordinator',
       kind: input.kind ?? 'report',
       text: String(input.text ?? '').slice(0, 400),
-      options: (input.options ?? []).slice(0, 3).map(option => String(option).slice(0, 24)),
-      advice: String(input.advice ?? '').slice(0, 300),
-      context: String(input.context ?? '').slice(0, 300),
-      reason: String(input.reason ?? '').slice(0, 300),
+      options: (input.options ?? []).slice(0, 3).map(option => cut(String(option), 40)),
+      advice: cut(String(input.advice ?? ''), 300),
+      context: cut(String(input.context ?? ''), 300),
+      reason: cut(String(input.reason ?? ''), 300),
       source: String(input.source ?? '').slice(0, 120),
       detail: String(input.detail ?? '').slice(0, 400),
       isFromRules: false,
@@ -1345,7 +1365,7 @@ export const register: Register = on => {
   }
   on('tool.call', { tool: 'mcp__ccd_pr__set_auto_merge' }, async ($, e, next) =>
     (e as unknown as { enabled?: unknown }).enabled !== false && (await isAwake($))
-      ? refuseMerge('Auto-merge would land it without the Checker. If Rachel wants it, she turns it on in the app.')
+      ? refuseMerge('Auto-merge would skip the Checker review. Only the project owner can turn it on, in the app.')
       : next(e),
   ).catch(($, e, next) => (next.called || (e as unknown as { enabled?: unknown }).enabled === false ? next(e) : { deny: MERGE_UNCHECKED }))
 

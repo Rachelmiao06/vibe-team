@@ -7,11 +7,24 @@ export type PullRequest = {
   isDraft: boolean
   updated: string
   hasConflict: boolean
+  /** The same, with room for "nobody could tell". Absent, like the two below, in a scan kept from before this field. */
+  conflict?: 'yes' | 'no' | 'unknown'
+  /** It comes from somebody else's copy of the project; its branch is then written "owner:branch". */
+  isFork?: boolean
+  /** The branch it goes into: not main when it is built on another change. */
+  into?: string
+  /** Who wrote it, read from its versions. */
+  by?: string
   checks: 'passed' | 'failed' | 'running' | 'none'
   preview: string | null
   url: string
   /** The first plain sentences of its description. Absent in a scan kept from before this field. */
   about?: string
+  /** The task it says it finishes ("Closes #4"). */
+  task?: number | null
+  /** Its description's own lists: what is new, and what it says is left to do before merging. */
+  changes?: string[]
+  before?: string[]
   fileCount: number
   /** Up to 40 of its files. Absent in a scan kept from before this field. */
   paths?: string[]
@@ -26,6 +39,30 @@ export type LaptopBranch = {
   isOnGitHub: boolean
   subject: string
   mergesSince: number
+  /** It was on GitHub, and its copy there was deleted. */
+  isGone?: boolean
+}
+
+/** One version of main: a merge, or something saved straight onto it (isCommit). Those kept from before 20 December evening have no sha. */
+export type Point = {
+  date: string
+  pr: number | null
+  /** The branch it came from; the message when there was none. */
+  branch: string
+  isCommit?: boolean
+  sha?: string
+  title?: string
+  /** From its pull request's description. */
+  about?: string
+  changes?: string[]
+  fileCount?: number
+  /** Taking only this version out of main today: clean; clash (later work changed the same lines); gone (nothing of it is left);
+   * first (nothing before it); unknown. */
+  undo?: 'clean' | 'clash' | 'gone' | 'first' | 'unknown'
+  /** For a clean one: what main would then differ in. */
+  effect?: { deleted: string[]; back: string[]; edited: string[]; plus: number; minus: number } | null
+  /** For a clash: the later versions that changed the same files, newest first. */
+  laterSame?: string[]
 }
 
 export type Scan = {
@@ -34,15 +71,27 @@ export type Scan = {
   ok: boolean
   problems: string[]
   live: { sha: string; date: string; subject: string; pr: number | null }
-  /** What three buttons say, written once for the chat and the page's server. Absent in a scan kept from before this field. */
-  say?: { syncMain: string; tidy: string; doNote: string }
+  /** What four buttons say, written once for the chat and the page's server. Absent in a scan kept from before this field. */
+  say?: { syncMain: string; tidy: string; doNote: string; undo?: string; shots?: string; compare?: string }
   laptopMain: { ahead: number; behind: number }
   current: { branch: string; uncommitted: number }
   prs: PullRequest[]
-  collisions: { a: number; b: number; files: string[]; count: number }[]
+  collisions: { a: number; b: number; files: string[]; count: number; clash?: 'yes' | 'no' | 'unknown'; clashFiles?: number
+    /** The shared files, those with edits to the same lines first; for each side the lines added and removed. */
+    edits?: { path: string; same: boolean | null; a: [number, number]; b: [number, number] }[] }[]
   laptopOnly: LaptopBranch[]
-  /** The last merges into main; for a project with no merges, its last saved versions (isCommit, branch is the message). */
-  recentMerges: { date: string; pr: number | null; branch: string; isCommit?: boolean }[]
+  /** The last versions of main, newest first. */
+  recentMerges: Point[]
+  /** The project's page on GitHub, '' when there is none. Absent, like the four below, in a scan kept from before this field. */
+  repo?: string
+  /** A website's version that visitors see, how many newer ones main holds, and what became of the newest. Null when nobody says. */
+  online?: { sha: string; behind: number; newest: 'online' | 'going' | 'failed' | 'unknown' } | null
+  /** The folders of this project on this Mac with files not saved as a version. */
+  unsaved?: { folder: string; files: number }[]
+  /** Those of them git could not read, so nothing is known about their files. */
+  unread?: string[]
+  /** How many more branches without a pull request there are than laptopOnly holds. */
+  laptopOnlyMore?: number
   /** Where main is: a live website, GitHub only, or only this laptop. Absent in a scan kept from before this field. */
   where?: 'live' | 'github' | 'laptop'
   /** What kind of project this is; name is empty when it cannot be told. Absent in a scan kept from before this field. */
@@ -59,7 +108,7 @@ export type Scan = {
   hardCodedColours: number
   issues: { total: number; closed: number }
   /** The project's task list (its GitHub issues), in order. Absent in a scan kept from before this field. */
-  tasks?: { number: number; title: string; isDone: boolean; doneWhen: string; touches?: string[]; after?: number[]; needsYou?: boolean }[]
+  tasks?: { number: number; title: string; isDone: boolean; doneWhen: string; doneOn?: string; touches?: string[]; after?: number[]; needsYou?: boolean }[]
   /** The one path of the project, for websites and tools; the first that is not done is where she is. Empty when it
    * could not be worked out. Absent in a scan kept from before this field. */
   stages?: { name: string; isDone: boolean }[]
@@ -67,7 +116,7 @@ export type Scan = {
   steps: { name: string; isDone: boolean }[]
   library: { total: number; drafts: number }
   /** The project's decision log as main holds it; url is empty when it is not on GitHub, null when there is no log. Absent in a scan kept from before this field. */
-  decisions?: { count: number; path: string; url: string } | null
+  decisions?: { count: number; path: string; url: string; entries?: { date: string; what: string; why: string; not: string }[] } | null
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
   /** The parts of the project and how they connect; null for a website with no pages. isForOthers is set only when it is not a website: whether others are meant to have it. Absent in a scan kept from before this field. */
@@ -258,7 +307,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'watch' | 'read'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */

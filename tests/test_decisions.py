@@ -42,7 +42,8 @@ class Decisions(unittest.TestCase):
         self.save()
         for origin in ('https://github.com/someone/my.shop.git', 'git@github.com:someone/my.shop.git', 'https://github.com/someone/my.shop'):
             self.git('remote', 'add', 'origin', origin)
-            self.assertEqual(scan.decisions(self.at, 'main', True),
+            found = scan.decisions(self.at, 'main', True)
+            self.assertEqual({key: found[key] for key in ('count', 'path', 'url')},
                              {'count': 2, 'path': 'docs/DECISIONS.md', 'url': 'https://github.com/someone/my.shop/blob/main/docs/DECISIONS.md'})
             self.git('remote', 'remove', 'origin')
 
@@ -54,6 +55,16 @@ class Decisions(unittest.TestCase):
         self.save()
         self.write(LOG + '- 2026-12-08 · Draft · not merged.\n')
         self.assertEqual(scan.decisions(self.at, 'main', False)['count'], 2)
+
+
+    def test_each_line_keeps_its_date_what_why_and_what_was_rejected(self):
+        self.write('# Log\n\n- 2026-12-01 · Use cards · easier to scan · not: a table\n- not a decision line\n- 2026-12-09 · Dark mode later · reason not given\n')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'log')
+        self.assertEqual(scan.decisions(self.at, 'main', False)['entries'], [
+            {'date': '2026-12-09', 'what': 'Dark mode later', 'why': 'reason not given', 'not': ''},
+            {'date': '2026-12-01', 'what': 'Use cards', 'why': 'easier to scan', 'not': 'a table'},
+        ])
 
 
 if __name__ == '__main__':

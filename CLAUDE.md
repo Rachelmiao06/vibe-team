@@ -1,6 +1,6 @@
 # Building Vibe Team
 
-A page that shows Rachel what needs them and lets them act on it. Rachel does not read code: talk in plain words, in the language they write in.
+A page that shows Rachel what needs them and lets them act on it. Rachel is a product manager who does not read code: write clearly and precisely, in the language they write in, and use the technical term when it is the clearest one.
 
 Only what judgment must decide is written here. What a test or a refused command decides is not.
 
@@ -10,7 +10,7 @@ Only what judgment must decide is written here. What a test or a refused command
 - Function first, then looks. Show only what was really read; when it cannot be known, say so.
 - Never take away something they use until its replacement works in the same place. Say what they lose where they will read it, not in the details.
 - The look is white, flat, quiet and wide (`docs/DESIGN.md`). Few frames, but a task must still look like a task. Look at a picture of the page before calling it done.
-- Words on the page are English. A title must make sense to someone who was not in the chat.
+- Words on the page are English and follow `plugin/guides/writing.md` (the standard and the glossary). A title must make sense to someone who was not in the chat.
 - When a mistake comes back, build a check. Write a rule only when no computer could decide it, and take one out when a check replaces it.
 
 ## What the code does not tell you

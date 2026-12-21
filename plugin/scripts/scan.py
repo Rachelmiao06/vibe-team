@@ -2,7 +2,8 @@
 """Read one project's state from git and GitHub and print it as JSON.
 
 Read-only: it runs `git fetch` (refreshes the view of GitHub) and nothing that
-changes files, branches, GitHub or Vercel.
+changes files, branches, GitHub or Vercel. To say whether a change can be merged or
+undone, git tries it on the side: that touches no file and no branch.
 
 Usage: scan.py /path/to/project
 """
@@ -85,6 +86,46 @@ def in_words(body):
     return ''
 
 
+def points_in(body):
+    """The lists of a description, as it wrote them: what is new for whoever uses the project, and what it says is still to do before merging."""
+    lists, title, rows = [], '', []
+    for line in re.sub(r'```.*?```', '', body or '', flags=re.S).splitlines() + ['## end']:
+        if re.match(r'[-*] ', line):
+            # A ticked box is done, so it is not left to do; the marks of an open one are not words.
+            if not (re.match(r'[-*] \[[xX]\] ', line) and title.lower().startswith('before merging')):
+                rows.append(re.sub(r'^\[[ xX]\] ', '', line[2:]))
+        elif line.strip() and not re.match(r'\s', line):
+            if rows:
+                lists.append((title, rows))
+                rows = []
+            title = re.sub(r'[#*:]', '', line).strip()
+    short = [(name.lower(), [said for said in (first_words(row) for row in rows) if said]) for name, rows in lists]
+    before = next((rows for name, rows in short if name.startswith('before merging')), [])
+    # Only a list that says it holds the changes: any other could be about tests or about later.
+    new = next((rows for name, rows in short if re.match(r"what(?:'s| is)? (?:changed|new|changes|you see)|changes\b|new\b", name)), [])
+    if not new and opens_a_list(body) and short and not short[0][0].startswith('before merging'):
+        new = short[0][1]
+    return new[:4], before[:3]
+
+
+def opens_a_list(body):
+    """A description that starts "Work on two things:" and then lists them: the list says it, the line above only leads in.
+    So does one that is nothing but its list."""
+    return bool(re.match(r'\s*(?:[^\n#*-][^\n]*:\s*\n+)?[-*] ', body or ''))
+
+
+def about_of(body):
+    return '' if opens_a_list(body) else in_words(body)
+
+
+def first_words(text, most=200):
+    """The first sentence of a line, without its marks, cut between words."""
+    text = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', re.sub(r'[`*]', '', text)).strip()
+    whole = re.match(r'.{25,}?[.!?](?=\s|$)', text)
+    text = whole.group(0) if whole else text
+    return text if len(text) <= most else text[:most].rsplit(' ', 1)[0].rstrip(',;:') + '…'
+
+
 def find_ai(project):
     """Does the project use an AI model? Reads names only: never .env or .env.local, never a value."""
     packages, env_names, callers = [], [], []
@@ -155,26 +196,170 @@ def check_word(checks):
     return 'running' if any(s in unfinished for s in states) else 'passed' if states else 'none'
 
 
+def decided(line):
+    """One line of the log, "- date · what · why · not: what was rejected", or None when it is not one."""
+    parts = [part.strip() for part in line[2:].split(' · ')]
+    if len(parts) < 2 or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', parts[0]) or not parts[1]:
+        return None
+    rest = parts[2:]
+    rejected = [part[4:].strip() for part in rest if part.lower().startswith('not:')]
+    return {'date': parts[0], 'what': parts[1][:200], 'why': ' · '.join(part for part in rest if not part.lower().startswith('not:'))[:400],
+            'not': (rejected[0] if rejected else '')[:200]}
+
+
 def decisions(project, base, on_github):
-    """The project's decision log: how many lines main holds and where to read it. None when there is none."""
+    """The project's decision log: how many lines main holds, where to read it, and its lines (newest first, up to 40).
+    None when there is none."""
     for path in ('docs/DECISIONS.md', 'DECISIONS.md'):
         code, text = run(['git', 'show', f'{base}:{path}'], project)
         if code != 0:
             continue
         origin = run(['git', 'remote', 'get-url', 'origin'], project)[1].strip()
         repo = re.search(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$', origin)
+        entries = [one for one in (decided(line) for line in text.splitlines() if line.startswith('- ')) if one]
         return {'count': len(re.findall(r'^- ', text, re.M)), 'path': path,
-                'url': f'https://github.com/{repo.group(1)}/blob/main/{path}' if on_github and repo else ''}
+                'url': f'https://github.com/{repo.group(1)}/blob/main/{path}' if on_github and repo else '',
+                'entries': sorted(entries, key=lambda one: one['date'], reverse=True)[:40]}
     return None
 
 
-def clashes(project, pr):
-    """Whether a pull request changes the same lines as main. Just after a push GitHub has not worked it out yet
-    and answers UNKNOWN, so git tries the merge here, without touching any file."""
+def conflict_of(project, pr):
+    """Whether a pull request changes the same lines as the branch it goes into: yes, no or unknown. Just after a push
+    GitHub has not worked it out yet and answers UNKNOWN, so git tries the merge here, without touching any file."""
     if pr.get('mergeable') in ('CONFLICTING', 'MERGEABLE'):
-        return pr['mergeable'] == 'CONFLICTING'
-    code, _ = run(['git', 'merge-tree', '--write-tree', 'origin/main', f"origin/{pr['headRefName']}"], project)
-    return code == 1
+        return 'yes' if pr['mergeable'] == 'CONFLICTING' else 'no'
+    if pr.get('isCrossRepository'):
+        return 'unknown'
+    code, tree = run(['git', 'merge-tree', '--write-tree', f"origin/{pr.get('baseRefName') or 'main'}", f"origin/{pr['headRefName']}"], project)
+    # A command that could not run also ends with 1, but then there is no merged tree.
+    return {0: 'no', 1: 'yes'}.get(code, 'unknown') if tree else 'unknown'
+
+
+def clash_of(project, one, other):
+    """Whether two open pull requests edit the same lines (yes, no or unknown), and in which files. A branch
+    of a fork is not here, and one with the same name here is another branch."""
+    if one.get('isFork') or other.get('isFork'):
+        return 'unknown', []
+    code, out = run(['git', '-c', 'core.quotePath=false', 'merge-tree', '--write-tree', '--name-only', '--no-messages', f"origin/{one['branch']}", f"origin/{other['branch']}"], project)
+    if not out or code not in (0, 1):
+        return 'unknown', []
+    return ('yes', sorted(set(out.splitlines()[1:]))) if code == 1 else ('no', [])
+
+
+def clashes(project, pr):
+    return conflict_of(project, pr) == 'yes'
+
+
+# Which versions of main Vercel says it put online. Asked of GitHub, where Vercel leaves its word on each version.
+DEPLOYED = ['gh', 'api', 'graphql', '-F', 'owner={owner}', '-F', 'name={repo}', '-f',
+            'query=query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ref(qualifiedName: "refs/heads/main") '
+            '{ target { ... on Commit { history(first: 60) { nodes { oid status { contexts { context state } } } } } } } } }',
+            '--jq', '.data.repository.ref.target.history.nodes[]? | .oid as $o | [.status.contexts[]? | select(.context | startswith("Vercel")) | .state] | select(length > 0) | "\\($o) \\(join(","))"']
+
+
+def online_of(project, base, said):
+    """The version of main that visitors see, how many newer ones main holds, and what became of the newest. None when nobody says."""
+    states = dict(line.split(' ', 1) for line in said.splitlines() if re.fullmatch(r'[0-9a-f]{40} [A-Z,]+', line))
+    # A version inside a branch has a mark too, but from its preview.
+    main = lines(['git', 'log', base, '--first-parent', '-60', '--format=%H'], project)
+    for behind, sha in enumerate(main):
+        if sha in states and set(states[sha].split(',')) == {'SUCCESS'}:
+            newest = set(states.get(main[0], '').split(','))
+            return {'sha': sha, 'behind': behind, 'newest': 'online' if behind == 0 else 'failed' if newest & {'FAILURE', 'ERROR'} else 'going' if 'PENDING' in newest else 'unknown'}
+    return None
+
+
+def undo_of(project, base, tree, sha):
+    """What would happen if one version were taken back out of main while everything after it stays: clean, clash (later work
+    changed the same lines), gone (nothing of it is left), first (nothing before it) or unknown. Tried on the side, by git.
+    With it, for a clean one, what main would then differ in."""
+    code, before = run(['git', 'rev-parse', '--verify', '--quiet', f'{sha}^1^{{tree}}'], project)
+    if code != 0:
+        return 'first', None
+    # A stand-in for "that version, taken back": always the same one, so asking again leaves nothing new behind.
+    code, back = run(['env', 'GIT_AUTHOR_DATE=2000-01-01T00:00:00Z', 'GIT_COMMITTER_DATE=2000-01-01T00:00:00Z', 'git', '-c', 'user.name=vibe-team',
+                      '-c', 'user.email=vibe-team@localhost', 'commit-tree', before, '-p', sha, '-m', 'undo'], project)
+    if code != 0:
+        return 'unknown', None
+    code, out = run(['git', 'merge-tree', '--write-tree', base, back], project)
+    if not out or code not in (0, 1):
+        return 'unknown', None
+    after = out.split()[0]
+    return ('clash', None) if code == 1 else ('gone', None) if after == tree else ('clean', effect_of(project, base, after))
+
+
+def effect_of(project, base, after):
+    """What main would differ in after a revert: files that would be deleted, come back, or return to their earlier text."""
+    code, out = run(['git', '-c', 'core.quotePath=false', 'diff', '--no-renames', '--raw', '--numstat', base, after], project)
+    if code != 0:
+        return None
+    effect = {'deleted': [], 'back': [], 'edited': [], 'plus': 0, 'minus': 0}
+    for line in out.splitlines():
+        marks, _, path = line.rpartition('\t')
+        if line.startswith(':'):
+            effect[{'D': 'deleted', 'A': 'back'}.get(marks[-1:], 'edited')].append(path)
+        else:
+            plus, minus = (marks.split('\t') + ['0', '0'])[:2]
+            effect['plus'] += int(plus) if plus.isdigit() else 0
+            effect['minus'] += int(minus) if minus.isdigit() else 0
+    return effect
+
+
+def points_of(project, base, limit=16):
+    """The last versions of main, newest first: what each brought, and whether it can be undone."""
+    code, raw = run(['git', 'log', base, '--first-parent', '-m', '--name-only', f'-{limit}', '--format=%x1e%H%x1f%P%x1f%cI%x1f%s%x1f%b%x1f'], project)
+    points = []
+    # `run` trims the ends, and the first mark counts as a space.
+    for row in [one for one in raw.split('\x1e') if one.strip()] if code == 0 else []:
+        sha, parents, date, subject, body, files = (row.split('\x1f') + [''] * 6)[:6]
+        is_merge = ' ' in parents
+        number = re.search(r'^Merge pull request #(\d+)', subject) if is_merge else re.search(r'\(#(\d+)\)\s*$', subject)
+        source = re.search(r'from [^/\s]+/(\S+)', subject)
+        first = next((line.strip() for line in body.splitlines() if line.strip()), '')
+        title = first if is_merge and source and first else re.sub(r'\s*\(#\d+\)\s*$', '', subject)
+        points.append({'date': date, 'sha': sha, 'pr': int(number.group(1)) if number else None, 'title': title[:160],
+                       'branch': source.group(1) if source else subject[:80], 'files': [line for line in files.splitlines() if line.strip()],
+                       **({} if is_merge or number else {'isCommit': True})})
+    _, tree = run(['git', 'rev-parse', f'{base}^{{tree}}'], project)
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for point, (undo, effect) in zip(points, pool.map(lambda one: undo_of(project, base, tree, one['sha']), points)):
+            point['undo'] = undo
+            point['effect'] = effect
+    # The later versions that changed the same files, for the one that cannot simply be taken out.
+    for index, point in enumerate(points):
+        after = [later for later in points[:index] if set(later['files']) & set(point['files'])] if point['undo'] == 'clash' else []
+        point['laterSame'] = [f"#{later['pr']}" if later['pr'] else f'"{later["title"][:60]}"' for later in after]
+    for point in points:
+        point['fileCount'] = len(point.pop('files'))
+    return points
+
+
+def unsaved_of(project):
+    """Every folder of this project on this Mac with files that are not saved as a version yet. None for one git could not read."""
+    def count_of(folder):
+        code, out = run(['git', 'status', '--porcelain'], folder)
+        return len(out.splitlines()) if code == 0 else None
+    folders = [line[len('worktree '):] for line in lines(['git', 'worktree', 'list', '--porcelain'], project) if line.startswith('worktree ')]
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        counts = list(pool.map(lambda folder: count_of(folder) if os.path.isdir(folder) else 0, folders))
+    return [{'folder': 'main folder' if index == 0 else os.path.basename(folder), 'files': count}
+            for index, (folder, count) in enumerate(zip(folders, counts)) if count != 0]
+
+
+def task_of(body):
+    """The task a pull request says it finishes, in the words GitHub itself acts on ("Closes #4"). None when it names none or several."""
+    # An example written as code is not a promise; GitHub does not act on it either.
+    body = re.sub(r'```.*?```|`[^`\n]*`', ' ', body or '', flags=re.S)
+    found = set(re.findall(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b', body, re.I))
+    return int(found.pop()) if len(found) == 1 else None
+
+
+def maker_of(project, base, branch):
+    """Who wrote the versions of a branch: Claude when they are signed that way, else the name on the newest one."""
+    said = lines(['git', 'log', f'{base}..origin/{branch}', '-50', '--format=%an%x1f%(trailers:key=Co-authored-by,valueonly,separator=%x2C)'], project)
+    if any('claude' in line.lower() for line in said):
+        return 'Claude'
+    return said[0].split('\x1f')[0].strip() if said else ''
 
 
 # Any of these holds the plan.
@@ -274,20 +459,25 @@ def main():
         print(json.dumps({'project': name, 'ok': False, 'problems': ['not a git project']}))
         return
 
-    # GitHub is asked three things at the same time. A project that has no GitHub copy is read from the laptop alone.
+    # GitHub is asked these things at the same time. A project that has no GitHub copy is read from the laptop alone.
     has_remote = run(['git', 'remote'], project)[1] != ''
-    pr_code, pr_raw, issue_code, issue_raw = 0, '[]', 0, '[]'
+    pr_code, pr_raw, issue_code, issue_raw, deployed = 0, '[]', 0, '[]', ''
+    merged_code, merged_raw = 1, ''
     if has_remote:
-        with ThreadPoolExecutor(max_workers=3) as pool:
+        with ThreadPoolExecutor(max_workers=5) as pool:
             fetching = pool.submit(run, ['git', 'fetch', '--quiet', '--prune'], project)
             asking_prs = pool.submit(run, ['gh', 'pr', 'list', '--state', 'open', '--limit', '30', '--json',
-                                           'number,title,headRefName,headRefOid,isDraft,updatedAt,mergeable,body,'
-                                           'statusCheckRollup,files,url,comments'], project, 60)
+                                           'number,title,headRefName,headRefOid,baseRefName,isDraft,updatedAt,mergeable,body,'
+                                           'statusCheckRollup,files,url,comments,isCrossRepository,headRepositoryOwner'], project, 60)
             asking_issues = pool.submit(run, ['gh', 'issue', 'list', '--state', 'all', '--limit', '200',
-                                              '--json', 'state,number,title,body'], project)
+                                              '--json', 'state,number,title,body,closedAt'], project)
+            asking_online = pool.submit(run, DEPLOYED, project)
+            asking_merged = pool.submit(run, ['gh', 'pr', 'list', '--state', 'merged', '--limit', '30', '--json', 'number,body'], project)
             fetched, _ = fetching.result()
             pr_code, pr_raw = asking_prs.result()
             issue_code, issue_raw = asking_issues.result()
+            deployed = asking_online.result()[1]
+            merged_code, merged_raw = asking_merged.result()
         if fetched != 0:
             result['problems'].append('could not reach GitHub; showing the last known state')
 
@@ -332,6 +522,12 @@ def main():
 
     result['decisions'] = decisions(project, base, on_github)
 
+    # The project's page on GitHub, and what visitors of its website see.
+    origin = run(['git', 'remote', 'get-url', 'origin'], project)[1]
+    repo = re.search(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$', origin)
+    result['repo'] = f'https://github.com/{repo.group(1)}' if repo else ''
+    result['online'] = online_of(project, base, deployed) if is_website and on_github else None
+
     # What is live: the newest commit on GitHub's main.
     _, live = run(['git', 'log', base, '-1', '--format=%h|%cI|%s'], project)
     sha, when, subject = (live.split('|', 2) + ['', '', ''])[:3]
@@ -347,6 +543,9 @@ def main():
     _, branch = run(['git', 'branch', '--show-current'], project)
     result['current'] = {'branch': branch,
                          'uncommitted': len(lines(['git', 'status', '--porcelain'], project))}
+    unsaved = unsaved_of(project)
+    result['unsaved'] = [one for one in unsaved if one['files']]
+    result['unread'] = [one['folder'] for one in unsaved if one['files'] is None]
 
     # Open pull requests.
     code, raw = pr_code, pr_raw
@@ -361,14 +560,23 @@ def main():
                 if found:
                     preview = found.group(0)
                     break
+            conflict = conflict_of(project, pr)
+            new, before = points_in(pr.get('body'))
+            # Somebody else's copy can have a branch called main too. "owner:main", as GitHub writes it, can be no branch of this project.
+            is_fork = bool(pr.get('isCrossRepository'))
+            branch = f"{(pr.get('headRepositoryOwner') or {}).get('login') or 'fork'}:{pr['headRefName']}" if is_fork else pr['headRefName']
             prs.append({
-                'number': pr['number'], 'title': pr['title'], 'branch': pr['headRefName'],
+                'number': pr['number'], 'title': pr['title'], 'branch': branch, 'isFork': is_fork, 'hasText': bool((pr.get('body') or '').strip()),
                 'head': pr.get('headRefOid') or '',
                 'isDraft': bool(pr.get('isDraft')), 'updated': (pr.get('updatedAt') or '')[:10],
-                'hasConflict': clashes(project, pr),
+                'hasConflict': conflict == 'yes', 'conflict': conflict,
+                # The branch it goes into: not main when it is built on another change.
+                'into': pr.get('baseRefName') or 'main',
+                'by': '' if is_fork else maker_of(project, base, branch),
                 'checks': check_word(pr.get('statusCheckRollup')),
-                'preview': preview, 'url': pr.get('url'), 'about': in_words(pr.get('body')),
-                'files': [f['path'] for f in pr.get('files') or []],
+                'preview': preview, 'url': pr.get('url'), 'about': about_of(pr.get('body')), 'task': task_of(pr.get('body')),
+                'changes': new, 'before': before,
+                'files': {f['path']: [f.get('additions') or 0, f.get('deletions') or 0] for f in pr.get('files') or []},
             })
     prs.sort(key=lambda p: p['number'], reverse=True)
 
@@ -379,11 +587,19 @@ def main():
             shared = sorted(set(first['files']) & set(second['files']))
             if shared:
                 collisions.append({'a': first['number'], 'b': second['number'], 'files': shared[:6],
-                                   'count': len(shared)})
-    with_files = [{'number': pr['number'], 'files': pr['files']} for pr in prs]
+                                   'count': len(shared), 'shared': shared})
+    # Files in common are only a hint. Whether the edits collide is tried by merging the two on the side.
+    by_number = {pr['number']: pr for pr in prs}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for hit, (clash, files) in zip(collisions, pool.map(lambda one: clash_of(project, by_number[one['a']], by_number[one['b']]), collisions)):
+            hit['clash'], hit['clashFiles'] = clash, len(files)
+            # File by file, for the comparison: the ones with edits to the same lines first.
+            hit['edits'] = sorted(({'path': path, 'same': path in files if clash != 'unknown' else None, 'a': by_number[hit['a']]['files'][path], 'b': by_number[hit['b']]['files'][path]}
+                                   for path in hit.pop('shared')), key=lambda one: (not one['same'], -sum(one['a']) - sum(one['b'])))[:14]
+    with_files = [{'number': pr['number'], 'files': list(pr['files'])} for pr in prs]
     # A few of the files, so the Structure page can show which part of the app each change is about.
     for pr in prs:
-        pr['paths'] = pr['files'][:40]
+        pr['paths'] = list(pr['files'])[:40]
         pr['fileCount'] = len(pr.pop('files'))
     result['prs'] = prs
     result['collisions'] = collisions
@@ -392,26 +608,26 @@ def main():
     pr_branches = {pr['branch'] for pr in prs}
     laptop = []
     for row in lines(['git', 'for-each-ref', '--sort=-committerdate', 'refs/heads', '--no-merged', base,
-                      '--format=%(refname:short)|%(committerdate:short)|%(upstream:short)|%(subject)'], project):
-        ref, date, upstream, subject = (row.split('|', 3) + ['', '', '', ''])[:4]
+                      '--format=%(refname:short)|%(committerdate:short)|%(upstream:short)|%(upstream:track)|%(subject)'], project):
+        ref, date, upstream, track, subject = (row.split('|', 4) + ['', '', '', '', ''])[:5]
         if ref in pr_branches or ref == 'main':
             continue
-        laptop.append({'branch': ref, 'date': date, 'isOnGitHub': bool(upstream), 'subject': subject})
+        laptop.append({'branch': ref, 'date': date, 'isOnGitHub': bool(upstream), 'subject': subject,
+                       # It was on GitHub, and its copy there was deleted.
+                       **({'isGone': True} if track == '[gone]' else {})})
     result['laptopOnly'] = laptop[:12]
+    result['laptopOnlyMore'] = max(0, len(laptop) - 12)
 
-    # The last few merges into main, newest first, for the branch drawing.
-    merges = []
-    for row in lines(['git', 'log', base, '--merges', '--first-parent', '-16', '--format=%cI|%s'], project):
-        date, subject = (row.split('|', 1) + [''])[:2]
-        number = re.search(r'#(\d+)', subject)
-        source = re.search(r'from [^/\s]+/(\S+)', subject)
-        merges.append({'date': date, 'pr': int(number.group(1)) if number else None,
-                       'branch': source.group(1) if source else subject[:40]})
-    # No merges: the work was saved straight onto main, so the saved versions themselves are the history.
-    if not merges:
-        for row in lines(['git', 'log', base, '--first-parent', '-16', '--format=%cI|%s'], project):
-            date, subject = (row.split('|', 1) + [''])[:2]
-            merges.append({'date': date, 'pr': None, 'branch': subject[:80], 'isCommit': True})
+    # The last versions of main, newest first, for the branch drawing and for going back.
+    merges = points_of(project, base)
+    try:
+        said = {pr['number']: pr.get('body') for pr in json.loads(merged_raw)} if merged_code == 0 else {}
+    except ValueError:
+        said = {}
+    for point in merges:
+        point['about'] = about_of(said.get(point['pr']))
+        point['changes'] = points_in(said.get(point['pr']))[0]
+        point['hasText'] = bool((said[point['pr']] or '').strip()) if point['pr'] in said else None
     result['recentMerges'] = merges
 
     # Where each open branch left main: how many of those merges happened after it.
@@ -423,7 +639,7 @@ def main():
         return sum(1 for merge in merges if merge['date'] > base_date)
 
     for pr in prs:
-        pr['mergesSince'] = merges_since('origin/' + pr['branch'])
+        pr['mergesSince'] = 0 if pr['isFork'] else merges_since('origin/' + pr['branch'])
     for item in result['laptopOnly']:
         item['mergesSince'] = merges_since(item['branch'])
     for merge in merges:
@@ -480,6 +696,8 @@ def main():
             found = re.search(rf'^{label}:[ \t]*(.+)$', issue.get('body') or '', re.M | re.I)
             return found.group(1).strip() if found else ''
         tasks.append({'number': issue['number'], 'title': (issue.get('title') or '')[:120], 'isDone': issue.get('state') == 'CLOSED',
+                      # The day it was finished, when GitHub says it.
+                      'doneOn': (issue.get('closedAt') or '')[:10] if issue.get('state') == 'CLOSED' else '',
                       'doneWhen': says('Done when')[:200],
                       # Folders or files it changes, as "project/path"; a path without a project is in this one.
                       'touches': [part.strip().strip('/') for part in says('Touches').split(',') if part.strip()][:12],
@@ -512,8 +730,8 @@ def main():
         result['shot'] = None
 
     # The before and after pictures a chat took of each change, when proof.py has been run for it.
-    for pr in prs:
-        pr['proof'] = proof.read(name, pr['number'])
+    for pr in prs + [merge for merge in merges if merge['pr']]:
+        pr['proof'] = proof.read(name, pr['pr'] if 'pr' in pr else pr['number'])
 
     # What the consultant can draw on: her techniques library.
     library = os.path.expanduser('~/dev/vibe-team/library/techniques.md')
@@ -528,8 +746,11 @@ def main():
 
     # What these buttons say, written once: the chat's plugin and the page's server both read it here.
     result['say'] = {
-        'syncMain': f"In {project}: main on my laptop is {result['laptopMain']['behind']} steps behind GitHub. First confirm it has no commits that would be lost, then update it to match GitHub.",
-        'tidy': f'In {project}: list the branches already merged into main and the unused worktrees (which are on the laptop, which on GitHub). Delete only after I say yes, and touch nothing that is not merged.',
+        'syncMain': f"In {project}: local main is {result['laptopMain']['behind']} commit{'' if result['laptopMain']['behind'] == 1 else 's'} behind GitHub. Confirm that it has no local commits that would be lost, then update it to match GitHub.",
+        'tidy': f'In {project}: list the branches already merged into main and the unused worktrees, and say which are on this Mac and which are on GitHub. Delete them only after I approve the list. Do not touch unmerged branches.',
+        'undo': f'In {project}: revert one change on main and keep every later change: {{what}}. Create a branch from the latest main, revert only that commit (for a merge commit, use its first parent), run the tests, and open a pull request that says what is removed. If the revert conflicts with later changes, explain the options and wait for my decision. Never reset main or force-push. Do not merge: the pull request needs automated checks and a Checker review first.',
+        'compare': f'In {project}: compare two open pull requests before either is merged: {{what}}. Read both diffs in the files they share. Explain in product terms what each one changes there, whether the edits contradict each other or only touch the same lines, and what would be lost by keeping only one side. Recommend which to merge first and give the reason; if the order does not matter, say so. Change nothing and do not merge.',
+        'shots': f'In {project}: add before and after screenshots to {{what}}. Run its latest commit, look at the change yourself, then run python3 -B "{os.path.dirname(os.path.abspath(__file__))}/proof.py" <folder it runs in> <pull request number> --after <http://localhost:port or preview> --tried "<what you tested and saw>" --not-checked "<what you did not test>", with --page or --size phone when that is where the change is. If the change is not visible on a screen, or the script refuses, say why. Do not merge.',
         'doNote': f'In {project}. Follow this advice: {{advice}} Tell me your plan first and wait for my OK.',
     }
 
