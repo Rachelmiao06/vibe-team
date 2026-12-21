@@ -335,7 +335,7 @@ class Panel(unittest.TestCase):
         self.assertIn('Cloud agent Write the help page Working', cloud)
         # A verdict without the run that gave it does not count for a merge, so the page does not call it safe.
         self.assertNotIn('Ready to merge', cloud)
-        self.assertIn('Ready for review', cloud)
+        self.assertIn('Ready for Checker review', cloud)
         self.assertNotIn('stopped', cloud.split('Project tasks', 1)[1].split('No chat', 1)[0])
 
     def test_only_the_page_itself_may_press(self):

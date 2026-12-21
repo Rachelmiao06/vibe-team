@@ -846,7 +846,7 @@ function tasksBlock(state, work, agents) {
   const queued = (state.queued ?? []).map((text, index) => jobRow({ key: `queued-${index}`, look: 'open', name: text, note: 'Queued by you' }))
   const list = [
     ['merge', 'Ready to merge', at('merge')],
-    ['review', 'Ready for review', at('review')],
+    ['review', 'Ready for Checker review', at('review')],
     ['blocked', 'Blocked', at('blocked')],
     ['next', 'Up next', [...queued, ...groups.ready.map((task, index) => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: 'Ready to start', end: startButton(scan, task, index === 0 && canStart), about: taskAbout(task) }))]],
     ['waiting', 'Waiting', [...at('waiting'), ...groups.later.map(task => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: task.why, about: taskAbout(task) }))]],
