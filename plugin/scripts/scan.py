@@ -86,6 +86,32 @@ def in_words(body):
     return ''
 
 
+def points_in(body):
+    """The lists of a description, as it wrote them: what is new for whoever uses the project, and what it says is still to do before merging."""
+    lists, title, rows = [], '', []
+    for line in re.sub(r'```.*?```', '', body or '', flags=re.S).splitlines() + ['## end']:
+        if re.match(r'[-*] ', line):
+            rows.append(line[2:])
+        elif line.strip() and not re.match(r'\s', line):
+            if rows:
+                lists.append((title, rows))
+                rows = []
+            title = re.sub(r'[#*:]', '', line).strip()
+    short = [(name.lower(), [said for said in (first_words(row) for row in rows) if said]) for name, rows in lists]
+    before = next((rows for name, rows in short if name.startswith('before merging')), [])
+    # Only a list that says it holds the changes: any other could be about tests or about later.
+    new = next((rows for name, rows in short if re.match(r"what(?:'s| is)? (?:changed|new|changes|you see)|changes\b|new\b", name)), [])
+    return new[:4], before[:3]
+
+
+def first_words(text, most=150):
+    """The first sentence of a line, without its marks, cut between words."""
+    text = re.sub(r'\[([^\]]+)\]\([^)]*\)', r'\1', re.sub(r'[`*]', '', text)).strip()
+    whole = re.match(r'.{25,}?[.!?](?=\s|$)', text)
+    text = whole.group(0) if whole else text
+    return text if len(text) <= most else text[:most].rsplit(' ', 1)[0].rstrip(',;:') + '…'
+
+
 def find_ai(project):
     """Does the project use an AI model? Reads names only: never .env or .env.local, never a value."""
     packages, env_names, callers = [], [], []
@@ -193,6 +219,14 @@ def conflict_of(project, pr):
     return {0: 'no', 1: 'yes'}.get(code, 'unknown') if tree else 'unknown'
 
 
+def clash_of(project, one, other):
+    """Whether two open pull requests edit the same lines (yes, no or unknown), and in how many files."""
+    code, out = run(['git', 'merge-tree', '--write-tree', '--name-only', '--no-messages', f"origin/{one['branch']}", f"origin/{other['branch']}"], project)
+    if not out or code not in (0, 1):
+        return 'unknown', 0
+    return ('yes', len(set(out.splitlines()[1:]))) if code == 1 else ('no', 0)
+
+
 def clashes(project, pr):
     return conflict_of(project, pr) == 'yes'
 
@@ -241,7 +275,7 @@ def points_of(project, base, limit=16):
     for row in [one for one in raw.split('\x1e') if one.strip()] if code == 0 else []:
         sha, parents, date, subject, body, files = (row.split('\x1f') + [''] * 6)[:6]
         is_merge = ' ' in parents
-        number = re.search(r'#(\d+)', subject) if is_merge else re.search(r'\(#(\d+)\)\s*$', subject)
+        number = re.search(r'^Merge pull request #(\d+)', subject) if is_merge else re.search(r'\(#(\d+)\)\s*$', subject)
         source = re.search(r'from [^/\s]+/(\S+)', subject)
         first = next((line.strip() for line in body.splitlines() if line.strip()), '')
         title = first if is_merge and source and first else re.sub(r'\s*\(#\d+\)\s*$', '', subject)
@@ -386,8 +420,9 @@ def main():
     # GitHub is asked these things at the same time. A project that has no GitHub copy is read from the laptop alone.
     has_remote = run(['git', 'remote'], project)[1] != ''
     pr_code, pr_raw, issue_code, issue_raw, deployed = 0, '[]', 0, '[]', ''
+    merged_code, merged_raw = 1, ''
     if has_remote:
-        with ThreadPoolExecutor(max_workers=4) as pool:
+        with ThreadPoolExecutor(max_workers=5) as pool:
             fetching = pool.submit(run, ['git', 'fetch', '--quiet', '--prune'], project)
             asking_prs = pool.submit(run, ['gh', 'pr', 'list', '--state', 'open', '--limit', '30', '--json',
                                            'number,title,headRefName,headRefOid,baseRefName,isDraft,updatedAt,mergeable,body,'
@@ -395,10 +430,12 @@ def main():
             asking_issues = pool.submit(run, ['gh', 'issue', 'list', '--state', 'all', '--limit', '200',
                                               '--json', 'state,number,title,body,closedAt'], project)
             asking_online = pool.submit(run, DEPLOYED, project)
+            asking_merged = pool.submit(run, ['gh', 'pr', 'list', '--state', 'merged', '--limit', '30', '--json', 'number,body'], project)
             fetched, _ = fetching.result()
             pr_code, pr_raw = asking_prs.result()
             issue_code, issue_raw = asking_issues.result()
             deployed = asking_online.result()[1]
+            merged_code, merged_raw = asking_merged.result()
         if fetched != 0:
             result['problems'].append('could not reach GitHub; showing the last known state')
 
@@ -480,6 +517,7 @@ def main():
                     preview = found.group(0)
                     break
             conflict = conflict_of(project, pr)
+            new, before = points_in(pr.get('body'))
             prs.append({
                 'number': pr['number'], 'title': pr['title'], 'branch': pr['headRefName'],
                 'head': pr.get('headRefOid') or '',
@@ -490,6 +528,7 @@ def main():
                 'by': maker_of(project, base, pr['headRefName']),
                 'checks': check_word(pr.get('statusCheckRollup')),
                 'preview': preview, 'url': pr.get('url'), 'about': in_words(pr.get('body')), 'task': task_of(pr.get('body')),
+                'changes': new, 'before': before,
                 'files': [f['path'] for f in pr.get('files') or []],
             })
     prs.sort(key=lambda p: p['number'], reverse=True)
@@ -502,6 +541,11 @@ def main():
             if shared:
                 collisions.append({'a': first['number'], 'b': second['number'], 'files': shared[:6],
                                    'count': len(shared)})
+    # Files in common are only a hint. Whether the edits collide is tried by merging the two on the side.
+    by_number = {pr['number']: pr for pr in prs}
+    with ThreadPoolExecutor(max_workers=6) as pool:
+        for hit, (clash, files) in zip(collisions, pool.map(lambda one: clash_of(project, by_number[one['a']], by_number[one['b']]), collisions)):
+            hit['clash'], hit['clashFiles'] = clash, files
     with_files = [{'number': pr['number'], 'files': pr['files']} for pr in prs]
     # A few of the files, so the Structure page can show which part of the app each change is about.
     for pr in prs:
@@ -526,6 +570,13 @@ def main():
 
     # The last versions of main, newest first, for the branch drawing and for going back.
     merges = points_of(project, base)
+    try:
+        said = {pr['number']: pr.get('body') for pr in json.loads(merged_raw)} if merged_code == 0 else {}
+    except ValueError:
+        said = {}
+    for point in merges:
+        point['about'] = in_words(said.get(point['pr']))
+        point['changes'] = points_in(said.get(point['pr']))[0]
     result['recentMerges'] = merges
 
     # Where each open branch left main: how many of those merges happened after it.
@@ -647,6 +698,7 @@ def main():
         'syncMain': f"In {project}: local main is {result['laptopMain']['behind']} commit{'' if result['laptopMain']['behind'] == 1 else 's'} behind GitHub. Confirm that it has no local commits that would be lost, then update it to match GitHub.",
         'tidy': f'In {project}: list the branches already merged into main and the unused worktrees, and say which are on this Mac and which are on GitHub. Delete them only after I approve the list. Do not touch unmerged branches.',
         'undo': f'In {project}: revert one change on main and keep every later change: {{what}}. Create a branch from the latest main, revert only that commit (for a merge commit, use its first parent), run the tests, and open a pull request that says what is removed. If the revert conflicts with later changes, explain the options and wait for my decision. Never reset main or force-push. Do not merge: the pull request needs automated checks and a Checker review first.',
+        'shots': f'In {project}: add before and after screenshots to {{what}}. Run its latest commit, look at the change yourself, then run python3 -B "{os.path.dirname(os.path.abspath(__file__))}/proof.py" <folder it runs in> <pull request number> --after <http://localhost:port or preview> --tried "<what you tested and saw>" --not-checked "<what you did not test>", with --page or --size phone when that is where the change is. If the change is not visible on a screen, or the script refuses, say why. Do not merge.',
         'doNote': f'In {project}. Follow this advice: {{advice}} Tell me your plan first and wait for my OK.',
     }
 

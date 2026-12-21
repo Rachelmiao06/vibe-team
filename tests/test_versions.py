@@ -89,6 +89,33 @@ class Versions(unittest.TestCase):
         for body, task in (('Closes #4', 4), ('This fixes: #12.', 12), ('see #4', None), ('Closes #4, closes #5', None), (None, None), ('prefixes #4', None), ('Say `Closes #4` in it', None), ('```\nCloses #4\n```\nCloses #5', 5)):
             self.assertEqual(scan.task_of(body), task, body)
 
+    def test_a_description_is_read_as_lists_of_what_changed_and_what_is_left(self):
+        body = '''One line about it.
+
+## Checked
+- All tests pass on two computers.
+
+## What is new
+- **A cart.** It keeps what was added, even after a reload.
+- Short [link](https://x.y) line
+  - an inner line
+
+Before merging:
+- Pick a name for the shop.
+'''
+        self.assertEqual(scan.points_in(body), (['A cart. It keeps what was added, even after a reload.', 'Short link line'], ['Pick a name for the shop.']))
+        self.assertEqual(scan.points_in('## Checked\n- All tests pass.'), ([], []))
+        self.assertEqual(scan.points_in(None), ([], []))
+
+    def test_two_open_changes_conflict_only_on_the_same_lines(self):
+        self.save('page', 'one\n', 'Start')
+        for name, file, text in (('red', 'page', 'red\n'), ('blue', 'page', 'blue\n'), ('cart', 'cart', 'x\n')):
+            self.git('checkout', '-qb', name, 'main')
+            self.save(file, text, name)
+            self.git('update-ref', f'refs/remotes/origin/{name}', name)
+        clash = lambda one, other: scan.clash_of(self.at, {'branch': one}, {'branch': other})
+        self.assertEqual((clash('red', 'blue'), clash('red', 'cart'), clash('red', 'gone')), (('yes', 1), ('no', 0), ('unknown', 0)))
+
 
 if __name__ == '__main__':
     unittest.main()

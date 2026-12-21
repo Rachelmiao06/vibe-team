@@ -330,6 +330,10 @@
   .lines i { width: 17px; height: 17px; margin-top: 2px; border-radius: 50%; display: grid; place-items: center; color: var(--ink-faint); } .lines .icon { width: 11px; height: 11px; }
   .lines .ok i { background: var(--done); color: var(--white); } .lines .bad i { background: var(--blocked); color: var(--white); } .lines .wait i { border: 1.5px solid var(--role-checker); } .lines .overlap i { color: var(--role-checker); } :is(.lines .overlap, .lines .info) .icon { width: 17px; height: 17px; }
   .gfoot .says .soft { display: block; } .gfoot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 14px; padding-top: 16px; } .gfoot .who { display: inline-flex; align-items: center; gap: 8px; color: var(--role-consultant); font-weight: 600; } .gfoot .says { flex: 1 1 240px; font-size: 14px; line-height: 21px; padding-left: 14px; border-left: 1px solid var(--line); } .gacts { display: flex; align-items: center; gap: 22px; margin-left: auto; }
+  .gcols .verdict { font-size: 17px; line-height: 24px; margin-bottom: 12px; } .verdict.good { color: var(--done); } .verdict.bad { color: var(--blocked); }
+  .gcols h5 { margin: 18px 0 9px; font-size: 13px; line-height: 18px; font-weight: 500; color: var(--ink-soft); } .gcols .verdict + h5 { margin-top: 0; }
+  .lines b { display: block; font-weight: 500; color: var(--ink); } .lines small { display: block; font-size: 13px; line-height: 19px; color: var(--ink-soft); } .lines .note i { color: var(--role-checker); } .lines .note .icon { width: 17px; height: 17px; }
+  .said { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; } .said li::marker { color: var(--ink-faint); }
   .sure { margin-top: 16px; padding: 14px 16px; border-radius: var(--radius-box); background: var(--accent-soft); } .sure p { margin: 0 0 12px; } .sure b { font-weight: 600; color: var(--ink); } .sure .ghost { margin-left: 8px; }
   .state.bad { background: var(--blocked-soft); color: var(--blocked); }
   /* what can be tidied: one row until it is opened */

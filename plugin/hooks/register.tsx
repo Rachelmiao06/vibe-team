@@ -494,6 +494,12 @@ async function handleClick($: EngineInterface, line: string) {
     if (pr && version) await submitClick($, `Go back to version ${version}`, say.version(scan, Number(pr), Number(version)))
     return
   }
+  if (click.kind === 'shots') {
+    const pr = scan.prs.find(one => `shots-${one.number}` === click.postId)
+    if (!pr) return
+    if (!scan.say?.shots) return unlock()
+    return submitClick($, `Request screenshots for #${pr.number}`, say.shots(scan, pr))
+  }
   if (click.kind === 'undo') {
     // "undo-<commit>" is one version of main that the page showed. One that cannot be taken out has no button.
     const point = scan.recentMerges.find(one => one.sha && `undo-${one.sha}` === click.postId && one.undo !== 'first' && one.undo !== 'gone')

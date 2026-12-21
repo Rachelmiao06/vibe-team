@@ -20,6 +20,9 @@ export type PullRequest = {
   about?: string
   /** The task it says it finishes ("Closes #4"). */
   task?: number | null
+  /** Its description's own lists: what is new, and what it says is left to do before merging. */
+  changes?: string[]
+  before?: string[]
   fileCount: number
   /** Up to 40 of its files. Absent in a scan kept from before this field. */
   paths?: string[]
@@ -47,6 +50,9 @@ export type Point = {
   isCommit?: boolean
   sha?: string
   title?: string
+  /** From its pull request's description. */
+  about?: string
+  changes?: string[]
   fileCount?: number
   /** Taking only this version out of main today: clean; clash (later work changed the same lines); gone (nothing of it is left);
    * first (nothing before it); unknown. */
@@ -62,11 +68,11 @@ export type Scan = {
   problems: string[]
   live: { sha: string; date: string; subject: string; pr: number | null }
   /** What four buttons say, written once for the chat and the page's server. Absent in a scan kept from before this field. */
-  say?: { syncMain: string; tidy: string; doNote: string; undo?: string }
+  say?: { syncMain: string; tidy: string; doNote: string; undo?: string; shots?: string }
   laptopMain: { ahead: number; behind: number }
   current: { branch: string; uncommitted: number }
   prs: PullRequest[]
-  collisions: { a: number; b: number; files: string[]; count: number }[]
+  collisions: { a: number; b: number; files: string[]; count: number; clash?: 'yes' | 'no' | 'unknown'; clashFiles?: number }[]
   laptopOnly: LaptopBranch[]
   /** The last versions of main, newest first. */
   recentMerges: Point[]
@@ -293,7 +299,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'watch' | 'read'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */
