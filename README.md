@@ -16,35 +16,76 @@ Tiny PM brings your chats together in a local dashboard. It helps you plan featu
 
 ## How it works
 
-You keep talking to Claude Code as usual. Tiny PM adds a dashboard in your browser, where you follow the work and make decisions. For example, to add a cart to your shop:
+**Claude Code is where you build. Tiny PM is how you manage, understand and verify what gets built.**
 
-1. **Say what you want.** Type "Add a cart to my shop" in Claude Code. Claude tells you what it plans to build and how you'll know it's done. It starts when you say yes.
-2. **Watch it get built.** The dashboard shows each task, which agent is on it and what comes next. Before a large feature, the **Consultant** recommends an approach.
-3. **Answer questions.** When Claude needs a decision, it appears under **Needs you**: "Keep the cart after the customer leaves?" Pick an option, and Claude continues.
-4. **Get it checked.** The **Checker**, a separate agent that didn't build the cart, reviews the code. Ask for a test, and **AI testers** try to place an order in a real browser.
-5. **Decide whether to merge.** The dashboard shows what passed, what failed and what nobody tested. Merging adds the cart to the main version of your project, and that's always your call.
+### 1. Describe what you want to build
+
+Tell Claude Code your idea, just as you normally would.
+
+> I want to build an online shop where people can save their favorite products.
+
+Claude asks a few short questions, says the idea back to you and breaks it into smaller tasks. Building starts when you agree to the plan.
+
+### 2. Start with a structure that can grow
+
+For a new website, Tiny PM guides Claude through the setup: a GitHub repository, a live site on Vercel, one folder per feature, a written plan and automated checks on every change. You approve it once, and Claude runs the commands.
+
+From there, it guides you through each stage: **Plan → Build → Online → Production ready**. At each one, it raises the decisions that are easy to miss, such as whether you need accounts or a database.
+
+### 3. Build with a team of agents
+
+You talk to the main agent. It brings in the others when they're needed.
+
+| Agent | What it does |
+|---|---|
+| **Main agent** | Plans the work, coordinates the agents and asks for your decisions. It builds small changes itself. |
+| **Consultant** | Recommends an approach, explains the trade-offs and flags unnecessary complexity. |
+| **Builder** | Implements features and fixes problems. |
+| **Checker** | Reviews the code before a merge, without having seen it being built. |
+| **AI testers** | Use your site in a real browser and report where they get stuck. |
+
+### 4. Follow along in your dashboard
+
+The dashboard opens in your browser and updates as the agents work. Answer the questions waiting for you, ask your own, or request work. Claude picks it up in your connected chat.
+
+### 5. Verify before you merge
+
+Compare what was built with what you agreed on, and send AI testers through it. When something fails, look into the cause, have it fixed and test it again. Then decide whether to merge.
+
+### 6. Carry decisions forward
+
+Tiny PM records what you decided and why. When you open it in a new chat, Claude gets those decisions and asks you before reversing one.
+
+### What's automatic, and what's up to you
+
+| Happens on its own | When you ask | Always your decision |
+|---|---|---|
+| The dashboard stays up to date | Test with AI testers | Approving the plan |
+| The Consultant weighs in before a large feature | Preview a change before it's built | Choosing between options |
+| Two chats are kept from editing the same file at once | Look for shared causes behind problems | Merging |
+| Merges are blocked until the checks and the Checker pass | Run agreed tasks overnight | Going live |
 
 ## Features
 
-### Decide well
+### Guidance
 
-- 💬 **Clear before code** — Claude says your idea back in a sentence or two and starts when you say yes.
-- 🧩 **Project planning** — breaks a big goal into tasks, shows which can start together and spells out how you'll know each one is done.
-- 💡 **Consultant** — recommends an approach and explains the trade-offs. You can hand the next step to the main agent, the chat you talk to.
+- 🏗️ **Project scaffold** — a folder structure, rules and automated checks, so your project can grow without a rewrite.
+- 🧭 **Stages** — shows where your project stands and what's missing before it's ready for real users.
+- 💡 **Technique library** — the Consultant's advice names the technique behind it, and you can add your own.
 
-### Build safely
+### Dashboard
 
-- 🔍 **Independent review** — a separate Checker reviews the change without seeing how it was built.
-- 🧪 **Testing** — checks your app against the plan, sends AI testers through it in a real browser, groups problems that may share a cause and helps stop fixed ones from coming back.
-- 🚦 **Merge guard** — stops the chat from merging if checks fail or the Checker hasn't cleared the latest version.
-- 🌙 **Work while you sleep** — runs up to two agreed tasks in the cloud and saves versions you can go back to.
+- ⚡ **Now** — decisions waiting for you, what each agent is doing and which tasks can start together.
+- 🗺️ **Structure** — a map of your app, with simulations and previews of proposed changes.
+- 🌿 **Git** — what changed, what conflicts and what you'd undo by reverting.
+- 🧪 **Tests** — your requirements as a checklist, test findings, their likely causes and checks that stop them from coming back.
+- 📖 **Memory** — decisions, lessons and completed work.
 
-### See everything
+### Safeguards
 
-- ⚡ **Now** — see what needs your decision, what each agent is working on and what's next.
-- 🗺️ **Structure** — maps how the parts of your app connect, and lets you simulate a condition or preview a change before you build it.
-- 🌿 **Git** — see what changed, what might conflict and what you'd undo by reverting a change.
-- 📖 **Memory** — records what you chose and why, then brings it up when it matters again. You can also review completed work and save lessons for next time.
+- 🚦 **Merge guard** — stops a chat from merging if checks fail or the Checker hasn't cleared the latest version.
+- 🔒 **File guard** — makes an agent wait when another chat is already editing the same file.
+- 🌙 **Overnight work** — runs up to two agreed tasks in the cloud and never merges them. Each open choice is saved as a version you can go back to.
 
 ## Quick start
 
@@ -84,7 +125,7 @@ Open [localhost:8770](http://localhost:8770). Repeat the phrase in each chat you
 - **It uses your Claude plan.** Reviews, AI testers and previews count toward your usage.
 - **Copied doesn't mean sent.** If the dashboard copies a request, paste it into Claude Code and send it.
 - **Previews are estimates.** Trying a change in Structure leaves your project untouched.
-- **The merge guard has limits.** It covers chats where you opened Tiny PM. It can't stop a merge made on GitHub's own page, and you can overrule it.
+- **The guards have limits.** They cover chats where you opened Tiny PM. The file guard can't see edits made by a typed command. The merge guard can't stop a merge made on GitHub's own page, and you can overrule it.
 - **"Safe" means the code was read.** The Checker doesn't open your app, so look at the preview before you merge.
 
 ## Why I built this
