@@ -18,10 +18,10 @@ const conflictOf = pr => pr.conflict ?? (pr.hasConflict ? 'yes' : 'no')
 export function placeOf(pr, verdicts = {}, prs = []) {
   const waits = waitsFor(pr.checks, verdictFor(verdicts[pr.number], pr.head))
   const conflict = conflictOf(pr)
-  const blocked = conflict === 'yes' ? 'Merge conflict' : waits === 'checks-failed' ? 'Checks failed' : waits === 'fix-first' ? 'Checker asked for fixes' : ''
-  if (pr.isDraft) return { place: 'draft', why: blocked || 'Draft' }
+  const blocked = conflict === 'yes' ? 'Merge conflict' : waits === 'checks-failed' ? 'Checks failed' : waits === 'fix-first' ? 'Checker requested changes' : ''
+  if (pr.isDraft) return { place: 'draft', why: blocked || 'In progress' }
   if (blocked) return { place: 'blocked', why: blocked }
-  if (waits === 'checks-running') return { place: 'waiting', why: 'Checks running' }
+  if (waits === 'checks-running') return { place: 'waiting', why: 'Waiting for checks' }
   if (waits === 'checks-unread') return { place: 'unknown', why: 'Checks could not be read' }
   if (waits === 'could-not-check') return { place: 'review', why: 'Checker could not review it' }
   if (waits !== '') return { place: 'review', why: '' }
@@ -29,7 +29,7 @@ export function placeOf(pr, verdicts = {}, prs = []) {
   // Built on another change: it goes into that branch, not into main. A scan from before this field only knew main.
   if (pr.into && pr.into !== 'main') {
     const base = prs.find(one => one.branch === pr.into)
-    return { place: 'waiting', why: `Waits for ${base ? `#${base.number}` : pr.into}` }
+    return { place: 'waiting', why: `Waiting for ${base ? `#${base.number}` : pr.into}` }
   }
   return { place: 'merge', why: '' }
 }

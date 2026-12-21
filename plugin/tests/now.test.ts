@@ -296,8 +296,8 @@ describe('advice from rules', () => {
     expect([place({}, {}), place({ head: head(9) }), place({}, { 12: { result: 'safe', head: head(12) } })]).toEqual(['review', 'review', 'review'])
     expect([place({ checks: 'running' }), place({ checks: 'failed' }), place({ hasConflict: true }), place({ isDraft: true }), place({ conflict: 'unknown' })]).toEqual(['waiting', 'blocked', 'blocked', 'draft', 'unknown'])
     // Built on another change: it goes into that branch, so it waits for it by name. Into main it is ready.
-    expect(placeOf(pull(12, { into: 'b9' }), safe, [pull(9)])).toEqual({ place: 'waiting', why: 'Waits for #9' })
-    expect(placeOf(pull(12, { into: 'release' }), safe, [])).toEqual({ place: 'waiting', why: 'Waits for release' })
+    expect(placeOf(pull(12, { into: 'b9' }), safe, [pull(9)])).toEqual({ place: 'waiting', why: 'Waiting for #9' })
+    expect(placeOf(pull(12, { into: 'release' }), safe, [])).toEqual({ place: 'waiting', why: 'Waiting for release' })
     expect(place({ into: 'main' })).toBe('merge')
   })
 

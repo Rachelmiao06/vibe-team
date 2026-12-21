@@ -467,8 +467,8 @@ class Panel(unittest.TestCase):
         # Search can start beside the cart; the other two wait, and say for what.
         self.assertRegex(picture, r'Search page Ready to start Start Done when results show')
         later = picture.split('Search page', 1)[1]
-        self.assertIn('Waits for task 2 Depends on Task 2, Cart page: both change the same files', later)
-        self.assertRegex(later, r'Checkout\s+Waits for task 2 ')
+        self.assertIn('Waiting for task 2 Depends on Task 2, Cart page: both change the same files', later)
+        self.assertRegex(later, r'Checkout\s+Waiting for task 2 ')
         # The work itself stands on the page: only what is suggested is folded. The number beside the title is what is listed.
         tasks = self.html['now'].split('<section class="who-does">', 1)[1].split('</section', 1)[0]
         self.assertEqual(re.findall(r'<details class="group"[^>]*><summary><h3>(\w+)', tasks), ['Suggested'])
@@ -494,7 +494,7 @@ class Panel(unittest.TestCase):
         doing = page.split('In progress', 1)[1].split('Project tasks', 1)[0]
         self.assertTrue(doing.startswith(' 7 '), doing[:20])
         for said in ('Main agent Draw the logo Working', 'Files art/logo.svg', 'Prices The same step failed 4 times in a row: “Run the tests”. Stuck', 'Menu Another helper is changing menu.ts. Waiting',
-                     'Waits for Another helper is changing menu.ts.', 'Search It ended before it was finished. Failed', 'Checker Footer Reviewing', 'Which look? Your decision, under Needs you. Waiting', 'Instructions Do Menu.'):
+                     'Waiting for Another helper is changing menu.ts.', 'Search It ended before it was finished. Failed', 'Checker Footer Reviewing', 'Which look? Your decision, under Needs you. Waiting', 'Instructions Do Menu.'):
             self.assertIn(said, doing)
         # Silent for long is not called stuck: only when it was last seen.
         self.assertRegex(doing, r'Map Last active [^ ]+ [AP]M\. Working')
@@ -600,7 +600,7 @@ class Panel(unittest.TestCase):
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
         left = now.split('Project tasks', 1)[1]
-        for said in ('A solid base Now: Layer 2: checks · 1 open pull request 1 of 4 parts done Main agent · working', 'Layer 1: clean up Done', 'Layer 2: checks Main agent · working', 'Ask the Checker Not started', 'Layer 3: verify Waits for Layer 2. Waiting', 'Layer 4: rules Start', 'Proposed goals 1 Let friends join Not approved Start'):
+        for said in ('A solid base Now: Layer 2: checks · 1 open pull request 1 of 4 parts done Main agent · working', 'Layer 1: clean up Done', 'Layer 2: checks Main agent · working', 'Ask the Checker Not started', 'Layer 3: verify Waiting for Layer 2. Waiting', 'Layer 4: rules Start', 'Proposed goals 1 Let friends join Not approved Start'):
             self.assertIn(said, left)
         # A circle in front of each row says how far it is.
         for look, name in (('now lit', 'A solid base'), ('done', 'Layer 1: clean up'), ('now lit', 'Layer 2: checks'), ('open', 'Layer 3: verify'), ('idea', 'Let friends join')):

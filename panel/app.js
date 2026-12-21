@@ -361,8 +361,8 @@ function sortTasks(tasks, plan, isInGoal = () => false) {
     const before = open.find(one => (task.after ?? []).includes(one.number))
     const busy = [...groups.working, ...groups.ready].find(one => clashes(one, task))
     if (task.needsYou) groups.you.push({ ...task, why: '' })
-    else if (before) groups.later.push({ ...task, why: `Waits for task ${before.number}`, because: `Task ${before.number}, ${before.title}` })
-    else if (busy) groups.later.push({ ...task, why: `Waits for task ${busy.number}`, because: `Task ${busy.number}, ${busy.title}: both change the same files` })
+    else if (before) groups.later.push({ ...task, why: `Waiting for task ${before.number}`, because: `Task ${before.number}, ${before.title}` })
+    else if (busy) groups.later.push({ ...task, why: `Waiting for task ${busy.number}`, because: `Task ${busy.number}, ${busy.title}: both change the same files` })
     else if (!(task.touches ?? []).length && groups.working.length + groups.ready.length > 0) groups.later.push({ ...task, why: 'Files not listed', because: 'The task does not say which files it changes, so it cannot run beside another one' })
     else groups.ready.push({ ...task, why: '' })
   }
@@ -445,7 +445,7 @@ function agentRow(role, look, name, state, facts, key, more = {}) {
     more.told && ['Instructions', `<pre class="told">${esc(more.told)}</pre>`],
     more.steps?.length > 1 && ['Steps', stepList(more.steps, hasChat === false)],
     facts.files?.length && ['Files', facts.files.map(file => `<span>${esc(file)}</span>`).join('')],
-    tone === 'wait' && ['Waits for', esc(why)],
+    tone === 'wait' && ['Waiting for', esc(why)],
     facts.at && ['Last activity', `${facts.last ? `${esc(facts.last)} · ` : ''}${when(facts.at)}`],
     facts.since && ['Started', when(facts.since)],
   ].filter(Boolean)
@@ -788,7 +788,7 @@ function goalRows(state, goal, turns, prRow) {
     const isTurn = turns.some(one => one.part === part)
     const lead = sign(part.status === 'done' ? 'done' : isTurn ? 'you' : part.status === 'doing' ? 'now' : 'open', isPartLive(state, goal, part))
     const end = part.status === 'done' ? aside('Done') : isTurn ? mark('Needs you', 'needs') : part.status === 'doing' ? (isPartLive(state, goal, part) ? mark('Main agent · working', 'working') : mark('In progress', 'found')) : before.length ? aside('Waiting') : isAway(state, part.name) || isAway(state, goal.title) ? aside('Cloud agent · working') : goalButton(scan, goal, index + 1, false)
-    const note = part.status === 'done' ? '' : [part.note, before.length && part.status === 'next' ? `Waits for ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
+    const note = part.status === 'done' ? '' : [part.note, before.length && part.status === 'next' ? `Waiting for ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
     const made = part.status === 'done' ? [] : scan.prs.filter(pr => (part.prs ?? []).includes(pr.number))
     const inside = (part.status === 'doing' && part.steps?.length ? stepList(part.steps, hasChat === false) : '') + (made.length ? `<ol class="rows jobs">${made.map(pr => prRow({ pr, ...placeOf(state, pr) })).join('')}</ol>` : '')
     return inside ? foldRow(part.name, note, end, inside, `part-${goal.id}-${index + 1}`, lead) : taskRow(part.name, note, end, lead)
@@ -851,7 +851,7 @@ function tasksBlock(state, work, agents) {
     ['next', 'Up next', [...queued, ...groups.ready.map((task, index) => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: 'Ready to start', end: startButton(scan, task, index === 0 && canStart), about: taskAbout(task) }))]],
     ['waiting', 'Waiting', [...at('waiting'), ...groups.later.map(task => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: task.why, about: taskAbout(task) }))]],
     ['drafts', 'Drafts', at('draft')],
-    ['unknown', 'Status unknown', at('unknown')],
+    ['unknown', 'Unknown', at('unknown')],
     ['ideas', 'Proposed goals', ideas.map(goal => jobRow({ key: `idea-${goal.id}`, look: 'idea', name: goal.title, note: 'Not approved', end: goalButton(scan, goal, goal.parts.length ? 1 : 0, false), about: [['Parts', goal.parts.map(part => `<span>${esc(part.name)}</span>`).join('')]] }))],
     ['suggested', 'Suggested', [...vercel, ...better.map((one, index) => jobRow({ key: one.key, look: 'suggested', name: one.name, note: isSite(scan) ? 'Production readiness' : 'Project setup', end: partButton(scan, one.key, one.name, index === 0 && canStart && work.next?.name === one.name), about: [['Why', esc(one.why)]] }))]],
   ].filter(([, , rows]) => rows.length)

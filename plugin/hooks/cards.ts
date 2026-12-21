@@ -37,6 +37,9 @@ export const chips = (scan: Scan): { text: string; tone: 'ok' | 'bad' }[] =>
     : [scan.hardCodedColours > 0 ? { text: `${scan.hardCodedColours} hard-coded colors`, tone: 'bad' } : { text: 'All colors use design tokens', tone: 'ok' }]
 
 
+// The button that merges. Its press also asks for a last look at the checks.
+const MERGE = 'Merge pull request'
+
 // The end of the id of a post that only tells her something: it has no "Do it".
 export const RUNNING = '-running'
 
@@ -86,7 +89,7 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
       pr.hasConflict
         ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Update "${name}" first?`, {
             context: 'It has a merge conflict with main.',
-            options: ['Update the branch', 'Later'],
+            options: ['Update branch', 'Later'],
             advice: 'Update the branch first',
             reason: clash
               ? `It and #${other} both change ${file}. Merge one, then update the other.`
@@ -95,14 +98,14 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
           })
         : verdict === 'fix-first'
           ? // Not a merge decision: the Checker wants changes first.
-            rule(`pr-${pr.number}-fix`, 'checker', 'note', `The Checker asked for fixes on ${name}`, {
+            rule(`pr-${pr.number}-fix`, 'checker', 'note', `The Checker requested changes on ${name}`, {
               context: 'It can be merged after they are fixed and reviewed again.',
               detail,
             })
           : verdict === 'safe' && pr.checks === 'failed'
             ? rule(`pr-${pr.number}-checks`, 'coordinator', 'decision', `Fix the failed checks on "${name}"?`, {
                 context: 'The Checker review found no problem, but its automated checks failed.',
-                options: ['Fix the checks', 'Later'],
+                options: ['Fix failed checks', 'Later'],
                 advice: 'Fix the checks before merging',
                 reason: 'A failed check often means that something no longer works.',
                 detail,
@@ -119,7 +122,7 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
                   pr.checks === 'none'
                     ? 'It has no automated checks. The Checker review is the only review it had.'
                     : `Its automated checks passed${scan.lastSeen === undefined ? '' : ' when GitHub was last read'}${pr.preview ? ' and a preview is ready' : ''}.`,
-                options: ['Merge', 'Later'],
+                options: [MERGE, 'Later'],
                 advice: 'It is safe to merge',
                 adviceBy: 'checker',
                 reason: 'The review found nothing to fix, and waiting makes a merge conflict more likely.',
@@ -130,7 +133,7 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
                   verdict === 'could-not-check'
                     ? 'The Checker could not complete its review.'
                     : `Its newest commit has no Checker review.${pr.checks === 'failed' ? ' Its automated checks failed.' : ''}`,
-                options: ['Start the review', 'Later'],
+                options: ['Run Checker review', 'Later'],
                 advice: verdict === 'could-not-check' ? 'Run the review again' : 'Review it before merging',
                 reason: 'An agent that did not write the code finds problems the Builder misses.',
                 detail,
@@ -226,7 +229,7 @@ export const whole = (post: Post) => [post.text, post.context ?? ''].filter(part
 
 export const say = {
   pick: (scan: Scan, post: Post, option: string) =>
-    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === 'Merge' ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}`,
+    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === MERGE ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}`,
   // These three are written once, in scripts/scan.py: the page's server says the same with no chat open.
   doNote: (scan: Scan, post: Post) => (scan.say?.doNote ?? '').replace('{advice}', () => whole(post)),
   tip: (scan: Scan, tip: Tip) => `In ${scan.path}: ${tip.ask ?? ''}`,
