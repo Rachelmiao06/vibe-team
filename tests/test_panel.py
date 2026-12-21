@@ -295,7 +295,7 @@ class Panel(unittest.TestCase):
             self.look(server, self.state_of(scan, chats=[chat], asks=[ask], requests=[{**request, **more}]), 'now')
             return self.words(self.html['now'])
         first = page()
-        for words in ('Requests 1 Fix failed checks', 'Started', 'Check dependencies →', 'Draft a plan', 'Act on this'):
+        for words in ('Requests 1 Fix failed checks', 'Started', 'Check dependencies →', 'Draft a plan', 'Start implementation'):
             self.assertIn(words, first)
         self.assertNotIn('Completed', first)
         self.assertIn('Interrupted', page(chat='chat-closed'))
@@ -305,7 +305,7 @@ class Panel(unittest.TestCase):
         held = page(**{'from': 'q-1', 'state': 'received', 'label': 'Draft a plan', 'step': 'plan'})
         self.assertIn('Received', held)
         self.assertNotIn('Requests 1', held)
-        self.assertNotIn('Act on this', held)
+        self.assertNotIn('Start implementation', held)
 
     def test_the_server_alone_says_what_a_chat_would(self):
         scan = self.script('scan.py', '~/dev/shop')

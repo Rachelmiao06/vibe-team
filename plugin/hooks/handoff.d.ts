@@ -1,6 +1,6 @@
 import type { Step } from '../types'
 
-export const STEPS: Record<Step, { label: string; then: string; does: string }>
+export const STEPS: Record<Step, { label: string; hint?: string; then: string; does: string }>
 export function isStep(step: unknown): step is Step
 export function stepsAfter(next?: string): Step[]
 export function reportWords(id: string): string

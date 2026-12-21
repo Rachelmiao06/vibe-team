@@ -4,16 +4,16 @@
 
 const READ_ONLY = 'Change no file and merge nothing.'
 
-/** `label` is on the button, `then` tells her what will happen, `does` is what the Main agent is asked. */
+/** `label` is on the button, `hint` stands beside it where it is offered after an answer, `then` tells her what will happen, `does` is what the Main agent is asked. */
 export const STEPS = {
   investigate: { label: 'Investigate conflicts', then: 'The Main agent compares the changes and reports what conflicts. No file is changed.', does: `Compare the changes. Say whether they really conflict, where, and in which order to merge them. ${READ_ONLY}` },
   review: { label: 'Request a review', then: 'The Main agent asks the Checker for an independent review. Nothing is merged.', does: 'Have the vibe-team:checker helper review it. Give it the change, not your opinion of it. Report its verdict as it stands, and merge nothing.' },
-  plan: { label: 'Draft a plan', then: 'The Main agent drafts a plan and waits for your approval.', does: `Draft a short plan: the steps, the files each one touches, the risk, and how to check the result. ${READ_ONLY} Post the plan as a decision and wait for approval.` },
+  plan: { label: 'Draft a plan', hint: 'Review the approach before work begins.', then: 'The Main agent drafts a plan and waits for your approval.', does: `Draft a short plan: the steps, the files each one touches, the risk, and how to check the result. ${READ_ONLY} Post the plan as a decision and wait for approval.` },
   dependencies: { label: 'Check dependencies', then: 'The Main agent checks what this depends on and what depends on it. No file is changed.', does: `Find out what this depends on, what depends on it, and what has to happen first. ${READ_ONLY}` },
   test: { label: 'Run a test', then: 'The Main agent runs the test and reports what passed, what failed and what was not checked.', does: 'Run the test that shows whether this holds. Report what passed, what failed and what was not checked. Fix nothing yet.' },
   fix: { label: 'Propose a fix', then: 'The Main agent finds the cause and proposes a fix. It changes nothing before you approve.', does: `Find the cause first, then propose one fix. ${READ_ONLY} Post the fix as a decision and wait for approval.` },
   lesson: { label: 'Record the lesson', then: 'The Main agent asks how it went when you used it, and records only what you say.', does: 'Ask first, and write down only what is answered.' },
-  act: { label: 'Act on this', then: 'The Main agent carries it out through a Builder. It still asks before a merge, a deletion or a change of direction.', does: 'Carry out this recommendation and nothing beyond it, on a branch. When it is large, changes direction or cannot be undone, post the plan as a decision first and wait for approval.' },
+  act: { label: 'Start implementation', hint: 'The Main agent assigns the work to a Builder.', then: 'The Main agent carries it out through a Builder. It still asks before a merge, a deletion or a change of direction.', does: 'Carry out this recommendation and nothing beyond it, on a branch. When it is large, changes direction or cannot be undone, post the plan as a decision first and wait for approval.' },
 }
 export const isStep = step => typeof step === 'string' && Object.hasOwn(STEPS, step)
 

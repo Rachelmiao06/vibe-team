@@ -590,6 +590,11 @@ const stepButton = (ask, step, look = ' go') => {
   offers.set(ask.from, ask)
   return had && (isUnderWay(had) || (had.state === 'completed' && had.step === step)) ? '' : `<button class="link${look}" data-step="${step}" data-from="${esc(ask.from)}">${steps.STEPS[step].label}${look ? ' →' : ''}</button>`
 }
+// After an answer each step says what pressing it starts.
+const stepOffer = (ask, step, look) => {
+  const button = stepButton(ask, step, look)
+  return button && `<div>${button}<span class="meta">${esc(steps.STEPS[step].hint ?? steps.STEPS[step].then)}</span></div>`
+}
 // What each button on show would hand over. Only the id and the step are sent: the plugin builds the words from what it kept.
 const offers = new Map()
 
@@ -683,7 +688,7 @@ function askedRow(state, ask, place) {
     : isBusy ? '<span class="meta">Waiting for the answer…</span>' : '<span class="meta">No answer was recorded here. Check the chat.</span>'
   // Advice can be taken further from here, with the question and everything the answer came with.
   const from = { from: ask.id, question: ask.text, recommendation: ask.answer, reasoning: ask.reason, files: ask.files ? [ask.files] : [], source: ask.source }
-  const further = ask.answer && steps ? `${progress(ask.id)}<div class="acts">${steps.stepsAfter(ask.next).map((step, index) => stepButton(from, step, index ? '' : ' go')).join('')}</div>` : ''
+  const further = ask.answer && steps ? `${progress(ask.id)}<div class="offers">${steps.stepsAfter(ask.next).map((step, index) => stepOffer(from, step, index ? '' : ' go')).join('')}</div>` : ''
   return `<li><span class="meta">You asked${place === 'now' && ask.tab !== 'now' ? ` on ${TAB_NAME[ask.tab] ?? 'the page'}` : ''}</span><b>${esc(ask.text)}</b>${answer}${further}</li>`
 }
 
