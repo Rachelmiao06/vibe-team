@@ -116,9 +116,10 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Source: conversation
   - Details: "Vibe coding, open the panel", "Vibe Team" and `/vibe-team` still open it, beside "Tiny PM" and `/tiny-pm`.
 - 2026-12-21 · Open the page only as Tiny PM
-  - Decision: The name Vibe Team and the command `/vibe-team` no longer open the page; Tiny PM and `/tiny-pm` do.
+  - Decision: The product is called Tiny PM, and only that name and `/tiny-pm` open its page; Vibe Team and `/vibe-team` no longer do.
   - Why: reason not given
   - Not: Keeping both names
+  - Replaces: 2026-12-21 · Name the product Tiny PM
   - Scope: Product name
   - Source: conversation
   - Details: "Vibe coding" and "open the panel" still open it: they are not the old name. The folder, plugin id and saved data keep vibe-team.
