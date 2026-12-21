@@ -145,7 +145,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         lesson: {
           type: 'object',
           description:
-            'Suggests one lesson for the project memory, as a card with Save lesson, Edit and Dismiss. Only what really happened in this work and would change how a later, different task is done. Vibe Team writes the card and saves the lesson when she presses Save. Give text a few words; leave out options. Everything in English, as guides/writing.md says',
+            'Suggests one lesson for the project memory, as a card with Save lesson, Edit and Dismiss. Only what really happened in this work and would change how a later, different task is done. Vibe Team writes the card and saves the lesson when she presses Save. Leave out kind and options, and give text a few words: they are not shown. To post a report in the same call, set kind to report and write the report in text. Everything in English, as guides/writing.md says',
           properties: {
             title: { type: 'string', description: 'The lesson in at most 8 words, as an action: "Show the connection status before chat actions"' },
             wrong: { type: 'string', description: 'What happened, in one sentence' },

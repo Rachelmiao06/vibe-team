@@ -155,6 +155,20 @@ describe('what an agent is doing is what was seen', () => {
     expect(main(at).asked).toBe(at.shown().posts.find((one: any) => one.text === 'Which look?').id)
   })
 
+  test('a lesson in the same turn does not hide the question at its end, nor stop the work that asked it', async ($, on) => {
+    const at = world(on, { kept: { 'bundle:shop': { goals: [{ id: 'g1', title: 'Open the shop', isAgreed: true, parts: ['Accounts', 'Payments', 'Delivery', 'Reviews'].map(name => ({ name, note: '', status: 'next', after: [], steps: [], prs: [] })) }] } } } as any)
+    await open($)
+    await press(at, { kind: 'handoff', postId: 'tip-small-g1', step: 'plan', shown: 'shop' })
+    await $.turn.start({ text: at.prompts.at(-1), turnId: 't2' })
+    await at.clock.settle()
+    await post($, { text: 'Lesson', lesson: { title: 'Try it offline', change: 'Try each action offline.', from: 'Your correction' } })
+    await use($, 'mcp__ccd_turn__wrap_up', { ask: 'Which look?', recap: 'Two are ready.', actions: [{ label: 'Warm' }, { label: 'Plain' }] })
+    await $.turn.complete({ answer: 'Two looks.' } as any)
+    const asks = at.shown().posts.find((one: any) => one.text === 'Which look?')?.id
+    expect(asks).toBeTruthy()
+    expect(at.shown().requests.at(-1)).toMatchObject({ state: 'approval', asks })
+  })
+
   test('nothing new, nothing written', async ($, on) => {
     const at = world(on)
     await open($)
@@ -480,6 +494,21 @@ describe('handing advice over, and what became of it', () => {
     expect(at.prompts.length).toBe(said)
     expect(at.prompts.at(-1)).toContain('The small one')
     expect(at.shown().posts.find((one: any) => one.id === id).answered).toBe('The small one')
+  })
+
+  test('a refused lesson keeps nothing else of its call from the page, and its words are no result', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    const { id } = one(at)
+    const lesson = { title: 'Try it offline', change: 'Try each action offline.', from: '' }
+    expect((await post($, { text: 'Lesson', lesson })).result).toContain('Its text is not on the page')
+    await post($, { text: 'The plan has three steps.', request: { id, status: 'completed' }, lesson })
+    expect(one(at)).toMatchObject({ state: 'completed', note: 'The plan has three steps.' })
+    await post($, { kind: 'decision', text: 'Which look?', options: ['Warm', 'Plain'] })
+    await post($, { text: 'Lesson', answers: { match: 'Which look', choice: 'Warm' }, lesson })
+    expect(at.shown().posts.find((one: any) => one.text === 'Which look?').answered).toBe('Warm')
   })
 
   test('a lesson suggested during a request holds nothing up: no work waits for it', async ($, on) => {
