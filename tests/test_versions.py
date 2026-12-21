@@ -86,7 +86,7 @@ class Versions(unittest.TestCase):
         self.assertEqual(scan.conflict_of(self.at, {'mergeable': 'MERGEABLE', 'headRefName': 'x'}), 'no')
 
     def test_a_change_names_its_task_the_way_github_reads_it(self):
-        for body, task in (('Closes #4', 4), ('This fixes: #12.', 12), ('see #4', None), ('Closes #4, closes #5', None), (None, None), ('prefixes #4', None)):
+        for body, task in (('Closes #4', 4), ('This fixes: #12.', 12), ('see #4', None), ('Closes #4, closes #5', None), (None, None), ('prefixes #4', None), ('Say `Closes #4` in it', None), ('```\nCloses #4\n```\nCloses #5', 5)):
             self.assertEqual(scan.task_of(body), task, body)
 
 

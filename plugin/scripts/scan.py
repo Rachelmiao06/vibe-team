@@ -272,7 +272,9 @@ def unsaved_of(project):
 
 def task_of(body):
     """The task a pull request says it finishes, in the words GitHub itself acts on ("Closes #4"). None when it names none or several."""
-    found = set(re.findall(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b', body or '', re.I))
+    # An example written as code is not a promise; GitHub does not act on it either.
+    body = re.sub(r'```.*?```|`[^`\n]*`', ' ', body or '', flags=re.S)
+    found = set(re.findall(r'\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?\s+#(\d+)\b', body, re.I))
     return int(found.pop()) if len(found) == 1 else None
 
 
