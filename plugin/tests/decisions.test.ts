@@ -85,6 +85,16 @@ const ask = ($: any, more: Record<string, unknown> = {}) =>
   $.tool.call({ tool: 'mcp__vibe-team__post', role: 'consultant', kind: 'decision', text: 'Cards or a list?', options: ['Cards', 'List'], advice: 'Use cards', reason: 'A list would look empty.', ...more } as any)
 const cardOf = (at: any, text: string) => at.shown().posts.find((post: any) => post.text === text)
 
+test('a question too long to read at a glance is not posted, and the chat is told what to write', async ($, on) => {
+  const at = world(on)
+  await open($)
+  const long = 'Take the stage line (Plan, Build, Online, Ready for many people) off the top of every page?'
+  expect(JSON.stringify(await ask($, { text: long }))).toContain('80 is the most')
+  expect(cardOf(at, long)).toBeUndefined()
+  await ask($, { text: 'Remove the progress tracker from every page?' })
+  expect(cardOf(at, 'Remove the progress tracker from every page?')).toBeDefined()
+})
+
 describe('the reason is kept, not only the choice', () => {
   test('a press tells the chat what to write down, with what was rejected', async ($, on) => {
     const at = world(on)

@@ -267,10 +267,15 @@ describe('she can see what is going on', () => {
 })
 
 describe('the consultant\'s advice becomes her decision', () => {
-  const advise = ($: any) => $.tool.call({
-    tool: 'mcp__vibe-team__post', role: 'consultant', kind: 'decision', text: 'How should the cart be built?',
-    options: ['One page first', 'All at once'], advice: 'Try a small piece first', reason: 'A wrong direction costs one page.',
-  })
+  // Advice carries the Consultant's name only after that helper has answered.
+  const advise = async ($: any) => {
+    await $.agent.spawn({ tool_use_id: 't', prompt: 'Which way?', description: 'Cart', subagentType: 'vibe-team:consultant', provider: {}, parentModel: 'm', background: false, fork: false } as any)
+    await $.agent.report({ agentId: 'helper-1', subagentType: 'vibe-team:consultant', provider: {}, status: 'completed', text: 'ok' } as any)
+    return $.tool.call({
+      tool: 'mcp__vibe-team__post', role: 'consultant', kind: 'decision', text: 'How should the cart be built?',
+      options: ['One page first', 'All at once'], advice: 'Try a small piece first', reason: 'A wrong direction costs one page.',
+    })
+  }
 
   test('it is shown with its reason; one press reaches the chat once and is recorded', async ($, on) => {
     const at = world(on)
@@ -361,7 +366,7 @@ describe('when the page offers a merge', () => {
   test('no merge is offered before the Checker, only a review', async ($, on) => {
     const at = world(on, { scan: scanOf({ prs: [pull()] }) })
     await open($)
-    expect(texts(at)).toContain('Have the Checker review "Add the cart"?')
+    expect(texts(at)).toContain('Request a Checker review of "Add the cart"?')
     expect(texts(at)).not.toContain('Merge "Add the cart"?')
   })
 
@@ -378,7 +383,11 @@ describe('when the page offers a merge', () => {
     const at = world(on, { scan: scanOf({ prs: [pull({ checks: 'none' })] }) })
     await open($)
     await verdict($, 'safe')
-    expect(at.shown().posts.find((post: any) => post.text === 'Merge "Add the cart"?').context).toContain('no automatic checks')
+    const card = at.shown().posts.find((post: any) => post.text === 'Merge "Add the cart"?')
+    expect(card.context).toContain('no automated checks')
+    // Whatever the button is called, pressing it asks for a last look at the checks.
+    expect(card.choices[0].copy).toContain('Right before merging, check on GitHub')
+    expect(card.choices[1].copy).not.toContain('Right before merging')
   })
 
   for (const [what, more] of [['clashes with main', { hasConflict: true }], ['is still a draft', { isDraft: true }]] as const) {
@@ -389,6 +398,22 @@ describe('when the page offers a merge', () => {
       expect(texts(at)).not.toContain('Merge "Add the cart"?')
     })
   }
+
+  // Git shows no merge for these either: both ask placeOf.
+  for (const [what, more] of [['goes into another branch', { into: 'claude/base-08af45' }], ['has no result of the conflict check', { conflict: 'unknown' }]] as const) {
+    test(`a change that ${what} is not offered, and nothing is asked about it`, async ($, on) => {
+      const at = world(on, { scan: scanOf({ prs: [pull(more)] }) })
+      await open($)
+      await verdict($, 'safe')
+      expect(at.shown().posts.filter((post: any) => post.id.startsWith('rule-pr-12'))).toEqual([])
+    })
+  }
+
+  test('a conflict names the branch it is with', async ($, on) => {
+    const at = world(on, { scan: scanOf({ prs: [pull({ hasConflict: true, into: 'claude/base-08af45' })] }) })
+    await open($)
+    expect(at.shown().posts.find((post: any) => post.id === 'rule-pr-12').context).toContain('conflict with base,')
+  })
 
   test('a new commit after the check takes the merge away again', async ($, on) => {
     const at = world(on, { scan: scanOf({ prs: [pull()] }) })

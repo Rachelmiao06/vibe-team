@@ -1,7 +1,12 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
+import { adviceFor } from './advice.js'
+import { factsOf, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
+import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from './handoff.js'
+import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
+import { answer, ANSWER_MAX, askFrom, askWords, keepAsk, QUESTION_MAX } from './asks'
+import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
@@ -10,7 +15,7 @@ import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
 import { briefWithPanel, handedOver, ifStarted, NEW_CHAT_TOOL } from './handover'
-import type { Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Role, Scan, Verdict } from '../types'
+import type { AgentFacts, Click, Helper, PanelState, PlanStep, Post, ProjectMemory, Request, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
@@ -34,8 +39,9 @@ const CHANGES_PROJECT = /\bgit\b[^|;&]*\b(commit|push|merge|pull|rebase|checkout
 // The model that writes a page explanation: an alias for the small fast one.
 const EXPLAIN_MODEL = 'haiku'
 // Where the web page's server writes each button press, one JSON line per click.
-const INBOX = '/Users/mac/dev/vibe-team/panel/inbox.jsonl'
-const STATE_FILE = '/Users/mac/dev/vibe-team/panel/state.json'
+// The page's folder beside this plugin. Never a fixed path: a plugin and a page from two copies would read two different inboxes.
+const panelFolder = ($: EngineInterface) => `${$.plugin.root.replace(/\/+$/, '').replace(/\/[^/]+$/, '')}/panel`
+const inboxOf = ($: EngineInterface) => `${panelFolder($)}/inbox.jsonl`
 // $.store key: how many bytes of the inbox have been handled. Kept between sessions and reloads.
 const INBOX_OFFSET = 'inboxOffset'
 const INBOX_CHUNK = 1024 * 1024
@@ -45,6 +51,9 @@ const CLICK_MAX_AGE_MS = 10 * 60_000
 const EMPTY: PanelState = { status: 'idle', scan: null, note: '', posts: [], helpers: [], dismissed: [] }
 
 const panel = atom({ plugin: 'vibe-team', key: 'panel' } as const, EMPTY, { shape: 'panel-2' })
+// Vibe Team was opened in this conversation. Kept with the conversation, because the app ends a chat's process while it rests
+// and starts a new one with the next message: without it the chat came back asleep, and the page said that nobody was connected.
+const opened = atom({ plugin: 'vibe-team', key: 'awake' } as const, false, { shape: 'awake-1' })
 
 // Records what she decided about a piece of advice, so unused techniques can be found later.
 async function logAdvice($: EngineInterface, advice: string, decision: string) {
@@ -131,7 +140,7 @@ async function sayHere($: EngineInterface) {
   const state = await read($, panel)
   if (state.isAwake !== true) return
   const project = workOn || (state.scan?.project ?? nameOf(await watchedProject($)))
-  const work = { project, planFor: planFor || project, isWorking: state.isWorking === true, onGoal, plan: state.plan ?? [], helpers: state.helpers, queued: state.queued ?? [] }
+  const work = { project, planFor: planFor || project, isWorking: state.isWorking === true, onGoal, plan: state.plan ?? [], main: factsOf(MAIN), helpers: state.helpers.map(helper => ({ ...helper, ...factsOf(helper.id) })), queued: state.queued ?? [] }
   await keepChat($, await $.session.id(), work).catch(() => null)
 }
 
@@ -143,9 +152,31 @@ async function watchChats($: EngineInterface) {
   // Also one that came back: after the laptop slept, a working chat can be missing for a moment.
   const before = wereOpen ?? open
   wereOpen = open
-  if (String(before) === String(open) || before.find(id => open.includes(id)) !== (await $.session.id())) return
+  const me = await $.session.id()
+  if (String(before) === String(open) || before.find(id => open.includes(id)) !== me) return tellWork($, me)
   await catchUp($)
   await publish($)
+}
+
+// What the agents do moves on between two events. The chat that wrote last holds the newest state, so it alone tells the page,
+// and only when something she can see changed.
+let toldWork = ''
+const workNow = async ($: EngineInterface) => {
+  const seen = ({ at, ...facts }: AgentFacts) => ({ ...facts, at: Math.floor((at ?? 0) / 60_000) })
+  return JSON.stringify(Object.values(await openChats($)).map(chat => [seen(chat.main ?? {}), chat.helpers.map(helper => seen({ at: helper.at, last: helper.last, files: helper.files, waits: helper.waits, stuck: helper.stuck } as AgentFacts))]))
+}
+async function tellWork($: EngineInterface, me: string) {
+  if ((await $.store.get(WRITER).catch(() => null)) !== me || (await workNow($)) === toldWork) return
+  await publish($)
+}
+
+// A short name for a chat, so advice about it can be told apart from advice about another.
+const chatName = (id: string) => id.slice(0, 8)
+
+// The advice that rules give for the project on show, with what every open chat on it is doing.
+async function tipsFor($: EngineInterface, state: PanelState, scan: Scan) {
+  const chats = Object.entries(await openChats($)).filter(([, chat]) => chat.project === scan.project).map(([id, chat]) => ({ ...chat, id: chatName(id) }))
+  return adviceFor({ scan, goals: state.goals ?? [], verdicts: state.verdicts ?? {}, chats })
 }
 
 async function publish($: EngineInterface, isFromScan = false) {
@@ -161,11 +192,13 @@ async function publish($: EngineInterface, isFromScan = false) {
   if (!isSwitching) await $.store.set(bundleKey(scan.project), memoryOf(state)).catch(() => null)
   const me = await $.session.id()
   await sayHere($)
+  toldWork = await workNow($)
   const { [me]: mine, ...others } = await openChats($)
-  const chats = [mine, ...Object.values(others)].filter(chat => chat !== undefined).map(chat => {
+  const chats = [[me, mine] as const, ...Object.entries(others)].flatMap(([id, chat]) => {
+    if (!chat) return []
     // Each thing stands with the project it is for: a chat can have moved on while its helper or its list is still about another.
     const isHere = chat.project === scan.project
-    return { isWorking: isHere && chat.isWorking, plan: chat.planFor === scan.project ? chat.plan : [], helpers: chat.helpers.filter(helper => (helper.project ?? chat.project) === scan.project), queued: isHere ? chat.queued : [] }
+    return [{ id: chatName(id), isHere, isWorking: isHere && chat.isWorking, main: isHere ? (chat.main ?? null) : null, plan: chat.planFor === scan.project ? chat.plan : [], helpers: chat.helpers.filter(helper => (helper.project ?? chat.project) === scan.project), queued: isHere ? chat.queued : [] }]
   })
   const card = (post: Post) => ({
     id: post.id,
@@ -178,6 +211,10 @@ async function publish($: EngineInterface, isFromScan = false) {
     source: post.source ?? '',
     detail: post.detail ?? '',
     full: post.full ?? '',
+    by: post.by ?? '',
+    adviceBy: post.adviceBy ?? '',
+    next: post.next ?? '',
+    about: post.about ?? '',
     isFromRules: post.isFromRules,
     answered: post.answered ?? '',
     explanation: post.explanation ?? '',
@@ -197,6 +234,14 @@ async function publish($: EngineInterface, isFromScan = false) {
     projects: state.projects ?? [scan.project],
     plan: chats.flatMap(chat => chat.plan),
     goals: state.goals ?? [],
+    asks: state.asks ?? [],
+    requests: state.requests ?? [],
+    // What she did with the advice in the Consultant column: the page works the advice out itself.
+    tips: {
+      gone: state.dismissed.filter(isTip),
+      explained: Object.fromEntries(Object.entries(state.explained ?? {}).filter(([id]) => isTip(id))),
+      explaining: (state.explaining ?? []).filter(isTip),
+    },
     isWorking: chats.some(chat => chat.isWorking),
     queued: chats.flatMap(chat => chat.queued),
     checks: chips(scan),
@@ -226,18 +271,50 @@ async function queueAsk($: EngineInterface, text: string) {
 }
 
 // A click on the web page becomes a prompt for the Coordinator. Framed as the plugin's message, never as her typed words.
-async function submitClick($: EngineInterface, label: string, sentence: string) {
+async function submitClick($: EngineInterface, label: string, sentence: string, isTracked = false) {
   const note = await otherWork($, true)
-  await queueAsk($, `You pressed "${label}"`)
+  // What is tracked says by itself that it waits.
+  if (!isTracked) await queueAsk($, `You pressed "${label}"`)
   await $.prompt
     .submit({ text: `Panel click: Rachel pressed "${label}" on the Vibe Team page.\n${sentence}${note && `\n${note}`}` })
     .catch(() => null)
 }
 
+// Which project each request belongs to, so its status is kept there also when another one is on show by then.
+const requestsIn = new Map<string, string>()
+// The last thing this chat posted: the result, when it reports how a request ended without saying it again.
+let lastSaid = ''
+// The request that this turn is about, when that is known: its first message names it, or the helper that comes back was started for it,
+// or she answered its question in the chat.
+let atWork = ''
+let goesOn = ''
+const helperFor = new Map<string, string>()
+
+async function changeRequests($: EngineInterface, change: (state: PanelState) => Request[]) {
+  const state = await read($, panel)
+  const shown = state.scan?.project ?? nameOf(await watchedProject($))
+  await update($, panel, (was): PanelState => ({ ...was, requests: change(was) }))
+  for (const project of new Set([...requestsIn.values()].filter(name => name !== shown))) {
+    const memory = await loadMemory($, project)
+    await $.store.set(bundleKey(project), { ...memory, requests: change({ ...state, requests: memory.requests ?? [] }) })
+  }
+}
+
+// Writes down that this chat took it, and hands it to the Main agent with the id to report on. The page shows the rest of its way.
+async function handOver($: EngineInterface, scan: Scan, one: Pick<Request, 'from' | 'step' | 'label' | 'about'>, words: (id: string) => string, id = `h-${Date.now()}`) {
+  const request: Request = { ...one, id, at: Number(id.slice(2)), about: clip(one.about, 160), state: 'received', chat: chatName(await $.session.id()) }
+  requestsIn.set(id, scan.project)
+  await update($, panel, (was): PanelState => ({ ...was, requests: keepRequest(was.requests ?? [], request) }))
+  await publish($)
+  if (words !== NO_WORDS) await submitClick($, one.label, words(id), true)
+}
+const NO_WORDS = () => ''
+const withReport = (sentence: string) => (id: string) => `${sentence}\nRequest ${id}. ${reportWords(id)}`
+
 // Taking over what another chat saved can bring another project: then what was pressed is no longer on show.
 const isStillOn = async ($: EngineInterface, scan: Scan | null) => nameOf(await watchedProject($)) === scan?.project
 
-async function markAnswered($: EngineInterface, post: Post, label: string) {
+async function markAnswered($: EngineInterface, post: Post, label: string, isPressed = false) {
   const { scan } = await read($, panel)
   await catchUp($)
   if (!(await isStillOn($, scan))) return
@@ -246,6 +323,18 @@ async function markAnswered($: EngineInterface, post: Post, label: string) {
     posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: label } : one)),
     answered: post.isFromRules ? { ...(was.answered ?? {}), [post.id]: label } : (was.answered ?? {}),
   }))
+  return goOnWith($, post.id, label, isPressed)
+}
+
+// What waited for this answer goes on, in the chat that got it.
+async function goOnWith($: EngineInterface, postId: string, choice: string, isPressed = false) {
+  const chat = chatName(await $.session.id())
+  let waited = ''
+  await changeRequests($, was => {
+    waited = (was.requests ?? []).find(one => waitsOn(one, postId))?.id ?? waited
+    return goOnAfter(was.requests ?? [], postId, chat, choice, isPressed)
+  })
+  return isWork(choice) ? waited : ''
 }
 
 // Rachel answered a decision in the chat: the Coordinator names it by id, or by words its headline holds.
@@ -268,8 +357,13 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   const post = found[0]
   if (found.length > 1 || !post) return no(`${found.length} open decisions contain "${match}"; use postId.`)
   if (post.advice !== '') await logAdvice($, post.advice, `Chose "${choice}" (in the chat)`)
-  if (isAway) await changeMine($, was => ({ ...was, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: choice } : one)) }))
-  else await markAnswered($, post, choice)
+  if (isAway) {
+    await changeMine($, was => ({ ...was, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: choice } : one)) }))
+    // Its request is kept with that project too, also when this chat did not take it itself.
+    for (const one of own.requests ?? []) if (waitsOn(one, post.id)) requestsIn.set(one.id, workOn)
+    atWork = (await goOnWith($, post.id, choice)) || atWork
+  }
+  else atWork = (await markAnswered($, post, choice)) || atWork
   return { isDone: true, text: `Marked "${post.text}" (${post.id}) as answered: ${choice}.${keepReason(post, choice)}` }
 }
 
@@ -328,6 +422,14 @@ const withPlan = (was: PanelState, plan: PlanStep[]): PanelState => {
   return { ...was, plan: tied, goals: keepSteps(was.goals ?? [], tied, project) }
 }
 
+// What a question is about, when the chat is on something with a name: the goal it took up, or the task its step belongs to.
+const aboutNow = (state: PanelState) => {
+  const step = (state.plan ?? []).find(one => one.status === 'in_progress')
+  const task = state.scan?.tasks?.find(one => one.number === Number(/^Task #?(\d+):/.exec(step?.text ?? '')?.[1]))
+  const project = state.scan?.project ?? ''
+  return task?.title ?? (state.goals ?? []).find(goal => onGoal !== '' && keyOf(project, goal) === onGoal)?.title ?? ''
+}
+
 // The question this turn leaves her with, by post id: the whole answer is added to it when the turn ends.
 let askedNow = ''
 const ASK = 'ask-'
@@ -342,8 +444,10 @@ async function mirrorAsk($: EngineInterface, input: Record<string, unknown>, id:
   // The Coordinator already put this turn's question on the page itself.
   if (text === '' || options.length === 0 || askedNow !== '') return
   askedNow = `${ASK}${id}`
-  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: cut(String(input.recap ?? ''), 300), isFromRules: false }
+  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: cut(String(input.recap ?? ''), 300), about: aboutNow(await mine($)), isFromRules: false }
   await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
+  const [chat, asked] = [chatName(await $.session.id()), askedNow]
+  await changeRequests($, was => attach(was.requests ?? [], chat, atWork, asked))
   await publish($)
 }
 
@@ -354,6 +458,7 @@ async function closeAsk($: EngineInterface, text: string) {
   if (!open) return
   const label = open.options.find(option => option.toLowerCase() === text.trim().toLowerCase()) ?? 'Answered in the chat'
   await changeMine($, was => ({ ...was, posts: was.posts.map(post => (isOpen(post) ? { ...post, answered: label } : post)) }))
+  goesOn = await goOnWith($, open.id, label)
   void publish($)
 }
 
@@ -460,8 +565,8 @@ async function handleClick($: EngineInterface, line: string) {
     await unlock()
     return submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`)
   }
-  if (click.kind === 'sync') return submitClick($, 'Update local main', say.syncMain(scan))
-  if (click.kind === 'tidy') return submitClick($, 'Clean up old branches', say.tidy(scan))
+  if (click.kind === 'sync') return handOver($, scan, { from: 'sync', step: 'sync', label: 'Update laptop main', about: scan.project }, withReport(say.syncMain(scan)))
+  if (click.kind === 'tidy') return handOver($, scan, { from: 'tidy', step: 'tidy', label: 'Clean up old branches', about: scan.project }, withReport(say.tidy(scan)))
   if (click.kind === 'task') {
     const task = scan.tasks?.find(one => `task-${one.number}` === click.postId && !one.isDone)
     if (task) await submitClick($, `Start: ${task.title}`, say.task(scan, task))
@@ -492,14 +597,29 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'version') {
     // "version-51:2" is the second version of pull request 51.
     const [, pr, version] = /^version-(\d{1,6}):(\d{1,2})$/.exec(click.postId ?? '') ?? []
-    if (pr && version) await submitClick($, `Go back to version ${version}`, say.version(scan, Number(pr), Number(version)))
+    if (pr && version) await handOver($, scan, { from: click.postId ?? '', step: 'version', label: `Go back to version ${version}`, about: `Pull request #${pr}` }, withReport(say.version(scan, Number(pr), Number(version))))
     return
+  }
+  if (click.kind === 'ask') {
+    const ask = askFrom(click)
+    if (!ask) return
+    await update($, panel, (was): PanelState => ({ ...was, asks: keepAsk(was.asks ?? [], ask) }))
+    await publish($)
+    return submitClick($, 'Ask Consultant', askWords(scan, ask))
+  }
+  if (click.kind === 'handoff' && /^q-/.test(click.postId ?? '')) {
+    // The words come from what was kept here, never from the page: the press only says which answer and which step.
+    const asked = state.asks?.find(one => one.id === click.postId)
+    if (!asked?.answer || !isStep(click.step) || !stepsAfter(asked.next).includes(click.step) || (await isAlreadySent($, state, asked.id))) return
+    const step = click.step
+    return handOver($, scan, { from: asked.id, step, label: STEPS[step].label, about: asked.text }, id =>
+      handoffWords({ id, step, from: asked.id, path: scan.path, question: asked.text, recommendation: asked.answer ?? '', reasoning: asked.reason, files: asked.files ? [asked.files] : [], source: asked.source }))
   }
   if (click.kind === 'shots') {
     const pr = scan.prs.find(one => `shots-${one.number}` === click.postId && !one.isFork)
     if (!pr) return
     if (!scan.say?.shots) return unlock()
-    return submitClick($, `Request screenshots for #${pr.number}`, say.shots(scan, pr))
+    return handOver($, scan, { from: `shots-${pr.number}`, step: 'shots', label: 'Request screenshots', about: `Pull request #${pr.number}` }, withReport(say.shots(scan, pr)))
   }
   if (click.kind === 'compare') {
     // "compare-29-28": two open changes that share files, as the page named them.
@@ -507,16 +627,17 @@ async function handleClick($: EngineInterface, line: string) {
     const [one, other] = [pair?.a, pair?.b].map(number => scan.prs.find(pr => pr.number === number))
     if (!one || !other) return
     if (!scan.say?.compare) return unlock()
-    return submitClick($, `Compare #${one.number} and #${other.number}`, say.compare(scan, one, other))
+    return handOver($, scan, { from: `compare-${one.number}-${other.number}`, step: 'compare', label: 'Compare changes', about: `Pull requests #${one.number} and #${other.number}` }, withReport(say.compare(scan, one, other)))
   }
   if (click.kind === 'undo') {
     // "undo-<commit>" is one version of main that the page showed. One that cannot be taken out has no button.
     const point = scan.recentMerges.find(one => one.sha && `undo-${one.sha}` === click.postId && one.undo !== 'first' && one.undo !== 'gone')
     if (!point) return
     if (!scan.say?.undo) return unlock()
-    return submitClick($, `Revert ${point.pr ? `#${point.pr}` : point.title ?? point.branch}`, say.undo(scan, point))
+    return handOver($, scan, { from: `undo-${point.sha}`, step: 'undo', label: 'Create revert pull request', about: point.pr ? `Pull request #${point.pr}` : (point.title ?? point.branch) }, withReport(say.undo(scan, point)))
   }
-  const post = allPosts(state, scan).find(one => one.id === click.postId)
+  const tip = isTip(click.postId ?? '') ? (await tipsFor($, state, scan)).find(one => one.id === click.postId) : undefined
+  const post = tip ? tipPost(tip) : allPosts(state, scan).find(one => one.id === click.postId)
   if (!post) return
   if (click.kind === 'explain') {
     // Not awaited: the model takes a few seconds, and other clicks should not wait behind it.
@@ -529,25 +650,55 @@ async function handleClick($: EngineInterface, line: string) {
     await catchUp($)
     if (!(await isStillOn($, scan))) return
     await update($, panel, (was): PanelState => ({ ...was, dismissed: [...was.dismissed, post.id].slice(-60) }))
+    await goOnWith($, post.id, 'Not now', true)
     await publish($)
     return
   }
   // A post answered once is not acted on twice.
   if (post.answered) return
+  const next = tip ? tip.step : post.role === 'consultant' && post.kind === 'note' ? (post.next ?? 'plan') : undefined
+  if (click.kind === 'handoff' || (click.kind === 'do' && tip)) {
+    // A page from before the steps had names presses "do".
+    if (!next || (click.kind === 'handoff' && click.step !== next) || state.dismissed.includes(post.id) || (await isAlreadySent($, state, post.id))) return
+    await logAdvice($, post.text, STEPS[next].label)
+    await catchUp($)
+    if (!(await isStillOn($, scan))) return
+    return handOver($, scan, { from: post.id, step: next, label: STEPS[next].label, about: post.text }, id =>
+      handoffWords({ id, step: next, from: post.id, path: scan.path, recommendation: post.text, reasoning: [post.context, tip?.more ?? post.reason].filter(Boolean).join(' '), files: tip ? tip.files : post.detail ? [post.detail] : [], source: post.source, ask: tip?.ask }))
+  }
   if (click.kind === 'choice') {
     const option = typeof click.choice === 'number' ? post.options[click.choice] : undefined
     if (option === undefined) return
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
-    await markAnswered($, post, option)
+    // The answer to a question that something waited for belongs to that, and is not a second request.
+    const waiting = (state.requests ?? []).find(one => waitsOn(one, post.id))
+    await markAnswered($, post, option, true)
     await publish($)
-    return submitClick($, option, say.pick(scan, post, option) + keepReason(post, option))
+    const sentence = say.pick(scan, post, option) + keepReason(post, option)
+    if (waiting && isWork(option)) return submitClick($, option, withReport(sentence)(waiting.id))
+    if (!isWork(option)) return submitClick($, option, sentence)
+    return handOver($, scan, { from: post.id, step: 'choice', label: option, about: post.text }, withReport(sentence))
   }
   if (click.kind === 'do') {
     if (post.role === 'consultant') await logAdvice($, post.text, 'Do it')
     await markAnswered($, post, 'Do it')
     await publish($)
-    return submitClick($, 'Do it', say.doNote(scan, post) + keepReason(post, 'Do it'))
+    return handOver($, scan, { from: post.id, step: 'do', label: 'Do it', about: post.text }, withReport(say.doNote(scan, post) + keepReason(post, 'Do it')))
   }
+}
+
+// The same thing is not handed over twice while the first is under way.
+async function isAlreadySent($: EngineInterface, state: PanelState, from: string) {
+  const open = Object.keys(await openChats($)).map(chatName)
+  return (state.requests ?? []).some(one => one.from === from && isUnderWay(one, open, openDecisions(state).map(post => post.id)))
+}
+
+// A request she copied from the page and pasted here: known from now on, and it shows its way like one that was pressed.
+async function takePasted($: EngineInterface, text: string) {
+  const found = requestIn(text)
+  const scan = (await read($, panel)).scan
+  if (!found || !scan) return
+  await handOver($, scan, { from: found.from, step: found.step, label: STEPS[found.step].label, about: found.about }, NO_WORDS, found.id)
 }
 
 let inboxTimer: { cancel: () => void } | null = null
@@ -560,7 +711,7 @@ async function pollInbox($: EngineInterface) {
   isReadingInbox = true
   try {
     if (!(await hasPresses($))) return
-    const size = await $.fs.stat(INBOX).then(
+    const size = await $.fs.stat(inboxOf($)).then(
       stat => (stat.kind === 'file' ? stat.size : 0),
       () => 0,
     )
@@ -573,7 +724,7 @@ async function pollInbox($: EngineInterface) {
     }
     if (size === offset) return
     const length = Math.min(size - offset, INBOX_CHUNK)
-    const text = await $.fs.read(INBOX, { offset, length })
+    const text = await $.fs.read(inboxOf($), { offset, length })
     // Only whole lines: a line still being written waits for the next tick.
     const end = text.lastIndexOf('\n')
     const fresh = end >= 0 ? text.slice(0, end + 1) : length === INBOX_CHUNK ? text : ''
@@ -620,6 +771,8 @@ const memoryOf = (state: PanelState): ProjectMemory => ({
   tests: state.tests ?? null,
   goals: state.goals ?? [],
   goalCount: state.goalCount ?? 0,
+  asks: state.asks ?? [],
+  requests: state.requests ?? [],
 })
 
 // What was put away for a project; empty for one never watched before, or when what is stored is not a bundle.
@@ -636,6 +789,8 @@ async function loadMemory($: EngineInterface, name: string): Promise<ProjectMemo
     tests: kept.tests !== null && typeof kept.tests === 'object' ? kept.tests : null,
     goals: Array.isArray(kept.goals) ? kept.goals.filter(goal => Array.isArray(goal?.parts)) : [],
     goalCount: typeof kept.goalCount === 'number' ? kept.goalCount : 0,
+    asks: Array.isArray(kept.asks) ? kept.asks.filter(ask => typeof ask?.text === 'string').slice(-10) : [],
+    requests: Array.isArray(kept.requests) ? kept.requests.filter(one => typeof one?.id === 'string' && typeof one.state === 'string') : [],
   }
 }
 
@@ -658,6 +813,8 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     ...(memory.tests ? { tests: memory.tests } : {}),
     goals: memory.goals,
     goalCount: memory.goalCount ?? 0,
+    asks: memory.asks ?? [],
+    requests: memory.requests ?? [],
     ...(was.projects ? { projects: was.projects } : {}),
     ...(was.plan ? { plan: was.plan } : {}),
     ...(was.isWorking ? { isWorking: true } : {}),
@@ -854,15 +1011,16 @@ async function catchUp($: EngineInterface, isReading = false) {
 
 // The chat she is talking in is the one her presses go to.
 async function takePresses($: EngineInterface) {
-  await $.store.set(OWNER, { id: await $.session.id(), at: Date.now() }).catch(() => null)
+  await $.store.set(OWNER, { id: await $.session.id(), at: Date.now(), panel: panelFolder($) }).catch(() => null)
 }
 
 // True when presses are for this chat. A chat that closed stops saying so, and another one takes over.
 async function hasPresses($: EngineInterface) {
   const held = (await $.store.get(OWNER).catch(() => null)) as { id?: string; at?: number } | null | undefined
   const isMine = held?.id === (await $.session.id())
-  if (isMine && ++beats % 10 !== 0) return true
-  if (!isMine && Date.now() - Number(held?.at ?? 0) < OWNER_STALE_MS) return false
+  const isFresh = Date.now() - Number(held?.at ?? 0) < OWNER_STALE_MS
+  if (isMine && isFresh && ++beats % 10 !== 0) return true
+  if (!isMine && isFresh) return false
   await takePresses($)
   return true
 }
@@ -888,10 +1046,11 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
   const state = await read($, panel)
   const session = await $.session.id()
   const key = `${project}/${rest}`
-  const refuse = (id: string, why: string) => {
+  const refuse = (id: string, why: string, said: string) => {
     const before = refused.get(id)
     if (agent === 'main' && before !== undefined && asks > before) return ''
     if (before === undefined) refused.set(id, asks)
+    noteWait(agent, said)
     return why
   }
 
@@ -906,6 +1065,7 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
       `${isOtherChat ? 'Another chat' : 'Another helper'} is changing ${rest} right now (last edit ${Math.max(1, Math.round((Date.now() - holder.at) / 60_000))} min ago). Two people in one file is how conflicts start. ${
         agent === 'main' ? 'Do something else first, or ask Rachel; after she answers, the same edit goes through.' : 'Leave this file and say so in your report.'
       }`,
+      `${isOtherChat ? 'Another chat' : 'Another agent'} is changing ${rest}.`,
     )
     if (why !== '') return why
   }
@@ -920,12 +1080,12 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
     }
     const guide = `${$.plugin.root}/guides/stages.md`
     if (!(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
-      const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`)
+      const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`, 'A written plan, or your approval to continue without one.')
       if (why !== '') return why
     }
     // Such a page is itself the sign of a website, also in a worktree or folder the scan has not read yet.
     if ((isWebsite || kind === 'unknown') && isNew && /(^|\/)app\/.+\/page\.(tsx|jsx)$/.test(rest) && !(await inProject('.vercel'))) {
-      const why = refuse(`vercel:${project}`, 'Vercel is not connected yet, so nobody could see this page. Connect it before adding pages. If Rachel says to skip it, the same edit goes through.')
+      const why = refuse(`vercel:${project}`, 'Vercel is not connected yet, so nobody could see this page. Connect it before adding pages. If Rachel says to skip it, the same edit goes through.', 'A connection to Vercel, or your approval to continue without it.')
       if (why !== '') return why
     }
   }
@@ -960,7 +1120,7 @@ const MERGE_WAITS: Record<Waits, string> = {
 }
 
 // What to do with a command: leave it alone, refuse it, or run it pinned to the commit that was checked.
-async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: string; command?: string }> {
+async function guardMerge($: EngineInterface, typed: string, agent = MAIN): Promise<{ deny?: string; command?: string }> {
   if (!isMerge(typed) || !(await isAwake($))) return {}
   const merge = plainMerge(typed)
   if (merge === 'help') return {}
@@ -990,6 +1150,7 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
     const why = MERGE_WAITS[waitsFor(pr.checks, verdict)]
     if (why !== '') {
       refusedMerges.set(number, head)
+      noteWait(agent, `To merge #${number}: ${why.split('. ')[0]?.replace(/\.$/, '')}.`)
       return refuseMerge(`Pull request #${number} is not ready to merge. ${why} Explain this in the chat. Only the project owner can override it, by typing "merge ${number} anyway" as the whole message.`)
     }
   }
@@ -998,8 +1159,8 @@ async function guardMerge($: EngineInterface, typed: string): Promise<{ deny?: s
 
 // The page's small server, started when it is not running.
 async function startPage($: EngineInterface) {
-  const start = `curl -s -m 2 -o /dev/null ${PAGE_URL} || { cd "$HOME/dev/vibe-team/panel" && nohup python3 server.py >/dev/null 2>&1 </dev/null & }`
-  await $.process.run(['sh', '-c', start], { timeoutMs: 8000 }).catch(() => null)
+  const start = `curl -s -m 2 -o /dev/null ${PAGE_URL} || { cd "$1" && nohup python3 server.py >/dev/null 2>&1 </dev/null & }`
+  await $.process.run(['sh', '-c', start, 'sh', panelFolder($)], { timeoutMs: 8000 }).catch(() => null)
 }
 
 // The decisions of the project on show, from its folder on the laptop. Once for each project: she can also switch on the page.
@@ -1041,17 +1202,19 @@ async function standing($: EngineInterface) {
   ].filter(line => line !== '').join('\n')
 }
 
-const rules = ($: EngineInterface) => COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`).replaceAll('SCRIPTS/', `${$.plugin.root}/scripts/`)
+const rules = ($: EngineInterface) => COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`).replaceAll('SCRIPTS/', `${$.plugin.root}/scripts/`).replaceAll('PANEL/', `${panelFolder($)}/`)
 
 // Opens Vibe Team in this chat: its tools, its helpers, and the project as the last chat left it.
 async function wake($: EngineInterface, isFirst: boolean) {
   await registerTools($)
   await update($, panel, (was): PanelState => ({ ...was, isAwake: true }))
+  await update($, opened, () => true, { lasts: 'transcript' })
   if (isFirst) await startPage($)
   await clearPendingExplains($)
   await restoreMemory($)
   await catchUp($)
-  await takePresses($)
+  // A chat that only came back does not take the presses from the one she is talking in.
+  await (isFirst ? takePresses($) : hasPresses($))
   watchInbox($)
   // The first version drew a small panel beside the chat. The page replaced it: close one that is still open.
   void $.ui.close({ id: PANE }).catch(() => null)
@@ -1064,7 +1227,7 @@ async function wake($: EngineInterface, isFirst: boolean) {
   }
   // With no chat awake the page can show another project by itself: start from the one she left there.
   if (!here) {
-    const left = await $.process.run(['cat', STATE_FILE], { timeoutMs: 5000 }).catch(() => null)
+    const left = await $.process.run(['cat', `${panelFolder($)}/state.json`], { timeoutMs: 5000 }).catch(() => null)
     try {
       const page = JSON.parse(left?.stdout ?? '') as { by?: string; scan?: { project?: string } }
       if (page.by === 'page' && page.scan?.project !== nameOf(await watchedProject($)) && (await switchProject($, page.scan?.project)).isDone) return
@@ -1088,6 +1251,8 @@ async function registerTools($: EngineInterface) {
   for (const tool of TOOLS) await $.tool.register(tool)
   // The watched project is a stored value: written once here, so every later read finds the same one.
   await $.store.set(PROJECT_KEY, await watchedProject($)).catch(() => null)
+  // Which page this memory belongs to: the page's server reads only its own.
+  await $.store.set('panel', panelFolder($)).catch(() => null)
   for (const helper of HELPERS) {
     const prompt = await agentPrompt($, helper.name)
     if (prompt !== '') await $.agent.register({ ...helper, prompt })
@@ -1099,7 +1264,7 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'vibe-team', description: 'Open the Vibe Team panel in this chat' })
     const state = await read($, panel)
-    if (state.isAwake || state.scan !== null) await wake($, false)
+    if (state.isAwake || state.scan !== null || (await read($, opened))) await wake($, false)
 
     return next(e)
   })
@@ -1115,6 +1280,7 @@ export const register: Register = on => {
       await catchUp($)
       await closeAsk($, e.text)
       await queueAsk($, e.text)
+      await takePasted($, e.text)
       const state = await read($, panel)
       const own = await mine($)
       const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(own.scan?.project ?? '', one) === onGoal)
@@ -1125,6 +1291,7 @@ export const register: Register = on => {
     if (!opensPanel(e.text)) return next(e)
     const needsRules = wasComposedAsleep
     await wake($, true)
+    await takePasted($, e.text)
     const told = `${needsRules ? `${rules($)}\n\n` : ''}${await standing($)}\n${HELPERS_NEXT}`
 
     return next({ ...e, context: [...(e.context ?? []), told] })
@@ -1164,7 +1331,7 @@ export const register: Register = on => {
 
   // A session speaks into the panel.
   on('tool.run', { tool: POST_TOOL }, async ($, e) => {
-    const input = e as unknown as {
+    const input = { ...e } as unknown as {
       role?: Role
       kind?: Post['kind']
       text?: string
@@ -1175,9 +1342,18 @@ export const register: Register = on => {
       source?: string
       detail?: string
       answers?: { postId?: unknown; match?: unknown; choice?: unknown }
+      replyTo?: unknown
+      next?: unknown
+      request?: { id?: unknown; status?: unknown }
       verdict?: unknown
       tool_use_id: string
     }
+    // A call that was written wrongly can carry the next field inside this one, as markup. That is never words for her page.
+    for (const key of ['text', 'context', 'reason', 'source', 'detail', 'advice'] as const)
+      if (typeof input[key] === 'string') input[key] = input[key].replace(/<\/\w+>\s*<parameter name=[\s\S]*$/, '')
+    // Read at a glance, or not read at all: refused before anything is kept, so the chat sends it once more.
+    if (input.kind === 'decision' && input.replyTo === undefined && String(input.text ?? '').trim().length > QUESTION_MAX)
+      return { result: `Not posted: the question has ${String(input.text).trim().length} letters, and ${QUESTION_MAX} is the most. Ask one direct question that names the thing and the action, such as "Approve the README demo video?", put the rest in context, and post it again.` }
     await catchUp($)
     const said: string[] = []
     if (input.answers && typeof input.answers === 'object') {
@@ -1187,9 +1363,28 @@ export const register: Register = on => {
       said.push(answer.text)
     }
     if (input.verdict !== undefined) said.push('No verdict was kept: it comes only from the Checker\'s own report.')
+    const own = await mine($)
+    if (input.replyTo !== undefined) {
+      const ask = own.asks?.find(one => one.id === input.replyTo)
+      const text = cut(String(input.text ?? '').trim(), ANSWER_MAX)
+      if (!ask || text === '') return { result: ask ? 'Nothing was sent: the answer has no text.' : `Nothing was sent: she asked no question with the id ${String(input.replyTo)}.` }
+      // "None of your techniques covers this" is not a source.
+      const source = String(input.source ?? '').trim()
+      const came = { reason: cut(String(input.reason ?? ''), 300), source: /^(none|no|not|n\/a)\b/i.test(source) ? '' : source.slice(0, 120), files: String(input.detail ?? '').slice(0, 400), ...(isStep(input.next) ? { next: input.next } : {}) }
+      const by = reportOf('consultant', own.helpers, ask.at) !== '' ? 'consultant' : 'coordinator'
+      await changeMine($, was => ({ ...was, asks: answer(was.asks ?? [], ask.id, text, by, came) }))
+      await publish($)
+      return { result: `Shown where she asked, as ${by === 'consultant' ? 'the Consultant\'s answer' : 'your own answer: the vibe-team:consultant helper did not run for it'}.` }
+    }
+    // Their name stands only on what they said: without a run of that helper it is the main agent's own.
+    const named = input.role === 'consultant' || input.role === 'checker' ? input.role : null
+    const by = named ? reportOf(named, own.helpers) : ''
+    if (named && by === '') said.push(`Shown as yours, not the ${named === 'consultant' ? 'Consultant' : 'Checker'}'s: the vibe-team:${named} helper has not answered in this chat.`)
     const post: Post = {
       id: `post-${input.tool_use_id}`,
-      role: input.role ?? 'coordinator',
+      role: named && by !== '' ? named : 'coordinator',
+      ...(by === '' ? {} : { by }),
+      about: aboutNow(own),
       kind: input.kind ?? 'report',
       text: String(input.text ?? '').slice(0, 400),
       options: (input.options ?? []).slice(0, 3).map(option => cut(String(option), 40)),
@@ -1198,12 +1393,37 @@ export const register: Register = on => {
       reason: cut(String(input.reason ?? ''), 300),
       source: String(input.source ?? '').slice(0, 120),
       detail: String(input.detail ?? '').slice(0, 400),
+      ...(isStep(input.next) ? { next: input.next } : {}),
       isFromRules: false,
     }
+    if (input.request && typeof input.request === 'object') {
+      const id = String(input.request.id ?? '')
+      const result = reported(input.request.status, post.text || lastSaid)
+      const isKnown = [...(own.requests ?? []), ...((await read($, panel)).requests ?? [])].some(one => one.id === id)
+      // What she has to answer: this decision, or the one the request already asked. Without a question nothing could ever let it go on.
+      const isOpenPost = (postId: string) => own.posts.some(one => one.id === postId && !one.answered)
+      const asks = result?.state !== 'approval' ? '' : post.kind === 'decision' ? post.id : ([own.requests?.find(one => one.id === id)?.asks ?? '', askedNow].find(isOpenPost) ?? '')
+      if (isKnown && result?.state === 'approval' && asks === '') said.push('The status of the request was not changed: needs_approval needs a question she can answer. Post the decision, with this request in the same call.')
+      else if (!isKnown || !result) said.push(isKnown ? 'The status of the request was not changed: it is completed, blocked or needs_approval.' : `No request has the id ${id}: use the one in the message.`)
+      else {
+        await changeRequests($, was => changeRequest(was.requests ?? [], id, { ...result, asks }))
+        said.push('The page shows what became of the request.')
+      }
+    } else if (post.kind !== 'decision') {
+      // It can only be corrected while the turn is still going: afterwards the page says that no result was reported.
+      const chat = chatName(await $.session.id())
+      const open = (own.requests ?? []).find(one => one.chat === chat && one.state === 'started')
+      if (open) said.push(`Request ${open.id} (${open.label}) has no result yet. When it is over, call this tool again with only request {"id": "${open.id}", "status": "completed" or "blocked"}.`)
+    }
+    if (post.text.trim() !== '') lastSaid = post.text
     // A call that only answers a decision may come without words of its own.
     if (post.text.trim() !== '') {
       await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, post]) }))
-      if (post.kind === 'decision') askedNow = post.id
+      if (post.kind === 'decision') {
+        askedNow = post.id
+        const chat = chatName(await $.session.id())
+        if (!input.request) await changeRequests($, was => attach(was.requests ?? [], chat, atWork, post.id))
+      }
       const away = await otherWork($, true)
       if (away !== '') said.push(`Kept with ${workOn}, so she does not see it on the page now${post.kind === 'decision' ? `: ask her in the chat too. This decision's id is ${post.id}` : ''}. ${away}`)
       else said.push(post.kind === 'decision' ? `Shown in the Vibe Team panel. This decision's id is ${post.id}.` : 'Shown in the Vibe Team panel.')
@@ -1308,6 +1528,14 @@ export const register: Register = on => {
       await catchUp($)
       // A chat stays with its project, whatever is on show, until it says so itself with the watch tool: every guess marked work nobody did.
       if (workOn === '') workOn = nameOf(await watchedProject($))
+      noteTurn()
+      const begun = /\bRequest (h-\d{10,16})\b/.exec(e.text)?.[1]
+      atWork = begun ?? (goesOn || ([...helperFor].find(([helper]) => e.text.includes(helper))?.[1] ?? ''))
+      goesOn = ''
+      if (begun) {
+        const chat = chatName(await $.session.id())
+        await changeRequests($, was => changeRequest(was.requests ?? [], begun, { state: 'started', startedAt: Date.now(), chat }))
+      }
       await update($, panel, (was): PanelState => ({ ...was, isWorking: true }))
       void publish($)
     }
@@ -1320,6 +1548,8 @@ export const register: Register = on => {
       await catchUp($)
       const id = askedNow
       askedNow = ''
+      atWork = goesOn = ''
+      if (id !== '') noteAsked(id)
       laidOutParts = hasParts(e.answer) && !(await mine($)).goals?.some(isOpen)
       await changeMine($, was => ({
         ...was,
@@ -1327,6 +1557,8 @@ export const register: Register = on => {
         queued: [],
         posts: id === '' ? was.posts : was.posts.map(post => (post.id === id ? { ...post, full: e.answer.slice(0, 6000) } : post)),
       }))
+      const chat = chatName(await $.session.id())
+      await changeRequests($, was => settle(was, chat))
       await publish($)
     }
 
@@ -1336,7 +1568,7 @@ export const register: Register = on => {
   // A commit, a push, a pull request: by the Coordinator or by a helper, the panel follows by itself.
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const typed = String((e as unknown as { command?: unknown }).command ?? '')
-    const guard = await guardMerge($, typed)
+    const guard = await guardMerge($, typed, e.agentId ?? MAIN)
     if (guard.deny !== undefined) return { deny: guard.deny }
     const result = await next(guard.command === undefined ? e : ({ ...e, command: guard.command } as typeof e))
     if (CHANGES_PROJECT.test(typed) && (await isAwake($))) {
@@ -1354,6 +1586,14 @@ export const register: Register = on => {
     // An error must not open the guard: a merge that was not checked does not run.
     next.called || !isMerge(String((e as unknown as { command?: unknown }).command ?? '')) ? next(e) : { deny: MERGE_UNCHECKED },
   )
+
+  // Every tool, by the main agent or a helper: when it was last seen and what it did. Nothing is written here.
+  on('tool.call', async ($, e, next) => {
+    const result = await next(e)
+    if (await isAwake($)) noteTool(e.agentId ?? MAIN, e as unknown as Record<string, unknown>, result)
+
+    return result
+  }).catch(($, e, next) => next(e))
 
   // The other ways a chat could merge: a command in the Terminal panel or a watcher, and the app's auto-merge.
   for (const tool of ['mcp__terminal__run_in_terminal', 'Monitor'] as const) {
@@ -1422,6 +1662,7 @@ export const register: Register = on => {
     if (!(await isAwake($))) return spawned
     await catchUp($)
     const id = spawned.agentId ?? e.tool_use_id
+    if (atWork !== '') helperFor.set(id, atWork)
     const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), isDone: false, project: workOn || nameOf(await watchedProject($)) }
     await update($, panel, (was): PanelState => ({ ...was, helpers: [...was.helpers, helper].slice(-12) }))
 
@@ -1436,7 +1677,7 @@ export const register: Register = on => {
     await dropClaims($, claim => claim.agent === e.agentId)
     await update($, panel, (was): PanelState => ({
       ...was,
-      helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true } : helper)),
+      helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true, end: e.status, endedAt: Date.now() } : helper)),
     }))
     const said = isCheckerReport(e) ? await keepVerdict($, e.text, e.agentId) : ''
 

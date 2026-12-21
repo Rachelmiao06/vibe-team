@@ -258,7 +258,7 @@ class Card(Made):
     def draw(self, pr, post='rule-pr-12'):
         with open(os.path.join(ROOT, 'panel', 'app.js'), encoding='utf-8') as held:
             code = held.read()
-        start, end = code.index('// The pull request a card'), code.index('function decision(post)')
+        start, end = code.index('// The pull request a card'), code.index('// --- Now: what needs her')
         helpers = [line for line in code.split('\n') if line.startswith(('const esc =', 'const clock ='))]
         script = '\n'.join([*helpers, f'const lastState = {{ scan: {{ prs: [{json.dumps(pr)}] }} }}', code[start:end],
                             f'process.stdout.write(proofBlock(prOf({{ id: {json.dumps(post)} }})))'])

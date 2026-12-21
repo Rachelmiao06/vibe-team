@@ -16,8 +16,10 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
+from home import here
+
 CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
-SHOTS = os.path.expanduser('~/dev/vibe-team/panel/shots')
+SHOTS = here('panel', 'shots')
 LINKS = os.path.expanduser('~/dev/link-menu/links.json')
 
 

@@ -10,7 +10,7 @@ Work she agreed to goes on in the cloud with her laptop closed, and is finished 
 4. Start one cloud session per task: mcp__ccd_session__start_session with initiation "user_asked", target "cloud", context "fresh", and repository "owner/name" when it is not this chat's project. The brief: what is wrong, done when, the files it may touch and the ones it may not, the project's own rules, test it, one branch, one ready pull request in plain English, never merge, never ask her anything overnight. Copy the part "Versions" below into the brief.
    A private project: the cloud sees it only when the Claude app on GitHub has access to it (github.com/settings/installations). Ask her about it before she goes; adding a project there needs her yes. Begin the brief with "First confirm the repository is here and readable; if not, stop at once and say so".
    The app refused the start: nothing is running. Tell her before she goes, with the reason. It can refuse another project's repository when the window needs a reload: she reopens the Claude app, comes back to this chat and says try again. Refused again: give her the brief to paste under New session, Cloud, with the project picked there. Do not look for a way around it.
-5. Write ~/dev/vibe-team/panel/overnight.json, under the project's folder name: a list of {"title", "note", "status", "url", "session", "pr", "versions", "current"}. The last three come in the morning. status is "working", "ready" or "stuck"; url is the session's link, later the preview. Only after the start really succeeded. Keep the other projects.
+5. Write overnight.json in the page's folder (your rules give its full path), under the project's folder name: a list of {"title", "note", "status", "url", "session", "pr", "versions", "current"}. The last three come in the morning. status is "working", "ready" or "stuck"; url is the session's link, later the preview. Only after the start really succeeded. Keep the other projects.
 6. Tell her in one or two lines what is running, and that she can close the laptop.
 
 ## Versions (goes into every brief)
@@ -33,7 +33,7 @@ She says good morning, asks how it went, or a row is still "working" when you wa
 
 ## Going back
 
-She presses "Go back to this", or says "go back to version 2".
+She presses "Restore this version", or says "go back to version 2".
 
 1. On the pull request's branch, make the files the same as that version's commit and commit that as "Back to version 2: <name>". Never reset or force-push: the later versions stay, so she can go forward again.
 2. Already merged: do the same on a new branch from the newest main, undoing only what the later versions changed, with its own pull request.

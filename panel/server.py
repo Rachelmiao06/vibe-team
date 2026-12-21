@@ -13,6 +13,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOG = os.path.join(HERE, '..', 'library', 'advice-log.md')
@@ -20,17 +21,43 @@ PORT = int(os.environ.get("PORT", 8770))
 INBOX = os.path.join(HERE, 'inbox.jsonl')
 INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
-NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots', 'compare')
-NO_POST = ('sync', 'tidy')
+NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots', 'compare', 'handoff')
+NO_POST = ('sync', 'tidy', 'ask')
+# The presses that carry words she typed. Everything else is a button, and takes none.
+TYPED = ('ask',)
+# The next steps a recommendation can offer: the same names as plugin/hooks/handoff.js. The words for each are the plugin's own.
+STEPS = ('investigate', 'review', 'plan', 'dependencies', 'test', 'fix', 'lesson', 'act')
+# The parts of the page a question can be asked from.
+TABS = ('now', 'structure', 'git', 'tests', 'review')
 # A project's folder name inside ~/dev: what "watch" may carry. The mod checks that the folder exists.
 PROJECT = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')
+# Also the length of the box on the page.
+WISH_MAX = 300
+
+
+def wish(text):
+    """What she typed, on one line and without invisible characters. None when it is empty or too long: never cut, or half a sentence would be answered."""
+    if not isinstance(text, str) or len(text) > 4 * WISH_MAX:
+        return None
+    seen = ''.join(' ' if char.isspace() else char for char in text if char.isspace() or not unicodedata.category(char).startswith('C'))
+    said = ' '.join(seen.split())
+    return said if 2 <= len(said) <= WISH_MAX else None
 
 
 def action(body):
     """The one inbox line for a button press, or None if the body is not exactly a known action."""
-    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown'}:
+    if not isinstance(body, dict) or set(body) - {'kind', 'postId', 'choice', 'project', 'shown', 'text', 'tab', 'step'}:
         return None
     kind, post_id, choice = body.get('kind'), body.get('postId'), body.get('choice')
+    typed = isinstance(kind, str) and kind in TYPED
+    # Words are taken for these presses only.
+    if ('text' in body) != typed or ('tab' in body) != (kind == 'ask'):
+        return None
+    if ('step' in body) != (kind == 'handoff') or kind == 'handoff' and body['step'] not in STEPS:
+        return None
+    said = wish(body['text']) if typed else None
+    if typed and said is None or kind == 'ask' and body['tab'] not in TABS:
+        return None
     if kind == 'watch':
         # Switch the panel to another project: a folder name and nothing else.
         project = body.get('project')
@@ -56,7 +83,8 @@ def action(body):
             return None
     elif 'choice' in body:
         return None
-    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {})}
+    return {'at': int(time.time() * 1000), 'kind': kind, 'postId': post_id, 'choice': choice, **({'shown': shown} if shown else {}),
+            **({'text': said} if said else {}), **({'tab': body['tab']} if kind == 'ask' else {}), **({'step': body['step']} if kind == 'handoff' else {})}
 
 
 SCRIPTS = os.path.join(HERE, '..', 'plugin', 'scripts')
@@ -77,14 +105,27 @@ REFRESH_LOCK = threading.Lock()
 last_refresh = 0.0
 
 
+# The page Rachel uses. A chat from before the marks named their folder writes there, and nowhere else.
+LIVE = os.path.expanduser('~/dev/vibe-team/panel')
+
+
+def is_ours(folder):
+    """Whether a mark was left by a chat whose plugin writes to this page's own folder. Two copies must never read each other's presses."""
+    return os.path.realpath(folder if isinstance(folder, str) and folder else LIVE) == os.path.realpath(HERE)
+
+
 def memory():
-    files = sorted(glob.glob(STORE), key=os.path.getmtime)
-    try:
-        with open(files[-1], encoding='utf-8') as held:
-            found = json.load(held)
-        return found if isinstance(found, dict) else {}
-    except (IndexError, OSError, ValueError):
-        return {}
+    """What the chats of this page remember. A page with no chats of its own (a preview) reads the newest, to have something to show."""
+    found = []
+    for name in sorted(glob.glob(STORE), key=os.path.getmtime, reverse=True):
+        try:
+            with open(name, encoding='utf-8') as held:
+                kept = json.load(held)
+        except (OSError, ValueError):
+            continue
+        if isinstance(kept, dict):
+            found.append(kept)
+    return next((kept for kept in found if is_ours(kept.get('panel'))), found[0] if found else {})
 
 
 def refused():
@@ -93,11 +134,51 @@ def refused():
     return [one for one in held if isinstance(one, dict) and isinstance(one.get('at'), (int, float)) and time.time() - one['at'] / 1000 < 600] if isinstance(held, list) else []
 
 
+def owner():
+    """The mark of the chat that takes presses, when it is fresh."""
+    held = memory().get('owner')
+    at = held.get('at') if isinstance(held, dict) else None
+    return held if isinstance(at, (int, float)) and time.time() - at / 1000 < CHAT_STALE_S else None
+
+
 def has_chat():
-    """Whether a chat with Vibe Team awake is there to take a press."""
-    owner = memory().get('owner')
-    at = owner.get('at') if isinstance(owner, dict) else None
-    return isinstance(at, (int, float)) and time.time() - at / 1000 < CHAT_STALE_S
+    """Whether a chat with Vibe Team awake is there to take a press from this page."""
+    held = owner()
+    return held is not None and is_ours(held.get('panel'))
+
+
+COUNT_S = 15
+count_lock = threading.Lock()
+counted = {'at': 0.0, 'project': '', 'found': None}
+
+
+def running():
+    """How many Claude sessions run in the project on show, connected or not. None when it could not be read."""
+    try:
+        with open(STATE, encoding='utf-8') as file:
+            project = os.path.realpath(os.path.expanduser(json.load(file)['scan']['path']))
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    with count_lock:
+        if counted['project'] != project or time.time() - counted['at'] > COUNT_S:
+            counted.update(at=time.time(), project=project, found=sessions_in(project))
+        return counted['found']
+
+
+def sessions_in(project):
+    try:
+        listed = subprocess.run(['ps', '-axo', 'pid=,comm='], capture_output=True, text=True, timeout=5).stdout
+        pids = [row.split(None, 1)[0] for row in listed.splitlines() if os.path.basename(row.split(None, 1)[-1].strip()) == 'claude']
+        if not pids:
+            return 0
+        # A test run or another command of the same program is no session.
+        told = subprocess.run(['ps', '-o', 'pid=,args=', '-p', ','.join(pids)], capture_output=True, text=True, timeout=5).stdout
+        pids = [row.split(None, 1)[0] for row in told.splitlines() if not re.search(r'claude (plugin|mcp|update|doctor|install)\b', row)]
+        folders = subprocess.run(['lsof', '-a', '-d', 'cwd', '-Fn', '-p', ','.join(pids)], capture_output=True, text=True, timeout=5).stdout
+    except (OSError, subprocess.SubprocessError):
+        return None
+    places = [os.path.realpath(row[1:]) for row in folders.splitlines() if row.startswith('n')]
+    return sum(place == project or place.startswith(project + os.sep) for place in places)
 
 
 def hand_over(line):
@@ -125,7 +206,7 @@ def ask(script, *args):
 
 def card(post, scan):
     """A remembered post, as the page reads it."""
-    keep = {key: str(post.get(key) or '') for key in ('id', 'role', 'kind', 'text', 'advice', 'context', 'reason', 'source', 'detail', 'answered', 'explanation', 'full')}
+    keep = {key: str(post.get(key) or '') for key in ('id', 'role', 'kind', 'text', 'advice', 'context', 'reason', 'source', 'detail', 'answered', 'explanation', 'full', 'by', 'adviceBy', 'about', 'next')}
     whole = ' '.join(part for part in (keep['text'], keep['context']) if part)
     path = scan['path']
     options = post.get('options') if keep['kind'] == 'decision' else []
@@ -177,6 +258,9 @@ def show(name):
             'plan': [],
             'goals': kept.get('goals') or [],
             'verdicts': kept.get('verdicts') or {},
+            'asks': kept.get('asks') or [],
+            'requests': kept.get('requests') or [],
+            'tips': {'gone': [one for one in dismissed if str(one).startswith('tip-')], 'explained': kept.get('explained') or {}, 'explaining': []},
             'checks': [],
             'stepNote': '',
             'copy': {'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']},
@@ -286,7 +370,9 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             isThere = has_chat()
             if self.path.endswith('looking'):
                 threading.Thread(target=read_again if isThere else refresh, daemon=True).start()
-            return self.reply({'hasChat': isThere, 'refused': refused()})
+            # A chat is connected, and to another copy of this page: a press here would land in an inbox that nobody reads.
+            isElsewhere = not isThere and owner() is not None
+            return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'running': None if isThere else running(), 'refused': refused()})
         super().do_GET()
 
     def do_POST(self):
@@ -314,7 +400,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
     def act(self):
         try:
-            line = action(json.loads(self.rfile.read(min(int(self.headers.get('Content-Length', 0)), 1000))))
+            # Room for a whole typed sentence, also in Chinese (three bytes a character).
+            line = action(json.loads(self.rfile.read(min(int(self.headers.get('Content-Length', 0)), 4000))))
         except ValueError:
             line = None
         if line is None:
