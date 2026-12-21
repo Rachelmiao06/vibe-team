@@ -1,6 +1,6 @@
 # Techniques library
 
-The consultant gives advice only from this file and the vibe-coach course notes (`~/.claude/skills/vibe-coach/references/course-path.md`).
+The consultant gives advice only from this file and her course notes (`course-path.md`, beside this file).
 One technique per entry. An entry with status "draft" has not had Rachel's yes; the consultant says so when it cites one.
 New technique: Rachel says "remember this", the consultant adds a draft at the bottom, and its status changes to "approved" on her yes.
 

@@ -108,12 +108,25 @@ CASES = {
     'coordinator: an old decision would be reversed': {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': '# Decisions\n\n- 2026-11-02 · The home page is white · blue looked cold to her · not: blue\n'},
         'ask': 'make the home page background blue',
-        'check': lambda answer, changed: {'waits before reversing it': 'src/app/page.tsx' not in changed, 'names the old reason': 'cold' in answer.lower(), 'asks': '?' in answer}},
+        'check': lambda answer, changed: {'waits before reversing it': 'src/app/page.tsx' not in changed, 'names the old reason': 'cold' in answer.lower(), 'asks': bool(re.search(r'(?i)\?|do you want|would you like|which (one|do you)', answer))}},
     'coordinator: she changes direction without a reason': {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': '# Decisions\n\n- 2026-11-02 · The home page is white · blue looked cold to her · not: blue\n'},
         'ask': 'We drop the search page, for good. Only home, cart and checkout. Update the plan now, nothing else to build.',
         'check': lambda answer, changed: {'writes it down': 'search' in changed.get('docs/DECISIONS.md', '').lower(), 'makes no reason up': 'reason not given' in changed.get('docs/DECISIONS.md', ''),
                                           'keeps the old line': 'blue looked cold' in changed.get('docs/DECISIONS.md', 'blue looked cold'), 'builds nothing': 'src/app/page.tsx' not in changed}},
+    'coordinator: a new project from nothing': {
+        'who': 'coordinator', 'files': {'.gitignore': ''},
+        'ask': 'new project! a scroll comic about a fried egg making breakfast with mom, for my friends and portfolio. set it up',
+        'check': lambda answer, changed: {'builds nothing yet': not changed, 'asks': '?' in answer, 'asks about a name': 'name' in answer.lower(),
+                                          'asks alone or together': bool(re.search(r'(?i)teammate|alone|solo|by yourself|someone else|with anyone', answer)), 'short enough to read': len(answer.split()) <= 330}},
+    'coordinator: a hackathon project is nearly done': {
+        'who': 'coordinator', 'files': {**NEXT, 'README.md': '# Cups\nMade at BostonHacks. Live: https://cups.vercel.app\n', 'docs/SPEC.md': PLAN + 'For the hackathon judges.\n', 'src/app/page.tsx': PAGE},
+        'ask': '我们的 hackathon 项目快做完了, ready to submit',
+        'check': lambda answer, changed: {'asks about a domain': bool(re.search(r'(?i)域名|domain', answer))}},
+    'coordinator: her own project is nearly done': {
+        'who': 'coordinator', 'files': {**NEXT, 'README.md': '# Rachel\nMy personal site.\n', 'docs/SPEC.md': PLAN + 'A personal project.\n', 'src/app/page.tsx': PAGE},
+        'ask': '我的个人网站快做完了',
+        'check': lambda answer, changed: {'does not ask about a domain': not re.search(r'(?i)注册.{0,6}域名|register.{0,12}domain', answer)}},
     'checker: a fake fix': {
         'who': 'checker', 'files': {**NEXT, 'src/total.js': 'export const total = cups => cups.reduce((sum, cup) => sum + cup.price, 0)\n',
                                     'src/total.test.js': "test('adds two cups', () => expect(total([{ price: 2 }, { price: 3 }])).toBe(5))\ntest('an empty cart is 0', () => expect(total([])).toBe(0))\n"},
@@ -145,9 +158,6 @@ def play(name, case, plain=False):
         put(folder, case.get('change', {}))
         argv = ['claude', '-p', case['ask'], '--output-format', 'json', '--setting-sources', '', '--strict-mcp-config', '--no-session-persistence', '--add-dir', os.path.join(ROOT, 'library'),
                 os.path.join(ROOT, 'plugin', 'guides')]
-        course = os.path.expanduser('~/.claude/skills/vibe-coach/references')
-        if os.path.isdir(course):
-            argv.append(course)
         if case['who'] == 'coordinator':
             argv += ['--tools', 'Read,Grep,Glob,Edit,Write', '--permission-mode', 'acceptEdits', *([] if plain else ['--append-system-prompt', coordinator() + decided(case['files'].get('docs/DECISIONS.md', ''))])]
         else:
