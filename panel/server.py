@@ -24,7 +24,9 @@ PORT = int(os.environ.get("PORT", 8770))
 INBOX = os.path.join(HERE, 'inbox.jsonl')
 INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
-NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots', 'compare', 'handoff')
+NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots', 'compare', 'handoff', 'memory')
+# A press on the Memory page: a verb for one entry, or for the whole log. The words come from plugin/hooks/memory.js.
+MEMORY_ID = re.compile(r'(use|edit|why|key|unkey|short|replace|rule|technique|check):[dplgt]-[A-Za-z0-9_-]{1,40}|add|titles|review')
 NO_POST = ('sync', 'tidy', 'ask')
 # On the Tests page a press names what to do and the finding ("fix:login-screen") or the group of findings ("assign:cause.dead-buttons"), the kinds of test to run ("browser.fixes"),
 # one requirement ("agreed:task-12"), or the test users for a new test ("with:maya.sam").
@@ -102,7 +104,7 @@ def action(body):
     if 'shown' in body and (not isinstance(shown, str) or not PROJECT.fullmatch(shown) or '..' in shown):
         return None
     if kind in NEEDS_POST:
-        if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id):
+        if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id) or kind == 'memory' and not MEMORY_ID.fullmatch(post_id):
             return None
     elif isinstance(kind, str) and kind in ABOUT:
         if ('postId' in body or kind == 'explore') and (not isinstance(post_id, str) or not ABOUT[kind].fullmatch(post_id)):
@@ -328,6 +330,8 @@ def show(name):
             'asks': kept.get('asks') or [],
             'requests': kept.get('requests') or [],
             'tips': {'gone': [one for one in dismissed if str(one).startswith('tip-')], 'explained': kept.get('explained') or {}, 'explaining': []},
+            # No chat is connected, so none of these is open.
+            'shared': [{**{key: value for key, value in one.items() if key != 'chat'}, 'isOpen': False} for one in memory().get(f'shared:{name}') or [] if isinstance(one, dict)],
             'checks': [],
             'stepNote': '',
             'copy': {'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']},
@@ -386,7 +390,7 @@ def refresh():
                 return
             posts = [post for post in state.get('posts') or [] if still_true(post, state['scan'], scan)]
             # What a chat had worked out from the old reading goes: next to the new one it would be wrong.
-            state.update(updatedAt=int(time.time() * 1000), scan=scan, posts=posts, checks=[], stepNote='', copy={'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']}, isWorking=False, helpers=[], chats=[{**chat, 'isWorking': False, 'helpers': []} for chat in state.get('chats') or []])
+            state.update(updatedAt=int(time.time() * 1000), scan=scan, posts=posts, checks=[], stepNote='', copy={'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']}, isWorking=False, helpers=[], shared=[{**one, 'isOpen': False} for one in state.get('shared') or []], chats=[{**chat, 'isWorking': False, 'helpers': []} for chat in state.get('chats') or []])
             draft = STATE + '.page.tmp'
             with open(draft, 'w', encoding='utf-8') as out:
                 json.dump(state, out, ensure_ascii=False)
@@ -440,6 +444,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # A chat is connected, and to another copy of this page: a press here would land in an inbox that nobody reads.
             isElsewhere = not isThere and owner() is not None
             return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'running': None if isThere else running(), 'canRead': bool(claude()), 'refused': refused()})
+        if self.path == '/lessons.json' and not os.path.exists(os.path.join(HERE, 'lessons.json')):
+            return self.reply({})
         super().do_GET()
 
     def do_POST(self):

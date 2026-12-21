@@ -11,6 +11,8 @@ export const WATCH_TOOL = 'mcp__vibe-team__watch'
 
 export const GOAL_TOOL = 'mcp__vibe-team__goal'
 
+export const RECALL_TOOL = 'mcp__vibe-team__recall'
+
 export const IMPACT_TOOL = 'mcp__vibe-team__impact'
 
 export const EXPLORE_TOOL = 'mcp__vibe-team__explore'
@@ -140,6 +142,20 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           required: ['id', 'status'],
         },
         replyTo: { type: 'string', description: 'The id of a question she typed on the page, e.g. "q-…": text is the answer, shown where she asked. Nothing else is posted' },
+        lesson: {
+          type: 'object',
+          description:
+            'Suggests one lesson for the project memory, as a card with Save lesson, Edit and Dismiss. Only what really happened in this work and would change how a later, different task is done. Vibe Team writes the card and saves the lesson when she presses Save. Give text a few words; leave out options. Everything in English, as guides/writing.md says',
+          properties: {
+            title: { type: 'string', description: 'The lesson in at most 8 words, as an action: "Show the connection status before chat actions"' },
+            wrong: { type: 'string', description: 'What happened, in one sentence' },
+            change: { type: 'string', description: 'What to do next time, in one sentence that fits other tasks too' },
+            worked: { type: 'string', description: 'What worked, when that is the lesson' },
+            from: { type: 'string', description: 'Where it was learned, in a few words: the goal, the test, or "Your correction"' },
+            decision: { type: 'string', description: 'The exact title of the past decision it is about, when there is one' },
+          },
+          required: ['title', 'change', 'from'],
+        },
         answers: {
           type: 'object',
           description:
@@ -343,6 +359,30 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         },
         drop: { type: 'boolean', description: 'true only when she said she does not want it any more' },
       },
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'recall',
+    description:
+      'Read past decisions and lessons of the project in full: what was decided, why, and what was ruled out. When Vibe Team opens you get the newest decisions in full and the older ones as titles. Before work on a feature, call this once with every title that has to do with it, whatever language the request is in. Also call it for a decision you already have when it shapes this task: the Memory page then shows which decisions this chat uses and why. Not for a small fix.',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        decisions: {
+          type: 'array',
+          description: 'At most 6',
+          items: {
+            type: 'object',
+            properties: {
+              title: { type: 'string', description: 'The title exactly as you were given it' },
+              why: { type: 'string', description: 'One or two sentences to the reader as "you": what was asked, and what this decision means for it. "You asked for an action button. It can send a request to the main agent while the Consultant stays read-only."' },
+            },
+            required: ['title', 'why'],
+          },
+        },
+      },
+      required: ['decisions'],
     },
     isDeferred: false,
   },

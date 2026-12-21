@@ -118,7 +118,7 @@ export type Scan = {
   steps: { name: string; isDone: boolean }[]
   library: { total: number; drafts: number }
   /** The project's decision log as main holds it; url is empty when it is not on GitHub, null when there is no log. Absent in a scan kept from before this field. */
-  decisions?: { count: number; path: string; url: string; entries?: { date: string; what: string; why: string; not: string }[] } | null
+  decisions?: { count: number; path: string; url: string; entries?: LoggedDecision[] } | null
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
   /** The parts of the project and how they connect; null for a website with no pages. isForOthers is set only when it is not a website: whether others are meant to have it. Absent in a scan kept from before this field. */
@@ -135,9 +135,51 @@ export type Scan = {
   lastSeen?: number
 }
 
+/** One entry of docs/DECISIONS.md. A part that was not recorded is empty. */
+export type LoggedDecision = {
+  date: string
+  title: string
+  /** The title was cut from a longer line, because the entry has none of its own. */
+  isCut: boolean
+  what: string
+  why: string
+  not: string[]
+  scope: string
+  source: string
+  replaces: string
+  status: string
+  isKey: boolean
+  /** How it was built: files, parameters. The page folds it away. */
+  details?: string
+  /** The whole old text, when the entry was given a title later. */
+  original: string
+}
+
+/** Past decisions and lessons one chat was given for what she asked, newest chat first in the store under "shared:<project>". */
+export type SharedWith = {
+  chat: string
+  at: number
+  /** Her last message that brought one of them, shortened. */
+  ask: string
+  /** `words` are those her message shares with the entry; `why` is the chat's own sentence, when it wrote one. */
+  items: { id: string; words: string[]; why: string }[]
+}
+
 export type Role = 'coordinator' | 'consultant' | 'checker'
 
 /** One message in the panel: a report, a decision for Rachel, or a note to notice. */
+/** What experience taught, as one row of panel/lessons.json holds it. */
+export type Lesson = {
+  title: string
+  /** Where it was learned: a goal, a test, a correction. */
+  goal: string
+  wrong: string
+  worked?: string
+  change: string
+  /** The title of the decision it is about. */
+  decision?: string
+}
+
 export type Post = {
   id: string
   role: Role
@@ -167,6 +209,8 @@ export type Post = {
   about?: string
   /** True when a rule made it from the project's state, false when a session posted it. */
   isFromRules: boolean
+  /** A lesson suggested to her. It is saved only when she presses Save lesson. */
+  lesson?: Lesson
   /** What Rachel answered for this post: the option's label or "Do it" pressed on the web page, or the choice she gave in the chat. Absent while it is open. */
   answered?: string
   /** The plain explanation shown under it on the web page, written when she pressed Explain. */
@@ -573,7 +617,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'watch' | 'read' | 'preview' | 'explore'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'memory' | 'watch' | 'read' | 'preview' | 'explore'
   /** For kind "regroup": the findings she moves, each to a group ("cause.dead-links") or to "none". */
   moves?: Record<string, string>
   postId?: string | null

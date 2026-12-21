@@ -8,9 +8,9 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Text people read, and the instructions agents write it from.
-SHOWN = ('panel/app.js', 'panel/index.html', 'panel/server.py', 'plugin/hooks/cards.ts', 'plugin/scripts/scan.py', 'plugin/scripts/structure.py', 'plugin/scripts/kinds.py')
+SHOWN = ('panel/app.js', 'panel/index.html', 'panel/server.py', 'plugin/hooks/cards.ts', 'plugin/hooks/memory.js', 'plugin/scripts/scan.py', 'plugin/scripts/structure.py', 'plugin/scripts/kinds.py')
 TOLD = ('plugin/hooks/rules.ts', 'plugin/hooks/tools.ts', 'plugin/hooks/cards.ts', 'panel/server.py', 'panel/app.js', 'plugin/helpers/checker.md', 'plugin/helpers/consultant.md',
-        'plugin/helpers/tester.md', *(f'plugin/guides/{name}.md' for name in ('testing', 'review', 'finish', 'stages', 'setup', 'sleep')))
+        'plugin/helpers/tester.md', *(f'plugin/guides/{name}.md' for name in ('testing', 'review', 'finish', 'stages', 'setup', 'sleep', 'decisions')))
 OLD = {
     r'\bnobody\b': 'say what is missing: "Test coverage wasn\'t recorded."',
     r'\bto wake it\b|\bwakes\b': 'starts',
@@ -60,7 +60,7 @@ class Writing(unittest.TestCase):
         self.assertEqual(found_in([path for path in TOLD if path not in waiting], r'plain words|plain language|no jargon|short plain|a few plain'), [])
 
     def test_the_check_sees_text_and_not_comments(self):
-        self.assertTrue(found_in(['panel/app.js'], r'project memory'))
+        self.assertTrue(found_in(['plugin/hooks/memory.js'], r'project memory'))
         self.assertFalse(found_in(['panel/app.js'], r'refuse the clipboard to a page'))
 
     def test_every_chat_is_pointed_at_the_guide(self):

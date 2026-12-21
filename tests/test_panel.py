@@ -17,6 +17,7 @@ import tempfile
 import threading
 import time
 import unittest
+import urllib.parse
 from concurrent.futures import ThreadPoolExecutor
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -196,7 +197,7 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'handoff.js', 'reviews.json', 'why.md'):
+        for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'reviews.json', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
         spec = importlib.util.spec_from_file_location('panel_server', os.path.join(ROOT, 'panel', 'server.py'))
         server = importlib.util.module_from_spec(spec)
@@ -531,7 +532,7 @@ class Panel(unittest.TestCase):
         self.assertNotIn('disabled', re.search(button, html)[0])
         self.assertIn('Which logo?', words)
 
-    def look(self, server, state, *names, size='800,600'):
+    def look(self, server, state, *names, size=None):
         """The words on each page of the panel, as a browser draws them from this state."""
         with open(server.STATE, 'w') as out:
             json.dump(state, out)
@@ -539,7 +540,8 @@ class Panel(unittest.TestCase):
         def draw(name):
             with tempfile.TemporaryDirectory() as profile:
                 done = subprocess.run([CHROME, '--headless=new', '--no-sandbox', '--disable-gpu', '--no-first-run', f'--user-data-dir={profile}',
-                                       f'--window-size={size}', '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
+                                        # Memory shows its list and the open entry side by side only in a wide window.
+                                       f'--window-size={size or ('1440,1000' if name.startswith('review') else '800,600')}', '--virtual-time-budget=4000', '--dump-dom', f'http://127.0.0.1:{server.PORT}/#{name}'], capture_output=True, text=True, timeout=90)
             return done.stdout
 
         names = names or ('now', 'structure', 'git', 'tests', 'review')
@@ -597,7 +599,7 @@ class Panel(unittest.TestCase):
                               'git': ('#12 Add the cart Ready for Checker review', '#13 Add the search Blocked: conflict', 'Conflicts with main Both edit the same lines.', 'Not ready to merge Still open', 'Automated checks failed',
                                       '1 file also changed in #13', 'Only on this Mac only-here An idea'),
                               'tests': ('Can people actually use it?', 'Maya', 'The buy button is hidden', 'Needs you'),
-                              'review': ('Project memory', 'Skeleton Completed', 'Warm Which look? Decision', 'Copy for Claude', 'Why I built Vibe Team')}.items():
+                              'review': ('Memory What your team remembers and learns as you build.', 'Decisions 0', 'Completed 1', 'Add decision', 'Why I built Vibe Team')}.items():
             for words in phrases:
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
@@ -991,11 +993,11 @@ class Panel(unittest.TestCase):
         self.assertEqual(self.html['now'].split('id="body"', 1)[-1].count('class="btn small main"'), 1)
         for one in parts:
             one['status'] = 'done'
-        page = self.look(server, {**state, 'plan': []}, 'now', 'review')
+        page = self.look(server, {**state, 'plan': []}, 'now', 'review/completed')
         self.assertNotIn('A solid base', page['now'].split('Project tasks', 1)[1])
         # Finished, and nobody wrote down what was learned: that is the Consultant's to say.
         self.assertIn('Every part of “A solid base” is done, and no lesson is recorded for it.', page['now'].split('Project tasks', 1)[0])
-        self.assertIn('A solid base', page['review'])
+        self.assertIn('A solid base', page['review/completed'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_result_from_the_cloud_lists_the_versions_she_can_go_back_to(self):
@@ -1018,8 +1020,9 @@ class Panel(unittest.TestCase):
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_review_is_about_the_project_and_why_is_about_the_tool(self):
-        page = self.look(self.serve(), self.state_of(self.script('scan.py', '~/dev/shop')), 'review', 'why')
-        self.assertIn('Skeleton Completed', page['review'])
+        page = self.look(self.serve(), self.state_of(self.script('scan.py', '~/dev/shop')), 'review', 'review/completed', 'why')
+        self.assertIn('Skeleton', page['review/completed'])
+        self.assertIn('Review completed work', page['review/completed'])
         for words in ('Original problems', 'Assessment', 'Friction'):
             self.assertNotIn(words, page['review'])
             self.assertIn(words, page['why'])
@@ -1028,17 +1031,167 @@ class Panel(unittest.TestCase):
         # It has no tab of its own: Memory stays marked.
         self.assertRegex(self.html['why'], r'href="#review" class="on"')
 
-    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
-    def test_memory_keeps_each_decision_with_its_reason_newest_first(self):
+    LOG = [
+        {'date': '2020-03-03', 'title': 'Use the city form', 'isCut': False, 'what': 'Report opens the city form.', 'why': 'It reaches the city.', 'not': ['Our own <i>form</i> (more upkeep)'],
+         'scope': 'Reporting', 'source': 'pull request #27', 'replaces': '2020-01-02 · Build our own form', 'status': '', 'isKey': False, 'original': ''},
+        {'date': '2020-02-02', 'title': 'No accounts', 'isCut': False, 'what': 'No accounts', 'why': '', 'not': [], 'scope': 'Login', 'source': '', 'replaces': '', 'status': '', 'isKey': False, 'original': ''},
+        {'date': '2020-01-02', 'title': 'Build our own form', 'isCut': False, 'what': 'Build our own form', 'why': 'more control', 'not': [], 'scope': 'Reporting', 'source': '', 'replaces': '', 'status': '', 'isKey': False, 'original': ''}]
+
+    def logged(self, *entries, **more):
         scan = self.script('scan.py', '~/dev/shop')
-        scan['decisions'] = {'count': 2, 'path': 'docs/DECISIONS.md', 'url': '', 'entries': [
-            {'date': '2020-01-02', 'what': 'Use cards', 'why': 'easier to scan', 'not': 'a <i>table</i>'},
-            {'date': '2020-01-01', 'what': 'No accounts', 'why': 'a login lost buyers', 'not': ''}]}
-        page = self.look(self.serve(), self.state_of(scan), 'review')['review']
-        for words in ('Decisions 2', 'Thu, Jan 2, 2020 Use cards Decision', 'Reason easier to scan', 'Reason a login lost buyers', 'Date not recorded'):
-            self.assertIn(words, page)
-        self.assertLess(page.index('Use cards'), page.index('No accounts'))
-        self.assertNotIn('<i>table', self.html['review'])
+        scan['decisions'] = {'count': len(entries), 'path': 'docs/DECISIONS.md', 'url': 'https://github.com/me/shop/blob/main/docs/DECISIONS.md', 'entries': list(entries)}
+        return self.state_of(scan, **more)
+
+    def play(self, server, state, steps, page='review'):
+        """What `steps`, JavaScript run on the page once it is drawn, puts in `out`."""
+        with open(os.path.join(server.HERE, 'play.js'), 'w') as out:
+            out.write("setTimeout(async () => { const out = {}; const $ = at => document.querySelector(at); const copied = []; Object.defineProperty(navigator, 'clipboard', { value: { writeText: async text => { copied.push(text) } } });"
+                      "const titles = () => [...document.querySelectorAll('.mem-title b')].map(one => one.textContent); const type = (at, value, kind) => { $(at).value = value; $(at).dispatchEvent(new Event(kind, { bubbles: true })) };"
+                      "const until = async done => { for (let turn = 0; turn < 60 && !done(); turn += 1) await new Promise(go => setTimeout(go, 50)) };"
+                      f"try {{ {steps} }} catch (error) {{ out.error = String(error) }} document.body.dataset.played = encodeURIComponent(JSON.stringify(out)) }}, 1500)")
+        index = os.path.join(server.HERE, 'index.html')
+        with open(index) as held:
+            text = held.read()
+        if 'play.js' not in text:
+            with open(index, 'w') as held:
+                held.write(text.replace('</body>', '<script src="play.js"></script></body>'))
+        self.look(server, state, page)
+        found = re.search(r'data-played="([^"]*)"', self.html[page])
+        self.assertTrue(found, 'the steps did not finish')
+        out = json.loads(urllib.parse.unquote(found[1]))
+        self.assertNotIn('error', out)
+        return out
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_memory_shows_decisions_newest_first_and_marks_the_replaced_one(self):
+        page = self.look(self.serve(), self.logged(*self.LOG), 'review', 'review/history')
+        words = page['review']
+        for part in ('Decisions 2', 'Replaces Build our own form', 'Decision Report opens the city form.', 'Why It reaches the city.', 'Active · Reporting · Mar 3, 2020',
+                     'Alternative considered Our own', 'View pull request #27', 'Use this in Claude', 'Copy context', 'Open the full decision log (3)'):
+            self.assertIn(part, words)
+        self.assertRegex(words, r'Use the city form.*No accounts.*Build our own form.*Replaced')
+        self.assertNotIn('<i>form', self.html['review'])
+        for part in ('Thu, Jan 2, 2020', 'Use the city form', 'Skeleton'):
+            self.assertIn(part, page['review/history'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_four_memory_views_have_one_layout(self):
+        state = self.logged(*self.LOG)
+        state['scan']['tasks'] = [{'number': 4, 'title': 'Cart', 'isDone': True, 'doneOn': '2020-03-01', 'doneWhen': 'x', 'touches': [], 'after': [], 'needsYou': False}]
+        out = self.play(self.serve(), state, """
+            out.places = VIEWS.map(view => { Object.assign(memory, { view, id: '' }); drawMemory(); document.getAnimations().forEach(one => one.effect?.target?.closest?.('.memory') && one.finish()); const at = $('.mem-side').getBoundingClientRect(); const row = $('.mem-row > button')?.getBoundingClientRect()
+              return { side: [at.left, at.width, at.top].map(Math.round), isInside: !row || (row.left >= at.left && row.right <= at.right + 1) } })""")
+        self.assertEqual(len({str(one['side']) for one in out['places']}), 1, out['places'])
+        self.assertTrue(all(one['isInside'] for one in out['places']), out['places'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_search_waits_until_a_chinese_word_is_finished(self):
+        out = self.play(self.serve(), self.logged(*self.LOG), """
+            const box = $('[data-mem-search]'); const before = titles().length; box.focus()
+            box.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); box.value = 'ni hao'
+            box.dispatchEvent(new InputEvent('input', { bubbles: true, isComposing: true })); out.isSame = $('[data-mem-search]') === box; out.isWaiting = titles().length === before
+            box.value = '你好'; box.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); out.value = $('[data-mem-search]').value; out.left = titles().length
+            const next = $('[data-mem-search]'); const tab = $('[data-mem-view=history]'); next.focus(); next.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true })); next.value = ''
+            tab.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true })); next.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true })); out.isTabKept = tab.isConnected
+            tab.dispatchEvent(new PointerEvent('pointerup', { bubbles: true })); tab.click(); out.view = $('.mem-view.on').dataset.memView; await until(() => !isPressing); out.isFree = !isHeld()""")
+        self.assertEqual((out['isSame'], out['isWaiting'], out['value'], out['left']), (True, True, '你好', 0))
+        self.assertEqual((out['isTabKept'], out['view'], out['isFree']), (True, 'history', True))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_entries_without_a_date_are_counted_not_hidden(self):
+        state = self.logged(*self.LOG); some = state['scan']['decisions']; some['count'] = len(some['entries']) + 1
+        self.assertIn('1 more is only in the log: no date', self.look(self.serve(), state, 'review')['review'])
+        none = self.logged(*self.LOG); none['scan']['decisions'].update(entries=[], count=2)
+        self.assertIn('no entries with a date', self.look(self.serve(), none, 'review')['review'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_press_in_memory_glides_and_leaves_nothing_behind(self):
+        out = self.play(self.serve(), self.logged(*self.LOG), """
+            const moving = () => document.getAnimations().filter(one => one.effect?.target?.closest?.('.memory'))
+            const widths = () => [...document.querySelectorAll('.mem-view')].map(one => one.offsetWidth).join()
+            const before = widths(); moving().forEach(one => one.finish())
+            document.querySelectorAll('[data-mem-pick]')[1].click(); out.isGliding = Boolean($('.mem-side .mem-tint')); out.first = moving().length
+            for (const one of moving()) one.finish(); await new Promise(done => setTimeout(done, 50)); out.left = document.querySelectorAll('.mem-tint, .gliding').length
+            $('[data-mem-view=history]').click(); out.isTab = Boolean($('.mem-views .mem-tint')); out.isSteady = widths() === before
+            for (const one of moving()) one.finish(); await new Promise(done => setTimeout(done, 50)); out.tint = getComputedStyle($('.mem-view.on')).backgroundColor
+            drawMemory(); out.again = moving().length""")
+        self.assertTrue(out['isGliding'] and out['isTab'] and out['isSteady'], out)
+        self.assertGreater(out['first'], 0)
+        self.assertEqual((out['left'], out['again']), (0, 0))
+        self.assertNotEqual(out['tint'], 'rgba(0, 0, 0, 0)')
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_memory_shows_what_a_chat_was_given_and_why(self):
+        shared = [{'isOpen': True, 'at': 2, 'ask': 'Let people log in', 'items': [{'id': 'ID1', 'words': ['login'], 'why': ''}, {'id': 'd-gone', 'words': [], 'why': 'x'}]},
+                  {'isOpen': False, 'at': 1, 'ask': 'Change the form', 'items': [{'id': 'ID0', 'words': [], 'why': 'You asked for a <b>new</b> form.'}]}]
+        # The page and the plugin name an entry the same way, so the test asks the page's own code for the names.
+        out = self.play(self.serve(), self.logged(*self.LOG, shared=shared), """
+            const ids = entriesIn(lastState, []).filter(one => one.kind === 'decision').map(one => one.id)
+            lastState.shared[0].items[0].id = ids[1]; lastState.shared[1].items[0].id = ids[0]; drawMemory()
+            const text = at => $(at)?.textContent.replace(/\\s+/g, ' ').trim()
+            out.head = text('.mem-given h3'); out.first = text('.mem-given .mem-row'); out.why = text('.mem-why'); out.other = text('.mem-top h3')
+            type('[data-mem-choose=chat]', '1', 'change'); out.last = text('.mem-given h3'); out.said = text('.mem-why'); out.bold = document.querySelectorAll('.mem-why b').length
+            document.querySelectorAll('.mem-given ~ .mem-list [data-mem-pick]')[0].click(); out.none = $('.mem-why')""")
+        self.assertEqual(out['head'], 'Shared with this chat1')
+        self.assertIn('No accounts', out['first'])
+        self.assertIn('Your message mentions “login”: “Let people log in”', out['why'])
+        self.assertEqual(out['other'], 'Other decisions2')
+        self.assertEqual(out['last'], 'Shared with your last chat1')
+        self.assertIn('You asked for a <b>new</b> form.', out['said'])
+        self.assertEqual((out['bold'], out['none']), (0, None))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_memory_says_what_is_missing(self):
+        page = self.look(self.serve(), self.state_of({**self.script('scan.py', '~/dev/shop'), 'decisions': None}), 'review', 'review/lessons')
+        self.assertIn('No decisions recorded. The chat adds one, with its reason, when you choose a direction.', page['review'])
+        self.assertIn('No lessons recorded.', page['review/lessons'])
+        out = self.play(self.serve(), self.logged(*self.LOG), "document.querySelectorAll('[data-mem-pick]')[1].click(); out.why = $('.mem-body').textContent; out.ask = $('[data-mem-act^=why]').textContent")
+        self.assertIn('WhyNot recorded.', out['why'])
+        self.assertEqual(out['ask'], 'Ask why')
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_memory_is_searched_and_narrowed_to_one_feature(self):
+        out = self.play(self.serve(), self.logged(*self.LOG), """
+            type('[data-mem-search]', 'reaches CITY', 'input'); out.found = titles()
+            type('[data-mem-search]', 'skeleton', 'input'); out.none = titles(); out.elsewhere = $('.mem-side .empty').textContent
+            $('.mem-side .empty button').click(); out.there = titles()
+            type('[data-mem-search]', '', 'input'); $('.mem-view[data-mem-view=decisions]').click()
+            $('[data-mem-filter]').click(); type('[data-mem-choose=scope]', 'Reporting', 'change'); out.scope = titles()
+            $('.mem-swap button').click(); out.old = $('.mem-detail').textContent""")
+        self.assertEqual(out['found'], ['Use the city form'])
+        self.assertEqual(out['none'], [])
+        self.assertIn('Show 1 match in History', out['elsewhere'])
+        self.assertEqual(out['there'], ['Skeleton'])
+        self.assertEqual(out['scope'], ['Use the city form', 'Build our own form'])
+        self.assertIn('Replaced by Use the city form', out['old'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_memory_button_copies_its_request_when_no_chat_is_connected(self):
+        out = self.play(self.serve(), self.logged(*self.LOG), """
+            $('[data-mem-act^=use]').click(); await until(() => copied.length === 1 && $('.mem-note')); out.note = $('.mem-note').textContent
+            $('[data-mem-copy]').click(); await until(() => copied.length === 2)
+            $('[data-mem-act=add]').click(); await until(() => copied.length === 3); out.copied = copied""")
+        use, context, add = out['copied']
+        for words in ('/dev/shop: Use this in what we do next.', 'Decision (2020-03-03): Use the city form', 'Why: It reaches the city.', 'Ruled out: Our own', 'Start nothing now'):
+            self.assertIn(words, use)
+        self.assertTrue(context.startswith('Context from the project memory of shop.'))
+        self.assertIn('save it only when I say yes', add)
+        self.assertRegex(out['note'], '(?i)no chat')
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_memory_press_reaches_a_chat_as_a_name_only(self):
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=10_000_000)
+        out = self.play(server, self.logged(*self.LOG), "$('[data-mem-act^=use]').click(); await until(() => $('.mem-note')); out.note = $('.mem-note').textContent; out.copied = copied")
+        self.assertEqual(out['copied'], [])
+        self.assertIn('Sent', out['note'])
+        with open(server.INBOX) as held:
+            press = json.loads(held.read().splitlines()[-1])
+        self.assertEqual(press['kind'], 'memory')
+        self.assertRegex(press['postId'], r'^use:d-[a-z0-9]+$')
+        self.assertNotIn('city', json.dumps(press))
+        for post in ('use', 'use:d-1 x', 'merge:d-1', 'use:../x', 'titles:d-1', 'use:d-1\nadd'):
+            self.assertEqual(self.ask(server, 'POST', '/act', {'kind': 'memory', 'postId': post})[0], 400, post)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_why_i_built_this_opens_at_its_top_and_covers_no_text(self):
@@ -1070,28 +1223,21 @@ class Panel(unittest.TestCase):
         state = self.state_of(self.script('scan.py', '~/dev/shop'))
         self.assertIn('Lessons 0', self.look(server, state, 'review')['review'])
         with open(os.path.join(server.HERE, 'lessons.json'), 'w') as out:
-            json.dump({'shop': [{'at': '2026-12-20', 'goal': 'Make the cart work', 'record': 'I bought <b>two</b> hats.', 'wrong': 'The total was late.', 'change': 'Check the total on a phone.'}],
+            json.dump({'shop': [{'at': '2026-12-20', 'goal': 'Make the cart work', 'record': 'I bought <b>two</b> hats.', 'wrong': 'The total was late.', 'change': 'Check the total on a phone.', 'became': ['rule']}],
                        'blog': [{'goal': 'Another project', 'worked': 'Not here'}]}, out)
-        page = self.look(server, state, 'review')['review']
-        for words in ('Lessons 1', 'Make the cart work Lesson', 'Copy request for a rule or check', 'What you tested I bought', 'What went wrong The total was late.', 'What to change Check the total on a phone.'):
+        page = self.look(server, state, 'review/lessons')['review/lessons']
+        for words in ('Lessons 1', 'Make the cart work', 'What you tested I bought', 'What went wrong The total was late.', 'What to do differently Check the total on a phone.',
+                      'Reuse this lesson', 'Applies to all your projects.', 'Save it as a technique', 'Make it an automated check', 'Nothing is saved until you approve'):
             self.assertIn(words, page)
-        for words in ('Another project', 'What worked'):
-            self.assertNotIn(words, page)
-        self.assertNotIn('<b>two</b>', self.html['review'])
+        # What it became already is said, not offered again.
+        for words in ('Another project', 'What worked', 'Make it a project rule'):
+            self.assertNotIn(words, page.split('Review completed work', 1)[-1])
+        self.assertNotIn('<b>two</b>', self.html['review/lessons'])
         # A file that holds nothing usable leaves the page able to draw again, after it was read.
         with open(os.path.join(server.HERE, 'lessons.json'), 'w') as out:
             out.write('null')
-        with open(os.path.join(server.HERE, 'redraw.js'), 'w') as out:
-            out.write("setTimeout(() => { try { draw(lastState); document.body.dataset.redrawn = 'yes' } catch { document.body.dataset.redrawn = 'no' } }, 2500)")
-        index = os.path.join(server.HERE, 'index.html')
-        with open(index) as page_file:
-            text = page_file.read()
-        with open(index, 'w') as page_file:
-            page_file.write(text.replace('</body>', '<script src="redraw.js"></script></body>'))
-        page = self.look(server, state, 'review')['review']
-        self.assertIn('data-redrawn="yes"', self.html['review'])
-        self.assertIn('Skeleton Completed', page)
-        self.assertIn('Lessons 0', page)
+        self.play(server, state, "await new Promise(go => setTimeout(go, 1000)); draw(lastState)")
+        self.assertIn('Lessons 0', self.words(self.html['review']))
 
     def online(self):
         """The made-up shop after it went online: no components.json, and some parts are not ready."""

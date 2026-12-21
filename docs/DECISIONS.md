@@ -1,6 +1,6 @@
 # What was decided, and why
 
-One line for each decision that changed direction: date · what · why · not: what was rejected. The reason is what Rachel said, in quotes when word for word; where none was given it says so. Lines are shown on the Memory page, so they follow `plugin/guides/writing.md`. Lines before 20 December's last one were collected later from the notes of those days.
+One entry for each decision that changed direction, in the format of `plugin/guides/decisions.md`; entries before 20 December's last one are on one line: date · what · why · not: what was rejected. The reason is what Rachel said, in quotes when word for word; where none was given it says so. Entries are shown on the Memory page, so they follow `plugin/guides/writing.md`. The oldest were collected later from the notes of those days.
 
 - 2026-12-19 · The web page is the main view · The side panel was too narrow to read comfortably · not: a panel beside the chat
 - 2026-12-19 · The interface is in English · reason not given
@@ -59,3 +59,23 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · Now asks "Merge …?" only when Git shows the merge button: both use `placeOf` · A change that goes into another branch, or whose conflict check has no result, was offered on Now and refused on Git · not: a second rule for the cards
 - 2026-12-20 · Preview change is something to try: real scenarios, today and with the change, beside the one decision that shapes them · The earlier preview was a technical report with everything at one level; people learn what they want by living through a moment · not: a table of current and proposed, abstract conditions to switch, components and sources in view
 - 2026-12-20 · The four views of Tests share one frame: title, tabs, question, buttons, column headings and first card stay in place · Changing view looked like opening another page, and the content jumped · not: a layout of its own for each view
+- 2026-12-20 · Organize Memory by kind and feature, not by date
+  - Decision: Memory opens on decisions with short titles, beside separate views for lessons, completed work and history. Every entry can be used in a chat.
+  - Why: The timeline read like an activity log: long titles, every decision equally important, and people remember the feature they worked on, not the day.
+  - Not: Rewriting old entries by hand (the format they are written in is what had to change)
+  - Not: Tags or a knowledge graph
+  - Scope: Memory
+  - Source: conversation
+  - Replaces: 2026-12-20 · Review becomes Memory
+- 2026-12-20 · Give chats related decisions without being asked
+  - Decision: With each request, the chat gets the past decisions it relates to, and Memory shows which ones and why. "Use this in Claude" moves to the More menu.
+  - Why: The product exists to reduce the work of managing AI. Managing its memory by hand would be one more task.
+  - Not: Choosing decisions by hand for each chat
+  - Scope: Memory
+  - Source: pull request #30
+- 2026-12-20 · Suggest lessons without a review
+  - Decision: The chat suggests a lesson on Now after a finished goal, a repeated test failure or a corrected mistake. You save, edit or dismiss it.
+  - Why: Lessons came only from a review, so a project could have 90 decisions and no lesson.
+  - Not: Saving lessons without asking
+  - Scope: Memory
+  - Source: pull request #30
