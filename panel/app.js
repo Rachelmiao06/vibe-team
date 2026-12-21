@@ -1267,7 +1267,7 @@ function mapBlock(state, real, plan, open) {
     ...(on('watching') ? [back('watching', `M300 ${low + H / 2}H40V68`)] : []),
     ...(on('quality') ? [back('quality', `M${U + 75} ${low + H}V${low + H + 20}H40V68`)] : []),
   ].join('')
-  const nowOn = id => agents.get(id)?.join(', ') ?? (waiting.has(id) ? 'being built' : '')
+  const nowOn = id => agents.get(id)?.join(', ') ?? (waiting.has(id) ? 'Being built' : '')
   const touched = id => (effect.has(id) ? (effect.get(id).isGone ? ' gone' : effect.get(id).isUnknown ? ' maybe' : ' changed') : '')
   const wordOf = (id, stand) => (effect.has(id) ? (effect.get(id).isGone ? 'Removed' : effect.get(id).isUnknown ? 'Impact unknown' : esc(effect.get(id).note)) : plan ? '' : nowOn(id) || standWord(scan, stand))
   // A long note is drawn a little closer together, so it never leaves its box.
@@ -1281,7 +1281,7 @@ function mapBlock(state, real, plan, open) {
     const now = effect.has(id) ? wordOf(id, stand) : nowOn(id)
     const isUnknown = effect.get(id)?.isUnknown
     return `<g class="${classes(id, stand)}" data-part="${id}" tabindex="0" role="button" aria-label="${esc(partName(real, id))}, ${standWord(scan, stand)}${now ? `, ${now}` : ''}">
-      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2 + (isUnknown ? 9 : 0)}" y="${top + (wordOf(id, stand) ? 21 : 30)}" text-anchor="middle">${esc(partName(real, id))}</text>${isUnknown ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - partName(real, id).length * 4 - 13}" y="${top + 8}" width="16" height="16"/>` : ''}<text class="word" x="${x + W / 2}" y="${top + 39}" text-anchor="middle"${fit(wordOf(id, stand), W - 12)}>${wordOf(id, stand)}</text></g>`
+      <rect x="${x}" y="${top}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2 + (isUnknown ? 9 : 0)}" y="${top + (wordOf(id, stand) ? 21 : 30)}" text-anchor="middle">${esc(partName(real, id))}</text>${isUnknown ? `<use class="ask-mark" href="#i-help" x="${x + W / 2 - partName(real, id).length * 4.5 - 13}" y="${top + 8}" width="16" height="16"/>` : ''}<text class="word" x="${x + W / 2}" y="${top + 39}" text-anchor="middle"${fit(wordOf(id, stand), W - 12)}>${wordOf(id, stand)}</text></g>`
   }
   const home = standOf(scan, real.get('hosting'))
   const house = `<g class="${classes('hosting', home)} house" data-part="hosting" tabindex="0" role="button" aria-label="${esc(partName(real, 'hosting'))}, ${standWord(scan, home)}">
@@ -1316,7 +1316,7 @@ function mapBlock(state, real, plan, open) {
   const added = news.map(one => `<g class="part new${open === one.id ? ' picked' : ''}" data-part="${one.id}" tabindex="0" role="button" aria-label="${esc(one.name)}, new"><rect x="${one.x}" y="${ROW}" width="${NW}" height="${H}" rx="14"/><text x="${one.x + NW / 2}" y="${ROW + 21}" text-anchor="middle"${one.name.length * 8 > NW - 16 ? ` textLength="${NW - 16}" lengthAdjust="spacingAndGlyphs"` : ''}>${esc(one.name)}</text><text class="word" x="${one.x + NW / 2}" y="${ROW + 39}" text-anchor="middle"${fit(one.note, NW - 12)}>${esc(one.note)}</text></g>`).join('')
     + (news.length ? `<g class="part place">${places.length === 1 ? `<use class="place-mark" href="#i-${isMac ? 'laptop' : 'cloud'}" x="20" y="${ROW + 7}" width="20" height="20"/><text x="48" y="${ROW + 21}">${esc(places[0])}</text>` : ''}<text class="word" x="${places.length === 1 ? 48 : 20}"y="${ROW + (places.length === 1 ? 39 : 30)}">Proposed</text></g>` : '')
   const newWays = news.map(toNew).filter(Boolean).map(d => `<path class="way new" d="${d}" marker-end="url(#tip-new)"/>`).join('')
-  const map = `<div class="map"><svg viewBox="0 0 ${wide} ${tall}" style="max-width:${Math.max(wide * 1.09, Math.min(1000, wide * 1.35))}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}${tip('new')}</defs>${house}${ways}${newWays}${drawn.map(node).join('')}${added}</svg></div>`
+  const map = `<div class="map"><svg viewBox="${L - 20 ? 0 : 18} 0 ${wide - (L - 20 ? 0 : 18)} ${tall}" style="max-width:${Math.max(wide * 1.09, Math.min(1040, wide * 1.45))}px;min-width:${Math.min(wide, 820)}px" role="group" aria-label="The parts of ${esc(scan.project)} and how they connect"><defs>${tip('way')}${tip('lit')}${tip('new')}</defs>${house}${ways}${newWays}${drawn.map(node).join('')}${added}</svg></div>`
   return { map, full }
 }
 

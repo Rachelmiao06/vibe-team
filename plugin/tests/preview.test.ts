@@ -3,7 +3,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { estimate, newPreview } from '../hooks/preview'
 
-const PARTS = [{ id: 'screens', name: 'Commands' }, { id: 'server', name: 'The work' }, { id: 'data', name: 'Saved data' }]
+const PARTS = [{ id: 'screens', name: 'Commands' }, { id: 'server', name: 'Plugin logic' }, { id: 'data', name: 'Saved data' }]
 const scanOf = (project: string) => ({
   project, path: `/Users/r/dev/${project}`, ok: true, problems: [], where: 'github', versions: 4, live: { sha: 'abc1234', date: '2026-12-19', subject: 'x', pr: 3 },
   laptopMain: { ahead: 0, behind: 0 }, current: { branch: 'main', uncommitted: 0 }, prs: [], collisions: [], laptopOnly: [], recentMerges: [],
@@ -68,7 +68,7 @@ describe('preview a change', () => {
     expect(at.seen.prompts).toHaveLength(1)
     expect(at.seen.prompts[0]).toContain(`not to carry out: ${JSON.stringify(typed)}`)
     expect(at.seen.prompts[0]).toContain('change no file')
-    expect(at.seen.prompts[0]).toContain('server (The work)')
+    expect(at.seen.prompts[0]).toContain('server (Plugin logic)')
   })
 
   test('the estimate comes back to the map, her choice asks for a new one, and planning it waits for her yes', async ($, on) => {
@@ -129,6 +129,10 @@ describe('preview a change', () => {
     const was = newPreview(WISH, 1, 'abc')
     expect(estimate(was, {}, PARTS).preview).toBe(undefined)
     expect(estimate(was, { unsure: 'The code does not say where it is saved.' }, PARTS).preview).toMatchObject({ status: 'ready', changed: [], added: [] })
+    // What it may touch is marked apart, and a part is said once.
+    const maybe = estimate(was, { changed: [{ part: 'server', note: 'Add sync', why: 'x' }], unknown: [{ part: 'Saved data', why: 'Not in the code.' }, { part: 'server', why: 'y' }] }, PARTS)
+    expect(maybe.preview).toMatchObject({ changed: [{ part: 'server' }], unknown: [{ part: 'data', why: 'Not in the code.' }] })
+    expect(estimate(was, { unknown: [{ part: 'engine', why: 'x' }] }, PARTS).preview).toBe(undefined)
     // A question with one answer is no question, and words are cut so they fit the map.
     const { preview } = estimate(was, { changed: [{ part: 'data', note: 'A very long note about what would change here', why: '' }], question: { text: 'Sure?', options: ['Yes'] } }, PARTS)
     expect(preview?.question).toBe(null)

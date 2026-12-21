@@ -717,17 +717,27 @@ class Panel(unittest.TestCase):
         waiting, waiting_html = self.structure(self.state_of(scan, preview=kept), turn)
         self.assertIn('The chat that was reading the code is closed. Ask again', waiting)
         for one in (html, waiting_html):
-            self.assertNotRegex(one, r'class="part [^"]*\b(changed|new|gone)\b')
-            self.assertNotRegex(self.words(one), r'\d parts? would change')
+            self.assertNotRegex(one, r'class="part [^"]*\b(changed|new|gone|maybe)\b')
+            self.assertNotRegex(self.words(one), r'\d (changes?|additions?|unknown)\b')
         # A chat answered.
-        ready = {**kept, 'status': 'ready', 'unsure': 'Which phones they use.', 'changed': [{'part': 'screens', 'note': 'A sign-in page', 'why': 'They need a door.', 'isGone': False}, {'part': 'safety', 'note': '', 'why': 'Not needed.', 'isGone': True}],
+        ready = {**kept, 'status': 'ready', 'unsure': 'Which phones they use.', 'unknown': [{'part': 'checks', 'why': 'Nobody wrote it down.'}], 'changed': [{'part': 'screens', 'note': 'A sign-in page', 'why': 'They need a door.', 'isGone': False}, {'part': 'safety', 'note': '', 'why': 'Not needed.', 'isGone': True}],
                  'added': [{'name': 'Accounts', 'note': 'Who is who', 'why': 'To tell them apart.', 'from': 'screens', 'place': 'Cloud'}],
                  'question': {'text': 'Who may sign in?', 'advice': 'Begin with friends.', 'source': 'Your library · Try a small piece first', 'options': ['Friends', 'Everyone']}}
         words, html = self.structure(self.state_of(scan, preview=ready), turn)
-        for one in ('Let &lt;b&gt;people&lt;/b&gt; sign in', '1 part would change', '1 new part', '1 part would go', 'They need a door.', 'Cloud Proposed', 'No change expected in Hosting, Checks, Watching and AI quality', 'Not sure Which phones they use.', 'Your library · Try a small piece first', 'Who may sign in?', 'Begin with friends.',
-                    'Estimate by a chat that read the code · Preview only, no code changed'):
+        for one in ('Let &lt;b&gt;people&lt;/b&gt; sign in', '1 change 1 addition 1 removal 2 unknown', 'Checks Impact unknown', 'Screens Changes View all changes They need a door.', 'Cloud Proposed', 'Your library · Try a small piece first', 'Who may sign in?', 'Begin with friends.',
+                    'Estimate from the code · Preview only, no code changed'):
             self.assertIn(one, words)
         self.assertIn('data-post="preview-p1:0"', html)
+        # One part at a time: the others wait until she picks them or asks for all.
+        for one in ('To tell them apart.', 'Nobody wrote it down.', 'Which phones they use.'):
+            self.assertNotIn(one, words)
+        pick = "document.querySelector('[data-part=%s]').dispatchEvent(new MouseEvent('click', { bubbles: true }))"
+        words, _ = self.structure(self.state_of(scan, preview=ready), f"{turn}; {pick % 'new-0'}")
+        self.assertIn('Accounts New View all changes To tell them apart.', words)
+        self.assertNotIn('They need a door.', words)
+        words, _ = self.structure(self.state_of(scan, preview=ready), f"{turn}; document.querySelector('[data-all-changes]').click()")
+        for one in ('They need a door.', 'To tell them apart.', 'Checks Unknown Nobody wrote it down.', 'Not known yet Which phones they use.', 'No change expected Hosting, AI quality and Watching'):
+            self.assertIn(one, words)
         self.assertNotIn('Plan this change', words)
         self.assertNotIn('The project has changed since', words)
         # After her answer it can be planned; an estimate of an older version says so.
@@ -750,7 +760,7 @@ class Panel(unittest.TestCase):
         scan['kind'] = {'kind': 'plugin', 'name': 'a Claude Code plugin', 'madeWith': '', 'sign': ''}
         fact = lambda text, found: {'text': text, 'is': found, 'note': ''}
         part = lambda key, name, facts: {'id': key, 'name': name, 'about': 'x', 'facts': facts, 'from': 0, 'paths': [], 'where': ['plugin/a.ts']}
-        scan['structure'] = {'isForOthers': False, 'links': [], 'parts': [part('screens', 'Commands', [fact('How to start it is written down', False)]), part('server', 'The work', None),
+        scan['structure'] = {'isForOthers': False, 'links': [], 'parts': [part('screens', 'Commands', [fact('How to start it is written down', False)]), part('server', 'Plugin logic', None),
                                                                          part('hosting', 'Your Mac', [fact('A version others can get', False)]), part('checks', 'Checks', [fact('There are tests', True)])]}
         words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
         self.assertIn('Claude Code plugin Runs on your Mac', words)
