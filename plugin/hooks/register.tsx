@@ -4,7 +4,8 @@ import type { EngineInterface, Register } from 'claude-code'
 import { allPosts, chips, clip, cut, explainAsk, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, whole } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
-import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, testsFrom, TOOLS, WATCH_TOOL } from './tools'
+import { GOAL_TOOL, HELPERS, POST_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
+import { findingPress, HER_STATUS, sayFinding, sayTests, takeReport } from './findings'
 import { keepChat, openChats } from './chats'
 import { isCheckerReport, verdictIn } from './verdict'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
@@ -491,6 +492,22 @@ async function handleClick($: EngineInterface, line: string) {
     // "version-51:2" is the second version of pull request 51.
     const [, pr, version] = /^version-(\d{1,6}):(\d{1,2})$/.exec(click.postId ?? '') ?? []
     if (pr && version) await submitClick($, `Go back to version ${version}`, say.version(scan, Number(pr), Number(version)))
+    return
+  }
+  if (click.kind === 'finding') {
+    const pressed = findingPress(click.postId, state.tests)
+    if (!pressed) return
+    const { verb, finding } = pressed
+    const asks = { fix: 'Ask for a fix', retest: 'Retest', guard: 'Add a check' }
+    if (verb === 'fix' || verb === 'retest' || verb === 'guard') return submitClick($, `${asks[verb]}: ${finding.title}`, sayFinding(scan, verb, finding))
+    // Later, Dismiss and Open again are her own word: written down here, no turn of the chat is spent on them.
+    await update($, panel, (was): PanelState => (was.tests ? { ...was, tests: { ...was.tests, failures: was.tests.failures.map(one => (one.id === finding.id ? { ...one, status: HER_STATUS[verb] ?? one.status } : one)) } } : was))
+    await publish($)
+    return
+  }
+  if (click.kind === 'test') {
+    const asked = sayTests(scan, click.postId ?? '', state.tests)
+    if (asked !== '') await submitClick($, 'Run a test', asked)
     return
   }
   const post = allPosts(state, scan).find(one => one.id === click.postId)
@@ -1193,20 +1210,21 @@ export const register: Register = on => {
     return { result: said.join(' ') || 'Nothing to show: the post had no text.' }
   })
 
-  // The Coordinator hands in the test report: it replaces the last one whole.
+  // The Coordinator hands in what a test found, or moves one finding on.
   on('tool.run', { tool: TEST_TOOL }, async ($, e) => {
     await catchUp($)
-    const tests = testsFrom(e as unknown as Record<string, unknown>)
+    // Which version was tried is known only for the project on show.
+    const shownScan = async () => ((await otherWork($, true)) === '' ? (await read($, panel)).scan : null)
+    const { tests, notes, isRun, isEmpty } = takeReport((await mine($)).tests, e as unknown as Record<string, unknown>, await shownScan())
+    if (isEmpty) return { result: 'Nothing was changed: send a run (target, testers, failures), or update with the id of a finding.' }
     await changeMine($, was => ({ ...was, tests }))
-    const isOver = tests.testers.length > 0 && tests.testers.every(one => one.status === 'done' || one.status === 'could-not-test')
 
     await publish($)
 
     const away = await otherWork($, true)
+    const what = isRun ? `Test report: ${tests.testers.length} testers, ${tests.failures.length} findings, ${tests.traces.length} traces.` : 'Findings updated.'
 
-    return {
-      result: `${away === '' ? 'Test report shown on the Vibe Team page' : `${away} Test report kept with ${workOn}, not on the page now`}: ${tests.testers.length} testers, ${tests.failures.length} failures, ${tests.traces.length} traces.${isOver && !tests.notChecked?.length ? ' The page says that nobody wrote down what was not checked: send the report again with notChecked.' : ''}`,
-    }
+    return { result: [away === '' ? 'Shown on the Vibe Team page.' : `${away} Kept with ${workOn}, not on the page now.`, what, ...notes].join(' ') }
   })
 
   // Something big she wants, or a change to it.

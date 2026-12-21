@@ -122,6 +122,49 @@ export type TestTester = {
   method: string
   status: 'waiting' | 'running' | 'done' | 'could-not-test'
   found: number
+  /** The kind of test this tester ran. Absent in reports from before 2026-12-20. */
+  kind?: TestKind
+}
+
+/** The kinds of test a chat can run and write down. */
+export type TestKind = 'browser' | 'accessibility' | 'ai' | 'manual' | 'agreed'
+
+/** How much a finding matters to one person who meets it, however many did. */
+export type Impact = 'blocker' | 'major' | 'minor' | 'suggestion'
+
+/** Found, Fixing, Retesting, Verified; "fixed" is a fix nobody has tried again yet. "later" and "dismissed" are hers. */
+export type FindingStatus = 'found' | 'fixing' | 'retesting' | 'fixed' | 'verified' | 'needs-you' | 'later' | 'dismissed'
+
+/** What happened when the steps of a finding were done again after its fix. */
+export type Retest = { result: 'passed' | 'failed'; by: string; how: string; at: string }
+
+/** One thing that was agreed, and what happened when it was tried on the product. Its words come from the project's plan or from the "Done when" of a task. */
+export type Criterion = {
+  id: string
+  title: string
+  result: 'passed' | 'failed' | 'not-tested'
+  /** What should happen, and what did. A result without what was seen is not taken. */
+  expected: string
+  observed: string
+  steps: string[]
+  /** Who or what tried it: "Signed-out browser". */
+  by: string
+  at: string
+  /** The version of main at that moment; empty when that is not known. */
+  on: string
+  task?: number
+  picture?: string
+}
+
+/** The last time one kind of test was run. */
+export type TestRun = {
+  kind: TestKind
+  target: string
+  /** What was really done, one short line. */
+  did: string
+  at: string
+  /** The pull requests it tried, by number, with the commit each was at. */
+  prs: Record<string, string>
 }
 
 /** One problem the testers met, merged across testers. */
@@ -134,9 +177,27 @@ export type TestFailure = {
   testers: string[]
   example: string
   where: string
-  severity: 'high' | 'medium' | 'low'
-  status: 'found' | 'fixing' | 'fixed' | 'needs-you'
+  /** Only in reports from before 2026-12-20, or when a chat gave no impact. Never turned into one. */
+  severity?: 'high' | 'medium' | 'low'
+  impact?: Impact
+  status: FindingStatus
+  /** What was or will be done about it. */
   fix: string
+  /** The rest is there only when it was written down. */
+  expected?: string
+  steps?: string[]
+  evidence?: string
+  recommend?: string
+  /** The cause it shares with other findings, in a few words. */
+  pattern?: string
+  /** What stops it from coming back: something the computer decides, or a written rule. */
+  guard?: { kind: 'check' | 'rule'; what: string }
+  /** A picture taken with plugin/scripts/evidence.py, inside panel/shots. */
+  picture?: string
+  retest?: Retest
+  /** How many testers there were when it was found, and when that was. */
+  of?: number
+  foundAt?: string
 }
 
 /** One exchange with the site's AI: what a tester typed and what came back. */
@@ -149,7 +210,7 @@ export type TestTrace = {
   note: string
 }
 
-/** The latest test report. The Coordinator sends all of it but ranAt, which the mod adds. */
+/** The test report. A finding stays until the chat drops it; testers and runs are those of the last run of each kind. */
 export type Tests = {
   target: string
   testers: TestTester[]
@@ -157,7 +218,11 @@ export type Tests = {
   traces: TestTrace[]
   /** What nobody tried. Reports from before 2026-12-20 do not have it. */
   notChecked?: string[]
-  /** ISO time the report was last written. */
+  /** What was agreed, each with its last result. */
+  criteria?: Criterion[]
+  /** The last run of each kind. Absent in reports from before 2026-12-20. */
+  runs?: TestRun[]
+  /** ISO time of the last run. */
   ranAt: string
 }
 
@@ -203,7 +268,7 @@ export type PanelState = {
   explained?: Record<string, string>
   /** Ids of rule posts whose explanation is being written. */
   explaining?: string[]
-  /** The latest test report, replaced whole by the test_report tool. */
+  /** The test report, written by the test_report tool and by her presses on a finding. */
   tests?: Tests
   /** The Checker's latest verdict on each open pull request, by its number. */
   verdicts?: Record<string, Verdict>
@@ -258,7 +323,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'watch' | 'read'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'finding' | 'test' | 'watch' | 'read'
   postId?: string | null
   choice?: number | null
   /** For kind "watch": the folder name inside ~/dev to switch the panel to. */

@@ -11,7 +11,9 @@ The prompt gives you three things:
 2. A URL to test: a local run of a branch, or a preview link.
 3. ONE persona: a name, a personality, and a method.
 
-If the URL or the persona is missing, stop and answer "Could not test: …" with what is missing.
+Instead of a persona you can get a list of things that were agreed. Then try each one, as somebody who opens the site for the first time, and answer for each: passed, failed or not tested, what you saw, and the steps.
+
+If the URL is missing, or both the persona and the list, stop and answer "Could not test: …" with what is missing.
 
 ## A browser, or nothing
 
@@ -60,9 +62,11 @@ Start with one line:
 Then the findings, each one in this form:
 
 - What happened: one sentence, as this person would tell it.
+- Expected: what this person thought would happen, one sentence.
 - Where: the page (its address or its name).
 - Steps: the exact steps, short, numbered, so someone else can see it again.
-- Severity: high (cannot do what they came for), medium (can, but with trouble or doubt), or low (a small annoyance).
+- Impact: blocker (cannot do what they came for), major (can, but with real trouble, or is told something wrong), minor (a small annoyance), or suggestion (nothing is broken, it could be better). Judge it for this one person; never raise it because others might meet it too.
+- Evidence: what was on the screen that proves it: the words, an error, a size.
 - Kind: bug (it is broken), confusing (it works, but this person did not understand it), or ai (the AI's answer was wrong, unsafe, or changed for no reason).
 
 If you found nothing, write "No findings" and say what you tried.

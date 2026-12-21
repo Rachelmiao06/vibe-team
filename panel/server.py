@@ -22,6 +22,11 @@ INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
 NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version')
 NO_POST = ('sync', 'tidy')
+# On the Tests page a press names what to do and the finding ("fix:login-screen"), the kinds of test to run ("browser.fixes"), or one thing that was agreed ("agreed:task-12").
+TESTS_POST = {
+    'finding': re.compile(r'(?:fix|retest|later|dismiss|reopen|guard):[A-Za-z0-9_.-]{1,60}'),
+    'test': re.compile(r'(?:{0})(?:\.(?:{0})){{0,2}}|agreed:[A-Za-z0-9_.-]{{1,60}}'.format('browser|accessibility|ai|manual|fixes|agreed|scenario|causes')),
+}
 # A project's folder name inside ~/dev: what "watch" may carry. The mod checks that the folder exists.
 PROJECT = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')
 
@@ -45,6 +50,9 @@ def action(body):
         return None
     if kind in NEEDS_POST:
         if not isinstance(post_id, str) or not POST_ID.fullmatch(post_id):
+            return None
+    elif isinstance(kind, str) and kind in TESTS_POST:
+        if not isinstance(post_id, str) or not TESTS_POST[kind].fullmatch(post_id):
             return None
     elif kind in NO_POST:
         if 'postId' in body:
