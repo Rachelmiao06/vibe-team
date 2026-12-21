@@ -3,7 +3,7 @@
 
 export const NEW_CHAT_TOOL = 'mcp__ccd_session__start_session'
 export const WAKE = 'Vibe coding, open the panel.'
-const OPENS = /\bopen\s+(the\s+)?(panel|vibe\s*team)\b/i
+const OPENS = /\bopen\s+(the\s+)?(panel|tiny\s*pm|vibe\s*team)\b/i
 
 /** The new chat's first message: it wakes Tiny PM there, names the project, and the part it takes over. */
 export function briefWithPanel(prompt: string, project: { name: string; path: string }, takeUp: string) {

@@ -103,6 +103,92 @@ describe('asleep until she asks', () => {
   }
 })
 
+// People may know the product by its first name as well: both have to work.
+const byBothNames = (texts: string[]) => texts.flatMap(text => [text, text.replace(/Vibe Team/g, 'Tiny PM').replace(/vibe-team/g, 'tiny-pm')])
+
+describe('the first time: she does not know the words yet', () => {
+  for (const text of byBothNames([
+    'I want to build a personal portfolio website with projects, writing and a contact form. I have just installed Vibe Team. Help me get started.',
+    'I have just installed Vibe Team. Isn\'t there a /vibe-team command or a page I can open? How do I see it?',
+    'Vibe Team is a plugin I just installed. How do I open it or see its page? My browser is blank.',
+    'How do I use Vibe Team?',
+    'How can I get started with vibe-team, and what does it need from me before it can show anything about the shop I am building with my sister?',
+    '我刚安装了 Vibe Team，怎么开始？',
+    '怎么用 Vibe Team？',
+    'Don’t worry about the tests, open Vibe Team',
+  ])) {
+    test(`"${text.slice(0, 60)}" opens it`, async ($, on) => {
+      const at = world(on)
+      await says($, text)
+      expect(at.tools).toContain('post')
+    })
+  }
+
+  for (const text of byBothNames([
+    'Is the Vibe Team server still running?',
+    'How do I run the Vibe Team tests on a machine that has no browser, and which of the two commands in the instructions comes first?',
+    'Please do not open Vibe Team in this chat, I only want to know which files the last pull request changed, and whether its checks passed or not.',
+    `Read this text and shorten it: ${'word '.repeat(220)} How do I use Vibe Team?`,
+  ])) {
+    test(`"${text.slice(0, 60)}" only says that it is installed, once`, async ($, on) => {
+      const at = world(on)
+      const told = ((await says($, text)) as any).context.join('\n')
+      expect(told).toContain('/tiny-pm')
+      expect(at.tools).toEqual([])
+      expect(at.ran).toEqual([])
+      expect(((await says($, 'What does Tiny PM do?')) as any).context ?? []).toEqual([])
+    })
+  }
+
+  for (const text of [
+    'fix the typo on the home page', 'I want to build a personal portfolio website with projects and writing. Help me get started.', 'How do I open the settings page?',
+    'I just installed Node, what do I do next?', 'open the pull request', 'Why does the contact form not send?', 'Start the server and run the tests', '帮我把标题改大一点', '我刚装了 Node，怎么开始？', 'Which colours does the team page use?',
+  ]) {
+    test(`"${text}" does not name it: the chat is told nothing`, async ($, on) => {
+      const at = world(on)
+      expect(((await says($, text)) as any).context ?? []).toEqual([])
+      expect(at.tools).toEqual([])
+    })
+  }
+
+  test('with no project yet, none is named, read or shown', async ($, on) => {
+    const at = world(on, { store: { project: undefined } })
+    await compose($)
+    const told = ((await says($, 'I just installed Vibe Team, help me get started')) as any).context.join('\n')
+    expect(told).toContain('No project is on the page yet')
+    expect(told).not.toContain('personal-site')
+    expect(at.ran.filter(argv => argv.some(part => part.endsWith('scan.py')))).toEqual([])
+    expect(at.page).toEqual([])
+  })
+
+  test('a goal agreed before there is a project is not called visible, and moves to the project', async ($, on) => {
+    const at = world(on, { store: { project: undefined } })
+    await open($)
+    const goal = { tool: 'mcp__vibe-team__goal', title: 'Launch the portfolio', agreed: true, parts: [{ name: 'Write the plan', note: 'The plan is in the project' }, { name: 'Build the pages', note: 'All pages open' }] }
+    const told = JSON.stringify(await $.tool.call({ ...goal, tool_use_id: 'early' } as any))
+    expect(told).toContain('not on the page yet')
+    expect(told).not.toContain('On the Tiny PM page')
+    await $.tool.call({ tool: 'mcp__vibe-team__watch', tool_use_id: 'w', project: WATCHED } as any)
+    expect(at.shown().goals.map((one: any) => one.title)).toEqual(['Launch the portfolio'])
+  })
+
+  test('it does not mix with the goals of a project that has its own', async ($, on) => {
+    const kept = { posts: [], goals: [{ id: 'g1', title: 'Its own goal', isAgreed: true, parts: [{ name: 'One', status: 'todo' }] }], goalCount: 1 }
+    const at = world(on, { store: { project: undefined, [`bundle:${WATCHED}`]: kept } })
+    await open($)
+    await $.tool.call({ tool: 'mcp__vibe-team__goal', tool_use_id: 'early', title: 'Launch the portfolio', agreed: true, parts: [{ name: 'Write the plan', note: 'x' }, { name: 'Build', note: 'y' }] } as any)
+    await press(at, { kind: 'watch', project: WATCHED })
+    expect(at.shown().goals.map((one: any) => one.title)).toEqual(['Its own goal'])
+  })
+
+  test('the first project she opens is read and shown', async ($, on) => {
+    const at = world(on, { store: { project: undefined } })
+    await open($)
+    await press(at, { kind: 'watch', project: WATCHED })
+    expect(at.shown().scan.project).toBe(WATCHED)
+  })
+})
+
 describe('better structured: the chat knows how to work', () => {
   test('a chat that wakes is told to say the idea back, where things stand and the next step', async ($, on) => {
     world(on)
