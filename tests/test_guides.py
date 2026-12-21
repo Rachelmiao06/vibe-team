@@ -45,7 +45,7 @@ class Guides(unittest.TestCase):
             behaviour = importlib.util.module_from_spec(spec)
             spec.loader.exec_module(behaviour)
         self.assertNotIn('CLAUDE_CODE_PLUGIN_DIRS', behaviour.APART)
-        self.assertIn('env=APART', text('tests', 'behaviour.py'))
+        self.assertIn('env={**APART,', text('tests', 'behaviour.py'))
 
     def test_the_consultant_finds_both_its_files(self):
         for name in re.findall(r'~/dev/vibe-team/(library/[\w-]+\.md)', text('plugin', 'helpers', 'consultant.md')):
