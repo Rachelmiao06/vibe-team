@@ -495,7 +495,7 @@ class Panel(unittest.TestCase):
         self.assertRegex(doing, r'Map Last active [^ ]+ [AP]M\. Working')
         self.assertNotIn('Old one', doing)
         # What keeps failing is the first advice.
-        self.assertIn('Failing again and again Stop and find the cause first', page.split('Consultant', 1)[1])
+        self.assertIn('Your library · No fake fixes Stop and find the cause first', page.split('Consultant', 1)[1])
         # The chat is gone: nobody is called at work.
         self.remember(server, owner=None)
         gone = self.look(server, state, 'now')['now'].split('In progress', 1)[1].split('The whole picture', 1)[0]

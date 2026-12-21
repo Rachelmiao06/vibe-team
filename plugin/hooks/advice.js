@@ -45,7 +45,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
     if (!agent.stuck) continue
     found.push({
       id: `tip-stuck-${agent.id}`.slice(0, 80),
-      source: 'Failing again and again',
+      source: 'Your library · No fake fixes',
       title: 'Stop and find the cause first',
       why: `${agent.name} ran the same step ${agent.stuck.times} times and it failed each time: ${quoted(agent.stuck.what)}.`,
       then: 'It stops trying, finds out why it fails, and tells you before it goes on.',
@@ -59,7 +59,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
     const file = files[0]?.split('/').pop() ?? 'the same file'
     found.push({
       id: `tip-files-${Math.min(a, b)}-${Math.max(a, b)}`,
-      source: 'Working in parallel',
+      source: 'Your library · Skeleton first, features in parallel after',
       title: 'Merge one of these before you go on with the other',
       why: `${quoted(short(one.title))} and ${quoted(short(other.title))} both change ${file}${files.length > 1 ? ` and ${files.length - 1} more` : ''}. Whichever is merged second may not fit any more.`,
       then: 'Git shows what each of the two changes.',
@@ -77,7 +77,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
   if (isSite && isOnline === false && isBuilt && missing.length) {
     found.push({
       id: 'tip-launch',
-      source: 'Before it goes online',
+      source: 'Launch checklists of Vercel, Supabase and Google',
       title: 'Add the protections before others can open it',
       why: `Not there yet: ${missing.slice(0, 2).join('; ')}${missing.length > 2 ? `; and ${missing.length - 2} more` : ''}.`,
       then: PLAN,
@@ -103,7 +103,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
     found.push({
       // Named after the oldest one: said once, and again only when that one is gone and there are still too many.
       id: `tip-finish-${Math.min(...open.map(pr => pr.number))}`,
-      source: 'Finish before starting',
+      source: 'Seen in your open changes',
       title: 'Finish what is built before starting more',
       why: `${open.length} changes are built and not merged. The longer they wait, the more likely they no longer fit together.`,
       then: 'Git shows each one and what it still waits for.',

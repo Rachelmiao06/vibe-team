@@ -20,3 +20,4 @@ One line for each decision that changed direction: date · what · why · not: w
 - 2026-12-20 · What is left is folded under plain titles again (Ready for review, Up next) · the mockup shows them with a number, and they name what a thing waits for; this replaces "without grey group titles" of the same day, which was about words nobody could read · not: one long list
 - 2026-12-20 · An agent is called stuck only when the same step failed three times, else the page says when it was last active · show only what was really seen · not: guessing it from silence
 - 2026-12-20 · Advice carries the Consultant's name only when the Consultant really gave it · the name must mean something · not: the name a chat typed
+- 2026-12-20 · Every redesigned page stays grounded in the frameworks already used: "What I borrowed" in panel/why.md and library/techniques.md; advice names the one it comes from · she asked for it for all the redesigns · not: new frameworks of their own
