@@ -179,7 +179,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
     inputSchema: {
       type: 'object',
       properties: {
-        title: { type: 'string', description: 'What is done to what, clear to someone who was not in this chat: "Keep bad code out of the shop", not "A solid base". A new title is a new goal' },
+        title: { type: 'string', description: 'The outcome, with the component named, clear to someone who was not in this chat: "Block merges that fail automated checks", not "A solid base". A new title is a new goal' },
         agreed: { type: 'boolean', description: 'false: an idea she has not said yes to. Left out on a new goal: true' },
         parts: {
           type: 'array',
@@ -188,7 +188,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             type: 'object',
             properties: {
               name: { type: 'string', description: 'Its name as she knows it, then what is done: "Layer 2: stop fixed mistakes from coming back", not "Layer 2: checks"' },
-              note: { type: 'string', description: 'One short plain line: what it gives her' },
+              note: { type: 'string', description: 'One precise sentence: the result of this part. No metaphors' },
               after: { type: 'array', items: { type: 'number' }, description: 'The numbers of the parts it waits for. Left out: the one before it. []: it can run at the same time' },
               status: { type: 'string', enum: ['next', 'doing', 'done'] },
             },
