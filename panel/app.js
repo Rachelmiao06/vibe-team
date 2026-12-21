@@ -790,7 +790,6 @@ document.addEventListener('input', event => {
   if (asking[box.dataset.ask].note === 'copied') asking[box.dataset.ask].note = ''
   box.querySelector('[data-ask-send]').disabled = event.target.value.trim().length < 2
 })
-// Letters still being put together (Chinese, Japanese) are lost when the box is drawn again: the page waits for them.
 document.addEventListener('keydown', event => {
   const box = event.target.closest?.('[data-ask]')
   if (event.key === 'Enter' && !event.isComposing && box && event.target.matches('input')) return void sendAsk(box.dataset.ask)

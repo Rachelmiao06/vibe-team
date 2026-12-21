@@ -49,7 +49,7 @@ function world(on: any, { scan = scanOf(), kept = {} as Record<string, unknown> 
     const script = argv.find(part => part.endsWith('.py'))?.split('/').pop()
     if (script === 'publish.py') seen.page.push(JSON.parse(argv.at(-1) ?? ''))
     if (script === 'log.py') seen.logged.push(argv.slice(-2))
-    const stdout = script === 'scan.py' ? JSON.stringify(seen.scan) : script === 'projects.py' ? JSON.stringify(argv.at(-1)?.endsWith('.py') ? ['shop'] : { ok: true })
+    const stdout = script === 'scan.py' ? JSON.stringify(seen.scan) : script === 'projects.py' ? JSON.stringify(argv.at(-1)?.endsWith('.py') ? ['shop', 'cafe'] : { ok: true })
       : script === 'pull.py' ? JSON.stringify({ ok: true, number: 12, head: head(12), state: 'OPEN', checks: 'running' }) : ''
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
@@ -447,6 +447,26 @@ describe('handing advice over, and what became of it', () => {
     await press(at, { kind: 'choice', postId: plan.asks, choice: 0 })
     expect(at.prompts.at(-1)).toContain(`Request ${plan.id}`)
     expect(all().map((one: any) => one.state)).toEqual(['started', 'received'])
+  })
+
+  test('an answer in the chat moves its request also when the page shows another project', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await hand(at)
+    await begins($, at)
+    await post($, { kind: 'decision', text: 'Approve the plan for the shop?', options: ['Approve plan', 'Not now'] })
+    await ends($)
+    const asked = one(at)
+    expect(asked.state).toBe('approval')
+    at.scan = scanOf({ project: 'cafe', path: `${HOME}/cafe` })
+    await press(at, { kind: 'watch', project: 'cafe' })
+    await at.clock.settle()
+    expect(at.shown().scan.project).toBe('cafe')
+    await post($, { answers: { postId: asked.asks, choice: 'Approve plan' } })
+    at.scan = scanOf()
+    await press(at, { kind: 'watch', project: 'shop' })
+    await at.clock.settle()
+    expect(one(at)).toMatchObject({ id: asked.id, state: 'started', asks: '' })
   })
 
   test('waiting for approval always has a question that can be answered', async ($, on) => {
