@@ -1,6 +1,6 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
-import type { Tip } from './advice.js'
-import { verdictFor, waitsFor } from './ready.js'
+import { placeOf, type Tip } from './advice.js'
+import { verdictFor } from './ready.js'
 import type { Goal, LaptopBranch, PanelState, PlanStep, Point, Post, PullRequest, Scan, Verdict } from '../types'
 
 export const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
@@ -86,10 +86,15 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
     const detail = `#${pr.number} · ${pr.title} · ${pr.fileCount} files · checks ${pr.checks}${clash ? ` · shares ${file} with #${other}` : ''}`
     const name = pr_name(pr)
     const verdict = verdictOn(verdicts, pr)
+    const { place } = placeOf(pr, verdicts, scan.prs)
+    // The Checker passed it, and something else has to come first: another branch it is built on, or a conflict check without a result.
+    // Git says which. Nothing is asked of her until then, so the two places never disagree about a merge.
+    if (verdict === 'safe' && !pr.hasConflict && ['passed', 'none'].includes(pr.checks) && place !== 'merge') continue
+    const into = pr.into && pr.into !== 'main' ? shortBranch(pr.into) : 'main'
     posts.push(
       pr.hasConflict
         ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Update "${name}" first?`, {
-            context: 'It has a merge conflict with main, so it cannot be merged yet.',
+            context: `It has a merge conflict with ${into}, so it cannot be merged yet.`,
             options: ['Update branch', 'Later'],
             advice: 'Update the branch first',
             reason: clash
@@ -116,7 +121,7 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
                 context: 'If they pass, you can merge it here.',
                 detail,
               })
-          : waitsFor(pr.checks, verdict) === ''
+          : place === 'merge'
             ? rule(`pr-${pr.number}`, 'coordinator', 'decision', `Merge "${name}"?`, {
                 context:
                   pr.checks === 'none'

@@ -469,6 +469,19 @@ describe('handing advice over, and what became of it', () => {
     expect(one(at)).toMatchObject({ id: asked.id, state: 'started', asks: '' })
   })
 
+  test('one question answered in two tabs: the first answer counts, the second starts nothing', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    await post($, { kind: 'decision', text: 'Which cart first?', options: ['The small one', 'The full one'] })
+    const { id } = at.shown().posts.at(-1)
+    await press(at, { kind: 'choice', postId: id, choice: 0 })
+    const said = at.prompts.length
+    await press(at, { kind: 'choice', postId: id, choice: 1 })
+    expect(at.prompts.length).toBe(said)
+    expect(at.prompts.at(-1)).toContain('The small one')
+    expect(at.shown().posts.find((one: any) => one.id === id).answered).toBe('The small one')
+  })
+
   test('waiting for approval always has a question that can be answered', async ($, on) => {
     const at = world(on, small)
     await open($)

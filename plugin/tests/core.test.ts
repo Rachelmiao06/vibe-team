@@ -399,6 +399,22 @@ describe('when the page offers a merge', () => {
     })
   }
 
+  // Git shows no merge for these either: both ask placeOf.
+  for (const [what, more] of [['goes into another branch', { into: 'claude/base-08af45' }], ['has no result of the conflict check', { conflict: 'unknown' }]] as const) {
+    test(`a change that ${what} is not offered, and nothing is asked about it`, async ($, on) => {
+      const at = world(on, { scan: scanOf({ prs: [pull(more)] }) })
+      await open($)
+      await verdict($, 'safe')
+      expect(at.shown().posts.filter((post: any) => post.id.startsWith('rule-pr-12'))).toEqual([])
+    })
+  }
+
+  test('a conflict names the branch it is with', async ($, on) => {
+    const at = world(on, { scan: scanOf({ prs: [pull({ hasConflict: true, into: 'claude/base-08af45' })] }) })
+    await open($)
+    expect(at.shown().posts.find((post: any) => post.id === 'rule-pr-12').context).toContain('conflict with base,')
+  })
+
   test('a new commit after the check takes the merge away again', async ($, on) => {
     const at = world(on, { scan: scanOf({ prs: [pull()] }) })
     await open($)
