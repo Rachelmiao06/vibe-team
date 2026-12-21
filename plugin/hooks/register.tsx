@@ -25,7 +25,6 @@ const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
 const DEV = '~/dev'
 // The project watched until she picks another.
-const DEFAULT_PROJECT = `${DEV}/personal-site`
 // $.store key: the project being watched, as "~/dev/<folder name>". Kept between sessions and reloads.
 const PROJECT_KEY = 'project'
 // A project's folder name: the same rule as the page's server and scripts/projects.py.
@@ -188,7 +187,11 @@ async function tipsFor($: EngineInterface, state: PanelState, scan: Scan) {
 async function publish($: EngineInterface, isFromScan = false) {
   const state = await read($, panel)
   const scan = state.scan
-  if (!scan) return
+  if (!scan) {
+    // A goal agreed before its project exists is kept until there is one.
+    if ((await watchedProject($)) === '') await $.store.set(bundleKey(''), memoryOf(state)).catch(() => null)
+    return
+  }
   // Another session switched project: what this one holds is about the old one. Read the new one instead of showing it.
   if (nameOf(await watchedProject($)) !== scan.project) {
     if (!isFromScan && !isSwitching) void scanNow($)
@@ -840,11 +843,11 @@ async function agentPrompt($: EngineInterface, name: string) {
   return (file?.stdout ?? '').split('---').slice(2).join('---').trim()
 }
 
-// The project being watched, as "~/dev/<folder name>": the stored one, or the default when none (or nonsense) is stored.
+// The project being watched, as "~/dev/<folder name>": the stored one, or '' when none (or nonsense) is stored: a new user has no project yet.
 async function watchedProject($: EngineInterface) {
   const held = await $.store.get(PROJECT_KEY).catch(() => undefined)
   const name = typeof held === 'string' && held.startsWith(`${DEV}/`) ? held.slice(DEV.length + 1) : ''
-  return PROJECT_NAME.test(name) && !name.includes('..') ? `${DEV}/${name}` : DEFAULT_PROJECT
+  return PROJECT_NAME.test(name) && !name.includes('..') ? `${DEV}/${name}` : ''
 }
 
 // What the panel remembers about the project on show, to put away while another is watched.
@@ -957,7 +960,7 @@ let checksTimer: { cancel: () => void } | null = null
 // When it cannot be read, everything goes back to the project that was on show.
 async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDone: boolean; text: string }> {
   const from = nameOf(await watchedProject($))
-  const no = (why: string) => ({ isDone: false, text: `Not switched: ${why} The panel is still on ${from}.` })
+  const no = (why: string) => ({ isDone: false, text: `Not switched: ${why} ${from === '' ? 'The panel has no project yet.' : `The panel is still on ${from}.`}` })
   const found = await findProject($, asked)
   if (found.why !== '') return no(found.why)
   const to = found.name
@@ -970,23 +973,31 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
   await catchUp($, true)
   if (isSwitching) return no('another switch is still under way; try again in a moment.')
   isSwitching = true
+  let isCarried = false
   try {
     try {
+      const early = from === '' ? memoryOf(await read($, panel)) : null
       await swapMemory($, from, to, true)
+      // What was agreed before there was a project belongs to the first one that opens, unless that one has goals of its own.
+      if (early && (early.goals ?? []).length > 0 && ((await read($, panel)).goals ?? []).length === 0) {
+        await update($, panel, (was): PanelState => ({ ...was, goals: early.goals ?? [], goalCount: early.goalCount ?? 0, posts: keepPosts([...early.posts, ...was.posts]) }))
+        isCarried = true
+      }
       await $.store.set(PROJECT_KEY, `${DEV}/${to}`)
     } catch {
       await swapMemory($, to, from, false).catch(() => null)
       await scanNow($)
-      return no(`the posts of ${from} could not be put away first.`)
+      return no(from === '' ? `${to} could not be saved as the project on show.` : `the posts of ${from} could not be put away first.`)
     }
     await scanNow($)
     const scan = (await read($, panel)).scan
     if (!scan || scan.project !== to) {
       await swapMemory($, to, from, false).catch(() => null)
-      await $.store.set(PROJECT_KEY, `${DEV}/${from}`).catch(() => null)
+      await $.store.set(PROJECT_KEY, from === '' ? '' : `${DEV}/${from}`).catch(() => null)
       await scanNow($)
       return no(`${to} could not be read.`)
     }
+    if (isCarried) await $.store.set(bundleKey(''), null).catch(() => null)
     // One line in the new project's own list, so the page says where it is. An older one of these is replaced.
     const post: Post = {
       id: `post-watch-${Date.now()}`,
@@ -1018,6 +1029,8 @@ async function scanNow($: EngineInterface): Promise<void> {
   await update($, panel, (was): PanelState => ({ ...was, status: 'loading', note: '' }))
   const project = await watchedProject($)
   const name = nameOf(project)
+  // Nothing to read yet. The page shows how to begin until there is a project.
+  if (name === '') return void (await update($, panel, (was): PanelState => ({ ...was, status: 'ready', scan: null, note: '' })))
   // Another session switched project: what this one remembers is about the old one, which that session put away.
   const shown = (await read($, panel)).scan?.project
   if (shown !== undefined && shown !== name && !isSwitching) await swapMemory($, shown, name, false).catch(() => null)
@@ -1067,6 +1080,24 @@ const OPENS_PANEL = /(打开|开启|开一下|开)\s*(一下)?\s*(这个|那个)
 const SAYS_VIBE = /\b(vibe|spy|wipe|vibes|five|bye)\s*-?\s*cod(e|ing)\b|\bvibe\s*team\b/i
 const opensPanel = (text: string) => OPENS_PANEL.test(text) || (text.length <= 120 && SAYS_VIBE.test(text) && !/[?？]|什么是|what is/i.test(text))
 
+// Someone who has just installed it does not know those words. A clear wish to begin opens it as well, also as a question and in a longer message.
+// Not in a very long one: that is mostly pasted text, which can hold "how to use Vibe Team" without anyone asking.
+const NAME = String.raw`(?:the\s+)?\/?vibe[\s-]*team\b`
+// What follows the name says whether it is the plugin that is meant: "open the Vibe Team README" is about a file.
+const ITSELF = String.raw`(?=\s*(?:$|[.,;:!?，。！？\n)]|(?:and|for|on|in|with|to|so|here|now|from|page|panel|plugin)\b))`
+const HOW_TO = new RegExp(String.raw`\b(?:how\s+(?:do|can|should|would)\s+(?:i|we)|how\s+to|help\s+me(?:\s+to)?|(?:want|like|need)\s+to|let'?s|can\s+you|please)\s+(?:get\s+started\s+with|get\s+into|start(?:\s+using)?|begin(?:\s+with)?|use|using|try|open|launch|run|find|see|set\s+up|connect)\s+${NAME}${ITSELF}`, 'i')
+const INSTALLED = /\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|now\s+|newly\s+)?(?:installed|added|downloaded|got)\b|刚(?:刚)?(?:装|安装|下载)|(?:装|安装)(?:好)?了/i
+const WANTS_HELP = /\b(?:get(?:ting)?\s+started|help\s+me|where\s+do\s+i|how\s+(?:do|can)\s+(?:i|we)|what\s+(?:now|next|do\s+i\s+do)|(?:isn'?t|is)\s+there\s+a)\b|怎么|如何|帮我|开始/i
+const HOW_TO_ZH = /(?:怎么|如何|想|帮我)\s*(?:使用|用|打开|开始|启动)\s*(?:一下)?\s*vibe\s*team/i
+const NAMES_IT = new RegExp(NAME, 'i')
+// "Do not open Vibe Team" opened it, because it holds "open Vibe Team".
+const NOT_NOW = new RegExp(String.raw`\b(?:don['’]?t|do\s+not|never|without)\s+(?:\w+\s+)?(?:open|start|us|launch)(?:e|ing)?\s+${NAME}`, 'i')
+const LONGEST_WISH = 1000
+const wantsToBegin = (text: string) =>
+  text.length <= LONGEST_WISH && NAMES_IT.test(text) && (HOW_TO.test(text) || HOW_TO_ZH.test(text) || (INSTALLED.test(text) && WANTS_HELP.test(text)))
+// Named, and not asked for: the chat only learns that it exists, so it never says that there is no such plugin.
+const IS_INSTALLED = 'Vibe Team is a plugin that is installed in this Claude Code. It is not open in this chat, so none of its tools are listed. Typing /vibe-team opens it: a page that shows what the chats are working on and what needs a decision. Only if the message asks about using it, say this. Otherwise carry on and do not mention it.'
+
 const PAGE_URL = 'http://localhost:8770'
 // $.store keys shared by all her chats: who wrote last, which chat gets her presses, and who is editing which file.
 const WRITER = 'writer'
@@ -1080,6 +1111,8 @@ const CLAIM_MS = 45 * 60_000
 type Claim = { session: string; agent: string; at: number }
 
 let wasComposedAsleep = false
+// Told once in a chat: someone who works on Vibe Team itself names it all the time.
+let wasToldInstalled = false
 let beats = 0
 // How many times she has spoken since this copy loaded: a refused edit goes through once she has answered.
 let asks = 0
@@ -1329,10 +1362,20 @@ const decidedAgain = ($: EngineInterface) => {
   return decided($)
 }
 
+// The first time, there is no project to say anything about.
+const NO_PROJECT = [
+  `Vibe Team is open in this chat, at ${PAGE_URL}. No project is on the page yet: never name one as if there were. The page is not empty: it shows how to begin, with a first message to copy and the projects that can be opened. Show it in the browser pane and say in one line that Vibe Team is open. In another chat, typing /vibe-team opens it.`,
+  'If the message says what to build, or asks to begin a new project, go on with that. Otherwise ask one question: start something new, or open a project that already exists?',
+  `A project that exists: open it with ${WATCH_TOOL}. A new one: once its folder is a Git project, call ${WATCH_TOOL} with its name, and the page shows it.`,
+].join('\n')
+
+const NOT_YET = `Kept, but not on the page yet: no project is open. Do not say that it is on the page. Once the folder is a Git project, call ${WATCH_TOOL} with its name: goals and posts made so far move there.`
+
 // Where things stand, for a chat that was not there: what was done, what waits for her, who is in which file.
 async function standing($: EngineInterface) {
   const state = await read($, panel)
   const project = state.scan?.project ?? nameOf(await watchedProject($))
+  if (project === '') return NO_PROJECT
   const me = await $.session.id()
   const busy = Object.entries(await readClaims($)).filter(([key, claim]) => claim.session !== me && key.startsWith(`${project}/`))
   const stage = stageOf(state.scan)
@@ -1398,7 +1441,8 @@ async function takeShot($: EngineInterface, scan: Scan) {
 async function registerTools($: EngineInterface) {
   for (const tool of TOOLS) await $.tool.register(tool)
   // The watched project is a stored value: written once here, so every later read finds the same one.
-  await $.store.set(PROJECT_KEY, await watchedProject($)).catch(() => null)
+  const project = await watchedProject($)
+  if (project !== '') await $.store.set(PROJECT_KEY, project).catch(() => null)
   // Which page this memory belongs to: the page's server reads only its own.
   await $.store.set('panel', panelFolder($)).catch(() => null)
   for (const helper of HELPERS) {
@@ -1436,7 +1480,11 @@ export const register: Register = on => {
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
-    if (!opensPanel(e.text)) return next(e)
+    if (NOT_NOW.test(e.text) || (!opensPanel(e.text) && !wantsToBegin(e.text))) {
+      if (wasToldInstalled || !NAMES_IT.test(e.text)) return next(e)
+      wasToldInstalled = true
+      return next({ ...e, context: [...(e.context ?? []), IS_INSTALLED] })
+    }
     const needsRules = wasComposedAsleep
     await wake($, true)
     await takePasted($, e.text)
@@ -1603,6 +1651,7 @@ export const register: Register = on => {
 
     await publish($)
 
+    if (said.length > 0 && (await watchedProject($)) === '') said.unshift(NOT_YET)
     return { result: said.join(' ') || 'Nothing to show: the post had no text.' }
   })
 
@@ -1649,6 +1698,7 @@ export const register: Register = on => {
     const isAllDone = (one?: Goal) => one !== undefined && one.parts.length > 0 && one.parts.every(part => part.status === 'done')
     const isFinished = isAllDone(goal) && !isAllDone(state.goals?.find(one => one.id === goal?.id))
     const away = await otherWork($, true)
+    if (goal && (await watchedProject($)) === '') return { result: `${NOT_YET} ${goalLine(goal)}` }
     return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Vibe Team page. ${goalLine(goal)}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Vibe Team page as an idea (${goal.id}). Start only when she says yes.` }
   })
 

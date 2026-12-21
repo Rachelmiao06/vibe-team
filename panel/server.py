@@ -438,6 +438,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # A chat is connected, and to another copy of this page: a press here would land in an inbox that nobody reads.
             isElsewhere = not isThere and owner() is not None
             return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'running': None if isThere else running(), 'canRead': bool(claude()), 'refused': refused()})
+        if self.path == '/start.json':
+            # For the first page: what she can open before any project is on show.
+            try:
+                return self.reply({'projects': ask('projects.py')})
+            except (OSError, ValueError, subprocess.SubprocessError):
+                return self.reply({'projects': []})
         if self.path == '/lessons.json' and not os.path.exists(os.path.join(HERE, 'lessons.json')):
             return self.reply({})
         super().do_GET()

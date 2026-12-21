@@ -4159,7 +4159,12 @@ function closeSwitcher(isFocusBack) {
 async function watch(name) {
   switcher.isOpen = false
   switcher.note = ''
-  if (!lastState) return
+  // The first page: there is no project to go back to.
+  if (!lastState) {
+    Object.assign(switcher, { want: name, pending: name, since: Date.now() })
+    drawStart()
+    return askSwitch(name)
+  }
   const isBack = name === lastState.scan.project
   if (isBack && !switcher.pending) return redrawTop('[data-switch]')
   switcher.want = name
@@ -4189,7 +4194,8 @@ function stopSwitch(why) {
   switcher.pending = null
   switcher.want = null
   if (!name) return
-  switcher.note = `Couldn’t open ${name}${why ? `: ${why}` : ''}. Still on ${lastState?.scan.project ?? 'the same project'}.`
+  switcher.note = `Couldn’t open ${name}${why ? `: ${why}` : ''}.${lastState ? ` Still on ${lastState.scan.project}.` : ''}`
+  if (!lastState) return drawStart()
   redrawTop(null)
 }
 
@@ -4322,6 +4328,48 @@ document.addEventListener('compositionend', () => {
   setTimeout(refresh, 50)
 })
 
+// The first page, before there is a project: what this is, whether a chat is connected, and the two ways to begin.
+// The message opens Vibe Team by itself, so it works in a chat that is not connected as well.
+const FIRST_MESSAGE = 'I want to start a new project. Open Vibe Team and ask me what you need to know first.'
+const NEWEST = 5
+let startList = null
+let startAt = 0
+async function loadStart() {
+  if (Date.now() - startAt < 5000) return
+  startAt = Date.now()
+  try {
+    startList = (await (await fetch('start.json')).json()).projects
+  } catch {
+    // The server is restarting: the next round asks again.
+  }
+}
+
+function startPage() {
+  const rows = names => `<ul class="rows start-list">${names.map(name => `<li><button class="link go" data-watch="${esc(name)}"${off(switcher.pending)}>${esc(name)}</button></li>`).join('')}</ul>`
+  const says = switcher.pending ? `Opening ${esc(switcher.pending)}…` : esc(switcher.note)
+  const head = hasChat === null ? 'Checking the connection' : hasChat ? 'Vibe Team is connected' : 'No chat is connected yet'
+  return `<div class="start">
+    <section><h2>${head}</h2>
+      <p>This page shows what your Claude Code chats are working on and what needs your decision.</p>
+      ${hasChat === false ? '<p>To connect a chat, type <code>/vibe-team</code> in it, or send the message below.</p>' : ''}</section>
+    <section><h3>Start a new project</h3>
+      <p>${hasChat ? 'If you already told Claude what you want to build, continue in that chat: the project appears here once its folder is created. Otherwise, send this message.' : 'Send this message in a Claude Code chat.'} Claude asks what you want to build, and creates nothing until you agree.</p>
+      <blockquote>${esc(FIRST_MESSAGE)}</blockquote>
+      <button class="btn main" data-copy-text="${esc(FIRST_MESSAGE)}">Copy message</button></section>
+    ${startList === null ? '' : `<section><h3>Open an existing project</h3>
+      ${startList.length ? `<p>Git projects in your <code>~/dev</code> folder, newest work first.</p>${rows(startList.slice(0, NEWEST))}
+      ${startList.length > NEWEST ? `<details ${keep('start-all')}><summary class="link">Show ${startList.length - NEWEST} more</summary>${rows(startList.slice(NEWEST))}</details>` : ''}`
+      : '<p>None found. Vibe Team looks for Git projects in your <code>~/dev</code> folder.</p>'}
+      <p class="meta" role="status">${says}</p></section>`}
+  </div>`
+}
+
+function drawStart() {
+  void loadStart()
+  fill('bar', '<div class="bar-name"><h1>Vibe Team</h1></div>')
+  fill('body', startPage())
+}
+
 async function refresh() {
   if (switcher.want && Date.now() - switcher.since > SWITCH_WAIT_MS) stopSwitch('it took too long')
   else if (switcher.pending && Date.now() - switcher.sentAt > SWITCH_AGAIN_MS) void askSwitch(switcher.pending)
@@ -4329,7 +4377,10 @@ async function refresh() {
   const old = document.querySelector('[data-age]')
   if (old && lastState) old.textContent = age(lastState.scan)
   try {
-    const state = await (await fetch(`state.json?${Date.now()}`)).json()
+    const answer = await fetch(`state.json?${Date.now()}`)
+    // No project was ever on show here.
+    if (answer.status === 404 && !lastState) return isHeld() ? undefined : drawStart()
+    const state = await answer.json()
     if (state.updatedAt === lastUpdate || isHeld()) return
     // On its way to another project: what still arrives about a different one is not drawn.
     if (switcher.want && state.scan.project !== switcher.want) return
@@ -4339,7 +4390,7 @@ async function refresh() {
     lastState = withReadings(withNewNames(state))
     draw(lastState)
   } catch {
-    if (!lastState) fill('body', '<p class="empty">No project connected. In a chat, say “vibe coding, open the panel” to connect one.</p>')
+    if (!lastState) fill('body', '<p class="empty">The project could not be read. Trying again.</p>')
   }
 }
 
