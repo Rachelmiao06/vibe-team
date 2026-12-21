@@ -117,3 +117,4 @@ Only the part of the page that changed is drawn again, and never while something
 
 - On every push GitHub runs `claude plugin test plugin` (how a chat behaves) and `python3 -m unittest discover tests` (the project reader, the server, the page in a real browser). Both use a made-up project and touch nothing real.
 - `python3 tests/behaviour.py --compare` asks the real consultant, Coordinator and Checker, and plain Claude beside them. It uses her Claude plan (about $2.20 for a full run with two tries each), so it is run by hand, after a change to their instructions.
+- Wording (Rachel, 20 December): `plugin/guides/writing.md` holds the standard, the glossary and the status words. The chat rules, the helpers, the tools that post to the page and the Explain prompt follow it, so text written by an agent does too. `tests/test_writing.py` refuses wording that was replaced and instructions that ask for oversimplified text.

@@ -253,7 +253,7 @@ class Panel(unittest.TestCase):
         server.ask = lambda script, *args: calls.append(script) or (old if script == 'scan.py' else {'ok': True, 'path': old['path']})
         posts = [{'id': name, 'kind': 'decision', 'text': name} for name in (f"rule-pr-{kept['number']}-review", f"rule-pr-{kept['number']}", 'rule-pr-99-review', 'rule-pr-99', 'rule-live', 'ask-1')]
         held = {**self.state_of({**old, 'prs': [kept, gone]}), 'posts': posts, 'isWorking': True, 'helpers': [{'id': 'h', 'isDone': False}], 'goals': [{'id': 'g1'}],
-                'stepNote': '3 of 8 agreed tasks done', 'checks': [{'text': '4 hand-typed colours', 'tone': 'bad'}]}
+                'stepNote': '3 of 8 tasks done', 'checks': [{'text': '4 hard-coded colors', 'tone': 'bad'}]}
 
         def after(**chat):
             with open(server.STATE, 'w') as out:
@@ -324,7 +324,7 @@ class Panel(unittest.TestCase):
         self.assertNotIn('Last read', self.words(self.html['now']))
         self.remember(server, owner=None)
         old = self.look(server, {**state, 'scan': {**scan, 'scannedAt': '2026-01-01T12:00:00+00:00'}}, 'now')['now']
-        self.assertIn('Last read Jan 1,', self.words(self.html['now']))
+        self.assertIn('Last updated Jan 1,', self.words(self.html['now']))
         self.assertNotIn('being done', old)
         # A cloud agent goes on without any chat: it has not stopped.
         with open(os.path.join(server.HERE, 'overnight.json'), 'w') as out:
@@ -555,7 +555,7 @@ class Panel(unittest.TestCase):
     def test_review_is_about_the_project_and_why_is_about_the_tool(self):
         page = self.look(self.serve(), self.state_of(self.script('scan.py', '~/dev/shop')), 'review', 'why')
         self.assertIn('Skeleton Completed', page['review'])
-        for words in ('The problems you started with', 'Is it working?', 'Friction'):
+        for words in ('Original problems', 'Assessment', 'Friction'):
             self.assertNotIn(words, page['review'])
             self.assertIn(words, page['why'])
         for words in ('Hamel Husain', 'Andrej Karpathy', 'Where it shows up'):
@@ -570,7 +570,7 @@ class Panel(unittest.TestCase):
             {'date': '2020-01-02', 'what': 'Use cards', 'why': 'easier to scan', 'not': 'a <i>table</i>'},
             {'date': '2020-01-01', 'what': 'No accounts', 'why': 'a login lost buyers', 'not': ''}]}
         page = self.look(self.serve(), self.state_of(scan), 'review')['review']
-        for words in ('Decisions 2', 'Thu, Jan 2, 2020 Use cards Decision', 'Why easier to scan', 'Why a login lost buyers', 'Date not recorded'):
+        for words in ('Decisions 2', 'Thu, Jan 2, 2020 Use cards Decision', 'Reason easier to scan', 'Reason a login lost buyers', 'Date not recorded'):
             self.assertIn(words, page)
         self.assertLess(page.index('Use cards'), page.index('No accounts'))
         self.assertNotIn('<i>table', self.html['review'])
@@ -584,7 +584,7 @@ class Panel(unittest.TestCase):
             json.dump({'shop': [{'at': '2026-12-20', 'goal': 'Make the cart work', 'record': 'I bought <b>two</b> hats.', 'wrong': 'The total was late.', 'change': 'Check the total on a phone.'}],
                        'blog': [{'goal': 'Another project', 'worked': 'Not here'}]}, out)
         page = self.look(server, state, 'review')['review']
-        for words in ('Lessons 1', 'Make the cart work Lesson', 'Copy: make it a rule or check', 'You tried I bought', 'What went wrong The total was late.', 'Next time Check the total on a phone.'):
+        for words in ('Lessons 1', 'Make the cart work Lesson', 'Copy request for a rule or check', 'What you tested I bought', 'What went wrong The total was late.', 'What to change Check the total on a phone.'):
             self.assertIn(words, page)
         for words in ('Another project', 'What worked'):
             self.assertNotIn(words, page)
@@ -677,7 +677,7 @@ class Panel(unittest.TestCase):
         scan['prs'] = [{**fine, 'number': 30 - n, 'title': f'Change {n}', 'branch': f'change-{n}'} for n in range(7)] + [{**broken, 'title': 'Old search'}]
         scan['collisions'] = []
         # What a chat opened before 20 December still sends.
-        checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hand-typed colours', 'tone': 'bad'}]
+        checks = [{'text': '#13 has a conflict', 'tone': 'bad'}, {'text': '#30 checks passed', 'tone': 'ok'}, {'text': '14 hard-coded colors', 'tone': 'bad'}]
         page = self.look(self.serve(), self.state_of(scan, checks=checks), 'git')['git']
         drawing, rest = self.html['git'].split('<svg class="graph"', 1)[1].split('</svg>', 1)
         self.assertIn('Old search Blocked', self.words(drawing))
@@ -686,7 +686,7 @@ class Panel(unittest.TestCase):
         self.assertEqual(rest.count('Merge review'), 8)
         self.assertNotIn('Branches that need attention', page)
         self.assertNotIn('#30 checks passed', rest)
-        self.assertIn('Project checks 14 hand-typed colours', rest)
+        self.assertIn('Project checks 14 hard-coded colors', rest)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_git_calls_ready_only_what_the_merge_guard_would_let_through(self):

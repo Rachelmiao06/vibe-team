@@ -728,7 +728,7 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
       id: `post-watch-${Date.now()}`,
       role: 'coordinator',
       kind: 'report',
-      text: `Now watching ${to}.`,
+      text: `Switched to ${to}.`,
       options: [],
       advice: '',
       isFromRules: false,
@@ -739,7 +739,7 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
     }))
     await publish($)
     try {
-      $.ui.toast(`Now watching ${to}.`)
+      $.ui.toast(`Switched to ${to}.`)
     } catch {
       // No toasts in this version of the app: the post says it.
     }
@@ -786,7 +786,7 @@ async function scanNow($: EngineInterface): Promise<void> {
         : { ...was, status: 'failed', scan: null, projects, note: scan.problems.join('; ') },
     )
   } catch {
-    await update($, panel, (was): PanelState => ({ ...was, status: 'failed', note: 'Could not read the project' }))
+    await update($, panel, (was): PanelState => ({ ...was, status: 'failed', note: 'Couldn’t read the project. Check that its folder is still in ~/dev.' }))
   }
   await publish($, true)
   const latest = (await read($, panel)).scan
