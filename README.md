@@ -76,7 +76,7 @@ The two waiting rules are enforced by code. Asking the Consultant, and asking yo
 
 5. Type `/tiny-pm` in Claude Code, then open [localhost:8770](http://localhost:8770). Type `/tiny-pm` in each other chat you want to connect.
 
-Tiny PM is only in the chats you start with `--plugin-dir`. Nothing is added to your other Claude Code chats. A chat that has the plugin stays as it was until you type `/tiny-pm`, with one exception: in a project with an agreed goal, Claude is told where the goal stands, and the chat joins the dashboard when it publishes a change.
+Tiny PM is only in the chats you start with `--plugin-dir`. Nothing is added to your other Claude Code chats. A chat that has the plugin opens Tiny PM when you type `/tiny-pm` or ask for it in words, such as "open the panel" or "start vibe coding". Before that, Claude gets a short note only when you mention Tiny PM, or when the project already has an agreed goal; in such a project, the chat also joins the dashboard when it publishes a change.
 
 ### What is yours
 
