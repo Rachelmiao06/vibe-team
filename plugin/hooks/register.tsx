@@ -714,8 +714,9 @@ async function handleClick($: EngineInterface, line: string) {
     return sendAsk($, 'Ask Tiny PM', ask, askWords(scan, ask))
   }
   if (click.kind === 'second') {
-    const open = Object.keys(await openChats($)).map(chatName)
-    const ask = secondFrom(state.asks ?? [], click.postId ?? '', one => isComing(one, open.includes(one.chat ?? ''), state.isWorking === true))
+    // Whether the chat that was asked is busy, as the page judges it: this press may reach another chat.
+    const asked = new Map(Object.entries(await openChats($)).map(([id, chat]) => [chatName(id), chat.isWorking])).set(chatName(await $.session.id()), state.isWorking === true)
+    const ask = secondFrom(state.asks ?? [], click.postId ?? '', one => isComing(one, asked.has(one.chat ?? ''), asked.get(one.chat ?? '') === true))
     if (!ask) return
     return sendAsk($, 'Get a second opinion', ask, secondWords(scan, ask))
   }

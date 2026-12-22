@@ -435,6 +435,18 @@ describe('she asks Tiny PM from the page', () => {
     expect(at.prompts).toHaveLength(1)
   })
 
+  for (const isWorking of [false, true])
+    test(`a second opinion another chat did not take ${isWorking ? 'waits while that chat works' : 'can be asked again, also when this chat is busy'}`, async ($, on) => {
+      const at0 = Date.now() - 600_000
+      const first = { id: 'q-1', tab: 'now', text: 'Which first?', at: at0, answer: 'The cart.', answeredAt: at0, by: 'coordinator' }
+      const other = { at: Date.now(), project: 'shop', planFor: 'shop', isWorking, onGoal: '', plan: [], queued: [], helpers: [] }
+      const at = world(on, { kept: { chats: { 'chat-2': other }, 'bundle:shop': { asks: [first, { id: 'q-2', tab: 'now', text: 'Which first?', at: at0, of: 'q-1', chat: 'chat-2' }] } } })
+      await open($)
+      if (!isWorking) await turn($)
+      await press(at, { kind: 'second', postId: 'q-1', shown: 'shop' })
+      expect(at.prompts).toHaveLength(isWorking ? 0 : 1)
+    })
+
   test('a chat that closes takes no question with it', async ($, on) => {
     const at = world(on)
     on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
