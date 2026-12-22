@@ -10,7 +10,7 @@ import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, m
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NO_GOAL, NOT_ON_PAGE, tieSteps, verify } from './goals'
 import { isReached, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
 import { hasBuilt, hasChangedSince, missingLook, noteProof } from './proof'
-import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
+import { COORDINATOR, decidedLines, HELPERS_NEXT, WHO } from './rules'
 import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, RECALL_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
 import { editGroup, editRequirements, findingPress, HER_WORD, isAsk, PATTERN_LABELS, patternPress, sayFinding, sayPattern, sayTests, takeReport } from './findings'
 import { keepChat, keepShared, openChats, sharedIn } from './chats'
@@ -879,7 +879,8 @@ function watchInbox($: EngineInterface) {
 // An agent's instructions: helpers/<name>.md, below the front matter. Empty when the file cannot be read.
 async function agentPrompt($: EngineInterface, name: string) {
   const file = await $.process.run(['cat', `${$.plugin.root}/helpers/${name}.md`], { timeoutMs: 10_000 }).catch(() => null)
-  return atHome($, (file?.stdout ?? '').split('---').slice(2).join('---').trim())
+  const prompt = (file?.stdout ?? '').split('---').slice(2).join('---').trim()
+  return prompt === '' ? '' : atHome($, `${prompt}\n\n${WHO}`)
 }
 
 // The project being watched, as "~/dev/<folder name>": the stored one, or '' when none (or nonsense) is stored: a new user has no project yet.

@@ -62,21 +62,21 @@ The two waiting rules are enforced by code. Asking the Consultant, and asking yo
    python3 ~/tiny-pm/panel/server.py
    ```
 
-3. In a second terminal, go to one of your projects and open Claude Code with the plugin.
+3. Tiny PM lists the Git projects directly inside `~/dev`, such as `~/dev/my-shop`. If you keep yours somewhere else, say so once, in a second terminal. Skip this step if you use `~/dev`.
+
+   ```bash
+   mkdir -p ~/.config/tiny-pm && echo '{"projects": "~/code"}' > ~/.config/tiny-pm/config.json
+   ```
+
+4. In the second terminal, go to one of your projects and open Claude Code with the plugin. Put your own project's folder in place of `~/dev/my-shop`.
 
    ```bash
    cd ~/dev/my-shop && claude --plugin-dir ~/tiny-pm/plugin
    ```
 
-4. Type `/tiny-pm` in Claude Code, then open [localhost:8770](http://localhost:8770). Type `/tiny-pm` in each other chat you want to connect.
+5. Type `/tiny-pm` in Claude Code, then open [localhost:8770](http://localhost:8770). Type `/tiny-pm` in each other chat you want to connect.
 
-### Where your projects are
-
-Tiny PM lists the Git projects directly inside `~/dev`, such as `~/dev/my-shop`. If you keep them somewhere else, say so once:
-
-```bash
-mkdir -p ~/.config/tiny-pm && echo '{"projects": "~/code"}' > ~/.config/tiny-pm/config.json
-```
+Tiny PM is only in the chats you start with `--plugin-dir`, and it stays quiet there until you type `/tiny-pm`. Nothing is added to your other Claude Code chats.
 
 ### What is yours
 
