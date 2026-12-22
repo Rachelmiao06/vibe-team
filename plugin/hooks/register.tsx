@@ -1789,7 +1789,9 @@ export const register: Register = on => {
     const own = await mine($)
     if (input.replyTo !== undefined) {
       const ask = own.asks?.find(one => one.id === input.replyTo)
-      const text = cut(String(input.text ?? '').trim(), ANSWER_MAX)
+      const text = String(input.text ?? '').trim()
+      // Cut off, an answer can lose the part that matters: the chat shortens it instead.
+      if (ask && text.length > ANSWER_MAX) return { result: `Nothing was sent: the answer has ${text.length} characters, and at most ${ANSWER_MAX} fit. Shorten it without changing what it says, and send it again.` }
       if (!ask || text === '') return { result: ask ? 'Nothing was sent: the answer has no text.' : `Nothing was sent: she asked no question with the id ${String(input.replyTo)}.` }
       // "None of your techniques covers this" is not a source.
       const source = String(input.source ?? '').trim()

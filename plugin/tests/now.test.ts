@@ -317,6 +317,26 @@ describe('she asks Tiny PM from the page', () => {
     expect(at.shown().asks).toHaveLength(2)
   })
 
+  test('a correction sent later is added, and does not replace the answer', async ($, on) => {
+    const at = world(on)
+    const id = await answered($, at)
+    await post($, { replyTo: id, text: 'Not yet: nobody has checked it.' })
+    expect(at.shown().asks[0].answer).toBe('Not yet: nobody has checked it.')
+    await post($, { replyTo: id, text: 'It is pull request 12, not 13.' })
+    expect(at.shown().asks[0].answer).toBe('Not yet: nobody has checked it.\n\nAdded later: It is pull request 12, not 13.')
+  })
+
+  test('an answer that is too long is sent back, never cut', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, ask)
+    const { id } = at.shown().asks[0]
+    expect((await post($, { replyTo: id, text: 'x'.repeat(1501) })).result).toContain('Nothing was sent')
+    expect(at.shown().asks[0].answer).toBeUndefined()
+    await post($, { replyTo: id, text: 'x'.repeat(1500) })
+    expect(at.shown().asks[0].answer).toHaveLength(1500)
+  })
+
   // Waiting, working, completed, failed: each only when it was seen.
   const secondOf = (at: any, id: string) => at.shown().asks.find((one: any) => one.of === id)
   const askSecond = async ($: any, at: any) => {

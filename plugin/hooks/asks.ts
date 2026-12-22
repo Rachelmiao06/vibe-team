@@ -64,6 +64,13 @@ export const secondWords = (scan: Scan, ask: Ask) =>
     `Then send its answer as it stands with mcp__vibe-team__post: replyTo "${ask.id}", text, and reason, source, detail and next when it gave them. Do not add your own view to it. If the helper cannot run, send that as the text, and do not answer in its place.`,
   ].join('\n')
 
-export const answer = (asks: Ask[], id: string, text: string, by: Ask['by'], came: Pick<Ask, 'reason' | 'source' | 'files' | 'next'> = {}) =>
-  // The Consultant's answer stands: a later "the helper could not run" does not replace it.
-  asks.map(one => (one.id === id && !(one.of && one.by === 'consultant' && by !== 'consultant') ? { ...one, answer: text, by, answeredAt: Date.now(), failed: undefined, ...came } : one))
+type Came = Pick<Ask, 'reason' | 'source' | 'files' | 'next'>
+/** An answer that stands is never lost: a later one from the same agent is added under it, and the main agent's never replaces the Consultant's. */
+export const answer = (asks: Ask[], id: string, text: string, by: Ask['by'], came: Came = {}) =>
+  asks.map(one => {
+    if (one.id !== id || (one.answer && one.by === 'consultant' && by !== 'consultant')) return one
+    const given = { by, answeredAt: Date.now(), failed: undefined }
+    if (!one.answer || one.by !== by) return { ...one, ...given, answer: text, ...came }
+    const said = Object.fromEntries(Object.entries(came).filter(([, value]) => value)) as Came
+    return { ...one, ...given, ...said, answer: one.answer.includes(text) ? one.answer : `${one.answer}\n\nAdded later: ${text}` }
+  })
