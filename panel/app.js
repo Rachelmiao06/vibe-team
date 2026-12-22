@@ -417,7 +417,7 @@ function sortTasks(tasks, plan, isInGoal = () => false) {
 function startButton(scan, task, isMain) {
   const id = `task-${task.number}`
   const copy = `In ${scan.path}: start task #${task.number}, "${task.title}".${task.doneWhen ? ` It is done when: ${task.doneWhen}` : ''} When it is done, close it on GitHub.`
-  return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(id))} data-act="task" data-post="${id}" data-copy="${esc(copy)}">${sent.has(id) ? 'Sent' : 'Start'}</button>`
+  return `<button class="btn small${isMain ? ' main' : ''}"${off(isTaken(id))} data-act="task" data-post="${id}" data-copy="${esc(copy)}">${isTaken(id) ? 'Sent' : 'Start'}</button>`
 }
 // Starts one named improvement of a part, or puts the site online. The chat explains first and waits for her yes.
 function partButton(scan, key, name, isMain) {
@@ -686,6 +686,18 @@ function howFar(one) {
 // One that nobody confirmed can be sent again: a chat that did take it acts on it once.
 const isAsked = one => Boolean(one.asks) && (lastState?.posts ?? []).some(post => post.id === one.asks && !post.answered)
 const isUnderWay = one => (one.state === 'approval' && isAsked(one)) || (one.state === 'sent' && Date.now() - one.at < SURE_MS) || (['received', 'started'].includes(one.state) && isOpenChat(one.chat))
+
+// A start is taken once, whichever tab it was pressed in: while it is under way, and until the project was read after it was completed.
+const isTaken = id => {
+  const one = requestOf(id)
+  return sent.has(id) || Boolean(one) && (isUnderWay(one) || (one.state === 'completed' && !(Date.parse(lastState.scan.scannedAt) > one.endedAt)))
+}
+// A start that ended blocked says so on the task itself; the reason is under Requests, and Start tries again.
+const startNote = id => {
+  const one = requestOf(id)
+  if (!isTaken(id)) return one?.state === 'blocked' ? 'Blocked' : 'Ready to start'
+  return one && isUnderWay(one) ? howFar(one)[0] : 'Sent'
+}
 
 function progress(from) {
   const one = requestOf(from)
@@ -1010,7 +1022,7 @@ function goalButton(scan, goal, number, isMain) {
   const copy = number
     ? `In ${scan.path}: ${isLeft ? 'go on with' : 'start'} part ${number}, "${goal.parts[number - 1].name}", of "${goal.title}". ${isLeft ? 'It was started and left: first look at what is there. ' : ''}${goal.isAgreed ? '' : 'This is my yes to it. '}Take it up with mcp__vibe-team__goal (goal "${goal.id}", ${goal.isAgreed ? '' : 'agreed true, '}part ${number} "doing"). Begin each of its steps in your own task list with "Part ${number}: ". When it is done, go on with the next part by yourself.`
     : `In ${scan.path}: I want to do this idea: "${goal.title}". Say it back in one or two sentences with the parts you would do it in. Start when I say yes.`
-  return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(id))} data-act="part" data-post="${id}" data-copy="${esc(copy)}">${sent.has(id) ? 'Sent' : isLeft ? 'Continue' : 'Start'}</button>`
+  return `<button class="btn small${isMain ? ' main' : ''}"${off(isTaken(id))} data-act="part" data-post="${id}" data-copy="${esc(copy)}">${isTaken(id) ? 'Sent' : isLeft ? 'Continue' : 'Start'}</button>`
 }
 // Is a cloud agent on this, under the same name? Then it gets no button: one press would start the work twice.
 const isAway = (state, title) => (Array.isArray(overnight[state.scan.project]) ? overnight[state.scan.project] : []).some(one => one.title === title && one.status !== 'ready' && one.status !== 'stuck')
@@ -1116,7 +1128,7 @@ function tasksBlock(state, work, agents) {
     ['merge', 'Ready to merge', at('merge')],
     ['review', 'Ready for Checker review', at('review')],
     ['findings', 'Found in tests', findingRows(state)],
-    ['next', 'Up next', [...queued, ...groups.ready.map((task, index) => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: 'Ready to start', end: startButton(scan, task, index === 0 && canStart), about: taskAbout(task) }))]],
+    ['next', 'Up next', [...queued, ...groups.ready.map((task, index) => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: startNote(`task-${task.number}`), end: startButton(scan, task, index === 0 && canStart), about: taskAbout(task) }))]],
     ['waiting', 'Waiting', [...at('waiting'), ...groups.later.map(task => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: task.why, about: taskAbout(task) }))]],
     ['unknown', 'Unknown', at('unknown')],
     ['ideas', 'Proposed goals', ideas.map(goal => jobRow({ key: `idea-${goal.id}`, look: 'idea', name: goal.title, note: 'Not approved', end: goalButton(scan, goal, goal.parts.length ? 1 : 0, false), about: [['Parts', goal.parts.map(part => `<span>${esc(part.name)}</span>`).join('')]] }))],
@@ -4437,6 +4449,11 @@ function draw(state) {
   }
   // Once the Coordinator has answered a post, its sent mark is no longer needed.
   state.posts.filter(post => post.answered).forEach(post => sent.delete(post.id))
+  // A start that is over can be pressed again, in every tab. A press the chat has not taken yet keeps its mark.
+  for (const one of state.requests ?? []) {
+    const at = Number(sent.get(one.from)) || 0
+    if (one.step === 'start' && sent.has(one.from) && !isUnderWay(one) && ((one.endedAt ?? 0) > at || Date.now() - at > SURE_MS)) sent.delete(one.from)
+  }
   // The chat took the part up: if it is left again, the button works again.
   if (state.isWorking) for (const goal of openGoals(state)) goal.parts.forEach((part, index) => part.status === 'doing' && sent.delete(`goal-${goal.id}:${index + 1}`))
 }
@@ -4655,7 +4672,8 @@ document.addEventListener('click', async event => {
     else if (box) box.querySelectorAll('button').forEach(other => (other.disabled = !other.dataset.again))
     else button.disabled = true
     if (act === 'choice') markSent(post, Number(button.dataset.choice))
-    else if (act === 'do' || act === 'task' || act === 'part' || act === 'version' || act === 'undo' || act === 'shots' || act === 'compare') markSent(post, 'do')
+    else if (act === 'task' || /^goal-/.test(post)) markSent(post, Date.now())
+    else if (act === 'do' || act === 'part' || act === 'version' || act === 'undo' || act === 'shots' || act === 'compare') markSent(post, 'do')
     else if (act === 'sync' || act === 'tidy') markSent(act, true)
     // Later and Dismiss show in the list at once; a fix, a retest or a run rests until it has moved on.
     else if (['test', 'trial', 'pattern'].includes(act) || /^(fix|retest|guard|rule|propose|steps):/.test(post)) markSent(post, Date.now())
