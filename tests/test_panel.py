@@ -206,6 +206,8 @@ class Panel(unittest.TestCase):
         folder = tempfile.mkdtemp(dir=self.home)
         for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
+        # A review a chat wrote: each owner's own, so it is not in the panel folder that Git keeps.
+        shutil.copy(os.path.join(ROOT, 'tests', 'reviews.json'), folder)
         spec = importlib.util.spec_from_file_location('panel_server', os.path.join(ROOT, 'panel', 'server.py'))
         server = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(server)
