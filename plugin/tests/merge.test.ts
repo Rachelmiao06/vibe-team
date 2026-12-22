@@ -18,8 +18,8 @@ const scan = {
 
 // `pr` is what GitHub answers; null: it cannot be read.
 function world(on: any, pr: Record<string, unknown> | null = {}) {
-  const seen = { pr: pr && { ok: true, number: 12, head: HEAD, state: 'OPEN', checks: 'passed', ...pr }, bash: [] as string[], asked: [] as string[][], others: [] as string[], isBroken: false }
-  mock.clock(on)
+  const seen = { pr: pr && { ok: true, number: 12, head: HEAD, state: 'OPEN', checks: 'passed', ...pr }, bash: [] as string[], asked: [] as string[][], others: [] as string[], isBroken: false, prs: scan.prs }
+  const clock = mock.clock(on)
   mock.store(on, { project: '~/dev/shop', inboxOffset: 0 })
   on('session.id', () => ({ value: 'chat-1' }))
   on('session.cwd', () => ({ value: SHOP }))
@@ -42,14 +42,14 @@ function world(on: any, pr: Record<string, unknown> | null = {}) {
       if (seen.isBroken) return { deny: 'broken' }
     }
     const stdout =
-      script === 'scan.py' ? JSON.stringify(scan)
+      script === 'scan.py' ? JSON.stringify({ ...scan, prs: seen.prs })
       : script === 'pull.py' ? JSON.stringify(seen.pr ?? { ok: false })
       : script === 'projects.py' ? JSON.stringify({ ok: true })
       : argv[0] === 'gh' ? String(seen.pr?.head ?? '')
       : argv[0] === 'cat' ? '---\nname: x\n---\nInstructions' : ''
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return seen
+  return Object.assign(seen, { clock })
 }
 
 const says = ($: any, text: string, kind = 'composer') => $.prompt.submit({ text, wait: false, origin: { kind } })
@@ -65,6 +65,55 @@ async function why($: any, at: any, command = MERGE) {
   const answer = JSON.stringify(await $.tool.call({ tool: 'Bash', command } as any).catch((error: unknown) => String(error)))
   return at.bash.length > before ? '' : answer
 }
+
+describe('the chat and the page say the same about a review', () => {
+  const said = async ($: any, text = 'Merge it') => (((await says($, text)) as any).context ?? []).join('\n')
+  const merged = async ($: any) => JSON.stringify(await $.tool.call({ tool: 'Bash', command: MERGE } as any))
+
+  test('a chat is told of the review with its commit, also when it did not run it, and again only when it changed', async ($, on) => {
+    world(on)
+    await open($)
+    await verdict($, 'safe')
+    expect(await said($)).toContain(`#12 at commit ${HEAD.slice(0, 7)}: safe to merge`)
+    expect(await said($)).not.toContain('Checker reviews')
+    await verdict($, 'fix-first')
+    expect(await said($)).toContain(`#12 at commit ${HEAD.slice(0, 7)}: changes requested`)
+  })
+  test('no review, or one of an older version, is not called one', async ($, on) => {
+    world(on)
+    expect(((await open($)) as any).context.join('\n')).toContain(`#12 at commit ${HEAD.slice(0, 7)}: not reviewed yet`)
+    await report($, line('safe', NEWER))
+    expect(await said($)).not.toContain('safe to merge')
+  })
+  test('the merge itself hands over the review of the very version it merges', async ($, on) => {
+    world(on)
+    await open($)
+    await verdict($, 'safe')
+    expect(await merged($)).toContain(`review of #12 at commit ${HEAD.slice(0, 7)}, the version in this command: safe to merge`)
+  })
+  test('a merge the owner forced says that the review is missing', async ($, on) => {
+    world(on)
+    await open($)
+    await merged($)
+    await says($, 'merge 12 anyway')
+    const told = await merged($)
+    expect(told).toContain('not reviewed yet')
+    expect(told).toContain('chose to merge it anyway')
+  })
+  test('a review is not lost when GitHub could not be read for a moment', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await verdict($, 'safe')
+    const readAgain = async (prs: typeof scan.prs) => {
+      at.prs = prs
+      await $.tool.call({ tool: 'Bash', command: 'git push' } as any)
+      await at.clock.advance(60_000)
+    }
+    await readAgain([])
+    await readAgain(scan.prs)
+    expect(await why($, at)).toBe('')
+  })
+})
 
 describe('a merge that is ready', () => {
   test('runs, tied to the version that was checked', async ($, on) => {

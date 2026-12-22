@@ -25,7 +25,7 @@ const pull = (more: Record<string, unknown> = {}) => ({
 
 // Everything around the plugin. `files` are the paths that exist; `page` is every state the web page was given.
 function world(on: any, { scan = scanOf(), files = [] as string[], log = '', store = {} as Record<string, unknown> } = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', isUnreadable: false, scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[] }
+  const seen = { log, page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', isUnreadable: false, scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[] }
   const clock = mock.clock(on)
   mock.store(on, { project: `~/dev/${WATCHED}`, inboxOffset: 0, ...store })
   on('session.id', () => ({ value: 'chat-1' }))
@@ -63,7 +63,7 @@ function world(on: any, { scan = scanOf(), files = [] as string[], log = '', sto
     else if (script === 'publish.py') seen.page.push(JSON.parse(last))
     else if (argv.join(' ').includes('DECISIONS.md')) {
       if (seen.isUnreadable) return { value: { exitCode: 1, stdout: '', stderr: 'no', isStdoutTruncated: false, isStderrTruncated: false } }
-      stdout = last === seen.scan.path ? log : ''
+      stdout = last === seen.scan.path ? seen.log : ''
     }
     else if (argv[0] === 'gh') stdout = (seen.scan.prs as any[])[0]?.head ?? ''
     else if (argv[0] === 'cat' && last.includes('/helpers/')) stdout = '---\nname: x\n---\nInstructions'
@@ -200,10 +200,31 @@ describe('an old decision is looked at before it is changed', () => {
     expect([...replacedBy([{ ...all[0], replaces: '2026-01-01' }, all[1], all[2]])]).toEqual([])
     expect([...replacedBy([{ ...all[0], replaces: 'something else' }, all[1]])]).toEqual([])
   })
+  test('every message says to keep to the decisions, also one that shares no word with them', async ($, on) => {
+    const at = world(on, { log: '- 2026-11-02 · Prices include tax · buyers are consumers\n' })
+    const told = async (text: string) => (((await says($, text)) as any).context ?? []).join('\n')
+    const first = ((await open($)) as any).context.join('\n')
+    expect(first).toContain('Prices include tax')
+    expect(first).toContain('compare it with each decision')
+    const next = await told('Add Ash 30')
+    expect(next).toContain('change nothing yet')
+    expect(next).toContain('keep it, or replace it')
+    expect(next).toContain('with Replaces')
+    // The list itself is given once.
+    expect(next).not.toContain('Decided before')
+    // Decided in another chat: this one gets the new line, once.
+    at.log += '- 2026-11-03 · Show one currency · less to read\n'
+    const later = await told('Add Birch 40')
+    expect(later).toContain('Decided since')
+    expect(later).toContain('Show one currency')
+    expect(later).not.toContain('Prices include tax')
+    expect(await told('Add Elm 50')).not.toContain('Show one currency')
+  })
   test('a project without the file: nothing is said about old decisions', async ($, on) => {
     world(on)
     await compose($)
     expect(((await open($)) as any).context.join('\n')).not.toContain('Decided before')
+    expect(JSON.stringify(await says($, 'Add Ash 30'))).not.toContain('compare it with each decision')
   })
   test('the chat is told to ask before reversing a line', async ($, on) => {
     world(on)
