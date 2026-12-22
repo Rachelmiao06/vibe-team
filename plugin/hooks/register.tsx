@@ -1208,11 +1208,11 @@ const since = new Map<string, number>()
 // Only a clear yes to the stopped thing itself opens it: any next message once did, also a yes to another file.
 function hearYes(text: string, isPressed = false) {
   // A button has to name what it lets through: which stop "it" was is not on the button.
-  const isWait = !isPressed && isHold(text)
+  const isWait = isHold(text)
   for (const id of letThrough(text, [...stopped.values()], isPressed ? -1 : asks, isWait)) letGo.add(id)
   // "No, the plan first" keeps the same stop the subject: her next answer is about it too.
-  if (isWait) for (const one of stopped.values()) if (one.turn === asks) one.turn = asks + 1
-  // A later "no, the plan first" takes back her yes to skipping the plan or Vercel.
+  if (isWait && !isPressed) for (const one of stopped.values()) if (one.turn === asks) one.turn = asks + 1
+  // A later "no, the plan first", typed or pressed, takes back her yes to skipping the plan or Vercel. A yes to a file is about who holds it, and stays.
   if (isWait) for (const one of stopped.values()) if (one.kind !== 'file') letGo.delete(one.id)
 }
 

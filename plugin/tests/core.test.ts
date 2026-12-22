@@ -409,6 +409,15 @@ describe('the words that let a stopped edit through', () => {
     expect(letThrough('change page.tsx anyway', [file('x/page.tsx'), file('y/page.tsx')], 1)).toEqual([])
     expect(letThrough('change y/page.tsx anyway', [file('x/page.tsx'), file('y/page.tsx')], 1)).toEqual(['y/page.tsx'])
   })
+  test('a go-ahead right after a plan stop, and what only looks like one', () => {
+    for (const text of ["ok build it, but don't change the footer", "I can't wait to see it, go ahead", 'Yes, do it first', '可以，开始吧，别动页脚', '好的，做吧，但不要改页脚'])
+      expect(letThrough(text, [plan], 1)).toEqual(['plan'])
+    for (const text of ['go ahead and write the spec', 'Should we go ahead without a plan?', 'why did you proceed?', 'I am not sure we should go ahead', 'do it after the plan is written', "I'll do it myself", 'ok build it but write the plan first', '不要这个', '不要它', '直接写吧'])
+      expect(letThrough(text, [plan], 1)).toEqual([])
+    expect(letThrough('go ahead', [plan], 2)).toEqual([])
+    expect(letThrough('go ahead', [file('src/cart.ts')], 1)).toEqual([])
+    expect(letThrough('直接写吧', [file('src/cart.ts')], 1)).toEqual(['src/cart.ts'])
+  })
   test('skipping a stage', () => {
     for (const text of ['skip it', 'Skip the plan', 'skip the plan, go ahead', 'Skip the plan and build the first page', 'go ahead without a plan', 'ok, skip the plan for now', '跳过计划', '不用计划了，直接写代码'])
       expect(letThrough(text, [plan], 1)).toEqual(['plan'])
