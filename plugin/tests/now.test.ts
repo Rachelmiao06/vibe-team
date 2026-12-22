@@ -23,7 +23,7 @@ const scanOf = (more: Record<string, unknown> = {}) => ({
 const goal = (more: Record<string, unknown> = {}, status = 'next') => ({ id: 'g1', title: 'Open the shop', isAgreed: true, parts: ['Accounts', 'Payments', 'Delivery', 'Reviews'].map(name => ({ name, note: '', status, after: [], steps: [], prs: [] })), ...more }) as any
 
 function world(on: any, { scan = scanOf(), kept = {} as Record<string, unknown> } = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], logged: [] as string[][], owners: [] as any[], inbox: '', failing: false, scan, me: 'chat-1' }
+  const seen = { page: [] as any[], prompts: [] as string[], logged: [] as string[][], owners: [] as any[], inbox: '', failing: false, scan, me: 'chat-1', hasPlan: true }
   const clock = mock.clock(on)
   // The mark of the chat that takes her presses, as the page's server reads it.
   on('store.set', { key: 'owner' }, (_: any, e: any, next: any) => { seen.owners.push(e.value); return next(e) })
@@ -44,7 +44,7 @@ function world(on: any, { scan = scanOf(), kept = {} as Record<string, unknown> 
   let helpers = 0
   on('agent.spawn', () => ({ model: 'm', agentId: `helper-${++helpers}` }))
   on('agent.report', (_: any, e: any) => ({ text: e.text }))
-  on('fs.stat', (_: any, e: any) => (e.path.endsWith('inbox.jsonl') || e.path.endsWith('SPEC.md') ? { value: { kind: 'file', size: seen.inbox.length, mtimeMs: 0, isLink: false } } : { deny: 'no such file' }))
+  on('fs.stat', (_: any, e: any) => (e.path.endsWith('inbox.jsonl') || (seen.hasPlan && e.path.endsWith('SPEC.md')) ? { value: { kind: 'file', size: seen.inbox.length, mtimeMs: 0, isLink: false } } : { deny: 'no such file' }))
   on('fs.read', (_: any, e: any) => ({ value: seen.inbox.slice(e.offset ?? 0) }))
   on('process.run', (_: any, e: any) => {
     const argv: string[] = [...e.argv]
@@ -949,7 +949,7 @@ describe('a question at the end of a reply is on the page', () => {
     expect(at.prompts.length).toBe(1)
   })
 
-  test('Yes on the page opens no stop: not a file another chat is in, not a missing plan, not a merge', async ($, on) => {
+  test('Yes on the page opens no stop: not a file another chat is in, not a merge', async ($, on) => {
     const at = world(on, { scan: scanOf({ prs: [pull(12)] }), kept: { claims: { 'shop/src/cart.ts': { session: 'chat-9', agent: 'main', at: Date.now() } } } })
     await open($)
     const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/cart.ts`, old_string: 'a', new_string: 'b' })
@@ -965,6 +965,22 @@ describe('a question at the end of a reply is on the page', () => {
     // Her own words still do.
     await says($, 'change src/cart.ts anyway')
     expect((await edit()).deny).toBeUndefined()
+  })
+
+  test('Yes on the page does not skip a missing plan, and her own words do', async ($, on) => {
+    const at = world(on, { scan: scanOf({ steps: [{ id: 'spec', isDone: false }] }) })
+    at.hasPlan = false
+    await open($)
+    const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/cart.ts`, old_string: 'a', new_string: 'b' })
+    for (const answer of ['There is no plan yet. Do you want me to skip the plan?', 'Say yes and I\'ll skip the plan.']) {
+      await turn($)
+      expect((await edit()).deny).toContain('no plan yet')
+      await $.turn.complete({ answer } as any)
+      await press(at, { kind: 'choice', postId: waiting(at)[0].id, choice: 0, shown: 'shop' })
+      expect((await edit()).deny).toContain('no plan yet')
+    }
+    await says($, 'skip the plan')
+    expect((await edit()).deny ?? '').not.toContain('no plan yet')
   })
 
   test('her reply in the chat: yes, no, with a condition, or about something else', () => {
