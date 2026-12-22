@@ -693,6 +693,20 @@ describe('a goal is reached when its results were seen, not when something was d
     expect(runs.filter(command => !ranResult(command))).toEqual([])
     expect(idle.filter(command => ranResult(command))).toEqual([])
   })
+  test('a test or a build started through pnpm or yarn is still a test or a build', () => {
+    const idle = ['pnpm vitest run', 'yarn jest', 'yarn eslint .', 'pnpm next build', 'yarn vite build', 'pnpm playwright test', 'yarn cypress run', 'bun vitest', 'pnpm tsc --noEmit', 'pnpm --filter app vitest run']
+    expect(idle.filter(command => ranResult(command))).toEqual([])
+    expect(['pnpm playwright screenshot http://localhost:3000 a.png', 'pnpm report', 'yarn report'].every(command => ranResult(command))).toBe(true)
+  })
+  test('both refusals say which commands count', () => {
+    forget()
+    noteProof({ tool: 'Edit', file_path: '/p/report.py' }, {}, 1000)
+    expect(missingLook('')).toContain('python3 report.py')
+    noteProof({ tool: 'Bash', command: 'python3 report.py' }, {}, 2000)
+    noteProof({ tool: 'Edit', file_path: '/p/report.py' }, {}, 3000)
+    expect(missingLook('')).toContain('python3 report.py')
+    forget()
+  })
   test('with a link, only opening the link shows it, as before', () => {
     expect(accepts('python3 report.py', LINK)).toBe(false)
     expect(accepts('npm run build', LINK)).toBe(false)

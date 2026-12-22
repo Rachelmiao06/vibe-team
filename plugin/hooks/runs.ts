@@ -46,6 +46,9 @@ function isRun(one: string): boolean {
   }
   if (/^(npx|bunx)$/.test(words[0] ?? '')) words = pastOptions(words.slice(1))
   if (/^(npm|pnpm|yarn|bun)$/.test(words[0] ?? '') && /^(exec|dlx|x)$/.test(words[1] ?? '')) words = pastOptions(words.slice(2))
+  // "pnpm vitest run" starts that tool, not a script of the project.
+  const started = pastOptions(words.slice(1))
+  if (/^(pnpm|yarn|bun)$/.test(words[0] ?? '') && (TOOLS.test(started[0] ?? '') || /^(playwright|cypress)$/.test(started[0] ?? ''))) words = started
   const [first = '', ...rest] = words
   if (rest.some(word => /^--(help|version)$/.test(word)) || /^-h$/.test(rest.at(-1) ?? '')) return false
   const tool = nameOf(first)

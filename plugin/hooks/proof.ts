@@ -63,8 +63,8 @@ export function missingLook(link: string) {
   const host = hostOf(link)
   const at = seen.get(host === '' ? ANY : host)
   if (at !== undefined && at >= Math.max(editedAt, publishedAt)) return ''
-  if (at !== undefined) return `${host === '' ? 'Run the result' : `Open ${link}`} again: something changed after you last looked.`
   if (host === '') return `No command since the last change was recognised as running the result. Run it in the foreground and read what it prints, such as "python3 report.py", "./report.sh" or "npm start", or look at it with a browser or screen tool. A build, a test run, a search, "--help" and "open" do not show it. If that is not possible here, ask the owner to look, and send by: "you" only for what they then say they saw.`
+  if (at !== undefined) return `Open ${link} again: something changed after you last looked.`
   return `Open ${link} and read what it shows. No tool in this chat has done that; a deployment, or a page that only answers "200", does not show it.`
 }
 export const hasChangedSince = (at: number) => editedAt > at
