@@ -36,7 +36,7 @@ ISSUES = [
     {'state': 'OPEN', 'number': 3, 'title': 'Search page', 'body': 'Done when: results show\nTouches: src/features/search'},
     {'state': 'OPEN', 'number': 4, 'title': 'Cart colours', 'body': 'Touches: src/features/cart/cart.css'},
     {'state': 'OPEN', 'number': 5, 'title': 'Checkout', 'body': 'Touches: src/features/checkout\nAfter: #2'},
-    {'state': 'OPEN', 'number': 6, 'title': 'Pick a name', 'body': 'Needs: Rachel'},
+    {'state': 'OPEN', 'number': 6, 'title': 'Pick a name', 'body': 'Needs: you'},
 ]
 
 
