@@ -76,6 +76,13 @@ let isAutoScanning = false
 let wantsScan = false
 
 // Work changed the project: read it again shortly. Several changes close together are one reading.
+// Every review of an open pull request, and the latest pull requests of the others.
+const keptVerdicts = (verdicts: Record<string, Verdict>, scan: Scan) => {
+  const isOpenPr = (number: string) => scan.prs.some(pr => String(pr.number) === number)
+  const all = Object.entries(verdicts)
+  return Object.fromEntries([...all.filter(([number]) => !isOpenPr(number)).slice(-VERDICTS_KEPT), ...all.filter(([number]) => isOpenPr(number))])
+}
+
 function scanSoon($: EngineInterface, waitMs = 800) {
   scanTimer?.cancel()
   scanTimer = $.clock.after(waitMs, () => void autoScan($))
@@ -1128,7 +1135,7 @@ async function scanNow($: EngineInterface): Promise<void> {
             goals: provedAt === 0 || hasChangedSince(provedAt) || (was.isWorking !== true && Date.now() - endedAt > 20_000) ? (was.goals ?? [])
               : (was.goals ?? []).map(goal => (goal.verified?.at === provedAt ? { ...goal, verified: { ...goal.verified, sha: scan.live.sha } } : goal)),
             // Kept when its pull request is not in the list too: merged, or GitHub was not read. It counts only for its own commit.
-            verdicts: Object.fromEntries(Object.entries(was.verdicts ?? {}).slice(-VERDICTS_KEPT)),
+            verdicts: keptVerdicts(was.verdicts ?? {}, scan),
           }
         : { ...was, status: 'failed', scan: null, projects, note: scan.problems.join('; ') },
     )
@@ -1400,7 +1407,7 @@ async function guardMerge($: EngineInterface, typed: string, agent = MAIN): Prom
       return refuseMerge(`Pull request #${number} is not ready to merge. ${why} Explain this in the chat. Only the project owner can override it, by typing "merge ${number} anyway" as the whole message.`)
     }
   }
-  const note = `Tiny PM: the Checker review of #${number} at commit ${head.slice(0, 7)}, the version in this command: ${REVIEW_WORDS[verdict]}.${isForced ? ' The owner chose to merge it anyway.' : ''} The page shows the same. Say it this way, whichever chat ran the review.`
+  const note = `Tiny PM: the Checker review of #${number} at commit ${head.slice(0, 7)}, the version in this command: ${REVIEW_WORDS[verdict]}.${isForced ? ' The owner chose to merge it anyway.' : ''} Say it this way, whichever chat ran the review.`
   return { command: pinned(typed, head), note }
 }
 
@@ -1424,23 +1431,33 @@ const endWords = (goal: Goal, state: PanelState) => {
 // The decisions of the project on show, from its folder on the laptop. Once for each project: she can also switch on the page.
 // Read again with each message: another chat may have decided something since.
 let decidedFor = ''
+let decidedPath = ''
 let hasDecisions = false
 let toldDecisions = new Set<string>()
 async function decided($: EngineInterface) {
-  const { path, project } = (await read($, panel)).scan ?? {}
+  const shown = (await read($, panel)).scan
+  // The page shows another project than this chat works on: the chat stays with its own.
+  const isAway = workOn !== '' && shown?.project !== workOn
+  if (isAway && decidedFor !== workOn) return ''
+  const { path, project } = isAway ? { path: decidedPath, project: decidedFor } : { path: shown?.path, project: shown?.project }
   if (!path || !project) return ''
   const ran = await $.process.run(['sh', '-c', 'for file in docs/DECISIONS.md DECISIONS.md; do [ -e "$1/$file" ] && exec cat "$1/$file"; done; exit 0', 'sh', path], { timeoutMs: 5000 }).catch(() => null)
   // Not read (too slow, or stopped): said, and tried again with the next message. No file is an answer too.
   if (ran?.exitCode !== 0) return project === decidedFor ? '' : `- The decisions made before in ${project} could not be read just now: look in docs/DECISIONS.md before reversing anything.`
   const all = decidedLines(ran.stdout, project)
   hasDecisions = all !== ''
-  const lines = all.split('\n').filter(line => /^  ([-*]|\d+[.)]) /.test(line))
-  const added = lines.filter(line => !toldDecisions.has(line))
+  const lines = decidedLines(ran.stdout, project, true).split('\n').filter(line => /^  ([-*]|\d+[.)]) /.test(line))
   if (project === decidedFor) {
-    for (const line of added) toldDecisions.add(line)
-    return added.length === 0 ? '' : ['- Decided since the list you got before. Where both speak about the same, these count:', ...added].join('\n')
+    const added = lines.filter(line => !toldDecisions.has(line))
+    const ended = [...toldDecisions].filter(line => !lines.includes(line))
+    toldDecisions = new Set(lines)
+    return [
+      ...(added.length ? ['- Decided or reworded since the list you got before. Where both speak about the same, these count:', ...added] : []),
+      ...(ended.length ? ['- No longer in the log as it was: replaced, ended or reworded. Do not hold to these:', ...ended.map(line => line.split(' · ').slice(0, 2).join(' · '))] : []),
+    ].join('\n')
   }
   decidedFor = project
+  decidedPath = path
   toldDecisions = new Set(lines)
   const entries = await recorded($)
   return [all, olderText(entries), lessonsText(entries)].filter(line => line !== '').join('\n')
@@ -1462,11 +1479,12 @@ let toldReviews = ''
 const newReviews = (state: PanelState) => {
   // The page shows another project: its pull requests are not about this chat's work.
   if (workOn !== '' && workOn !== state.scan?.project) return ''
-  const rows = (state.scan?.prs ?? []).filter(pr => !pr.isDraft && !pr.inMain).slice(0, 10).map(pr => `#${pr.number} at commit ${pr.head.slice(0, 7)}: ${REVIEW_WORDS[verdictOn(state.verdicts ?? {}, pr)]}`)
-  const words = rows.join('; ')
+  const open = (state.scan?.prs ?? []).filter(pr => !pr.isDraft && !pr.inMain)
+  const rows = open.slice(0, 10).map(pr => `#${pr.number} at commit ${pr.head.slice(0, 7)}: ${REVIEW_WORDS[verdictOn(state.verdicts ?? {}, pr)]}`)
+  const words = rows.length === 0 ? '' : `${state.scan?.project}: ${rows.join('; ')}${open.length > 10 ? `; ${open.length - 10} more, not listed here` : ''}`
   if (words === toldReviews) return ''
   toldReviews = words
-  return words === '' ? '' : `- Checker reviews of the open pull requests, as the page shows them: ${words}. Go by this, not by which chat ran the review.`
+  return words === '' ? '' : `- Checker reviews of the open pull requests (without drafts), as the page shows them: ${words}. Go by this, not by which chat ran the review.`
 }
 
 // What this chat was given already is not sent twice.
@@ -1483,7 +1501,8 @@ async function related($: EngineInterface, asked: string) {
   await keepShared($, project, await $.session.id(), lastAsk, found.map(({ entry, words }) => ({ id: entry.id, words, why: '' }))).catch(() => null)
   for (const { entry } of found) given.add(entry.id)
   void publish($)
-  return relatedText(found)
+  // Without a log in the folder, the reminder below is not sent: these still are decisions.
+  return !hasDecisions && found.some(({ entry }) => entry.kind === 'decision') ? `${relatedText(found)}\n${KEEP_DECISIONS}` : relatedText(found)
 }
 
 // Her choice that may belong in the decision log, until the log is changed. Said once with her next message, so a reason is not lost.

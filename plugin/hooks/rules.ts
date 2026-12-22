@@ -26,7 +26,8 @@ A message that starts with "Panel click:" is Rachel pressing a button: do exactl
 
 // What was decided in the project, handed over with the rules: told only where the file is, chats did not open it.
 // Only what still applies: an entry that a newer one replaces, or that is marked as over, binds nobody.
-export const decidedLines = (file: string, project: string) => {
+// `isWhole`: every one that applies, not only the newest, to see what changed since.
+export const decidedLines = (file: string, project: string, isWhole = false) => {
   // A line can go on below itself, indented: it is one decision, with its reason.
   // Other text is counted, so nothing is left out without a word. One line of it at the top only says how the file is written.
   let others = 0
@@ -55,7 +56,7 @@ export const decidedLines = (file: string, project: string) => {
   const dateOf = (one?: { line: string }) => /\d{4}-\d\d-\d\d/.exec(one?.line ?? '')?.[0] ?? ''
   const isNewestFirst = dateOf(active[0]) > dateOf(active.at(-1))
   // The newest, and every one she marked as key.
-  const kept = active.filter((one, index) => (isNewestFirst ? index < 20 : index >= active.length - 20) || /^yes\b/i.test(one.fields.key ?? ''))
+  const kept = active.filter((one, index) => isWhole || (isNewestFirst ? index < 20 : index >= active.length - 20) || /^yes\b/i.test(one.fields.key ?? ''))
   const isCut = others > 1 || kept.length < active.length || kept.some(({ line }) => line.length > 300)
   return [`- Decided before (${path}), not to be reversed without asking her:`, ...kept.map(({ line }) => `  ${line.length > 300 ? `${line.slice(0, 299)}…` : line}`), isCut ? '  There is more in the file: read it before reversing anything.' : ''].filter(line => line !== '').join('\n')
 }

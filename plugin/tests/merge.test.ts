@@ -100,6 +100,15 @@ describe('the chat and the page say the same about a review', () => {
     expect(told).toContain('not reviewed yet')
     expect(told).toContain('chose to merge it anyway')
   })
+  test('the review of an open pull request is kept, however many newer ones are saved', async ($, on) => {
+    const at = world(on)
+    await open($)
+    for (let n = 100; n < 165; n += 1) await report($, `Verdict: safe | project shop | PR ${n} | commit ${NEWER}`)
+    await verdict($, 'safe')
+    await $.tool.call({ tool: 'Bash', command: 'git push' } as any)
+    await at.clock.advance(60_000)
+    expect(await why($, at)).toBe('')
+  })
   test('a review is not lost when GitHub could not be read for a moment', async ($, on) => {
     const at = world(on)
     await open($)
