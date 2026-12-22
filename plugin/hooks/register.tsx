@@ -1192,13 +1192,12 @@ let asks = 0
 const refused = new Map<string, number>()
 // "No, write the plan first" is an answer too, and it means wait: edits that were held back stay so until she says to go on.
 let heldAt = 0
-const HOLDS = /\b(?:wait|stop|hold\s+(?:on|off)|not\s+(?:yet|now)|(?:plan|vercel|this|that|it)\s+first)\b|\b(?:don['’]?t|do\s+not|never)\s+(?:skip|build|code|start|change|edit|touch|continue|proceed|go\s+(?:on|ahead)|write\s+(?:any\s+)?code|do\s+(?:it|that|this))\b|^\s*(?:no|nope)[\s.!]*$|先(?:别|不|等|写)|(?:不要|别)(?:改|动|写代码|做|继续|开始|跳过)|停(?:下|一下|止)|等(?:一下|等)|^\s*(?:不|不行|不可以|不要)[。！!.\s]*$/i
+// A condition about one detail is not a wait: "ok build it, but don't change the footer".
+const HOLDS = /\b(?:wait|stop|hold\s+(?:on|off)|not\s+(?:yet|now)|(?:plan|vercel|spec)\s+first)\b|\b(?:don['’]?t|do\s+not|never)\s+(?:skip|build|code|start|continue|proceed|go\s+(?:on|ahead)|write\s+(?:any\s+)?code|do\s+(?:it|that|this)|(?:change|edit|touch)\s+(?:anything|any\s+files?|the\s+code))\b|^\s*(?:no|nope)[\s.!]*$|先(?:别|不|等|写)|(?:不要|别)(?:写代码|做|继续|开始|跳过|动手|改代码)|停(?:下|一下|止)|等(?:一下|等)|^\s*(?:不|不行|不可以|不要)[。！!.\s]*$/i
 const NO_NEED_TO_WAIT = /\b(?:don['’]?t|do\s+not|no\s+need\s+to|never|without|can['’]?t|cannot)\s+(?:wait|stop|hold)|(?:不用|不要|别)(?:等|停)/i
-// An answer that begins with yes is a yes, also when it adds a condition: "ok build it, but don't change the footer".
-const BEGINS_YES = /^\s*(?:ok(?:ay)?|yes|yeah|yep|sure|go\s+(?:ahead|on)|do\s+it|好|可以|行|继续)\b/i
 const GOES_ON = /\b(?:skip|go\s+(?:ahead|on)|continue|proceed|yes|yeah|yep|ok|okay|sure|just|do\s+it|build\s+it)\b|继续|跳过|可以|好的|直接/i
 function hearHold(text: string) {
-  if (HOLDS.test(text) && !NO_NEED_TO_WAIT.test(text) && !BEGINS_YES.test(text)) heldAt = asks
+  if (HOLDS.test(text) && !NO_NEED_TO_WAIT.test(text)) heldAt = asks
   else if (GOES_ON.test(text) || NO_NEED_TO_WAIT.test(text)) heldAt = 0
 }
 

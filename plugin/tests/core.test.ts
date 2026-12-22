@@ -269,11 +269,22 @@ describe('better structured: the chat knows how to work', () => {
     expect((await edit()).deny).toBeUndefined()
   })
 
+  test('an answer that says wait holds, also when it begins with ok or yes', async ($, on) => {
+    world(on)
+    await open($)
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    await edit()
+    for (const no of ['Ok, wait, write the plan first', "okay so don't build it yet", 'yes, but wait until I send the dates', '好的，先等一下']) {
+      await says($, no)
+      expect((await edit()).deny).toContain('her answer was to wait')
+    }
+  })
+
   test('a yes with a condition is still a yes', async ($, on) => {
     world(on)
     await open($)
     const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
-    for (const yes of ["ok build it, but don't change the footer", 'Yes, do it first', "I can't wait to see it, go ahead"]) {
+    for (const yes of ["ok build it, but don't change the footer", "I can't wait to see it, go ahead", '可以，开始吧，别动页脚', '好的，做吧，但不要改页脚']) {
       expect((await edit()).deny).toContain('no plan yet')
       await says($, 'no, the plan first')
       await says($, yes)
