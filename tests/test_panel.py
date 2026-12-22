@@ -371,6 +371,10 @@ class Panel(unittest.TestCase):
         self.assertEqual(button(state='completed', endedAt=now)[1], 'Sent')
         self.assertEqual(button(state='completed', endedAt=1)[1], 'Start')
         self.assertEqual(button(state='ended', endedAt=now)[1], 'Start')
+        # Blocked: it can be started again, and the task does not call itself ready.
+        self.assertEqual(button(state='blocked', note='The issue could not be closed', endedAt=now)[1], 'Start')
+        self.assertNotIn('Ready to start', self.words(self.html['now']))
+        self.assertIn('Blocked', self.words(self.html['now']))
         self.assertEqual(button(chat='chat-closed')[1], 'Start')
 
     def test_the_server_alone_says_what_a_chat_would(self):

@@ -611,7 +611,12 @@ const isTaken = id => {
   const one = requestOf(id)
   return sent.has(id) || Boolean(one) && (isUnderWay(one) || (one.state === 'completed' && !(Date.parse(lastState.scan.scannedAt) > one.endedAt)))
 }
-const startNote = id => !isTaken(id) ? 'Ready to start' : requestOf(id) && isUnderWay(requestOf(id)) ? howFar(requestOf(id))[0] : 'Sent'
+// A start that ended blocked says so on the task itself; the reason is under Requests, and Start tries again.
+const startNote = id => {
+  const one = requestOf(id)
+  if (!isTaken(id)) return one?.state === 'blocked' ? 'Blocked' : 'Ready to start'
+  return one && isUnderWay(one) ? howFar(one)[0] : 'Sent'
+}
 
 function progress(from) {
   const one = requestOf(from)
