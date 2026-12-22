@@ -16,13 +16,13 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
-from home import here, settings
+from home import here, setting
 
 # A Chrome or Chromium to take pictures with: the usual place on a Mac, else the first one on the PATH. '' when there is none.
 CHROME = next((one for one in ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', *map(lambda name: shutil.which(name) or '', ('google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'))] if one and os.path.exists(one)), '')
 SHOTS = here('panel', 'shots')
 # A menu of live links the owner keeps, when their settings name one: {"links": "~/path/links.json"}.
-LINKS = os.path.expanduser(settings().get('links') or '')
+LINKS = os.path.expanduser(setting('links'))
 
 
 def run(argv, cwd=None, timeout=20):

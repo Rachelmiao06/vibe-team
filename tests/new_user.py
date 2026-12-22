@@ -1,5 +1,5 @@
-"""Can somebody else install Tiny PM from the README alone? Runs the README's own commands, word for word, in a home folder that has
-nothing in it, with the projects in ~/code. Claude Code is not signed in there: /tiny-pm needs no model, so nothing is billed.
+"""Can somebody else install Tiny PM from the README alone? Runs the README's own commands in a home folder that has
+nothing in it, with the projects in ~/code. Only the project's folder in the fourth is changed, as the README says to. Claude Code is not signed in there: /tiny-pm needs no model, so nothing is billed.
 
 It runs by hand and in CI, not with the ordinary tests: python3 tests/new_user.py [--port 8790]
 Another port is for a computer where Tiny PM is already open: the page then runs there, and the chat cannot start it by itself."""

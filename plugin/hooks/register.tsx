@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { adviceFor } from './advice.js'
-import { factsOf, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
+import { factsOf, inProjects, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
 import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from './handoff.js'
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
 import { answer, ANSWER_MAX, askFrom, askWords, keepAsk, QUESTION_MAX } from './asks'
@@ -1277,12 +1277,16 @@ async function dropClaims($: EngineInterface, isGone: (claim: Claim) => boolean)
 // The projects folder, as a pattern for the start of a path: the owner's choice (plugin/scripts/home.py), read once per chat.
 let projectsRoot: Promise<string> | null = null
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+// Most Macs take ~/Code and ~/code for the same folder.
+const anyCase = (pattern: string) => pattern.replace(/\p{L}/gu, one => `[${one.toLowerCase()}${one.toUpperCase()}]`)
 function projectsAt($: EngineInterface) {
   projectsRoot ??= $.process
     .run(['python3', '-B', `${$.plugin.root}/scripts/projects.py`, '--paths'], { timeoutMs: 10_000 })
-    .then(ran => (JSON.parse(ran.stdout) as string[]).filter(one => one.startsWith('/')).map(escaped))
+    .then(ran => JSON.parse(ran.stdout) as { paths: string[]; isAnyCase: boolean })
+    .then(({ paths, isAnyCase }) => paths.filter(one => one.startsWith('/')).map(escaped).map(one => (isAnyCase ? anyCase(one) : one)))
     .catch(() => [] as string[])
     .then(found => (found.length > 0 ? `(?:${found.join('|')})` : '.*/dev'))
+    .then(root => (inProjects(root), root))
   return projectsRoot
 }
 // The name of the project a folder is in, or ''.
@@ -1566,21 +1570,22 @@ const joined = (goal: Goal | undefined, link: string) =>
     'Then answer her: what changed, how you checked it, and the link.',
   ].filter(Boolean).join(' ')
 let wasToldFollowed = false
-async function folderOf($: EngineInterface) {
-  // Before Tiny PM is opened, a chat runs nothing: the folder's own name, or the project a worktree is in. A name that was never
-  // watched has no memory, so a folder that only shares a name says nothing.
+// The followed project this chat's folder is in, or ''. Before Tiny PM is opened, a chat runs nothing unless a part of its path has the
+// name of a followed project. Only then the projects folder is asked for: a folder elsewhere that shares the name is not that project.
+async function folderOf($: EngineInterface, isFollowed: (memory: ProjectMemory) => boolean) {
   const cwd = await $.session.cwd()
-  const name = /\/([^/]+)\/\.claude\/worktrees\//.exec(cwd)?.[1] ?? /\/dev\/([^/]+)/.exec(cwd)?.[1] ?? cwd.replace(/\/+$/, '').split('/').pop() ?? ''
-  return PROJECT_NAME.test(name) ? name : ''
+  for (const name of new Set(cwd.split('/').filter(part => PROJECT_NAME.test(part)))) {
+    if (isFollowed(await loadMemory($, name)) && (await projectOf($, cwd)) === name) return name
+  }
+  return ''
 }
 async function followed($: EngineInterface) {
   if (wasToldFollowed) return ''
   wasToldFollowed = true
-  const name = await folderOf($)
+  const name = await folderOf($, memory => Boolean(memory.publishes) || memory.goals.some(goal => goal.isAgreed))
   if (name === '') return ''
   const memory = await loadMemory($, name)
   const agreed = memory.goals.filter(goal => goal.isAgreed)
-  if (agreed.length === 0 && !memory.publishes) return ''
   const outcome = outcomeOf({ goals: memory.goals, posts: memory.posts.filter(post => !memory.dismissed.includes(post.id)), publishes: memory.publishes ?? null })
   const isDone = outcome.stage === 'complete'
   return [
@@ -2136,7 +2141,7 @@ export const register: Register = on => {
     } else {
       // Not connected, in a project the page follows: the page must know that what was checked is no longer what visitors see.
       const publishes = noteProof(e as unknown as Record<string, unknown>, result)
-      const name = publishes && publishes.how !== 'git push' ? await folderOf($) : ''
+      const name = publishes && publishes.how !== 'git push' ? await folderOf($, memory => memory.goals.length > 0) : ''
       if (publishes && name !== '') {
         const memory = await loadMemory($, name)
         if (memory.goals.length > 0) {

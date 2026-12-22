@@ -7,7 +7,7 @@ The two suggestions below are optional. They never keep a goal open. Give them o
 Something that does not go online, like a tool that only runs on her Mac, is "live" here once it is merged and she uses it.
 
 ## Prove it: before a goal is called complete, when only she can judge a result
-A result that you can see yourself, you check yourself. For the rest, The owner does this one personally. Do not send a test user in her place; that is only when she asks for a test.
+A result that you can see yourself, you check yourself. For the rest, ask the owner to look: only their own eyes count here. Do not send a test user in her place; that is only when she asks for a test.
 1. Give her the link to open (or how to start it) and three to five things to try, from the goal's "Done when" lines, each a specific action and the result to expect. Ask her to tell you what happened, in any form: words, pictures, a recording.
 2. Her record is the evidence. Do not fill in what she did not say; ask when something is unclear.
 3. Sort what went wrong, and show her your sorting before you act on it: fix now (it breaks a "Done when" line), later (a task on the project's list) or drop.

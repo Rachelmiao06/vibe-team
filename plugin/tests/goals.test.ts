@@ -15,7 +15,7 @@ const scanOf = (project: string) => ({
 const LAYERS = { title: 'A solid base', parts: [{ name: 'Layer 1: clean up' }, { name: 'Layer 2: checks' }, { name: 'Layer 3: verify', after: [1] }] }
 
 function world(on: any, kept: Record<string, unknown> = {}, cwd = '/tmp/elsewhere') {
-  const seen = { page: [] as any[], prompts: [] as string[], inbox: '', whileReading: () => {}, whileAsking: () => {} }
+  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[], paths: null as unknown, inbox: '', whileReading: () => {}, whileAsking: () => {} }
   const clock = mock.clock(on)
   // A stand-in for the shared store that a test can write to, as another chat would.
   const store = new Map<string, unknown>(Object.entries({ project: '~/dev/shop', inboxOffset: 0, ...kept }))
@@ -46,6 +46,8 @@ function world(on: any, kept: Record<string, unknown> = {}, cwd = '/tmp/elsewher
   on('process.run', (_: any, e: any) => {
     const argv: string[] = [...e.argv]
     const script = argv.find(part => part.endsWith('.py'))?.split('/').pop()
+    seen.ran.push(script ?? argv[0] ?? '')
+    if (argv.at(-1) === '--paths' && seen.paths) return { value: { exitCode: 0, stdout: JSON.stringify(seen.paths), stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
     if (script === 'scan.py') seen.whileReading()
     if (script === 'publish.py') seen.page.push(JSON.parse(argv.at(-1) ?? ''))
     const stdout = script === 'scan.py' ? JSON.stringify(scanOf(argv.at(-1)?.split('/').pop() ?? '')) : script === 'projects.py' ? JSON.stringify(argv.at(-1)?.endsWith('.py') ? ['shop', 'cafe'] : { ok: true }) : ''
@@ -777,6 +779,22 @@ describe('a new chat in a project that is followed', () => {
     expect(at.store.get('published:shop')).toMatchObject({ how: 'vercel --prod' })
     expect(ran.context ?? []).toEqual([])
     expect(at.seen.page).toHaveLength(0)
+  })
+  // The projects are in ~/code, on a disk that takes ~/Code for the same folder.
+  const CODE = { paths: ['/home/alex/code'], isAnyCase: true }
+  for (const [where, isIn] of [['/home/alex/code/shop', true], ['/home/alex/code/shop/src/app', true], ['/home/alex/Code/shop', true], ['/home/alex/code/shop/.claude/worktrees/a', true], ['/home/alex/archive/shop', false], ['/home/alex/code/blog/shop', false], ['/home/alex/dev/shop', false]] as const) {
+    test(`a chat in ${where} is ${isIn ? '' : 'not '}in the followed project ~/code/shop`, async ($, on) => {
+      const at = world(on, { ...kept(), project: '~/dev/cafe' }, where)
+      at.seen.paths = CODE
+      expect((await told($, 'change the price')).includes('follows this project (shop)')).toBe(isIn)
+      await $.tool.call({ tool: 'Bash', command: 'vercel --prod' } as any)
+      expect(at.store.get('published:shop') !== undefined).toBe(isIn)
+    })
+  }
+  test('a chat whose path names no followed project runs nothing', async ($, on) => {
+    const at = world(on, kept(), '/home/alex/code/blog')
+    expect(await told($, 'change the price')).toBe('')
+    expect(at.seen.ran).toEqual([])
   })
   test('and in a project nobody followed nothing is noted', async ($, on) => {
     const world2 = world(on, {}, `${HOME}/other`)

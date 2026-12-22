@@ -42,7 +42,7 @@ The two waiting rules are enforced by code. Asking the Consultant, and asking yo
 
 | | |
 |---|---|
-| **Computer** | macOS. Linux should work but is not tested yet. Windows is not supported. |
+| **Computer** | macOS. On Linux the installation and the dashboard are tested automatically, but nobody uses it there daily yet. Windows is not supported. |
 | **Claude Code** | Signed in. Tested with version 2.1.335. |
 | **Python** | 3.9 or newer, as `python3`. macOS includes it with the Command Line Tools. Nothing to install with `pip`. |
 | **Git and the GitHub CLI** | `git`, and `gh` signed in with `gh auth login`. Your projects are Git repositories on GitHub. |
@@ -76,7 +76,7 @@ The two waiting rules are enforced by code. Asking the Consultant, and asking yo
 
 5. Type `/tiny-pm` in Claude Code, then open [localhost:8770](http://localhost:8770). Type `/tiny-pm` in each other chat you want to connect.
 
-Tiny PM is only in the chats you start with `--plugin-dir`, and it stays quiet there until you type `/tiny-pm`. Nothing is added to your other Claude Code chats.
+Tiny PM is only in the chats you start with `--plugin-dir`. Nothing is added to your other Claude Code chats. A chat that has the plugin stays as it was until you type `/tiny-pm`, with one exception: in a project with an agreed goal, Claude is told where the goal stands, and the chat joins the dashboard when it publishes a change.
 
 ### What is yours
 

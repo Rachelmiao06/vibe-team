@@ -26,8 +26,16 @@ def settings():
         return {}
 
 
+def setting(name):
+    """One setting that is a path, or '' when it is missing or not text."""
+    value = settings().get(name)
+    return value.strip() if isinstance(value, str) else ''
+
+
 def projects():
-    return os.path.abspath(os.path.expanduser(os.environ.get('TINY_PM_PROJECTS') or settings().get('projects') or '~/dev'))
+    """A name without a folder before it, such as "code", is in the home folder: chats and the page start in different places."""
+    chosen = (os.environ.get('TINY_PM_PROJECTS') or '').strip() or setting('projects') or '~/dev'
+    return os.path.abspath(os.path.join(os.path.expanduser('~'), os.path.expanduser(chosen)))
 
 
 def project_path(arg):

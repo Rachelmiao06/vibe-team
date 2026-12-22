@@ -15,7 +15,7 @@ sys.path.insert(0, SCRIPTS)
 import scan  # noqa: E402
 
 # What the chats, the helpers and the page read. Tests and docs may tell the story of how it was built.
-SHIPPED = ('plugin/hooks', 'plugin/helpers', 'plugin/guides', 'plugin/scripts', 'plugin/types', 'panel', 'library')
+SHIPPED = ('plugin/hooks', 'plugin/helpers', 'plugin/guides', 'plugin/scripts', 'plugin/types', 'plugin/.claude-plugin', 'panel', 'library')
 # The one place that names the author's first folder, so chats from before the marks still reach their page (panel/server.py).
 LEGACY = "LIVE = os.path.expanduser('~/dev/vibe-team/panel')"
 
@@ -37,6 +37,11 @@ class Portable(unittest.TestCase):
                     continue
                 if re.search(r'\bRachel\b|/Users/|~/dev/vibe-team|personal-os|link-menu', line, re.I):
                     found.append(f'{name}:{number}: {line.strip()[:120]}')
+        self.assertEqual(found, [], '\n'.join(found))
+
+    def test_no_pattern_takes_the_projects_folder_for_dev(self):
+        found = [f'{name}: {line.strip()[:120]}' for name, text in shipped() if name.endswith(('.ts', '.tsx', '.js'))
+                 for line in text.splitlines() if re.search(r'\\/dev\\/(?!null)', line)]
         self.assertEqual(found, [], '\n'.join(found))
 
     def run_script(self, name, *argv, env=None):
@@ -63,6 +68,21 @@ class Portable(unittest.TestCase):
         self.assertEqual(found['path'], os.path.join(code, 'shop'))
         # Without settings, it is ~/dev.
         self.assertEqual(self.run_script('projects.py', '--folder', env={'HOME': home, 'TINY_PM_CONFIG': os.path.join(home, 'none')}), '~/dev')
+
+    def test_an_odd_setting_never_breaks_it(self):
+        home = os.path.realpath(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, home)
+        config = os.path.join(home, 'config.json')
+        for text, folder in (('{"projects": 5}', '~/dev'), ('{"projects": ["~/code"]}', '~/dev'), ('{"projects": " "}', '~/dev'), ('[]', '~/dev'), ('{', '~/dev'),
+                             ('{"projects": "code"}', '~/code'), ('{"projects": "~/code/"}', '~/code'), ('{"projects": "/srv/code"}', '/srv/code')):
+            with open(config, 'w', encoding='utf-8') as file:
+                file.write(text)
+            env = {'HOME': home, 'TINY_PM_CONFIG': config, 'TINY_PM_PROJECTS': ''}
+            self.assertEqual(self.run_script('projects.py', '--folder', env=env), folder, text)
+        with open(config, 'w', encoding='utf-8') as file:
+            file.write('{"links": 5}')
+        done = subprocess.run([sys.executable, '-B', '-c', 'import shot'], cwd=SCRIPTS, env={**os.environ, 'TINY_PM_CONFIG': config}, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
 
     def test_a_new_copy_starts_with_its_own_library_and_an_empty_record(self):
         copy = tempfile.mkdtemp()

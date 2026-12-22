@@ -4,7 +4,7 @@
 Read-only. A folder counts when its name is letters, digits, spaces, dot, dash or underscore
 (the same rule the page's server uses) and it holds a .git.
 
-Usage: projects.py --paths  print the projects folder as full paths
+Usage: projects.py --paths  print the projects folder as full paths, for the plugin
        projects.py --folder print the projects folder, with ~ for the home folder
        projects.py         print a JSON list of folder names, most recently worked on first, at most 40
        projects.py NAME    print {"ok": true, "name": NAME, "path": ...} when NAME is one of them,
@@ -68,7 +68,10 @@ def check(name):
 if __name__ == '__main__':
     if sys.argv[1:] == ['--paths']:
         # The projects folder as a chat's folder may spell it: as set, and with every link followed.
-        print(json.dumps(sorted({DEV, os.path.realpath(DEV)})))
+        # isAnyCase: this disk takes ~/Code and ~/code for the same folder.
+        other = os.path.join(os.path.dirname(DEV), os.path.basename(DEV).swapcase())
+        same = os.path.basename(DEV) != os.path.basename(other) and os.path.exists(DEV) and os.path.exists(other) and os.path.samefile(DEV, other)
+        print(json.dumps({'paths': sorted({DEV, os.path.realpath(DEV)}), 'isAnyCase': same}))
     elif sys.argv[1:] == ['--folder']:
         home = os.path.expanduser('~')
         print(json.dumps('~' + DEV[len(home):] if DEV == home or DEV.startswith(home + os.sep) else DEV))
