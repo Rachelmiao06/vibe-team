@@ -9,6 +9,8 @@ export type PullRequest = {
   hasConflict: boolean
   /** The same, with room for "nobody could tell". Absent, like the two below, in a scan kept from before this field. */
   conflict?: 'yes' | 'no' | 'unknown'
+  /** Main holds it already, by its commits or by the same content; `by` is the pull request that brought it in. Null when it does not. gone: its commits are there, but not all of its changes. */
+  inMain?: { how: 'commits' | 'content' | 'gone'; by: number | null } | null
   /** It comes from somebody else's copy of the project; its branch is then written "owner:branch". */
   isFork?: boolean
   /** The branch it goes into: not main when it is built on another change. */

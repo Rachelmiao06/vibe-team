@@ -467,7 +467,7 @@ export function sayTests(scan: Pick<Scan, 'path' | 'prs' | 'tasks' | 'planFiles'
   const listed = kinds.includes('agreed') || kinds.includes('extract') ? (tests?.criteria ?? []).map(one => `${one.title || `Task ${one.task}`} (${one.task ? `task ${one.task}` : `id ${one.id}`})${one.expected ? `, expected: ${one.expected}` : ''}`) : []
   const known = (tests?.failures ?? []).filter(one => !isClosed(one))
   const isTest = !kinds.every(kind => ['extract', 'checks', 'review', 'shots', 'causes'].includes(kind))
-  const open = scan.prs.filter(pr => !pr.isDraft).map(pr => `#${pr.number} ${pr.title}`)
+  const open = scan.prs.filter(pr => !pr.isDraft && !pr.inMain).map(pr => `#${pr.number} ${pr.title}`)
   return [
     `In ${scan.path}: ${isTest ? `run ${asked.length === 1 ? 'this test' : 'these tests'}` : 'do this'}. Read ${GUIDE} first, and write what comes out with ${REPORT}. Change no code.`,
     ...asked,
