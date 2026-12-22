@@ -607,18 +607,20 @@ def owner_names(project):
     for argv in (['gh', 'api', 'user', '--jq', '.login'], ['git', 'config', 'user.name']):
         code, said = run(argv, project, 10)
         if code == 0 and said.strip():
-            names |= {said.strip().lower(), said.strip().split()[0].lower()}
+            names.add(said.strip().lower())
     return names
 
 
 def is_owner(needs, owner):
     first = re.split(r'[,;(]| and ', needs.strip().lower())[0].strip().lstrip('@')
-    return first != '' and first in owner
+    return first != '' and any(first == name or first.startswith(name + ' ') for name in owner)
 
 
 def main():
     seed()
     project = project_path(sys.argv[1])
+    # Asked of GitHub once, alongside everything else.
+    owner_asked = ThreadPoolExecutor(max_workers=1).submit(owner_names, project)
     name = project.rstrip('/').split('/')[-1]
     result = {'project': name, 'path': project, 'ok': True, 'problems': []}
 
@@ -864,7 +866,7 @@ def main():
     result['issues'] = {'total': len(issues), 'closed': closed}
     # The tasks themselves, in the order they were written; the open ones first when there are many.
     tasks = []
-    owner = owner_names(project)
+    owner = owner_asked.result()
     for issue in sorted((one for one in issues if one.get('number')), key=lambda one: (one.get('state') == 'CLOSED', one['number']))[:30]:
         def says(label):
             found = re.search(rf'^{label}:[ \t]*(.+)$', issue.get('body') or '', re.M | re.I)

@@ -83,10 +83,10 @@ class Portable(unittest.TestCase):
         self.assertEqual(len(ignored), 4, ignored)
 
     def test_a_task_that_needs_the_owner_is_known_by_any_of_their_names(self):
-        owner = {'you', 'me', 'owner', 'the owner', 'alex', 'alex kim', 'akim'}
-        for needs in ('you', 'Alex', '@akim', 'Alex Kim, to choose a name', 'me (a decision)'):
+        owner = {'you', 'me', 'owner', 'the owner', 'alex', 'akim'}
+        for needs in ('you', 'Alex', '@akim', 'Alex Kim, to choose a name', 'me (a decision)', 'akim to choose'):
             self.assertTrue(scan.is_owner(needs, owner), needs)
-        for needs in ('', 'Sam', 'a designer', 'nobody'):
+        for needs in ('', 'Sam', 'a designer', 'nobody', 'alexandra'):
             self.assertFalse(scan.is_owner(needs, owner), needs)
 
 

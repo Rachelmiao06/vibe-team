@@ -4223,7 +4223,8 @@ async function loadReadings() {
 
 async function loadReviews() {
   try {
-    const [found, text] = await Promise.all([fetch('reviews.json').then(one => one.json()), fetch('why.md').then(one => (one.ok ? one.text() : ''))])
+    // Each by itself: a copy with no review yet still shows why the tool was built.
+    const [found, text] = await Promise.all([fetch('reviews.json').then(one => (one.ok ? one.json() : {})).catch(() => ({})), fetch('why.md').then(one => (one.ok ? one.text() : ''))])
     if ((JSON.stringify(found) === JSON.stringify(reviews) && text === why) || isHeld()) return
     reviews = found
     why = text

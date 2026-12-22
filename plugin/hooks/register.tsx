@@ -1246,11 +1246,25 @@ async function dropClaims($: EngineInterface, isGone: (claim: Claim) => boolean)
   await $.store.set(CLAIMS, Object.fromEntries(Object.entries(all).filter(([, claim]) => !isGone(claim)))).catch(() => null)
 }
 
+// The projects folder, as a pattern for the start of a path: the owner's choice (plugin/scripts/home.py), read once per chat.
+let projectsRoot: Promise<string> | null = null
+const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+function projectsAt($: EngineInterface) {
+  projectsRoot ??= $.process
+    .run(['python3', '-B', `${$.plugin.root}/scripts/projects.py`, '--paths'], { timeoutMs: 10_000 })
+    .then(ran => (JSON.parse(ran.stdout) as string[]).filter(one => one.startsWith('/')).map(escaped))
+    .catch(() => [] as string[])
+    .then(found => (found.length > 0 ? `(?:${found.join('|')})` : '.*/dev'))
+  return projectsRoot
+}
+// The name of the project a folder is in, or ''.
+const projectOf = async ($: EngineInterface, folder: string) => new RegExp(`^${await projectsAt($)}/([^/]+)`).exec(folder)?.[1] ?? ''
+
 const exists = ($: EngineInterface, path: string) => $.fs.stat(path).then(() => true, () => false)
 
 // Why this edit must wait, or nothing. Two kinds: somebody else is in the same file, or a stage was skipped.
 async function whyWait($: EngineInterface, file: string, agent: string, isNew: boolean) {
-  const at = /^(.*\/dev\/([^/]+))\/(\.claude\/worktrees\/[^/]+\/)?(.+)$/.exec(file)
+  const at = new RegExp(`^(${await projectsAt($)}/([^/]+))/(\\.claude/worktrees/[^/]+/)?(.+)$`).exec(file)
   if (!at) return ''
   const [, root = '', project = '', tree = '', rest = ''] = at
   const state = await read($, panel)
@@ -1357,7 +1371,7 @@ async function guardMerge($: EngineInterface, typed: string, agent = MAIN): Prom
   const number = String(pr.number)
   if (anyway.get(number) !== head) {
     await catchUp($)
-    const project = /\/dev\/([^/]+)/.exec(folder)?.[1] ?? ''
+    const project = await projectOf($, folder)
     const held = [(await read($, panel)).verdicts?.[number], project === '' ? undefined : (await loadMemory($, project)).verdicts[number]]
     const verdict = held.map(one => verdictFor(one, head)).find(one => one !== 'none') ?? 'none'
     const why = MERGE_WAITS[waitsFor(pr.checks, verdict)]
@@ -1560,7 +1574,7 @@ async function wake($: EngineInterface, isFirst: boolean) {
   void $.ui.close({ id: PANE }).catch(() => null)
   if (!isFirst) return void scanNow($)
   // A chat started inside a project is about that project.
-  const here = /\/dev\/([^/]+)/.exec(await $.session.cwd())?.[1]
+  const here = (await projectOf($, await $.session.cwd())) || undefined
   if (here && here !== nameOf(await watchedProject($))) {
     const moved = await switchProject($, here)
     if (moved.isDone) return

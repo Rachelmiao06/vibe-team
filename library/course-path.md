@@ -10,7 +10,7 @@ Use it in two ways:
 1. **Idea → roadmap:** lay her idea onto the phases below, skip the ones it does not need, say why.
 2. **Where am I?:** check the signals in the repo, name the first phase that is not done, and nudge her with its "say" line.
 
-Quote the vault note for the phase when she wants the why. Read the note before quoting it; do not invent course content.
+When the owner's settings (`~/.config/tiny-pm/config.json`) name a notes folder as `"notes"`, the notes below are in it: quote the note for the phase when the owner wants the why, and read it before quoting it. Without that folder, say what this file says and nothing more; do not invent course content.
 
 ---
 
