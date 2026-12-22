@@ -401,6 +401,20 @@ describe('she asks Tiny PM from the page', () => {
     expect(secondOf(at, id).failed).toBeTruthy()
   })
 
+  test('a chat whose process was killed and started again gives the second opinion back', async ($, on) => {
+    const at0 = Date.now() - 600_000
+    const first = { id: 'q-1', tab: 'now', text: 'Which first?', at: at0, answer: 'The cart.', answeredAt: at0, by: 'coordinator' }
+    const at = world(on, { kept: { 'bundle:shop': { asks: [first, { id: 'q-2', tab: 'now', text: 'Which first?', at: at0, of: 'q-1', chat: 'chat-1', startedAt: at0 }] } } })
+    on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+    await open($)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true } as any)
+    await at.clock.settle()
+    expect(secondOf(at, 'q-1').failed).toContain('closed before the answer')
+    await press(at, { kind: 'second', postId: 'q-1', shown: 'shop' })
+    expect(secondOf(at, 'q-1').failed).toBeUndefined()
+    expect(at.prompts).toHaveLength(1)
+  })
+
   test('a chat that closes takes no question with it', async ($, on) => {
     const at = world(on)
     on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))

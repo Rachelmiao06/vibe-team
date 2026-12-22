@@ -1615,7 +1615,16 @@ export const register: Register = on => {
   on('session.start', async ($, e, next) => {
     await $.command.register({ name: 'tiny-pm', description: 'Open the Tiny PM panel in this chat' })
     const state = await read($, panel)
-    if (state.isAwake || state.scan !== null || (await read($, opened))) await wake($, false)
+    if (state.isAwake || state.scan !== null || (await read($, opened))) {
+      await wake($, false)
+      // The app ended this chat's process before the answer, and started it again: nobody is on that question any more.
+      const me = chatName(await $.session.id())
+      const isLost = (one: Ask) => one.chat === me && !sentAsks.has(one.id) && !one.answer && !one.failed
+      if (((await mine($)).asks ?? []).some(isLost)) {
+        await changeMine($, was => ({ ...was, asks: failAsks(was.asks ?? [], isLost, CLOSED) }))
+        await publish($)
+      }
+    }
 
     return next(e)
   })

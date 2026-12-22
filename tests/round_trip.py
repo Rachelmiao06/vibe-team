@@ -94,7 +94,7 @@ class Session:
                 '--allowedTools', f'Read,Edit,Write,Grep,Glob,Agent,mcp__{NAME}__post,mcp__{NAME}__goal,mcp__{NAME}__watch,Bash(git:*)', *more]
         self.log = open(os.path.join(os.path.dirname(copy), 'session.log'), 'a')
         self.process = subprocess.Popen(argv, cwd=shop, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True)
-        self.rows, self.id = queue.Queue(), None
+        self.rows, self.id, self.of_claude = queue.Queue(), None, 0
         threading.Thread(target=self.read, daemon=True).start()
 
     def read(self):
@@ -107,6 +107,10 @@ class Session:
                 continue
             self.id = row.get('session_id') or self.id
             if row.get('type') == 'result':
+                # Where the time went: the service, and everything else (tools, hooks, waiting for a helper).
+                # The session counts Claude's time from its start, helpers included.
+                so_far, self.of_claude = self.of_claude, row.get('duration_api_ms', 0)
+                say(f'  turn: {row.get("duration_ms", 0) / 1000:.0f} s, of which Claude {(self.of_claude - so_far) / 1000:.0f} s, {row.get("num_turns")} steps, {row.get("subtype")}')
                 self.rows.put(row)
 
     def tell(self, text):
@@ -172,6 +176,10 @@ def follow(page, origin, ends, seconds=150):
     return until(f'{origin} ended as one of {ends}', look, seconds), seen
 
 
+def took(what, ask):
+    say(f'  {what}: began after {(ask["startedAt"] - ask["at"]) / 1000:.1f} s, answered {(ask["answeredAt"] - ask["startedAt"]) / 1000:.0f} s later')
+
+
 def git_says(shop, *argv):
     return subprocess.run(['git', *argv], cwd=shop, capture_output=True, text=True).stdout
 
@@ -200,10 +208,12 @@ def one_chat(copy, dev, shop, tools, page, sessions):
     asked = until('the answer is where she asked', lambda: next((one for one in page.state().get('asks') or [] if one.get('answer')), None), 180)
     say(f'  by {asked["by"]}: {asked["answer"][:160]} · source: {asked.get("source")} · next: {asked.get("next")}')
     assert asked['by'] == 'coordinator', f'the main agent answers an ordinary question, and {asked["by"]} answered'
+    took('the question', asked)
     # The rules reached the chat: a question is answered there, without the Consultant.
     page.press(kind='second', postId=asked['id'])
     second = until('the second opinion is where she asked', lambda: next((one for one in page.state().get('asks') or [] if one.get('of') == asked['id'] and one.get('answer')), None), 240)
     say(f'  second opinion by {second["by"]}: {second["answer"][:160]}')
+    took('the second opinion', second)
     assert second['by'] == 'consultant', f'a second opinion is the Consultant\'s, and {second["by"]} answered'
 
     page.press(kind='handoff', postId=asked['id'], step='plan')
