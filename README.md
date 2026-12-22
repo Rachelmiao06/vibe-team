@@ -6,8 +6,7 @@ Claude can write your code. But who's keeping track of what to build, how everyt
 
 Tiny PM brings planning, development, testing and project memory into one local dashboard. It guides you from your first idea to a working product, whether you're building with one Claude chat or several agents at once.
 
-<!-- DEMO VIDEO: on GitHub, edit this file and drag the video in here. Then delete the line below. -->
-> 🎬 **Demo video coming soon**
+https://github.com/user-attachments/assets/f65b33e3-caea-4dc9-8b8e-db412e50f1b7
 
 ![The Now page of Tiny PM: a decision waiting for you, what each agent is doing, and the Consultant’s advice](docs/images/now.png)
 
