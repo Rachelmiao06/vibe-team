@@ -1289,7 +1289,7 @@ function projectsAt($: EngineInterface) {
   projectsRoot ??= $.process
     .run(['python3', '-B', `${$.plugin.root}/scripts/projects.py`, '--paths'], { timeoutMs: 10_000 })
     .then(ran => JSON.parse(ran.stdout) as { paths: string[]; isAnyCase: boolean })
-    .then(({ paths, isAnyCase }) => paths.filter(one => one.startsWith('/')).map(escaped).map(one => (isAnyCase ? anyCase(one) : one)))
+    .then(({ paths, isAnyCase }) => paths.filter(one => /^~?\//.test(one)).map(escaped).map(one => (isAnyCase ? anyCase(one) : one)))
     .catch(() => [] as string[])
     .then(found => (found.length > 0 ? `(?:${found.join('|')})` : '.*/dev'))
     .then(root => (inProjects(root), root))

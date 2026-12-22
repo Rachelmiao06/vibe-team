@@ -66,14 +66,15 @@ def check(name):
 
 
 if __name__ == '__main__':
+    home = os.path.expanduser('~')
+    short = '~' + DEV[len(home):] if DEV == home or DEV.startswith(home + os.sep) else DEV
     if sys.argv[1:] == ['--paths']:
-        # The projects folder as a chat's folder may spell it: as set, and with every link followed.
+        # The projects folder as a chat's folder may spell it: as set, with every link followed, and with ~ as in a typed command.
         # isAnyCase: this disk takes ~/Code and ~/code for the same folder.
         other = os.path.join(os.path.dirname(DEV), os.path.basename(DEV).swapcase())
         same = os.path.basename(DEV) != os.path.basename(other) and os.path.exists(DEV) and os.path.exists(other) and os.path.samefile(DEV, other)
-        print(json.dumps({'paths': sorted({DEV, os.path.realpath(DEV)}), 'isAnyCase': same}))
+        print(json.dumps({'paths': sorted({DEV, os.path.realpath(DEV), short}), 'isAnyCase': same}))
     elif sys.argv[1:] == ['--folder']:
-        home = os.path.expanduser('~')
-        print(json.dumps('~' + DEV[len(home):] if DEV == home or DEV.startswith(home + os.sep) else DEV))
+        print(json.dumps(short))
     else:
         print(json.dumps(check(sys.argv[1]) if len(sys.argv) > 1 else listing()))

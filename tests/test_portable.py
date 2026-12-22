@@ -62,6 +62,8 @@ class Portable(unittest.TestCase):
         env = {'HOME': home, 'TINY_PM_CONFIG': config}
         self.assertEqual(self.run_script('projects.py', env=env), ['shop'])
         self.assertEqual(self.run_script('projects.py', '--folder', env=env), '~/code')
+        # A chat's folder is a full path; a typed command may have ~.
+        self.assertLessEqual({code, os.path.realpath(code), '~/code'}, set(self.run_script('projects.py', '--paths', env=env)['paths']))
         self.assertEqual(self.run_script('projects.py', 'shop', env=env)['path'], os.path.join(code, 'shop'))
         # The chats name a project "~/dev/<folder>": the scan finds it in the chosen folder, and says where it really is.
         found = self.run_script('scan.py', '~/dev/shop', env={**env, 'VIBE_TEAM_HOME': home})
