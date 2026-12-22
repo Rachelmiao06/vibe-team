@@ -1,5 +1,6 @@
 // The questions she types under "Ask Consultant", and the answers that come back to the same place. Words only: nothing here runs or asks anything.
 import { cut } from './cards'
+import { isWork } from './requests'
 import type { Ask, Click, Scan } from '../types'
 
 const TABS = { now: 'Now', structure: 'Structure', git: 'Git', tests: 'Tests', review: 'Memory' } as const
@@ -33,6 +34,9 @@ export const answer = (asks: Ask[], id: string, text: string, by: Ask['by'], cam
 
 // How a reply says that work waits for her yes without asking it as a question.
 const WAITS_FOR_YES = /\b(?:say|reply|answer|type|send)\s+["“']?(?:yes|go|ok)\b|\b(?:once|when|as soon as|until|after)\s+you(?:['’]ve)?\s+(?:say\s+yes|said\s+yes|agree|approve|confirm)|(?:你|您)?(?:说|回复|回)\s*[“"「]?(?:好|可以|yes|ok|确认|开始)/i
+// "No need to say yes" waits for nothing, and "after you said yes, I merged it" is over.
+const NO_YES_NEEDED = /\b(?:no need|need not|needn['’]?t|(?:don['’]?t|do not) (?:have|need) to|without)\b|不用|不需要|无需|不必/i
+const STILL_TO_COME = /\b(?:i['’]ll|will|won['’]?t|can|wait|waiting)\b|就|再|会|等/i
 // A polite ending is not a question that anything waits for.
 const SMALL_TALK = /\banything else\b|\bwhat(?:['’]s| is) next\b|\bwhat (?:do|would|should) (?:you|we|i) (?:want|like)?\s*(?:me |us )?(?:to )?(?:build|change|do|work on|start)\b[^?]*\b(?:first|next|today|now)\b|还有(?:什么|别的|其他)|接下来(?:想|要)?(?:做|干)?什么/i
 const YES_OR_NO = /^(?:(?:so|then|and|ok|okay)[, ]+)?(?:should i|shall i|do you want|want me|would you like|may i|can i|could i|is (?:that|this|it) (?:ok|okay|fine|right)|are you (?:ok|okay|happy)|ready (?:for me )?to|(?:需要|要|想要|想让|可以让)我|要不要|可以(?:开始|合并|提交)?吗)/i
@@ -51,10 +55,105 @@ export function closingAsk(answer: string): { text: string; options: string[]; i
     const isEnd = index === sentences.length - 1
     // One that ends in a quotation mark is quoted. One in the middle must speak to her, or it is how the reply explains itself.
     const isQuestion = /[?？]$/.test(said) && (isEnd || /\b(?:you|your|i|me|we)\b|[你您我]/i.test(said))
-    const isForYes = !isQuestion && WAITS_FOR_YES.test(said)
+    const isForYes = !isQuestion && WAITS_FOR_YES.test(said) && STILL_TO_COME.test(said) && !NO_YES_NEEDED.test(said)
     if ((!isQuestion && !isForYes) || SMALL_TALK.test(said)) continue
     const isSimple = isForYes ? !/\byes[”’\"']?\s+with\b|\bor\b/i.test(said) : YES_OR_NO.test(said) && !EITHER_OR.test(said)
     return { text: cut(said, 200), options: isSimple ? ['Yes', 'Not now'] : [], isForYes }
   }
   return null
+}
+
+// Words that only a reply can start with. "No footer, please" and "ok now fix the header" start the same way and are not one: what follows decides.
+const YES = /^(?:yes|yeah|yep|yup|absolutely|definitely|go ahead|go for it|do it|please do|proceed|sounds good|approved)(?![\w'’-])/i
+const FINE = /^(?:ok|okay|sure|fine|alright|all right)(?![\w'’-])/i
+const NO = /^(?:no|nope|nah|not now|not yet|not today|maybe later|later|never ?mind|wait|hold on|hold off|stop)(?![\w'’-])/i
+const DO_NOT = /^(?:please\s+)?(?:don['’]?t|do not)(?![\w'’-])/i
+const ENDS = /^(?:[\s,.;:!，。；！]|please\b|thanks\b|thank you\b|now\b)*$/i
+const HAS_CONDITION = /^[\s,.;:—–-]*(?:but|if|once|when|after|as long as|only|unless|until|except|with)\b/i
+const PICKS = /^(?:the\s+)?(?:first|second|third|former|latter|both|either)(?:\s+(?:one|option))?[\s.!]*$|^(?:第[一二三]个|都行|都可以|随便)[吧。！!\s]*$/i
+const COMMON = new Set('you your the now and for can may let want should shall would like with have this that these those first start will are was from into not yes its our what which'.split(' '))
+const YES_ZH = /^(?:是的?|对的?|可以的?|行|要的?|同意|没问题)/
+const FINE_ZH = /^(?:好的|好吧|好|嗯)/
+const NO_ZH = /^(?:不用|不要|不行|不可以|不必|不需要|不|先别|先不要|先不用|先不|别|暂时不要|暂时不用|暂时不|还不行|等一下|等一等|等等|以后再说|算了)/
+const ENDS_ZH = /^[了吧啊呀呢的现在先\s,.!，。！]*$/
+
+/**
+ * What her message answers to the question that is open, as the page writes it down: a button's label, or that she answered in the chat.
+ * Null when it is not surely an answer: another subject, a question back, or words only the chat can judge. Then the question stays open.
+ */
+export function readAnswer(text: string, question: string, options: string[]): string | null {
+  const said = text.replace(/\s+/g, ' ').trim()
+  const low = said.toLowerCase()
+  const picked = options.find(option => low.startsWith(option.toLowerCase()) && ENDS.test(said.slice(option.length)))
+  if (picked) return picked
+  if (said === '' || /[?？]/.test(said)) return null
+  const ANSWERED = 'Answered in the chat'
+  const isChoice = options.length === 0 && EITHER_OR.test(question)
+  const no = isChoice ? ANSWERED : (options.find(option => !isWork(option)) ?? 'Not now')
+  const yes = options.find(option => /^yes$/i.test(option)) ?? ANSWERED
+  const asked = question.toLowerCase()
+  const verbs = new Set((asked.match(/[a-z]{3,}/g) ?? []).filter(word => !COMMON.has(word)))
+  // "Yes, commit it": the first word after the yes is what was asked about.
+  const isAbout = (rest: string) => {
+    const word = /^[\s,.;:!—–-]*(?:and\s+|please\s+|just\s+)*([a-z]+)(?:\s+(it|that|this|them))?/i.exec(rest)
+    return word !== null && (verbs.has((word[1] ?? '').toLowerCase()) || /^(?:do|go|start|build)$/i.test(word[1] ?? ''))
+  }
+  // Chinese has no spaces: two characters in a row that the question holds too, before the first comma.
+  const isAboutZh = (rest: string) => {
+    const first = rest.replace(/^[\s,，。]+/, '').split(/[,，。；;！!]/)[0] ?? ''
+    return [...first].some((_, at) => /^[\u4e00-\u9fff]{2}$/.test(first.slice(at, at + 2)) && !/^(?:现在|我们|一下|这个|那个|可以|需要)$/.test(first.slice(at, at + 2)) && question.includes(first.slice(at, at + 2)))
+  }
+  if (PICKS.test(said)) return ANSWERED
+
+  const refusal = NO.exec(said)
+  if (refusal) {
+    const rest = said.slice(refusal[0].length)
+    if (ENDS.test(rest) || HAS_CONDITION.test(rest) || /^\s*[,.;:!—–-]/.test(rest)) return no
+    return null
+  }
+  const dont = DO_NOT.exec(said)
+  if (dont) return ENDS.test(said.slice(dont[0].length)) || isAbout(said.slice(dont[0].length)) ? no : null
+  if (/^not (?:until|unless|before)\b/i.test(said)) return no
+
+  const agreed = YES.exec(said)
+  if (agreed) {
+    const rest = said.slice(agreed[0].length)
+    if (ENDS.test(rest)) return yes
+    return HAS_CONDITION.test(rest) || /^\s*[,.;:!—–-]/.test(rest) || isAbout(rest) ? ANSWERED : null
+  }
+  const fine = FINE.exec(said)
+  if (fine) {
+    const rest = said.slice(fine[0].length)
+    if (ENDS.test(rest)) return /thank/i.test(rest) ? null : yes
+    return HAS_CONDITION.test(rest) || isAbout(rest) ? ANSWERED : null
+  }
+  // "If the tests pass, commit it", "only if the tests pass".
+  if (/^only (?:if|when|after|once)\b/i.test(said)) return ANSWERED
+  const condition = /^(?:if|once|when|after|as long as)\b[^,]*,\s*(?:then\s+)?(.+)$/i.exec(said)
+  if (condition) return YES.test(condition[1] ?? '') || isAbout(condition[1] ?? '') ? ANSWERED : null
+  // "Commit it": the question's own word, about the same thing.
+  const command = /^(?:please\s+|just\s+)*([a-z]{3,})(?:\s+(?:it|that|this|them))?(.*)$/i.exec(said)
+  if (command && verbs.has((command[1] ?? '').toLowerCase()) && (ENDS.test(command[2] ?? '') || HAS_CONDITION.test(command[2] ?? ''))) return ANSWERED
+
+  // "等测试通过再提交" puts it off; "如果测试通过就提交" is a yes with a condition.
+  if (/^等.+(?:再|之后|以后|了)/.test(said)) return isAboutZh(said) ? no : null
+  if (/^(?:如果|要是|只要)/.test(said)) return isAboutZh(said.replace(/^[^,，就]*[,，就]/, '')) || /(?:就|，|,)(?:可以|好|行)[吧。！\s]*$/.test(said) ? ANSWERED : null
+  const refusedZh = NO_ZH.exec(said)
+  if (refusedZh) {
+    const rest = said.slice(refusedZh[0].length)
+    return ENDS_ZH.test(rest) || /^[了吧\s]*[,，。；;！!]/.test(rest) || isAboutZh(rest) ? no : null
+  }
+  const agreedZh = YES_ZH.exec(said)
+  if (agreedZh) {
+    const rest = said.slice(agreedZh[0].length)
+    if (ENDS_ZH.test(rest)) return yes
+    return /^[了吧啊\s]*[,，。；;！!]/.test(rest) || isAboutZh(rest) ? ANSWERED : null
+  }
+  const fineZh = FINE_ZH.exec(said)
+  if (fineZh) {
+    const rest = said.slice(fineZh[0].length)
+    if (ENDS_ZH.test(rest)) return yes
+    return /^[\s,，。]*(?:但|不过|如果|只要|开始|继续|直接|做吧)/.test(rest) || isAboutZh(rest) ? ANSWERED : null
+  }
+  return /^(?:直接|那就)?[\u4e00-\u9fff]{2}[吧了]?[。！!\s]*$/.test(said) && isAboutZh(said.replace(/^(?:直接|那就)/, '')) ? ANSWERED : null
 }

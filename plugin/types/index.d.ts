@@ -207,6 +207,8 @@ export type Post = {
   next?: Step
   /** Who gives the advice, when that is not who asks: the card "Merge it?" carries the Checker's word. */
   adviceBy?: Role
+  /** The chat that asked, by its short name: her answer goes to that one. */
+  chat?: string
   /** What it belongs to: the goal or task the chat was on when it asked. */
   about?: string
   /** True when a rule made it from the project's state, false when a session posted it. */

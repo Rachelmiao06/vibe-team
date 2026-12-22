@@ -5,7 +5,7 @@ import { adviceFor } from './advice.js'
 import { factsOf, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
 import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from './handoff.js'
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
-import { answer, ANSWER_MAX, askFrom, askWords, closingAsk, keepAsk, QUESTION_MAX } from './asks'
+import { answer, ANSWER_MAX, askFrom, askWords, closingAsk, keepAsk, QUESTION_MAX, readAnswer } from './asks'
 import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, whole, LESSON_CHOICES, lessonFrom } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NO_GOAL, NOT_ON_PAGE, tieSteps, verify } from './goals'
 import { isReached, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
@@ -246,6 +246,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     adviceBy: post.adviceBy ?? '',
     next: post.next ?? '',
     about: post.about ?? '',
+    chat: post.id.startsWith(ASK) ? (post.chat ?? '') : '',
     isFromRules: post.isFromRules,
     weight: post.weight ?? '',
     closed: post.closed ?? null,
@@ -384,7 +385,9 @@ async function answerDecision($: EngineInterface, answers: { postId?: unknown; m
   const own = await mine($)
   const isAway = workOn !== '' && own.scan?.project !== (await read($, panel)).scan?.project
   // Cards made by rules are known only for the project on show; of another one, only what was posted.
-  const open = isAway ? own.posts.filter(post => post.kind === 'decision' && !post.answered && !own.dismissed.includes(post.id)) : openDecisions(own)
+  const chat = chatName(await $.session.id())
+  // What another chat asked at the end of a reply is answered there.
+  const open = (isAway ? own.posts.filter(post => post.kind === 'decision' && !post.answered && !own.dismissed.includes(post.id)) : openDecisions(own)).filter(post => !post.id.startsWith(ASK) || (post.chat ?? chat) === chat)
   const list = open.length === 0 ? 'No decision is open.' : `Open decisions: ${open.map(post => `${post.id} "${post.text}"`).join('; ')}`
   const away = isAway ? ` ${await otherWork($, true)}` : ''
   const no = (why: string) => ({ isDone: false, text: `Nothing was changed: ${why} ${list}${away}` })
@@ -503,29 +506,72 @@ async function mirrorEnd($: EngineInterface, reply: unknown) {
   if (hasWrapped || askedNow !== '' || typeof reply !== 'string' || !(await mine($)).scan) return
   const found = closingAsk(reply)
   if (!found) return
-  // "Say yes and I'll build it" means nothing to someone who was not in the chat: the card names what would start.
-  if (found.isForYes) await putAsk($, String(Date.now()), proposed === '' ? 'Approve the plan from the chat?' : `Start “${proposed}”?`, found.options, proposed === '' && lastAsk !== '' ? `You asked: “${lastAsk}”` : found.text)
-  else await putAsk($, String(Date.now()), found.text, found.options, '')
+  // The card names what would start, when the chat put it on the page as an idea. Else its own words, with what she had asked beside them.
+  // Two chats can end in the same moment: the name keeps their cards apart.
+  const id = `${chatName(await $.session.id())}-${Date.now()}`
+  if (found.isForYes && proposed !== '') await putAsk($, id, `Start “${proposed}”?`, found.options, found.text)
+  else await putAsk($, id, found.text, found.options, '')
 }
 
 async function putAsk($: EngineInterface, id: string, text: string, options: string[], context: string) {
   askedNow = `${ASK}${id}`
-  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: context, about: aboutNow(await mine($)), isFromRules: false, ...cardFacts(await mine($), text, context, atWork) }
-  await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
-  const [chat, asked] = [chatName(await $.session.id()), askedNow]
+  const [chat, asked, own] = [chatName(await $.session.id()), askedNow, await mine($)]
+  const post: Post = { id: askedNow, chat, role: 'coordinator', kind: 'decision', text, options, advice: '', context: context, about: aboutNow(own) || clip(own.requests?.find(one => one.id === atWork)?.about ?? lastTask, 60), isFromRules: false, ...cardFacts(own, text, context, atWork) }
+  // It takes the place of this chat's last question. What another open chat asked still waits.
+  const open = Object.keys(await openChats($)).map(chatName).filter(name => name !== chat)
+  await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK) || open.includes(one.chat ?? '')), post]) }))
   await changeRequests($, was => attach(was.requests ?? [], chat, atWork, asked))
   await publish($)
 }
 
-// She answered in the chat: the question does not stay open on the page.
+// The question this chat has open on the page. One from before the chats were named counts as its own.
+async function openAsk($: EngineInterface) {
+  const chat = chatName(await $.session.id())
+  return (await mine($)).posts.find(post => post.id.startsWith(ASK) && !post.answered && (post.chat ?? chat) === chat)
+}
+
+// Whether a card is a question that another open chat ended its reply with. That chat waits for the answer: this one is not shown it and cannot close it.
+async function askedElsewhere($: EngineInterface) {
+  const chat = chatName(await $.session.id())
+  const others = Object.keys(await openChats($)).map(chatName).filter(name => name !== chat)
+  return (post: Post) => post.id.startsWith(ASK) && others.includes(post.chat ?? '')
+}
+
+// What she last asked for in this chat, so that a question names its task. "Yes" is not one.
+let lastTask = ''
+
+// She answered in the chat: the question does not stay open on the page. A message about something else leaves it open, and when that
+// is not sure the chat is told of it, because only the chat can judge it.
 async function closeAsk($: EngineInterface, text: string) {
-  const isOpen = (post: Post) => post.id.startsWith(ASK) && !post.answered
-  const open = (await mine($)).posts.find(isOpen)
-  if (!open) return
-  const label = open.options.find(option => option.toLowerCase() === text.trim().toLowerCase()) ?? 'Answered in the chat'
-  await changeMine($, was => ({ ...was, posts: was.posts.map(post => (isOpen(post) ? { ...post, answered: label } : post)) }))
+  if (readAnswer(text, '', []) === null) lastTask = clip(text.replace(/\s+/g, ' ').trim(), 60)
+  const open = await openAsk($)
+  if (!open) return ''
+  const label = readAnswer(text, open.text, open.options)
+  if (label === null) return `Tiny PM: your question "${open.text}" (${open.id}) is still open on the page. If this message answers it, call ${POST_TOOL} with only answers {"postId": "${open.id}", "choice": "<the answer in a few words>"}. If it is about something else, leave it open, and do not take the message for a yes.`
+  await changeMine($, was => ({ ...was, posts: was.posts.map(post => (post.id === open.id ? { ...post, answered: label } : post)) }))
   goesOn = await goOnWith($, open.id, label)
   void publish($)
+  return ''
+}
+
+// $.store key: presses on the way from the chat that reads the inbox to the chat whose question they answer.
+const PASSED = 'passed'
+type Passed = { to: string; line: string; at: number }
+const passedIn = (held: unknown) => (Array.isArray(held) ? (held as Passed[]) : []).filter(one => Date.now() - one.at < CLICK_MAX_AGE_MS)
+async function passOn($: EngineInterface, to: string, click: Click) {
+  for (let turn = 0; turn < 5; turn += 1) {
+    const held = await $.store.get(PASSED, { isVersioned: true })
+    if ((await $.store.set(PASSED, [...passedIn(held.value), { to, line: JSON.stringify(click), at: Date.now() }], { ifVersion: held.version })).isSet) return true
+  }
+  return false
+}
+async function takePassed($: EngineInterface) {
+  const me = await $.session.id()
+  const held = await $.store.get(PASSED, { isVersioned: true })
+  const all = passedIn(held.value)
+  const own = all.filter(one => one.to === me)
+  if (own.length === 0 || !(await $.store.set(PASSED, all.filter(one => one.to !== me), { ifVersion: held.version })).isSet) return
+  for (const one of own) await handleClick($, one.line)
 }
 
 // Writes what Explain shows on a post. A rule post is rebuilt on every scan, so its explanation lives in the state's maps.
@@ -815,6 +861,16 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'choice') {
     const option = typeof click.choice === 'number' ? post.options[click.choice] : undefined
     if (option === undefined) return
+    // Her answer is for the chat that asked, whichever one reads the inbox, and only there it can let anything through.
+    if (post.chat && post.chat !== chatName(await $.session.id())) {
+      const asker = Object.keys(await openChats($)).find(id => chatName(id) === post.chat)
+      if (asker && (await passOn($, asker, click))) return
+      // A question that ended a reply means nothing to another chat. A decision that was posted is about the project: any chat can take it.
+      if (asker || post.id.startsWith(ASK)) {
+        await unlock()
+        return publish($)
+      }
+    }
     hearYes(option, true)
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     // The answer to a question that something waited for belongs to that, and is not a second request.
@@ -866,6 +922,7 @@ async function pollInbox($: EngineInterface) {
   if (isReadingInbox) return
   isReadingInbox = true
   try {
+    await takePassed($)
     if (!(await hasPresses($))) return
     const size = await $.fs.stat(inboxOf($)).then(
       stat => (stat.kind === 'file' ? stat.size : 0),
@@ -1531,7 +1588,7 @@ async function standing($: EngineInterface) {
   const busy = Object.entries(await readClaims($)).filter(([key, claim]) => claim.session !== me && key.startsWith(`${project}/`))
   const stage = stageOf(state.scan)
   const taken = Object.entries(await openChats($)).filter(([id]) => id !== me).map(([, chat]) => chat.onGoal)
-  const stateWords = (toldState = wordsFor(state))
+  const stateWords = (toldState = wordsFor(state, await askedElsewhere($)))
   return [
     `Tiny PM is open in this chat. The panel is on ${project}, at ${PAGE_URL}. ${SHOW_PAGE} Then say in one line where things stand.`,
     `If she means another project, switch with ${WATCH_TOOL}.`,
@@ -1549,10 +1606,10 @@ async function standing($: EngineInterface) {
 
 // The state as the page shows it, in words for the chat. Sent again only when it changed.
 let toldState = ''
-const wordsFor = (state: PanelState) =>
-  outcomeWords(outcomeOf({ scan: state.scan, goals: state.goals ?? [], posts: state.posts.filter(post => !state.dismissed.includes(post.id)), publishes: state.publishes ?? null }), state.publishes)
-const newWords = (state: PanelState) => {
-  const words = wordsFor(state)
+const wordsFor = (state: PanelState, isElsewhere: (post: Post) => boolean) =>
+  outcomeWords(outcomeOf({ scan: state.scan, goals: state.goals ?? [], posts: state.posts.filter(post => !state.dismissed.includes(post.id) && !isElsewhere(post)), publishes: state.publishes ?? null }), state.publishes)
+const newWords = (state: PanelState, isElsewhere: (post: Post) => boolean) => {
+  const words = wordsFor(state, isElsewhere)
   if (words === toldState) return ''
   toldState = words
   return words === '' ? '' : `Tiny PM: ${words}`
@@ -1672,13 +1729,13 @@ export const register: Register = on => {
     if (await isAwake($)) {
       await takePresses($)
       await catchUp($)
-      await closeAsk($, e.text)
+      const stillAsked = await closeAsk($, e.text)
       await queueAsk($, e.text)
       await takePasted($, e.text)
       const state = await read($, panel)
       const own = await mine($)
       const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(own.scan?.project ?? '', one) === onGoal)
-      const told = [await decided($), await related($, e.text), unrecorded(), await otherWork($), goal ? goOn(goal) : '', newWords(own), laidOutParts ? NOT_ON_PAGE : needsGoal(own) ? NO_GOAL : ''].filter(line => line !== '').join('\n')
+      const told = [stillAsked, await decided($), await related($, e.text), unrecorded(), await otherWork($), goal ? goOn(goal) : '', newWords(own, await askedElsewhere($)), laidOutParts ? NOT_ON_PAGE : needsGoal(own) ? NO_GOAL : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
@@ -1767,7 +1824,11 @@ export const register: Register = on => {
       if (!answer.isDone) return { result: answer.text }
       said.push(answer.text)
     }
-    const over = (Array.isArray(input.settles) ? input.settles : []).filter((id): id is string => typeof id === 'string').slice(0, 12)
+    const isElsewhere = await askedElsewhere($)
+    const asked = (Array.isArray(input.settles) ? input.settles : []).filter((id): id is string => typeof id === 'string').slice(0, 12)
+    const theirs = (await mine($)).posts.filter(one => asked.includes(one.id) && isElsewhere(one)).map(one => one.id)
+    const over = asked.filter(id => !theirs.includes(id))
+    if (theirs.length > 0) said.push(`Not closed: ${theirs.join(', ')} is a question of another open chat, and is answered there.`)
     if (over.length > 0) {
       const why = cut(String(input.text ?? '').replace(/\s+/g, ' ').trim(), 160) || 'Settled in the chat.'
       const { closed, unknown } = settleCards((await mine($)).posts, over, why)
@@ -1859,11 +1920,12 @@ export const register: Register = on => {
     }
     // A call that only answers a decision may come without words of its own.
     if (post.text.trim() !== '') {
+      const chat = chatName(await $.session.id())
+      if (post.kind === 'decision') post.chat = chat
       await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts, post]) }))
       if (post.kind === 'decision') {
         // A lesson is not this turn's question: one asked at its end still has to come on the page.
         if (!post.lesson) askedNow = post.id
-        const chat = chatName(await $.session.id())
         // No work waits for a lesson: her answer to it lets nothing go on.
         if (!input.request && !post.lesson) await changeRequests($, was => attach(was.requests ?? [], chat, atWork, post.id))
       }
@@ -1875,7 +1937,7 @@ export const register: Register = on => {
     await publish($)
 
     // Good news makes older cards untrue. Only the chat knows which: it is shown them while it still thinks about them.
-    const left = outcomeOf({ goals: own.goals ?? [], posts: (await mine($)).posts.filter(one => !own.dismissed.includes(one.id)) }).blocking.filter(one => one.id !== post.id && !one.lesson)
+    const left = outcomeOf({ goals: own.goals ?? [], posts: (await mine($)).posts.filter(one => !own.dismissed.includes(one.id) && !isElsewhere(one)) }).blocking.filter(one => one.id !== post.id && !one.lesson)
     if (post.kind === 'report' && post.text.trim() !== '' && left.length > 0) said.push(`Still under "Needs you": ${left.slice(-6).map(one => `${one.id} "${one.text}"`).join('; ')}. Is one of them settled or no longer true now? Close it with settles. If all still wait for her, do nothing.`)
     if (post.kind === 'report' && needsGoal(await mine($))) said.push(NO_GOAL)
     if (said.length > 0 && (await watchedProject($)) === '') said.unshift(NOT_YET)
@@ -2082,7 +2144,9 @@ export const register: Register = on => {
       const id = askedNow
       askedNow = ''
       atWork = goesOn = ''
-      if (id !== '') noteAsked(id)
+      // What it asked before still waits when she wrote about something else meanwhile.
+      const waits = id !== '' ? id : ((await openAsk($))?.id ?? '')
+      if (waits !== '') noteAsked(waits)
       laidOutParts = hasParts(e.answer) && !(await mine($)).goals?.some(isOpen)
       await changeMine($, was => ({
         ...was,
