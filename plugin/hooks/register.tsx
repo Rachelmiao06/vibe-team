@@ -5,7 +5,7 @@ import { adviceFor } from './advice.js'
 import { factsOf, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
 import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from './handoff.js'
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
-import { answer, ANSWER_MAX, askFrom, askWords, keepAsk, QUESTION_MAX } from './asks'
+import { answer, ANSWER_MAX, askFrom, askWords, closingAsk, keepAsk, QUESTION_MAX } from './asks'
 import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, whole, LESSON_CHOICES, lessonFrom } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NO_GOAL, NOT_ON_PAGE, tieSteps, verify } from './goals'
 import { isReached, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
@@ -490,8 +490,27 @@ async function mirrorAsk($: EngineInterface, input: Record<string, unknown>, id:
     .slice(0, 3)
   // The Coordinator already put this turn's question on the page itself.
   if (text === '' || options.length === 0 || askedNow !== '') return
+  await putAsk($, id, text, options, cut(String(input.recap ?? ''), 300))
+}
+
+// Whether this turn closed with the app's question box. What it says there counts, also when it asks nothing.
+let hasWrapped = false
+// The goal this turn put on the page as an idea: what her yes would start.
+let proposed = ''
+
+// A terminal has no such box: there the question is read from the end of the reply itself.
+async function mirrorEnd($: EngineInterface, reply: unknown) {
+  if (hasWrapped || askedNow !== '' || typeof reply !== 'string' || !(await mine($)).scan) return
+  const found = closingAsk(reply)
+  if (!found) return
+  // "Say yes and I'll build it" means nothing to someone who was not in the chat: the card names what would start.
+  if (found.isForYes) await putAsk($, String(Date.now()), proposed === '' ? 'Approve the plan from the chat?' : `Start “${proposed}”?`, found.options, proposed === '' && lastAsk !== '' ? `You asked: “${lastAsk}”` : found.text)
+  else await putAsk($, String(Date.now()), found.text, found.options, '')
+}
+
+async function putAsk($: EngineInterface, id: string, text: string, options: string[], context: string) {
   askedNow = `${ASK}${id}`
-  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: cut(String(input.recap ?? ''), 300), about: aboutNow(await mine($)), isFromRules: false, ...cardFacts(await mine($), text, String(input.recap ?? ''), atWork) }
+  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: context, about: aboutNow(await mine($)), isFromRules: false, ...cardFacts(await mine($), text, context, atWork) }
   await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
   const [chat, asked] = [chatName(await $.session.id()), askedNow]
   await changeRequests($, was => attach(was.requests ?? [], chat, atWork, asked))
@@ -1896,6 +1915,7 @@ export const register: Register = on => {
     const goals = moved.goals.map(one => (one === written && goal ? goal : one))
     if (goal?.verified && proof.goal) provedAt = goal.verified.at
     laidOutParts = false
+    if (goal) proposed = goal.isAgreed ? '' : goal.title
     // Writing down a second goal does not take the chat off the first; starting a part of it does.
     const starts = Array.isArray(input.update) && input.update.some(row => (row as { status?: unknown } | null)?.status === 'doing')
     const isBusy = was !== undefined && was.id !== goal?.id && was.parts.some(part => part.status === 'doing')
@@ -2023,6 +2043,7 @@ export const register: Register = on => {
         await changeMine($, was =>
           was.helpers.some(helper => !helper.isDone) ? was : withPlan(was, (was.plan ?? []).map(step => ({ ...step, status: 'completed' as const }))),
         )
+      hasWrapped = true
       await mirrorAsk($, e as unknown as Record<string, unknown>, e.tool_use_id)
       void publish($)
     }
@@ -2036,6 +2057,8 @@ export const register: Register = on => {
       // A chat stays with its project, whatever is on show, until it says so itself with the watch tool: every guess marked work nobody did.
       if (workOn === '') workOn = nameOf(await watchedProject($))
       noteTurn()
+      hasWrapped = false
+      proposed = ''
       const begun = /\bRequest (h-\d{10,16})\b/.exec(e.text)?.[1]
       atWork = begun ?? (goesOn || ([...helperFor].find(([helper]) => e.text.includes(helper))?.[1] ?? ''))
       goesOn = ''
@@ -2054,6 +2077,8 @@ export const register: Register = on => {
     if (e.agentId === undefined && (await isAwake($))) {
       await catchUp($)
       endedAt = Date.now()
+      await mirrorEnd($, e.answer)
+      hasWrapped = false
       const id = askedNow
       askedNow = ''
       atWork = goesOn = ''

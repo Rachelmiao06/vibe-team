@@ -4,6 +4,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import { handoffWords } from '../hooks/handoff.js'
 import { adviceFor, isAsked, placeOf } from '../hooks/advice.js'
 import { derive } from '../hooks/cards'
+import { closingAsk } from '../hooks/asks'
 import { isWork } from '../hooks/requests'
 
 const HOME = '/Users/r/dev'
@@ -733,4 +734,85 @@ describe('a chat that opened Tiny PM stays connected', () => {
       await at.clock.settle()
       expect(marks.length > 0).toBe(wasOpen)
     })
+})
+
+// A terminal has no question box, so the page said "No active agents" while a chat waited (a test as a new user, 21 December).
+describe('a question at the end of a reply is on the page', () => {
+  const waiting = (at: any) => at.shown().posts.filter((one: any) => one.kind === 'decision' && !one.answered)
+  const ends = async ($: any, answer: string) => { await turn($); await $.turn.complete({ answer } as any) }
+
+  const CHOICE = 'The look is plain and simple.\n\n**How you will know it is done:** Open `index.html`.\n\nShould I start with these placeholder products, or do you want to give me your real list first?'
+  const COMMIT = 'The shop now has three products.\n\nConsultant: Only one step is left. I would not put it online yet, because it has no checkout. Do you want me to commit it now?'
+  const PLAN = 'I have the plan.\n\nThis isn\'t built yet. I added it to the page as an idea and haven\'t changed any files. Say yes and I\'ll start with Part 1.'
+
+  test('the three that a new user missed', async ($, on) => {
+    const at = world(on)
+    await open($)
+    for (const [answer, text, options] of [
+      [CHOICE, 'Should I start with these placeholder products, or do you want to give me your real list first?', []],
+      [COMMIT, 'Do you want me to commit it now?', ['Yes', 'Not now']],
+      [PLAN, 'Approve the plan from the chat?', ['Yes', 'Not now']],
+    ] as const) {
+      await ends($, answer)
+      expect(waiting(at).map((one: any) => one.text)).toEqual([text])
+      expect(waiting(at)[0].choices.map((one: any) => one.label)).toEqual([...options])
+      expect(waiting(at)[0].full).toBe(answer)
+      expect(main(at).asked).toBe(waiting(at)[0].id)
+    }
+  })
+
+  test('a plan that waits for her yes is named after what would start', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await turn($)
+    await use($, 'mcp__vibe-team__goal', { title: 'Let shoppers pay by card', agreed: false, parts: [{ name: 'Add the payment server' }, { name: 'Add the Pay button' }] })
+    await $.turn.complete({ answer: PLAN } as any)
+    expect(waiting(at)[0]).toMatchObject({ text: 'Start “Let shoppers pay by card”?', context: 'Say yes and I\'ll start with Part 1.' })
+    // The next turn proposes nothing: an old idea does not lend it its name.
+    await ends($, PLAN)
+    await $.prompt.submit({ text: 'Sell more than one thing', wait: false, origin: { kind: 'composer' } })
+    await ends($, PLAN)
+    expect(waiting(at)[0]).toMatchObject({ text: 'Approve the plan from the chat?', context: 'You asked: “Sell more than one thing”' })
+  })
+
+  test('it closes when she answers in the chat, and a press answers it', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await ends($, COMMIT)
+    await $.prompt.submit({ text: 'yes please', wait: false, origin: { kind: 'composer' } })
+    await ends($, 'Committed.')
+    expect(waiting(at)).toEqual([])
+    await ends($, COMMIT)
+    await press(at, { kind: 'choice', postId: waiting(at)[0].id, choice: 0, shown: 'shop' })
+    expect(at.prompts.at(-1)).toContain('Do you want me to commit it now?')
+    expect(at.prompts.at(-1)).toContain('I choose "Yes"')
+    expect(waiting(at)).toEqual([])
+  })
+
+  test('the app\'s own box and a decision that was posted count instead, and nothing is asked twice', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await turn($)
+    await use($, 'mcp__ccd_turn__wrap_up', { recap: 'Nothing is open.' })
+    await $.turn.complete({ answer: COMMIT } as any)
+    expect(waiting(at)).toEqual([])
+    await turn($)
+    await post($, { kind: 'decision', text: 'Which look?', options: ['Warm', 'Plain'] })
+    await $.turn.complete({ answer: COMMIT } as any)
+    expect(waiting(at).map((one: any) => one.text)).toEqual(['Which look?'])
+    await ends($, COMMIT)
+    expect(waiting(at).map((one: any) => one.text)).toContain('Do you want me to commit it now?')
+  })
+
+  test('what is a question to her, and what is not', () => {
+    for (const quiet of [
+      '', 'Done.', 'It is fixed. Anything else?', 'The shop is open. What do you want to build or change first?', 'The page now asks "Are you sure?"',
+      'Why did it fail? The key was missing.', 'Do you want it?\n\nNo longer needed: it is done.', '```\nShould I run it?\n```', 'It is live once the build has passed.', '还有什么要做的吗？',
+    ]) expect(closingAsk(quiet)).toBe(null)
+    expect(closingAsk('要我现在提交吗？')).toMatchObject({ text: '要我现在提交吗？', options: ['Yes', 'Not now'] })
+    expect(closingAsk('两个都做好了。用暖色还是冷色？')).toMatchObject({ text: '用暖色还是冷色？', options: [] })
+    expect(closingAsk('Which look do you want?\n\n- Warm\n- Plain')).toMatchObject({ text: 'Which look do you want?', options: [] })
+    expect(closingAsk('Should I commit it now? I would, because the tests pass.')).toMatchObject({ text: 'Should I commit it now?', options: ['Yes', 'Not now'] })
+    expect(closingAsk('Reply "yes" with these (or "use placeholders") and I\'ll build it.')?.options).toEqual([])
+  })
 })

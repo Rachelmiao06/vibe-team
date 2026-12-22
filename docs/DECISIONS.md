@@ -168,3 +168,10 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Project tasks
   - Source: conversation
   - Details: `isAlreadyStarted` in `plugin/hooks/register.tsx`, `isTaken` in `panel/app.js`.
+- 2026-12-21 · Show a question that ends a reply under Needs you
+  - Decision: When a chat has no question box, as in a terminal, Tiny PM reads the closing question from the reply and adds it to Needs you.
+  - Why: In a test as a new user, a chat waited for an answer three times while the page said nothing was needed.
+  - Not: A stricter instruction to the chat
+  - Scope: Now
+  - Source: conversation
+  - Details: `closingAsk` in `plugin/hooks/asks.ts`, `mirrorEnd` in `plugin/hooks/register.tsx`. The app's own question box, or a decision the chat posted, counts first.

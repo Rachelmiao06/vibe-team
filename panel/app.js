@@ -336,6 +336,7 @@ function decision(post, isFirst, isAside = false) {
         ${why ? `<div class="ctx">${esc(why)}</div>` : ''}
         ${!pr ? lookLink(post) : isMerge || pr.proof ? proofBlock(pr) : tryLink(pr) && `<p class="look-at">${tryLink(pr)}</p>`}
         ${recommend}
+        ${post.choices.length || post.isFromRules ? '' : '<p class="soft">Answer this question in the chat.</p>'}
         <div class="choices">${choices}${changes}${changes && more ? '' : explain}
           ${more ? `<details class="context" ${keep(`tech-${post.id}`)}><summary>Context${chev}</summary><div>${more}${changes && explain}</div></details>` : ''}</div>
         ${hint(post.id)}
