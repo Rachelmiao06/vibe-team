@@ -16,11 +16,13 @@ import tempfile
 import time
 from datetime import datetime, timezone
 
-from home import here
+from home import here, setting
 
-CHROME = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
+# A Chrome or Chromium to take pictures with: the usual place on a Mac, else the first one on the PATH. '' when there is none.
+CHROME = next((one for one in ['/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', *map(lambda name: shutil.which(name) or '', ('google-chrome', 'google-chrome-stable', 'chromium', 'chromium-browser'))] if one and os.path.exists(one)), '')
 SHOTS = here('panel', 'shots')
-LINKS = os.path.expanduser('~/dev/link-menu/links.json')
+# A menu of live links the owner keeps, when their settings name one: {"links": "~/path/links.json"}.
+LINKS = os.path.expanduser(setting('links'))
 
 
 def run(argv, cwd=None, timeout=20):
@@ -32,7 +34,7 @@ def run(argv, cwd=None, timeout=20):
 
 
 def live_address(project):
-    """The address in her links menu for this repository, else the one GitHub lists."""
+    """The address in the owner's links menu for this repository, when they keep one, else the one GitHub lists."""
     remote = run(['git', 'remote', 'get-url', 'origin'], project)
     repo = re.search(r'github\.com[:/]([^/]+/[^/]+?)(?:\.git)?$', remote)
     if not repo:
@@ -186,7 +188,7 @@ def save(draft, picture):
 
 def take(url, draft, size='desktop', is_evidence=False):
     """Saves a picture of an address as a stranger sees it. '' when it worked, else why there is none. As evidence, whatever came up."""
-    if not os.path.exists(CHROME):
+    if not CHROME:
         return 'Chrome is not on this computer'
     profile = tempfile.mkdtemp(prefix='vibe-shot-')
     browser = None
@@ -207,7 +209,7 @@ def main():
     project, sha = os.path.expanduser(sys.argv[1]), sys.argv[2]
     name = os.path.basename(project.rstrip('/'))
     url = live_address(project)
-    if not url.startswith('https://') or not os.path.exists(CHROME):
+    if not url.startswith('https://') or not CHROME:
         print(json.dumps({'isNew': False, 'why': 'no live address'}))
         return
     os.makedirs(SHOTS, exist_ok=True)

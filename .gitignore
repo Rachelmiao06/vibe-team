@@ -9,3 +9,9 @@ panel/readings.json
 panel/readings.json.tmp
 panel/lessons.json.*
 __pycache__/
+
+# Your own copies, made from library/starter/ the first time Tiny PM runs. Updates never overwrite them.
+library/techniques.md
+library/advice-log.md
+# Your review of Tiny PM, written by a chat.
+panel/reviews.json

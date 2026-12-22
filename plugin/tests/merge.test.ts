@@ -18,7 +18,7 @@ const scan = {
 
 // `pr` is what GitHub answers; null: it cannot be read.
 function world(on: any, pr: Record<string, unknown> | null = {}) {
-  const seen = { pr: pr && { ok: true, number: 12, head: HEAD, state: 'OPEN', checks: 'passed', ...pr }, bash: [] as string[], asked: [] as string[][], others: [] as string[], isBroken: false, prs: scan.prs }
+  const seen = { pr: pr && { ok: true, number: 12, head: HEAD, state: 'OPEN', checks: 'passed', ...pr }, bash: [] as string[], paths: null as unknown, asked: [] as string[][], others: [] as string[], isBroken: false, prs: scan.prs }
   const clock = mock.clock(on)
   mock.store(on, { project: '~/dev/shop', inboxOffset: 0 })
   on('session.id', () => ({ value: 'chat-1' }))
@@ -44,7 +44,7 @@ function world(on: any, pr: Record<string, unknown> | null = {}) {
     const stdout =
       script === 'scan.py' ? JSON.stringify({ ...scan, prs: seen.prs })
       : script === 'pull.py' ? JSON.stringify(seen.pr ?? { ok: false })
-      : script === 'projects.py' ? JSON.stringify({ ok: true })
+      : script === 'projects.py' ? JSON.stringify(argv.at(-1) === '--paths' && seen.paths ? seen.paths : { ok: true })
       : argv[0] === 'gh' ? String(seen.pr?.head ?? '')
       : argv[0] === 'cat' ? '---\nname: x\n---\nInstructions' : ''
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
@@ -100,6 +100,17 @@ describe('the chat and the page say the same about a review', () => {
     expect(told).toContain('not reviewed yet')
     expect(told).toContain('chose to merge it anyway')
   })
+  for (const folder of ['/home/alex/code/blog', '~/code/blog', '"~/code/blog"', '~/code/blog/.claude/worktrees/a']) {
+    test(`the review of another project counts for a merge in ${folder}`, async ($, on) => {
+      const at = world(on)
+      at.paths = { paths: ['/home/alex/code', '~/code'], isAnyCase: false }
+      await open($)
+      const merge = `cd ${folder} && gh pr merge 12 --merge`
+      expect(await why($, at, merge)).toContain('has not reviewed')
+      await report($, `No findings.\n\n${line('safe', HEAD, 'blog')}`)
+      expect(await why($, at, merge)).toBe('')
+    })
+  }
   test('the review of an open pull request is kept, however many newer ones are saved', async ($, on) => {
     const at = world(on)
     await open($)

@@ -19,7 +19,7 @@ export const day = (date: string) => {
   return parts.length === 3 ? `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][Number(parts[1]) - 1] ?? ''} ${Number(parts[2])}` : date
 }
 
-export const shortBranch = (branch: string) => branch.replace(/^(claude|rachel)\//, '').replace(/-[0-9a-f]{6}$/, '')
+export const shortBranch = (branch: string) => branch.replace(/^[a-z][a-z0-9_-]+\//, '').replace(/-[0-9a-f]{6}$/, '')
 
 // 1 · The small strip at the top: what is live, and which stage the project is in.
 export const stageOf = (scan: Scan | null | undefined) => scan?.stages?.find(stage => !stage.isDone)?.name ?? ''
@@ -249,7 +249,7 @@ export const allPosts = (state: PanelState, scan: Scan): Post[] => {
 export const isTip = (id: string) => id.startsWith('tip-')
 export const tipPost = (tip: Tip): Post => ({ id: tip.id, role: 'consultant', kind: 'note', text: tip.title, context: tip.why, source: tip.source, options: [], advice: '', isFromRules: true })
 
-// The decisions still waiting for Rachel's answer.
+// The decisions still waiting for the owner's answer.
 export const openDecisions = (state: PanelState): Post[] =>
   (state.scan ? allPosts(state, state.scan) : state.posts).filter(
     post => post.kind === 'decision' && !post.answered && !state.dismissed.includes(post.id),
@@ -283,7 +283,7 @@ export const say = {
       ? `In ${scan.path}: I want to put this project online with Vercel. Tell me what you would do and what I must do myself. Start when I say yes.`
       : `In ${scan.path}: on the Structure page, "${name}" does not have this yet: "${missing}". I want to do this next, and only this. Tell me what you would do. Start when I say yes.`,
   version: (scan: Scan, pr: number, version: number) =>
-    `In ${scan.path}: go back to version ${version} of pull request #${pr}. Follow "Going back" in ~/dev/vibe-team/plugin/guides/sleep.md: keep every other version, and do not merge.`,
+    `In ${scan.path}: go back to version ${version} of pull request #${pr}. Follow "Going back" in TINY_PM/plugin/guides/sleep.md: keep every other version, and do not merge.`,
   // Taking one version back out of main. The words are written once, in scripts/scan.py, like the three above.
   undo: (scan: Scan, point: Point) => (scan.say?.undo ?? '').replace('{what}', () => pointName(point)),
   compare: (scan: Scan, one: PullRequest, other: PullRequest) => (scan.say?.compare ?? '').replace('{what}', () => `#${one.number} "${one.title}" and #${other.number} "${other.title}"`),
@@ -321,7 +321,7 @@ export const lessonFrom = (input: unknown, posts: Post[], saved: string[]): Less
 // One version of main, so that a chat finds exactly that one.
 export const pointName = (point: Point) => `${point.pr ? `#${point.pr} ` : ''}"${point.title ?? point.branch}" (commit ${point.sha})`
 
-// The web page (~/dev/vibe-team/panel) reads this: everything it shows, and the sentence each button copies.
+// The web page (TINY_PM/panel) reads this: everything it shows, and the sentence each button copies.
 export const isOpenDecision = (post: Post) => post.kind === 'decision' && !post.answered
 
 // The last 30 posts, and every decision she has not answered yet: those never fall off the end.

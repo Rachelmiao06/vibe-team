@@ -12,7 +12,7 @@ In this order:
 - Skeleton: is Vercel connected, with one change already seen live? One folder per feature. Skeleton merged before features start.
 - Rules: CLAUDE.md, checks on every pull request, which files are shared.
 - Look: two or three named directions, shown as pictures, one picked. Colours and type set once as design tokens before more pages.
-- Features: which tasks touch the same files (one after the other), which do not (at the same time)? One page, one branch, one pull request. Write each task as a GitHub issue with the lines "Done when:", "Touches:" (folders or files, comma separated), and when true "After: #2" or "Needs: Rachel": the page works out from them what can start together.
+- Features: which tasks touch the same files (one after the other), which do not (at the same time)? One page, one branch, one pull request. Write each task as a GitHub issue with the lines "Done when:", "Touches:" (folders or files, comma separated), and when true "After: #2" or "Needs: The owner": the page works out from them what can start together.
 
 - Two tasks that share a file (layout, colours, navigation, package.json, lib) wait for each other: the shared one is merged first, then the other takes in main.
 - A large picture, font, video or library was added: run the app-slim skill on what this branch added, before its pull request.

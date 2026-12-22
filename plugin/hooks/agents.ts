@@ -20,7 +20,10 @@ const line = (text: unknown, max: number) => {
   return one.length > max ? `${one.slice(0, max - 1).trimEnd()}…` : one
 }
 // The file as she would find it in the project, whichever copy of the project it was changed in.
-const inProject = (path: string) => /\/dev\/[^/]+\/(?:\.claude\/worktrees\/[^/]+\/)?(.+)$/.exec(path)?.[1] ?? path.split('/').pop() ?? ''
+let projects = '.*/dev'
+/** Where the projects are, as a pattern for the start of a path. */
+export const inProjects = (root: string) => { projects = root }
+const inProject = (path: string) => new RegExp(`^${projects}/[^/]+/(?:\\.claude/worktrees/[^/]+/)?(.+)$`).exec(path)?.[1] ?? path.split('/').pop() ?? ''
 
 function words(tool: string, input: Record<string, unknown>) {
   const file = typeof input.file_path === 'string' ? inProject(input.file_path) : ''

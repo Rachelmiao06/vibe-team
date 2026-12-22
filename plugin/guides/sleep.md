@@ -1,6 +1,6 @@
 # "I'm going to sleep"
 
-Work she agreed to goes on in the cloud with her laptop closed, and is finished when she wakes up (Rachel, 20 December). It does not stop for a choice: it picks, keeps a version she can go back to, and goes on. It is never merged and never goes live overnight.
+Work she agreed to goes on in the cloud with her laptop closed, and is finished when she wakes up (decided 20 December). It does not stop for a choice: it picks, keeps a version she can go back to, and goes on. It is never merged and never goes live overnight.
 
 ## When she says it
 
@@ -15,7 +15,7 @@ Work she agreed to goes on in the cloud with her laptop closed, and is finished 
 
 ## Versions (goes into every brief)
 
-Finish the task. When there is a choice Rachel might have made differently, do not stop: take the one that fits the project's rules and is easiest to undo, and go on.
+Finish the task. When there is a choice the owner might have made differently, do not stop: take the one that fits the project's rules and is easiest to undo, and go on.
 - Version 1 is the simplest whole result that meets "done when". After it, each such choice is its own version, five at most. Small things are not versions.
 - Every version works by itself: test it, then commit it as "Version 2: <the choice, stated precisely>" and push it before starting the next, so it gets its own preview. Never rewrite or force-push a version.
 - The pull request lists them: number, what was chosen, what else it could have been, the commit. The last one is your recommendation.

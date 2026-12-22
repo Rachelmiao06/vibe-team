@@ -169,7 +169,7 @@ export type SharedWith = {
 
 export type Role = 'coordinator' | 'consultant' | 'checker'
 
-/** One message in the panel: a report, a decision for Rachel, or a note to notice. */
+/** One message in the panel: a report, a decision for the owner, or a note to notice. */
 /** What experience taught, as one row of panel/lessons.json holds it. */
 export type Lesson = {
   title: string
@@ -225,7 +225,7 @@ export type Post = {
   closed?: { why: string; at: number }
   /** A lesson suggested to her. It is saved only when she presses Save lesson. */
   lesson?: Lesson
-  /** What Rachel answered for this post: the option's label or "Do it" pressed on the web page, or the choice she gave in the chat. Absent while it is open. */
+  /** What the owner answered for this post: the option's label or "Do it" pressed on the web page, or the choice she gave in the chat. Absent while it is open. */
   answered?: string
   /** The plain explanation shown under it on the web page, written when she pressed Explain. */
   explanation?: string
@@ -615,7 +615,7 @@ export type PanelState = {
   queued?: string[]
   /** True once she opened Tiny PM in this chat. Until then the plugin adds nothing to it. */
   isAwake?: boolean
-  /** Folder names directly inside ~/dev that are git projects, most recently worked on first: what she can switch to. */
+  /** Folder names directly inside the projects folder that are git projects, most recently worked on first: what she can switch to. */
   projects?: string[]
 }
 
@@ -658,7 +658,7 @@ export type ProjectMemory = {
   explores?: Explore[]
 }
 
-/** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
+/** One line of panel/inbox.jsonl: a button the owner pressed on the web page. */
 export type Click = {
   at?: number
   kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'memory' | 'watch' | 'read' | 'preview' | 'explore'
@@ -666,7 +666,7 @@ export type Click = {
   moves?: Record<string, string>
   postId?: string | null
   choice?: number | null
-  /** For kind "watch": the folder name inside ~/dev to switch the panel to. */
+  /** For kind "watch": the folder name inside the projects folder to switch the panel to. */
   project?: string
   /** What she typed. For kind "ask": her question, and the part of the page she asked it on. For "preview": the change. */
   text?: string
