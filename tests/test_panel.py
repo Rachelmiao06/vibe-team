@@ -846,6 +846,7 @@ class Panel(unittest.TestCase):
         for words, button, more in (
             ('Waiting The main agent takes it after its current step.', False, {}),
             ('Working The main agent passes it to the Consultant. Started', False, {'startedAt': at - 200_000}),
+            ('Working The Consultant is reading the project. Started', False, {'startedAt': at - 200_000, 'helpers': [{'id': 'h', 'name': 'Consultant: menu', 'type': 'vibe-team:consultant', 'prompt': 'Which first?', 'isDone': False}]}),
             ('Failed Claude returned an error before the answer.', True, {'startedAt': at - 200_000, 'failed': 'Claude returned an error before the answer.'}),
             ('Failed The chat closed before the answer.', True, {'startedAt': at - 200_000, 'chats': ()}),
             ('Failed The Consultant did not answer.', True, {'answer': 'The helper could not run.', 'answeredAt': at, 'by': 'coordinator'}),
