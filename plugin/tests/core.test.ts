@@ -269,6 +269,19 @@ describe('better structured: the chat knows how to work', () => {
     expect((await edit()).deny).toBeUndefined()
   })
 
+  test('a yes with a condition is still a yes', async ($, on) => {
+    world(on)
+    await open($)
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    for (const yes of ["ok build it, but don't change the footer", 'Yes, do it first', "I can't wait to see it, go ahead"]) {
+      expect((await edit()).deny).toContain('no plan yet')
+      await says($, 'no, the plan first')
+      await says($, yes)
+      expect((await edit()).deny).toBeUndefined()
+      await says($, 'no, the plan first')
+    }
+  })
+
   test('she wants no GitHub: the advice to back up leaves the page', async ($, on) => {
     const at = world(on, { scan: scanOf({ where: 'laptop' } as any) })
     await open($)
