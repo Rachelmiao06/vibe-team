@@ -388,6 +388,14 @@ class Panel(unittest.TestCase):
         self.assertEqual((state['isWorking'], state['helpers'], state['goals']), (False, [], [{'id': 'g1'}]))
         # What a chat had worked out from the old reading is not left beside the new one.
         self.assertEqual((state['stepNote'], state['checks'], state['copy']['tidy']), ('', [], old['say']['tidy']))
+        # Main got its work through another change: the card that asked for a review of it goes, though its own commit is the same.
+        integrated = {**old, 'prs': [{**kept, 'inMain': {'how': 'commits', 'by': 32}}]}
+        server.ask = lambda script, *args: calls.append(script) or (integrated if script == 'scan.py' else {'ok': True, 'path': old['path']})
+        self.assertEqual([post['id'] for post in after()['posts']], ['ask-1'])
+        # Reverted since: the card that asked to close it goes.
+        closing = {'id': f"rule-pr-{kept['number']}-close", 'kind': 'decision', 'text': 'x'}
+        lost = {**integrated, 'prs': [{**integrated['prs'][0], 'inMain': {'how': 'gone', 'by': 32}}]}
+        self.assertEqual([server.still_true(closing, integrated, now) for now in (integrated, lost)], [True, False])
         # Just read, or a project that cannot be read: nothing is done or lost.
         calls.clear()
         server.refresh()
@@ -1892,6 +1900,39 @@ print({json.dumps(answer)!r})
         self.assertNotIn('Branches that need attention', page)
         self.assertNotIn('#30 checks passed', rest)
         self.assertIn('Project checks 14 hard-coded colors', rest)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_change_that_main_already_holds_is_only_offered_for_closing(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        self.assertEqual([pr['inMain'] for pr in scan['prs']], [None, None])
+        fine = scan['prs'][1]
+        held = {**fine, 'inMain': {'how': 'commits', 'by': 32}, 'into': 'old-base'}
+        scan['prs'] = [{**held, 'number': 29, 'branch': 'tests', 'title': 'Reorganize Tests'}, {**held, 'number': 28, 'branch': 'now', 'title': 'Redesign Now', 'checks': 'failed', 'hasConflict': True, 'conflict': 'yes'},
+                       {**fine, 'number': 30, 'branch': 'next', 'title': 'Build on it', 'into': 'tests'}]
+        scan['collisions'] = [{'a': 29, 'b': 28, 'files': ['x'], 'count': 14}]
+        close = [{'id': 'rule-pr-29-close', 'role': 'coordinator', 'kind': 'decision', 'text': 'Close "Reorganize Tests"?', 'choices': [{'label': 'Close pull request', 'copy': 'x'}], 'isFromRules': True, 'explain': 'x'}]
+        self.look(self.serve(), self.state_of(scan, posts=close), 'now', 'git')
+        now = self.words(self.html['now'].split('id="body"', 1)[1])
+        self.assertNotIn('may conflict', now)
+        self.assertRegex(now, r'Already in main 1 Redesign Now Already in main through #32')
+        for number in (28, 29):
+            card = self.words(self.html['git'].split(f'data-for="pr-{number}"', 1)[1].split('data-for=', 1)[0])
+            self.assertIn('Nothing left to merge Already in main through #32', card)
+            self.assertNotRegex(card, 'Run Checker review|Merge pull request|Blocked|Still open|Request screenshots')
+        self.assertIn('Close pull request</button>', self.html['git'])
+        gone = {**held, 'number': 27, 'title': 'Lost work', 'inMain': {'how': 'gone', 'by': 32}}
+        self.look(self.serve(), self.state_of({**scan, 'prs': [gone], 'collisions': []}), 'now', 'git')
+        self.assertRegex(self.words(self.html['now']), r'Lost work Merged through #32, but changes are missing from main')
+        self.assertIn('Changes missing from main', self.words(self.html['git']))
+        self.assertNotIn('Close this pull request', self.html['git'])
+        built = {**fine, 'number': 31, 'title': 'Built on it', 'branch': 'on-it', 'into': gone['branch']}
+        self.look(self.serve(), self.state_of({**scan, 'prs': [built, gone], 'collisions': []}), 'git')
+        self.assertIn('Compare it with main first', self.words(self.html['git']))
+        self.assertNotIn('Merge #27 first', self.words(self.html['git']))
+        self.look(self.serve(), self.state_of(scan, posts=close), 'git')
+        # Git opens on what is still to merge, not on what is only to close.
+        self.assertNotIn('Close this pull request', self.html['git'].split('aria-label="Consultant"', 1)[1].split('</aside', 1)[0])
+        self.assertIn('#29 is already in main. Change the target branch to main.', self.words(self.html['git']))
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_git_calls_ready_only_what_the_merge_guard_would_let_through(self):

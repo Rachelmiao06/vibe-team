@@ -1,5 +1,5 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
-import { placeOf, type Tip } from './advice.js'
+import { inMainWords, isGone, placeOf, type Tip } from './advice.js'
 import { isOver } from './outcome.js'
 import { verdictFor } from './ready.js'
 import type { Goal, LaptopBranch, Lesson, PanelState, PlanStep, Point, Post, PullRequest, Scan, Verdict } from '../types'
@@ -60,7 +60,9 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}, asked
     isFromRules: true,
     ...more,
   })
-  const ready = scan.prs.filter(pr => !pr.isDraft)
+  const ready = scan.prs.filter(pr => !pr.isDraft && !pr.inMain)
+  // Still open on GitHub with nothing left to merge: the one thing to do with these is to close them.
+  const held = scan.prs.filter(pr => !pr.isDraft && pr.inMain)
   const first = ready[0]
   const livePr = scan.live.pr ? `#${scan.live.pr}` : 'The latest version'
   const standing =
@@ -78,9 +80,30 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}, asked
       'report',
       first
         ? `${ready.length === 1 ? 'One pull request is' : `${ready.length} pull requests are`} open. Start with "${pr_name(first)}".`
-        : standing,
+        : held.length > 0
+          ? `${held.length === 1 ? 'One open pull request is' : `${held.length} open pull requests are`} already merged into main with other work.`
+          : standing,
     ),
   )
+  for (const pr of held) {
+    posts.push(
+      isGone(pr)
+        ? rule(`pr-${pr.number}-missing`, 'coordinator', 'decision', `Find what main is missing from "${pr_name(pr)}"?`, {
+            context: `${inMainWords(pr)}. They were reverted or left out, and merging this pull request again would not bring them back.`,
+            options: ['Compare it with main', 'Later'],
+            advice: 'Compare it with main first',
+            reason: 'Leaving them out may have been intended. If not, they need a new pull request.',
+            detail: `#${pr.number} · ${pr.title} · change nothing, report what is missing and why`,
+          })
+        : rule(`pr-${pr.number}-close`, 'coordinator', 'decision', `Close "${pr_name(pr)}"?`, {
+            context: `${inMainWords(pr)}. ${pr.inMain?.how === 'content' ? 'Merging it would change no file' : 'Main has all of its commits'}, so nothing is left to merge.`,
+            options: ['Close pull request', 'Later'],
+            advice: 'Close it without merging',
+            reason: 'An open pull request with nothing to merge looks like unfinished work. Its branch is kept, so you can reopen it.',
+            detail: `#${pr.number} · ${pr.title} · keep its branch`,
+          }),
+    )
+  }
   for (const pr of ready) {
     const clash = scan.collisions.find(one => one.a === pr.number || one.b === pr.number)
     const other = clash ? (clash.a === pr.number ? clash.b : clash.a) : 0
@@ -205,7 +228,7 @@ export function verdictOn(verdicts: Record<string, Verdict>, pr: PullRequest): V
 }
 
 // The ids of the rule posts one pull request can have, whatever the verdict.
-export const prPostIds = (pr: number) => [`rule-pr-${pr}`, `rule-pr-${pr}-fix`, `rule-pr-${pr}-review`, `rule-pr-${pr}-checks`, `rule-pr-${pr}${RUNNING}`]
+export const prPostIds = (pr: number) => [`rule-pr-${pr}`, `rule-pr-${pr}-fix`, `rule-pr-${pr}-review`, `rule-pr-${pr}-checks`, `rule-pr-${pr}-close`, `rule-pr-${pr}-missing`, `rule-pr-${pr}${RUNNING}`]
 
 // Every post the panel shows: the rule posts, each with the answer she already gave, then the session's own.
 export const allPosts = (state: PanelState, scan: Scan): Post[] => {
@@ -368,7 +391,7 @@ export function projectFacts(scan: Scan, post: Post) {
   const about = Number(/^rule-pr-(\d+)/.exec(post.id)?.[1] ?? /#(\d+)/.exec(`${post.detail ?? ''} ${post.text}`)?.[1] ?? 0)
   const prLine = (pr: PullRequest) =>
     `- Change waiting: #${pr.number} "${clip(pr.title, 80)}", ${pr.fileCount} files, ${
-      pr.isDraft ? 'still a draft' : pr.hasConflict ? 'conflicts with the live version' : `automatic checks ${pr.checks}`
+      pr.inMain ? `${inMainWords(pr).toLowerCase()}, nothing left to merge` : pr.isDraft ? 'still a draft' : pr.hasConflict ? 'conflicts with the live version' : `automatic checks ${pr.checks}`
     }`
   const prs = [...scan.prs].sort((a, b) => Number(b.number === about) - Number(a.number === about))
   const laptop = scan.laptopOnly.filter(item => !item.isOnGitHub).map(item => shortBranch(item.branch))

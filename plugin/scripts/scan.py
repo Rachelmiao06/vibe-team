@@ -318,6 +318,75 @@ def conflict_of(project, pr):
     return {0: 'no', 1: 'yes'}.get(code, 'unknown') if tree else 'unknown'
 
 
+# Branches that work is released or collected through: a pull request into one is not finished by reaching main.
+LASTING = re.compile(r'^(dev|develop|development|next|staging|stage|prod|production|live|release|releases|gh-pages)([/.-]|$)', re.I)
+
+
+def undone_since(project, head, base):
+    """The commits that a later one on main says it reverts. Reverting a merge takes out all that came with it, also the reverts in it:
+    so what was taken out and put back is not in here."""
+    _, raw = run(['git', 'log', '--topo-order', f'{head}..{base}', '--format=%x1e%H%x1f%P%x1f%s%x1f%b'], project)
+    rows = [(row.strip().split('\x1f') + [''] * 3)[:4] for row in raw.split('\x1e') if row.strip()]
+    merges = {sha for sha, parents, _, _ in rows if ' ' in parents}
+    numbers = {}
+    for sha, _, subject, _ in rows:
+        own = re.search(r'^Merge pull request #(\d+)|\(#(\d+)\)\s*$', subject)
+        if own:
+            numbers[own[1] or own[2]] = sha
+    undone = set()
+    for sha, _, _, body in rows:  # Newest first: what a later one took out no longer counts.
+        if sha in undone:
+            continue
+        named = [numbers.get(one) for one in re.findall(r'^Reverts \S*#(\d+)', body, re.M)]
+        for one in {*re.findall(r'This reverts commit ([0-9a-f]{40})', body), *filter(None, named)}:
+            undone.add(one)
+            if one in merges:
+                undone.update(lines(['git', 'rev-list', f'{one}^1..{one}'], project))
+    return undone
+
+
+def in_main(project, base, head, into='main'):
+    """Whether main already holds an open pull request, and through which one. None when it does not, or when that is not certain:
+    the page advises closing what this names. GitHub closes a pull request by itself only when its own target branch gets the
+    commits: one that was built on another branch, or went in together with others, stays open.
+    how: "commits" main has its commits; "content" merging it changes no file; "gone" main has its commits, but not (all) its changes."""
+    if not head or base != 'origin/main' or run(['git', 'cat-file', '-e', f'{head}^{{commit}}'], project)[0] != 0:
+        return None
+    trunk = lines(['git', 'rev-list', '--first-parent', base], project)
+    contains = lambda one: run(['git', 'merge-base', '--is-ancestor', one, base], project)[0] == 0
+    if into != 'main':
+        # Only a branch that went into main itself: not one for releases, and not one that follows main.
+        code, target = run(['git', 'rev-parse', '-q', '--verify', f'origin/{into}'], project)
+        if code != 0 or LASTING.match(into) or target in trunk or not contains(target):
+            return None
+    names = lambda one, other: set(run(['git', 'diff', '--name-only', '--no-renames', '-z', one, other], project)[1].split('\0')) - {''}
+    if contains(head):
+        # A version of main itself brings main somewhere else; nothing was merged.
+        if head in trunk:
+            return None
+        # The oldest version of main that holds it is the one that brought it in.
+        holds = set(lines(['git', 'rev-list', '--ancestry-path', f'{head}..{base}'], project))
+        first = next((sha for sha in reversed(trunk) if sha in holds), '')
+        code, fork = run(['git', 'merge-base', head, f'{first}^1'], project) if first else (1, '')
+        if code != 0:
+            return None
+        found = re.search(r'^Merge pull request #(\d+)|\(#(\d+)\)\s*$', run(['git', 'log', '-1', '--format=%s', first], project)[1])
+        by = int(found[1] or found[2]) if found else None
+        # A file it changed that stayed as it was when it went in (left out when conflicts were resolved), or is so again today.
+        before = f'{first}^1'
+        missing = (names(fork, head) & names(before, head) & names(base, head)) - (names(before, first) & names(before, base))
+        own = {first, *lines(['git', 'rev-list', f'{fork}..{head}'], project)}
+        return {'how': 'gone' if missing or own & undone_since(project, head, base) else 'commits', 'by': by}
+    # Squashed or copied, its commits have other names in main. Then merging it changes no file. One without any change is just begun.
+    code, fork = run(['git', 'merge-base', head, base], project)
+    if code != 0 or not names(fork, head):
+        return None
+    code, tree = run(['git', 'merge-tree', '--write-tree', base, head], project)
+    if code == 0 and tree and tree == run(['git', 'rev-parse', f'{base}^{{tree}}'], project)[1]:
+        return {'how': 'content', 'by': None}
+    return None
+
+
 def clash_of(project, one, other):
     """Whether two open pull requests edit the same lines (yes, no or unknown), and in which files. A branch
     of a fork is not here, and one with the same name here is another branch."""
@@ -653,6 +722,8 @@ def main():
                 'head': pr.get('headRefOid') or '',
                 'isDraft': bool(pr.get('isDraft')), 'updated': (pr.get('updatedAt') or '')[:10],
                 'hasConflict': conflict == 'yes', 'conflict': conflict,
+                # Open on GitHub does not mean that anything is left to merge.
+                'inMain': in_main(project, base, pr.get('headRefOid'), pr.get('baseRefName') or 'main'),
                 # The branch it goes into: not main when it is built on another change.
                 'into': pr.get('baseRefName') or 'main',
                 'by': '' if is_fork else maker_of(project, base, branch),
@@ -668,7 +739,8 @@ def main():
     for i, first in enumerate(prs):
         for second in prs[i + 1:]:
             shared = sorted(set(first['files']) & set(second['files']))
-            if shared:
+            # What main holds already cannot get in the way of anything.
+            if shared and not first['inMain'] and not second['inMain']:
                 collisions.append({'a': first['number'], 'b': second['number'], 'files': shared[:6],
                                    'count': len(shared), 'shared': shared})
     # Files in common are only a hint. Whether the edits collide is tried by merging the two on the side.
@@ -679,7 +751,7 @@ def main():
             # File by file, for the comparison: the ones with edits to the same lines first.
             hit['edits'] = sorted(({'path': path, 'same': path in files if clash != 'unknown' else None, 'a': by_number[hit['a']]['files'][path], 'b': by_number[hit['b']]['files'][path]}
                                    for path in hit.pop('shared')), key=lambda one: (not one['same'], -sum(one['a']) - sum(one['b'])))[:14]
-    with_files = [{'number': pr['number'], 'files': list(pr['files'])} for pr in prs]
+    with_files = [{'number': pr['number'], 'files': list(pr['files'])} for pr in prs if not pr['inMain']]
     # A few of the files, so the Structure page can show which part of the app each change is about.
     for pr in prs:
         pr['paths'] = list(pr['files'])[:40]

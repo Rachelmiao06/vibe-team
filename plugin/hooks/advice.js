@@ -10,13 +10,23 @@ const AT_ONCE = 3
 const BIG = 4
 const SMALL_FIRST = /\b(try|tries|small|smallest|first version|one page|prototype|skeleton|sketch|mvp)\b|试|小/i
 
+/** "Already in main through #32": how main got the work of an open pull request, for every place that says so. */
+export const inMainWords = pr => {
+  const through = pr.inMain.by && pr.inMain.by !== pr.number ? ` through #${pr.inMain.by}` : ''
+  return isGone(pr) ? `Merged${through}, but changes are missing from main` : `Already in main${through}`
+}
+/** Main has its commits but not all of its changes: they were reverted or left out. Nothing to merge, and nothing to close yet. */
+export const isGone = pr => pr?.inMain?.how === 'gone'
+
 const conflictOf = pr => pr.conflict ?? (pr.hasConflict ? 'yes' : 'no')
 
 /**
  * Where an open pull request stands: 'merge', 'review', 'blocked' (it cannot go on, for a known reason), 'waiting' (something named
- * has to finish first), 'draft' or 'unknown'. Ready only by the same test as the merge guard. `why` says what is in the way, in a few words.
+ * has to finish first), 'in-main' (nothing is left to merge), 'draft' or 'unknown'. Ready only by the same test as the merge guard. `why` says what is in the way, in a few words.
  */
 export function placeOf(pr, verdicts = {}, prs = []) {
+  // Before anything else: no review, comparison, conflict or merge matters for what main holds already.
+  if (pr.inMain) return { place: isGone(pr) ? 'blocked' : 'in-main', why: inMainWords(pr) }
   const waits = waitsFor(pr.checks, verdictFor(verdicts[pr.number], pr.head))
   const conflict = conflictOf(pr)
   const blocked = conflict === 'yes' ? 'Merge conflict' : waits === 'checks-failed' ? 'Checks failed' : waits === 'fix-first' ? 'Checker requested changes' : ''
@@ -30,6 +40,9 @@ export function placeOf(pr, verdicts = {}, prs = []) {
   // Built on another change: it goes into that branch, not into main. A scan from before this field only knew main.
   if (pr.into && pr.into !== 'main') {
     const base = prs.find(one => one.branch === pr.into)
+    // Its target has nothing left to merge, so waiting for it would never end.
+    if (base?.inMain && !isGone(base)) return { place: 'waiting', why: `Change its target to main: #${base.number} is already there` }
+    if (isGone(base)) return { place: 'blocked', why: `Built on #${base.number}, whose changes are missing from main` }
     return { place: 'waiting', why: `Waiting for ${base ? `#${base.number}` : pr.into}` }
   }
   return { place: 'merge', why: '' }
@@ -66,7 +79,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
   // one that is built on the other belongs with it: only what may still go wrong is said here.
   const pairs = (scan.collisions ?? [])
     .map(({ a, b, files, count }) => ({ files, one: scan.prs.find(pr => pr.number === a), other: scan.prs.find(pr => pr.number === b), shared: count ?? files.length }))
-    .filter(({ one, other }) => one && other && ![one, other].some(pr => pr.isDraft || conflictOf(pr) === 'yes') && one.into !== other.branch && other.into !== one.branch)
+    .filter(({ one, other }) => one && other && ![one, other].some(pr => pr.isDraft || pr.inMain || conflictOf(pr) === 'yes') && one.into !== other.branch && other.into !== one.branch)
     .sort((first, second) => second.shared - first.shared)
   if (pairs.length) {
     const [{ one, other, shared }] = pairs
