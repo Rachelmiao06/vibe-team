@@ -123,6 +123,37 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Product name
   - Source: conversation
   - Details: "Vibe coding" and "open the panel" still open it: they are not the old name. The folder, plugin id and saved data keep vibe-team.
+- 2026-12-21 · Call a goal complete only when its agreed results were seen
+  - Decision: A goal carries the results that were agreed, and it is complete when each one was seen to be true after the last change.
+  - Why: "Do not treat deployment alone as proof that the goal has been achieved."
+  - Not: Complete when all parts are done, or when the site is online
+  - Scope: Goals, Now
+  - Source: conversation
+  - Details: `plugin/hooks/outcome.js` is read by the page and by the chats; `plugin/hooks/proof.ts` measures that the result was opened.
+- 2026-12-21 · Keep what a goal does not need apart from the goal
+  - Decision: Once a goal is complete, recommendations, optional improvements and production readiness are folded under "Not part of this goal".
+  - Why: "A project can be complete for its intended purpose while still having optional engineering improvements."
+  - Not: Suggestions among the open tasks of a finished project
+  - Scope: Now
+  - Source: conversation
+- 2026-12-21 · Close cards that are no longer true, and keep the reason
+  - Decision: Questions and notes close by themselves when the goal, the request or the project shows that they are settled, and each says why.
+  - Why: In a usability study, cards such as "sign in to Vercel" stayed under Needs you after the site was online.
+  - Not: Closing a question only because a part of the goal is done
+  - Scope: Now
+  - Source: conversation
+- 2026-12-21 · Let a chat that publishes a change join the page by itself
+  - Decision: A chat that was not connected, and that publishes a change to the project on the page, connects itself and verifies the goal again.
+  - Why: "The dashboard and chat should share a consistent understanding of project state." In a usability study the page kept the old price until the user typed /tiny-pm.
+  - Not: Connecting every chat in a followed project, which costs tokens in chats that change nothing visitors see
+  - Scope: Now, chats
+  - Source: conversation
+- 2026-12-21 · Hold back a refused edit until the user says to go on
+  - Decision: When the user answers "no" or "the plan first", the edit that was held back stays held back until they say to go on; "no GitHub" takes the advice to back up off the page.
+  - Why: The user asked to make sure that work does not continue after a refusal.
+  - Not: Letting any answer release the edit
+  - Scope: Chats, Now
+  - Source: conversation
 - 2026-12-21 · Only a clear yes to the stopped file lets an edit through
   - Decision: A stopped edit opens only for a yes that is about it: "change notes.md anyway", "skip the plan" or "skip Vercel", typed as the message or pressed as a decision button that names it.
   - Why: In the acceptance test, a yes to another file also changed the stopped file in 4 of 6 real chats.

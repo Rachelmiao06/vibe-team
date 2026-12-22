@@ -16,6 +16,28 @@ The full list. For an overview and how to start, see the [README](../README.md).
 - 🧪 **Tests** — your requirements as a checklist, test findings, their likely causes and checks that stop them from coming back.
 - 📖 **Memory** — decisions, lessons and completed work.
 
+The screenshots show an invented project: an app a photographer uses to run a studio.
+
+### Structure
+
+| The map of your app | Preview a change before it is built |
+|---|---|
+| ![A map of the parts of an app and how they are connected](images/structure.png) | ![A preview compares today with nightly backups](images/preview.png) |
+
+### Git
+
+![Three branches; two of them change the same lines](images/git.png)
+
+### Tests
+
+| AI testers use your site | Findings are grouped by cause | A fix gets a check |
+|---|---|---|
+| ![A finding: the Pay button does not work on a phone](images/user-testing.png) | ![Two findings share one suspected cause](images/error-analysis.png) | ![A proposed check for a fixed problem](images/prevention.png) |
+
+### Memory
+
+![Earlier decisions shared with a new chat, and why they came up](images/memory.png)
+
 ## Safeguards
 
 - 🚦 **Merge guard** — stops a chat from merging if checks fail or the Checker hasn't cleared the latest version.

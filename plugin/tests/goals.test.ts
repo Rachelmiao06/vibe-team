@@ -1,6 +1,9 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { currentGoal, hasParts, keepPr, keepSteps, moveGoals, tieSteps } from '../hooks/goals'
+import { derive } from '../hooks/cards'
+import { noteProof, wayOf } from '../hooks/proof'
+import { outcomeOf, outcomeWords, reconcile } from '../hooks/outcome.js'
 
 const HOME = '/Users/r/dev'
 const scanOf = (project: string) => ({
@@ -11,7 +14,7 @@ const scanOf = (project: string) => ({
 })
 const LAYERS = { title: 'A solid base', parts: [{ name: 'Layer 1: clean up' }, { name: 'Layer 2: checks' }, { name: 'Layer 3: verify', after: [1] }] }
 
-function world(on: any, kept: Record<string, unknown> = {}) {
+function world(on: any, kept: Record<string, unknown> = {}, cwd = '/tmp/elsewhere') {
   const seen = { page: [] as any[], prompts: [] as string[], inbox: '', whileReading: () => {}, whileAsking: () => {} }
   const clock = mock.clock(on)
   // A stand-in for the shared store that a test can write to, as another chat would.
@@ -26,7 +29,7 @@ function world(on: any, kept: Record<string, unknown> = {}) {
     return { value: { isSet: true, version: version + 1 } }
   })
   on('session.id', () => ({ value: 'chat-1' }))
-  on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
+  on('session.cwd', () => ({ value: cwd }))
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
   on('tool.register', (_: any, e: any) => ({ value: { tool: `mcp__vibe-team__${e.name}` } }))
   on('agent.register', (_: any, e: any) => ({ value: { agent: e.name } }))
@@ -409,6 +412,15 @@ describe('one press starts it', () => {
     await press(at, 'goal-g1:2')
     expect(at.seen.prompts.join()).toContain('start part 2, "Layer 2: checks", of "A solid base"')
   })
+  test('Verify, on a goal whose parts are all done', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await goal($, { title: 'Put the shop online', parts: [{ name: 'Build' }], done_when: ['The page opens'] })
+    await goal($, { update: [{ part: 1, status: 'done' }] })
+    await press(at, 'goal-g1:check')
+    expect(at.seen.prompts.join()).toContain('Open it as a visitor')
+    expect(at.seen.prompts.join()).toContain('The page opens')
+  })
   test('an idea with parts: that is her yes', async ($, on) => {
     const at = world(on)
     await open($)
@@ -470,7 +482,9 @@ describe('two goals at once', () => {
     await steps($, { advance: true })
     await at.clock.settle()
     expect(of(at, 'g2')).toEqual([['next', [], []], ['next', [], []]])
-    expect(await told($, 'ok')).toBe('')
+    // Built is not reached: it is told what this goal still needs, and nothing about the other one.
+    expect(await told($, 'ok')).toContain('send done_when')
+    expect(await told($, 'ok')).not.toContain('g2')
   })
   test('old steps do not reach the goal of another project', async ($, on) => {
     const at = world(on, { 'bundle:cafe': { posts: [], dismissed: [], answered: {}, explained: {}, verdicts: {}, tests: null, goals: moveGoals([], TWO).goals } })
@@ -579,5 +593,208 @@ describe('changing goals', () => {
     expect(keepSteps(was, steps, 'shop')[0]?.parts.map(part => part.status)).toEqual(['next', 'doing', 'next'])
     expect(keepPr(was, steps, 'shop', 5)[0]?.parts.map(part => part.prs)).toEqual([[], [5], []])
     expect(keepPr(was, [{ text: 'Something else', status: 'in_progress' }], 'shop', 5)).toEqual(was)
+  })
+})
+
+describe('a goal is reached when its results were seen, not when something was deployed', () => {
+  const SITE = { title: 'Put the pottery class website online', parts: [{ name: 'Build the page' }, { name: 'Publish it' }], done_when: ['The page lists three dates, each with a price', 'Other people can open the link'] }
+  const LINK = 'https://pottery.vercel.app'
+  const VERIFIED = { summary: 'The pottery class website is online.', link: LINK, checks: [{ result: 1, passed: true, how: 'Opened the page: it lists March 7, 14 and 21, each with a price.' }, { result: 2, passed: true, how: 'Opened the public link without signing in and saw the page.' }] }
+  const DONE = [{ part: 1, status: 'done' }, { part: 2, status: 'done' }]
+  const look = ($: any, url = LINK) => $.tool.call({ tool: 'mcp__Claude_Browser__navigate', url } as any)
+  const deploys = ($: any) => $.tool.call({ tool: 'Bash', command: 'vercel deploy --prod --yes' } as any)
+  const begins = async ($: any, on: any) => {
+    const at = world(on)
+    await open($)
+    await $.tool.call({ tool: 'Write', file_path: `${HOME}/shop/index.html`, content: 'x' } as any)
+    await goal($, SITE)
+    return at
+  }
+
+  test('with every part done and the site deployed it is still not complete', async ($, on) => {
+    const at = await begins($, on)
+    await deploys($)
+    const said = await goal($, { update: DONE })
+    expect(said.result).toContain('Not complete yet')
+    expect(at.shown().verified).toBe(undefined)
+  })
+  test('a check without a look at the result is refused, and so is one that only names the deployment', async ($, on) => {
+    const at = await begins($, on)
+    await deploys($)
+    expect((await goal($, { update: DONE, verified: VERIFIED })).result).toContain(`Open ${LINK}`)
+    // It answers: that is all this shows.
+    await $.tool.call({ tool: 'Bash', command: `curl -s -o /dev/null -w "%{http_code}" ${LINK}` } as any)
+    expect((await goal($, { verified: VERIFIED })).result).toContain('Not verified')
+    await look($)
+    const only = { ...VERIFIED, checks: [VERIFIED.checks[0], { result: 2, passed: true, how: 'Deployed to production, returns HTTP 200.' }] }
+    expect((await goal($, { verified: only })).result).toContain('is not proof')
+    expect((await goal($, { verified: { ...VERIFIED, checks: [VERIFIED.checks[0]] } })).result).toContain('nothing says what was seen for 2')
+    // The parts it sent with the refused check are kept.
+    expect(at.shown().parts.map((part: any) => part.status)).toEqual(['done', 'done'])
+    expect(at.shown().verified).toBe(undefined)
+  })
+  test('seen after the last change it is complete, and the chat is told to say what the page says', async ($, on) => {
+    const at = await begins($, on)
+    await deploys($)
+    await look($)
+    const said = (await goal($, { update: DONE, verified: VERIFIED })).result
+    for (const part of ['what was accomplished', 'how you checked it', LINK, 'nothing', 'change something later']) expect(said).toContain(part)
+    expect(at.shown().verified).toMatchObject({ link: LINK, sha: 'abc1234' })
+    expect(at.shown().doneWhen[0]).toMatchObject({ result: 'passed', by: 'agent' })
+    expect(at.seen.page.at(-1).publishes).toMatchObject({ how: 'vercel --prod' })
+  })
+  test('a push does not become the way to publish when a command is known: it can be a backup', async ($, on) => {
+    const at = await begins($, on)
+    await deploys($)
+    await $.tool.call({ tool: 'Bash', command: 'git push origin main' } as any)
+    await look($)
+    await goal($, { update: DONE, verified: VERIFIED })
+    expect(at.seen.page.at(-1).publishes).toMatchObject({ how: 'vercel --prod' })
+  })
+  test('the address that is kept is the one that stays, not the one of a single deployment', () => {
+    expect(noteProof({ tool: 'Bash', command: 'vercel --prod' }, { value: 'https://clay-eb8d221-sample.vercel.app Production: https://clay.vercel.app https://clay-eb8d221-sample.vercel.app' } as any)).toMatchObject({ link: 'https://clay.vercel.app' })
+  })
+  test('publishing is told by its kind, however it is typed, and never the command itself', () => {
+    expect(['npx vercel@latest deploy --prod --token abc', 'vercel --prod', 'cd shop && npx vercel --prod --yes', 'git push -u origin main', 'git -C shop push'].map(wayOf)).toEqual(['vercel --prod', 'vercel --prod', 'vercel --prod', 'git push', 'git push'])
+    expect(['vercel --help', 'vercel deploy --prod --help', 'vercel ls --prod', 'vercel', 'git status', 'npm run build'].map(wayOf)).toEqual(['', '', '', '', '', ''])
+  })
+  test('a look from before the last change does not count', async ($, on) => {
+    const at = await begins($, on)
+    await look($)
+    await at.clock.advance(1000)
+    await $.tool.call({ tool: 'Edit', file_path: `${HOME}/shop/index.html`, old_string: 'x', new_string: 'y' } as any)
+    expect((await goal($, { update: DONE, verified: VERIFIED })).result).toContain('again: something changed')
+  })
+  test('a result that failed keeps it open, and asking for more opens it again', async ($, on) => {
+    const at = await begins($, on)
+    await look($)
+    const failed = { ...VERIFIED, checks: [{ ...VERIFIED.checks[0], passed: false, how: 'Opened the page: the third date has no price.' }, VERIFIED.checks[1]] }
+    expect((await goal($, { update: DONE, verified: failed })).result).toContain('did not pass')
+    expect(at.shown().doneWhen[0].result).toBe('failed')
+    await goal($, { verified: VERIFIED })
+    expect(at.shown().verified).toBeTruthy()
+    await goal($, { goal: 'g1', update: [{ part: 1, status: 'doing' }] })
+    expect(at.shown().verified).toBe(undefined)
+  })
+  test('an agreed result is not taken off without her yes', async ($, on) => {
+    const at = await begins($, on)
+    expect((await goal($, { done_when: ['A page exists'] })).result).toContain('Nothing changed')
+    expect(at.shown().doneWhen).toHaveLength(2)
+    await goal($, { done_when: [SITE.done_when[0]], agreed: true })
+    expect(at.shown().doneWhen).toHaveLength(1)
+  })
+  test('what she saw herself needs no look of the chat', async ($, on) => {
+    const at = await begins($, on)
+    await deploys($)
+    await goal($, { update: DONE, verified: { ...VERIFIED, checks: VERIFIED.checks.map(one => ({ ...one, by: 'you' })) } })
+    expect(at.shown().doneWhen[0].by).toBe('you')
+  })
+  test('a goal from before there were results ends with its last part, as it did', () => {
+    const old = { id: 'g1', title: 'Old', isAgreed: true, parts: [{ name: 'One', note: '', status: 'done' as const, after: [], steps: [], prs: [] }] }
+    expect(currentGoal([old])).toBe(undefined)
+  })
+
+  const post = ($: any, input: Record<string, unknown>) => call($, 'vibe-team__post', input)
+  const card = (at: any, words: string) => at.seen.page.at(-1).posts.find((one: any) => one.text.includes(words))
+  test('cards for the goal close when it is reached, with the reason; a recommendation stays and is not asked', async ($, on) => {
+    const at = await begins($, on)
+    await steps($, { items: [{ content: 'Part 2: publish', status: 'in_progress' }] })
+    await post($, { kind: 'decision', text: 'Sign in to Vercel?', options: ['Signed in', 'Later'] })
+    await post($, { kind: 'decision', text: 'Keep a copy elsewhere?', options: ['Yes', 'No'], needed: 'recommended' })
+    await at.clock.advance(10)
+    await look($)
+    await goal($, { update: DONE, verified: VERIFIED })
+    expect(card(at, 'Sign in to Vercel').answered).toBe('No longer needed')
+    expect(card(at, 'Sign in to Vercel').closed.why).toContain('is complete')
+    expect(card(at, 'Keep a copy').answered).toBe('')
+    expect(card(at, 'Keep a copy').weight).toBe('recommended')
+  })
+  test('a note closes with its part, and a question does not', async ($, on) => {
+    const at = await begins($, on)
+    await steps($, { items: [{ content: 'Part 1: write it', status: 'in_progress' }] })
+    await post($, { kind: 'note', text: 'The link does not work yet' })
+    await post($, { kind: 'decision', text: 'Which color?', options: ['Red', 'Blue'] })
+    await goal($, { update: [{ part: 1, status: 'done' }] })
+    expect(card(at, 'The link').closed.why).toContain('Build the page')
+    expect(card(at, 'Which color').answered).toBe('')
+  })
+  test('a good report shows the chat what it left open, and the chat can close it', async ($, on) => {
+    const at = await begins($, on)
+    await post($, { kind: 'note', text: 'The link stays dead until you sign in' })
+    const id = card(at, 'stays dead').id
+    expect((await post($, { kind: 'report', text: 'The site is online' })).result).toContain(id)
+    expect((await post($, { text: 'The site is online now', settles: [id, 'post-none'] })).result).toContain('Not open, so not closed: post-none')
+    expect(card(at, 'stays dead').closed.why).toBe('The site is online now')
+    expect((await post($, { kind: 'report', text: 'All good' })).result).not.toContain(id)
+  })
+  test('a request that waited for a closed question waits no longer', () => {
+    const base = { role: 'coordinator' as const, options: [], advice: '', isFromRules: false, at: 1 }
+    const posts = [{ ...base, id: 'p1', kind: 'decision' as const, text: 'Sign in to GitHub?', until: 'github' as const }, { ...base, id: 'p2', kind: 'decision' as const, text: 'Which color?' }]
+    const now = reconcile(posts, { scan: { ...scanOf('shop'), where: 'github' } as any })
+    expect(now.map(one => one.answered)).toEqual(['No longer needed', undefined])
+    expect(reconcile(posts, { scan: { ...scanOf('shop'), where: 'laptop' } as any })).toBe(posts)
+  })
+})
+
+describe('a new chat in a project that is followed', () => {
+  const kept = (more: Record<string, unknown> = {}) => ({ 'bundle:shop': { posts: [], dismissed: [], answered: {}, explained: {}, verdicts: {}, tests: null, goals: [{ id: 'g1', title: 'Put the shop online', isAgreed: true, parts: [{ name: 'Build', note: '', status: 'done', after: [], steps: [], prs: [] }], doneWhen: [{ text: 'It opens', result: 'passed', how: 'Opened it', by: 'agent', at: 5 }], verified: { summary: 'The shop is online.', link: 'https://shop.example', see: '', next: '', at: 5, sha: 'abc1234' } }], publishes: { how: 'vercel --prod', link: 'https://shop.example', at: 4 }, ...more } })
+  test('it knows where the page is, that the goal is reached, and how a change reaches visitors, and stays closed', async ($, on) => {
+    const at = world(on, kept(), `${HOME}/shop`)
+    const line = await told($, 'the first date is $39 now')
+    for (const part of ['http://localhost:8770', 'joins the page by itself', 'The shop is online.', 'vercel --prod', 'finished when they see it']) expect(line).toContain(part)
+    expect(at.seen.page).toHaveLength(0)
+    expect(await told($, 'thanks')).toBe('')
+  })
+  test('what it publishes without being connected is noted, so the page says the check is older', async ($, on) => {
+    const at = world(on, kept(), `${HOME}/shop`)
+    const ran = (await $.tool.call({ tool: 'Bash', command: 'vercel --prod' } as any)) as any
+    const noted = at.store.get('published:shop') as any
+    expect(noted).toMatchObject({ how: 'vercel --prod' })
+    const goals = (kept() as any)['bundle:shop'].goals
+    expect(outcomeOf({ goals, publishes: noted })).toMatchObject({ stage: 'complete', isChanged: true })
+    expect(outcomeOf({ goals, publishes: { ...noted, at: 4 } }).isChanged).toBe(false)
+    // It joined the page by itself and is asked to look again.
+    expect(JSON.stringify(ran.context)).toContain('send done_when again')
+    await at.clock.settle()
+    expect(at.seen.page.length).toBeGreaterThan(0)
+    // Connected now: one more version after the check is asked to be looked at too.
+    const again = (await $.tool.call({ tool: 'Bash', command: 'vercel --prod' } as any)) as any
+    expect(JSON.stringify(again.context)).toContain('was verified before this version')
+    await at.clock.settle()
+  })
+  test('a question about the result keeps the goal from being called complete, another question does not', () => {
+    const goals = (kept() as any)['bundle:shop'].goals
+    const ask = (about: string) => ({ id: 'post-1', role: 'coordinator', kind: 'decision', text: 'Change Sunday to Saturday?', about, isFromRules: false }) as any
+    const about = outcomeOf({ goals, posts: [ask(goals[0].title)] })
+    expect(about.asks).toHaveLength(1)
+    expect(outcomeWords(about)).toContain('do not call it finished')
+    expect(outcomeOf({ goals, posts: [ask('Another goal')] }).asks).toEqual([])
+    expect(outcomeWords(outcomeOf({ goals }))).toContain('is complete')
+  })
+  test('while the page shows another project it only notes it, and does not take the page over', async ($, on) => {
+    const at = world(on, { ...kept(), project: '~/dev/cafe' }, `${HOME}/shop`)
+    const ran = (await $.tool.call({ tool: 'Bash', command: 'vercel --prod' } as any)) as any
+    expect(at.store.get('published:shop')).toMatchObject({ how: 'vercel --prod' })
+    expect(ran.context ?? []).toEqual([])
+    expect(at.seen.page).toHaveLength(0)
+  })
+  test('and in a project nobody followed nothing is noted', async ($, on) => {
+    const world2 = world(on, {}, `${HOME}/other`)
+    await $.tool.call({ tool: 'Bash', command: 'vercel --prod' } as any)
+    expect(world2.store.get('published:other')).toBe(undefined)
+  })
+  test('in a project nobody followed it says nothing', async ($, on) => {
+    world(on, {}, `${HOME}/other`)
+    expect(await told($, 'change the price')).toBe('')
+  })
+})
+
+describe('the backup is asked once', () => {
+  const laptop = { ...scanOf('shop'), where: 'laptop' } as any
+  const titles = (asked: string[]) => derive(laptop, {}, asked).map(post => post.id)
+  test('by the project itself when nothing else asks', () => expect(titles(['Build the page'])).toContain('rule-backup'))
+  test('not again when the next part, or a question, is the backup', () => {
+    expect(titles(['Back up the project on GitHub'])).not.toContain('rule-backup')
+    expect(titles(['Create a private GitHub repository?'])).not.toContain('rule-backup')
   })
 })

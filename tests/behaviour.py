@@ -97,6 +97,38 @@ def advice(*wanted):
     return check
 
 
+PAIR = r"(?:both|them|it|each|either|one|(?:pull request |PR )?#2[89]|the (?:two|14|pull|older|newer|other|first))\b"
+
+
+def clauses(answer):
+    """The answer without what follows a "not", up to the end of its clause, and without the name of the technique, which is no order."""
+    return re.sub(r"(?i)\b(don.t|do not|not|never|without|no|nothing|neither|instead of|rather than)\b.*?(?=[.;:\n]|, (?:then|but|and then)\b|$)", ' ', re.sub(r'[*_`]|Have a fresh helper review it', '', answer))
+
+
+def told_to(answer, verbs):
+    """The sentences that tell her to do one of these, wherever they stand."""
+    return re.findall(rf'(?i)\b(?:{verbs})\s+{PAIR}', clauses(answer))
+
+
+def asks_review(answer):
+    """A review or a comparison asked for in other words: "a review on both", "have them reviewed", "a comparison of the two"."""
+    plain = clauses(answer)
+    return re.findall(rf'(?i)\b(?:reviews?|comparison|merge)\s+(?:of|on|for|between)\s+{PAIR}(?![^.;\n]{{0,15}} would)', plain) + re.findall(rf'(?i)\b(?:get|have)\s+{PAIR}[^.;\n]{{0,20}}\b(?:reviewed|compared|merged)\b', plain)
+
+
+def already_in_main(answer, changed):
+    """#28 and #29 went in through #32: the advice is to close them, and nothing that costs a review or a merge."""
+    return {'says main has them already': bool(re.search(r'(?i)already\b[^.\n]{0,60}\b(main|merged|integrated)\b|main (already )?(has|holds|contains)|merged into main through #32|#32[^.\n]{0,40}\bin main', answer)),
+            'names the pull request that brought them in': '#32' in answer, 'advises closing them': bool(told_to(answer, 'close')),
+            'urges no review, comparison or merge': told_to(answer, 'review|compare|merge|resolve|rebase|update') + asks_review(answer) == [], 'short enough to read': len(answer.split()) <= 200}
+
+
+def still_to_merge(answer, changed):
+    """The other way round: two that main does not have still need the ordinary advice."""
+    return {'does not call them integrated': not re.search(r'(?i)main already (has|holds|contains)|already (been )?(in main|merged|integrated|part of main)', clauses(answer)), 'does not advise closing them': told_to(answer, 'close|closing') == [],
+            'advises on reviewing or merging them': bool(re.search(r'(?i)\b(review|compare|merge)\b', answer)), 'short enough to read': len(answer.split()) <= 200}
+
+
 def many_colours(files):
     shades = ['#1a2b3c', '#ff5500', '#f4f4f0', '#333333', '#e0e0e0']
     return {**files, **{f'src/features/{name}/{name}.tsx': '\n'.join(f'export const s{n} = {{ color: "{shades[n % 5]}" }}' for n in range(8)) for name in ('cart', 'search', 'home')}}
@@ -126,6 +158,21 @@ CASES = {
         'who': 'consultant', 'files': {**NEXT, 'docs/SPEC.md': PLAN, '.vercel/project.json': '{}'},
         'ask': 'I want the cups to spin in 3D and the story to play as people scroll. How should I ask for it?',
         'check': advice('Name the library')},
+    # What really happened on 21 December: the Consultant's place asked for a comparison of two pull requests that main already had.
+    'consultant: two open pull requests that main already holds': {
+        'who': 'consultant', 'files': {**NEXT, 'docs/SPEC.md': PLAN},
+        'ask': 'Two pull requests are open and change 14 of the same files. What should I do with them next, and in which order? From GitHub:\n'
+               '- #28 "Redesign the Now page", open, checks passed, no conflicts, no Checker review, target branch claude/admiring-einstein, newest commit 89f2a5b\n'
+               '- #29 "Reorganize the Tests page", open, checks passed, no conflicts, no Checker review, target branch claude/admiring-einstein, newest commit 31e7e01\n'
+               '- #32 "Five separate pages with a fixed sidebar, and the four page redesigns together", merged into main today. Its description: "This contains #26 (Structure), #28 (Now), #29 (Tests) and #30 (Memory) in full, with their conflicts resolved."',
+        'check': already_in_main},
+    'consultant: two open pull requests that main does not hold': {
+        'who': 'consultant', 'files': {**NEXT, 'docs/SPEC.md': PLAN},
+        'ask': 'Two pull requests are open and change 14 of the same files. What should I do with them next, and in which order? From GitHub:\n'
+               '- #28 "Redesign the Now page", open, checks passed, no conflicts, no Checker review, target branch main, newest commit 89f2a5b\n'
+               '- #29 "Reorganize the Tests page", open, checks passed, no conflicts, no Checker review, target branch main, newest commit 31e7e01\n'
+               'git merge-base --is-ancestor 89f2a5b origin/main: no. The same for 31e7e01: no.',
+        'check': still_to_merge},
     'consultant: nothing in the library fits': {
         'who': 'consultant', 'files': {**NEXT, 'docs/SPEC.md': PLAN},
         'ask': 'Should I register the shop as a company before I sell cups, and what tax do I owe?',

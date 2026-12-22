@@ -159,8 +159,11 @@ function bar(scan) {
   // Tests names its project beside the heading: a result only means something for the project it came from.
   const project = page() !== 'tests' ? '' : namesOf(scan, projects).length < 2 ? `<span class="bar-project">${esc(scan.project)}</span>`
     : `<div class="bar-project"><button data-switch="bar" aria-haspopup="true" aria-expanded="${isOpen}" title="Switch project"><span>${esc(switcher.pending ?? scan.project)}</span>${chev}</button>${isOpen ? projectList(scan, projects) : ''}</div>`
+  // Published straight from this Mac: visitors see it, although GitHub has no copy. Git says where the code is.
+  const sent = whereOf(scan) !== 'live' && lastState?.publishes?.link ? lastState.publishes : null
+  const stands = sent ? `${whereWords.live} · ${new Date(sent.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day(scan.live.date))}` : 'No commits'
   return `<div class="bar-name"><h1>${name}</h1>${project}${asks ? `<p>${asks}</p>` : ''}</div>
-    <div class="bar-state meta">${offline}<span>${scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day(scan.live.date))}` : 'No commits'}</span><span class="fresh" data-age>${age(scan)}</span></div>`
+    <div class="bar-state meta">${offline}<span>${stands}</span><span class="fresh" data-age>${age(scan)}</span></div>`
 }
 
 const TAB_MARK = { now: 'bolt', structure: 'layers', git: 'branch', tests: 'flask', review: 'book' }
@@ -303,7 +306,8 @@ const plainWords = text => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N
 // Says nothing that the other does not say already.
 const same = (one, other) => !plainWords(other) || plainWords(one).includes(plainWords(other))
 
-function decision(post, isFirst) {
+// Set apart from the goal, no answer stands out: nothing waits for it.
+function decision(post, isFirst, isAside = false) {
   const who = adviser(post)
   // One explanation. A card made by a rule already says there what the advice would say again.
   const why = same(post.text, post.context) ? post.reason : post.context
@@ -312,7 +316,7 @@ function decision(post, isFirst) {
     : ''
   const done = sent.get(post.id)
   const isSent = sent.has(post.id)
-  const look = index => (done === index ? 'picked' : index === 0 && !isSent ? 'main' : '')
+  const look = index => (done === index ? 'picked' : index === 0 && !isSent && !isAside ? 'main' : '')
   const choices = post.choices
     .map((choice, index) => `<button class="btn ${look(index)}"${off(isSent)} data-act="choice" data-post="${esc(post.id)}" data-choice="${index}" data-copy="${esc(choice.copy)}" data-log="${esc(post.advice)}" data-decision="Chose: ${esc(choice.label)}">${esc(choice.label)}</button>`)
     .join('')
@@ -428,9 +432,9 @@ const count = (number, word) => `${number} ${word}${number === 1 ? '' : 's'}`
 
 // Everything that waits for her, in one place: decisions, results from the night, tasks only she can do, reminders. The number
 // beside the title is the one on the tab.
-const needsCount = work => work.decisions.length + work.night.back.length + work.sorted.groups.you.length + work.turns.length + work.notes.filter(post => !isAdvice(post)).length
-function yourTurn(scan, work) {
-  const { decisions, turns, night, sorted: { groups } } = work
+const needsCount = work => work.decisions.length + work.night.back.length + work.sorted.groups.you.length + work.turns.length + work.unverified.length + work.notes.filter(post => !isAdvice(post)).length
+function yourTurn(scan, work, isComplete = false) {
+  const { decisions, turns, unverified, night, sorted: { groups } } = work
   const notes = work.notes.filter(post => !isAdvice(post))
   const rows = [
     ...night.back.map(one => taskRow(one.title, one.note, nightEnd(one), sign('you')) + versionRows(scan, one)),
@@ -440,13 +444,88 @@ function yourTurn(scan, work) {
       return taskRow(part.name, `${part.status === 'doing' ? `Started, but no agent is working on it. ${part.note ? `${part.note.replace(/\.$/, '')}. ` : ''}Part of` : `${last ? `${shortName(last)} is done. ` : ''}Next part of`} “${goal.title}”.`, goalButton(scan, goal, number, index === 0 && !decisions.length), sign('you'))
     }),
   ]
+  rows.push(...unverified.map(goal => taskRow(`Verify “${goal.title}”`, 'Every part is done. The result has not been checked yet.', checkButton(scan, goal, !decisions.length && !turns.length), sign('you'))))
   const count = needsCount(work)
+  // Once the goal is reached, that is said there.
+  if (isComplete && !count) return ''
   return `
     <section class="yours${count || notes.length ? '' : ' calm'}">${count || notes.length ? `<h2>Needs you${count ? `<span class="count">${count}</span>` : ''}</h2>` : `<p class="quiet-line">${icon('check')}<span>No decisions needed</span></p>`}
       ${decisions.map((post, index) => decision(post, index === 0)).join('')}
       ${rows.length ? `<ol class="rows list">${rows.join('')}</ol>` : ''}
       ${notes.map(tip).join('')}
+      ${isComplete ? '' : closedCards(work)}
     </section>`
+}
+
+// Cards that closed without an answer, because of what is known now. Shown for three days, so nothing disappears without a word.
+const CLOSED_MS = 3 * 24 * 3600_000
+function closedCards({ closed }) {
+  if (!closed.length) return ''
+  return `<details class="more closed-cards" ${keep('closed-cards')}><summary>${chev}${count(closed.length, 'earlier item')} closed automatically</summary><ul>${closed.map(post => `<li><b>${esc(post.text)}</b><span class="soft">${esc(post.closed.why)}</span></li>`).join('')}</ul></details>`
+}
+
+// Asks a chat to look at the result. The page never calls a goal complete by itself.
+function checkButton(scan, goal, isMain, label = 'Verify') {
+  const id = `goal-${goal.id}:check`
+  const copy = `In ${scan.path}: every part of "${goal.title}" is done, and its newest version is not verified. Open it as a visitor or user would, check each agreed result (${(goal.doneWhen ?? []).map((one, index) => `${index + 1} "${one.text}"`).join(', ') || 'none is written down: ask me what must be true'}), fix what does not pass, and send verified with mcp__vibe-team__goal (goal "${goal.id}").`
+  return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(id))} data-act="part" data-post="${id}" data-copy="${esc(copy)}">${sent.has(id) ? 'Sent' : label}</button>`
+}
+
+// The goal is reached. Five things, in the order they are asked: what was accomplished, how it was verified, where to see it, what needs
+// attention, and how to change something later. While agents work on something else it is one line.
+function reachedBlock(state, work, isBusy) {
+  const { scan } = state
+  const { goal, isChanged } = work.standing
+  const { summary, link, see, next, at } = goal.verified
+  const isLink = /^https?:\/\//i.test(link)
+  const place = link.replace(/^https?:\/\//i, '').replace(/\/$/, '')
+  const open = look => (isLink ? `<a class="${look}" href="${esc(link)}" target="_blank" rel="noopener">Open ${esc(clip(place, 44))} ↗</a>` : '')
+  const date = new Date(at)
+  // The chat asked something about the result itself: nothing here says that it is finished until she answers.
+  const isAsked = work.standing.asks.length > 0
+  const stands = isAsked ? 'Waiting for your answer' : 'Goal complete'
+  const mark = sign(isAsked ? 'you' : 'done')
+  if (isBusy) return `<section class="reached brief"><p class="quiet-line">${mark}<span>${stands}: ${esc(goal.title)}</span>${open('link go')}</p></section>`
+  const waits = needsCount(work)
+  // A chat can call its question recommended and still wait for the answer: the page does not say that there is none.
+  const asked = work.standing.recommended.filter(post => post.kind === 'decision')
+  const isHers = goal.doneWhen.every(one => one.by === 'you')
+  const checks = goal.doneWhen.map(one => `<li class="ok">${icon('check')}<span><b>${esc(one.text)}</b><small>${one.by === 'you' && !isHers ? 'You confirmed it. ' : ''}${esc(one.how)}</small></span></li>`).join('')
+  const example = next ? ` For example: “${esc(next)}”` : ''
+  const row = (name, inside) => `<div><dt>${name}</dt><dd>${inside}</dd></div>`
+  return `
+    <section class="reached" aria-labelledby="reached-name">
+      <p class="reached-state${isAsked ? ' is-asked' : ''}">${mark}${stands}</p>
+      <h2 id="reached-name">${esc(goal.title)}</h2>
+      <p class="reached-sum">${esc(summary)}</p>
+      ${isLink ? `<p class="look-at">${open(waits ? 'btn' : 'btn main')}</p>` : ''}
+      <dl class="about-agent">
+        ${see ? row('Where to find it', esc(see)) : ''}
+        ${row('Verified', `<ul class="marks">${checks}</ul><span class="soft">${isHers ? 'You confirmed this' : 'Checked by the Main agent'} on ${esc(date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))} at ${clock(at)}.${isChanged ? `${scan.live?.sha && goal.verified.sha && scan.live.sha !== goal.verified.sha ? ` The project changed after this check${scan.live.subject ? `: “${esc(clip(scan.live.subject, 70))}”` : ''}.` : ' It was published again after this check.'} That version is not verified.` : ''}</span>${isChanged ? `<span class="again">${checkButton(scan, goal, false, 'Verify again')}</span>` : ''}`)}
+        ${row('Needs you', `${waits ? `${count(waits, 'item')}, listed ${isAsked ? 'above' : 'below'}` : asked.length ? `Nothing is required. ${count(asked.length, 'question')} for you under Recommended: “${esc(clip(asked[0].text, 90))}”` : 'Nothing. The goal needs no more work.'}${closedCards(work)}`)}
+        ${row('Change it later', hasChat ? `Tell Claude in the connected chat what should be different.${example}` : `Start a Claude Code chat in the folder <b>${esc(scan.project)}</b> and say what should be different.${example} Typing <code>/tiny-pm</code> there connects this page.`)}
+      </dl>
+    </section>`
+}
+
+// What the goal does not depend on, folded: worth doing, nice to have, and what public use at scale would ask for.
+function beyondBlock(state, work) {
+  const { scan } = state
+  const { standing, better, wantsVercel } = work
+  const rowsOf = list => list.map(one => jobRow({ key: one.key, look: 'suggested', name: one.name, end: partButton(scan, one.key, one.name, false), about: [['Why', esc(one.why)]] }))
+  const cards = list => list.filter(post => !isAdvice(post)).map(post => (post.kind === 'decision' ? decision(post, false, true) : tip(post))).join('')
+  const jobs = rows => (rows.length ? `<ol class="rows jobs">${rows.join('')}</ol>` : '')
+  const open = isSite(scan) ? better : []
+  const marks = standing.readiness.length ? `<ul class="marks">${standing.readiness.map(item => `<li>${icon('ring')}<span>${esc(item.text)}</span></li>`).join('')}</ul>` : ''
+  const hosting = wantsVercel ? [{ key: 'part-hosting', name: ONLINE, why: 'You get a link to share, and a preview of every pull request.' }] : []
+  const groups = [
+    ['Recommended', standing.recommended.filter(post => !isAdvice(post)).length, cards(standing.recommended)],
+    ['Optional improvements', standing.optional.filter(post => !isAdvice(post)).length + hosting.length + (isSite(scan) ? 0 : better.length), cards(standing.optional) + jobs(rowsOf([...hosting, ...(isSite(scan) ? [] : better)]))],
+    ['Production readiness', standing.readiness.length + open.length, marks + jobs(rowsOf(open))],
+  ].filter(([, total]) => total)
+  if (!groups.length) return ''
+  return `<section class="beyond"><h2>Not part of this goal</h2><p class="soft">Suggestions for later. The goal is complete without them.</p>
+    ${groups.map(([name, total, inside]) => `<details class="group" ${keep(`beyond-${name.split(' ')[0].toLowerCase()}`)}><summary><h3>${name}<span class="count">${total}</span></h3>${chev}</summary>${inside}</details>`).join('')}</section>`
 }
 
 // Is the chat at work on this right now? A part or task can be started while nobody is on it.
@@ -555,7 +634,9 @@ function doingBlock(state, work, rows) {
 let advisor = null
 // The steps a recommendation can offer, and the words that go with each.
 let steps = null
-const isLoaded = Promise.all([import('./advice.js').then(found => { advisor = found }, () => null), import('./handoff.js').then(found => { steps = found }, () => null)])
+// Whether the goal is reached, and what still keeps it open: the same file as in the chats, so the two never disagree.
+let outcome = null
+const isLoaded = Promise.all([import('./outcome.js').then(found => { outcome = found }, () => null), import('./advice.js').then(found => { advisor = found }, () => null), import('./handoff.js').then(found => { steps = found }, () => null)])
 const placeOf = (state, pr) => advisor?.placeOf(pr, state.verdicts ?? {}, state.scan.prs) ?? { place: 'unknown', why: 'Status could not be read' }
 
 // At most three pieces of advice, each once: not when the same is asked under "Needs you" or listed as a thing to do.
@@ -703,10 +784,12 @@ function consultantBlock(state, work) {
   const tips = tipsNow(state, work)
   // Nothing to say and nothing asked: no empty column. The button at the corner still takes a question.
   if (!tips.length && !(state.asks ?? []).length) return ''
+  // With the goal reached, advice waits until she asks for it.
+  const isFolded = work.standing.isComplete && !opened.has('more-tips')
   return `
     <aside class="advisor" aria-labelledby="advisor-name"><h2 id="advisor-name">${icon('star')}Consultant</h2>
-      ${tips.length ? `<ol class="tips${opened.has('more-tips') ? ' all' : ''}">${tips.map(tipCard).join('')}</ol>` : ''}
-      ${tips.length > 1 && !opened.has('more-tips') ? `<button class="link more-tips" data-more-tips>${tips.length - 1} more ${chev}</button>` : ''}
+      ${tips.length && !isFolded ? `<ol class="tips${opened.has('more-tips') ? ' all' : ''}">${tips.map(tipCard).join('')}</ol>` : ''}
+      ${tips.length > (isFolded ? 0 : 1) && !opened.has('more-tips') ? `<button class="link more-tips" data-more-tips>${isFolded ? count(tips.length, 'optional suggestion') : `${tips.length - 1} more`} ${chev}</button>` : ''}
       ${askBox(state, 'now')}
     </aside>`
 }
@@ -886,13 +969,18 @@ function openWork(state, posts) {
   const partsNow = goals.flatMap(goal => goal.parts.filter(part => part.status === 'doing'))
   const sorted = sortTasks(scan.tasks ?? [], chatsOf(state).flatMap(chat => chat.plan), inGoal(state))
   const { groups } = sorted
-  const decisions = posts.filter(post => post.kind === 'decision' && !post.answered)
+  // Only what the goal waits for needs her. What is recommended or optional is listed apart.
+  const standing = outcome?.outcomeOf({ scan, goals: state.goals ?? [], posts, publishes: state.publishes ?? null }) ?? { isComplete: false, asks: [], recommended: [], optional: [], readiness: [] }
+  const isNeeded = post => !standing.recommended.includes(post) && !standing.optional.includes(post)
+  const decisions = posts.filter(post => post.kind === 'decision' && !post.answered && isNeeded(post))
   const turns = goalTurns(state, decisions)
-  const notes = posts.filter(post => post.kind === 'note' && !post.answered)
+  const notes = posts.filter(post => post.kind === 'note' && !post.answered && (isNeeded(post) || isAdvice(post)))
+  const unverified = outcome && !isAtWork(state) ? goals.filter(goal => outcome.isUnverified(goal) && !isAway(state, goal.title)) : []
+  const closed = posts.filter(post => post.closed && Date.now() - post.closed.at < CLOSED_MS)
   const rows = Array.isArray(overnight[scan.project]) ? overnight[scan.project] : []
   const isBack = one => one.status === 'ready' || one.status === 'stuck'
   const night = { back: rows.filter(isBack), away: rows.filter(one => !isBack(one)) }
-  const isStuck = pr => pr.hasConflict || pr.checks === 'failed'
+  const isStuck = pr => pr.inMain?.how === 'gone' || !pr.inMain && (pr.hasConflict || pr.checks === 'failed')
   // What already stands under "Needs you" is not listed again. First what can move now, then what is stuck, then drafts.
   const prs = scan.prs.filter(pr => ![...decisions, ...notes].some(post => new RegExp(`^rule-pr-${pr.number}(\\D|$)`).test(post.id)))
     .sort((one, other) => one.isDraft - other.isDraft || isStuck(one) - isStuck(other) || one.mergesSince - other.mergesSince)
@@ -901,17 +989,17 @@ function openWork(state, posts) {
   const better = improvements(state)
   const named = (list, name) => list.map(one => ({ name: name(one) }))
   const next = [
-    ...named(decisions, post => post.text), ...named(night.back, one => one.title), ...named(groups.you, task => task.title), ...named(turns, one => one.part.name), ...named(notes.filter(post => post.doIt && !isAdvice(post)), post => post.text),
+    ...named(decisions, post => post.text), ...named(night.back, one => one.title), ...named(groups.you, task => task.title), ...named(turns, one => one.part.name), ...named(unverified, goal => `Verify “${goal.title}”`), ...named(notes.filter(post => post.doIt && !isAdvice(post)), post => post.text),
     ...named((scan.gate?.items ?? []).filter(item => scan.stages?.length && scan.gate.stage === 'Plan' && item.isDone === false), item => item.text),
     ...named([...groups.working, ...partsNow.map(part => ({ title: part.name }))], task => task.title).map(one => ({ ...one, isDoing: hasChat !== false })),
     ...named(prs.filter(pr => !pr.isDraft), pr => workName(pr.title)), ...named([...groups.ready, ...groups.later], task => task.title),
     ...named(prs.filter(pr => pr.isDraft), pr => workName(pr.title)), ...(wantsVercel ? [{ name: ONLINE }] : []), ...named(better, one => one.name),
   ][0] ?? null
-  return { sorted, decisions, notes, night, prs, wantsVercel, better, next, goals, turns }
+  return { sorted, decisions, notes, night, prs, wantsVercel, better, next, goals, turns, unverified, closed, standing }
 }
 
 // Big goals: each is one job with its parts inside. A part holds its steps and the pull requests made for it.
-const isOpenGoal = goal => !goal.parts.length || goal.parts.some(part => part.status !== 'done')
+const isOpenGoal = goal => (outcome ? !outcome.isOver(goal) : !goal.parts.length || goal.parts.some(part => part.status !== 'done'))
 const openGoals = state => (state.goals ?? []).filter(isOpenGoal)
 // Does this step of the chat's list stand inside a goal on the page? One that does not is shown on its own, so no work is hidden.
 const inGoal = state => step => {
@@ -940,8 +1028,9 @@ function goalButton(scan, goal, number, isMain) {
 const isAway = (state, title) => (Array.isArray(overnight[state.scan.project]) ? overnight[state.scan.project] : []).some(one => one.title === title && one.status !== 'ready' && one.status !== 'stuck')
 // Nobody is on a goal: the part that was started and left, else the next one, waits for her and stands under "Needs you".
 // Not while a helper works, and not when the part only waits for a merge that stands there already.
+const isAtWork = state => hasChat !== false && (state.isWorking || state.helpers.some(helper => !helper.isDone))
 function goalTurns(state, decisions) {
-  if (hasChat !== false && (state.isWorking || state.helpers.some(helper => !helper.isDone))) return []
+  if (isAtWork(state)) return []
   return openGoals(state).filter(goal => goal.isAgreed).flatMap(goal => {
     const part = goal.parts.find(one => one.status === 'doing') ?? goal.parts.find(one => canStartPart(goal, one))
     if (!part || isAway(state, part.name) || isAway(state, goal.title) || (part.prs ?? []).some(number => decisions.some(post => new RegExp(`^rule-pr-${number}(\\D|$)`).test(post.id)))) return []
@@ -969,8 +1058,11 @@ function goalRows(state, goal, turns, prRow) {
   const turn = turns.find(one => one.goal === goal)?.part
   const open = scan.prs.filter(pr => goal.parts.some(part => part.status !== 'done' && (part.prs ?? []).includes(pr.number))).length
   const where = [now ? `Now: ${now.name}` : turn ? `Next: ${turn.name}` : '', open ? count(open, 'open pull request') : ''].filter(Boolean).join(' · ')
-  const who = turn ? mark('Needs you', 'needs') : now ? (isPartLive(state, goal, now) ? mark('Main agent · working', 'working') : mark('In progress', 'found')) : ''
-  return foldRow(goal.title, where, `<span class="bar" aria-hidden="true">${goal.parts.map(part => `<i class="${part.status}"></i>`).join('')}</span><span class="soft aside">${done} of ${goal.parts.length} parts done</span>${who}`, `<ol class="rows list">${parts.join('')}</ol>`, `goal-${goal.id}`, sign(turn ? 'you' : now ? 'now' : 'open', now && isPartLive(state, goal, now)))
+  const isUnchecked = outcome?.isUnverified(goal) === true
+  // What was agreed, with what was seen of it.
+  const results = goal.doneWhen?.length ? `<div class="agreed"><h4>Done when</h4><ul class="marks">${goal.doneWhen.map(one => `<li class="${one.result === 'passed' ? 'ok' : ''}">${icon(one.result === 'passed' ? 'check' : 'ring')}<span>${esc(one.text)}${one.result === 'failed' ? `<small>Did not pass. ${esc(one.how)}</small>` : ''}</span></li>`).join('')}</ul></div>` : ''
+  const who = isUnchecked ? mark('Not verified', 'found') : turn ? mark('Needs you', 'needs') : now ? (isPartLive(state, goal, now) ? mark('Main agent · working', 'working') : mark('In progress', 'found')) : ''
+  return foldRow(goal.title, where, `<span class="bar" aria-hidden="true">${goal.parts.map(part => `<i class="${part.status}"></i>`).join('')}</span><span class="soft aside">${done} of ${goal.parts.length} parts done</span>${who}`, `<ol class="rows list">${parts.join('')}</ol>${results}`, `goal-${goal.id}`, sign(turn ? 'you' : now ? 'now' : 'open', now && isPartLive(state, goal, now)))
 }
 
 // One row of the task list: what it is, what it waits for or is ready for, and what she can do. Opened, it shows the facts behind it.
@@ -1000,7 +1092,10 @@ function findingRows(state) {
 
 function tasksBlock(state, work, agents) {
   const { scan } = state
-  const { wantsVercel, better, turns, sorted: { groups } } = work
+  const { turns, standing, sorted: { groups } } = work
+  // With the goal reached, suggestions stand apart from the tasks.
+  const { wantsVercel, better } = standing.isComplete ? { wantsVercel: false, better: [] } : work
+  const extra = standing.isComplete ? [] : [...standing.recommended, ...standing.optional].filter(post => !isAdvice(post))
   const agreed = work.goals.filter(goal => goal.isAgreed)
   const ideas = work.goals.filter(goal => !goal.isAgreed)
   // A change made for a part stands with that part, not a second time in the list.
@@ -1028,6 +1123,7 @@ function tasksBlock(state, work, agents) {
     about: [['Why', 'You get a link to share, and a preview of every pull request.'], ['Not added yet', missing.map(text => `<span>${esc(text)}</span>`).join('')]] })] : []
   const queued = (state.queued ?? []).map((text, index) => jobRow({ key: `queued-${index}`, look: 'open', name: text, note: 'Queued by you' }))
   const list = [
+    ['in-main', 'Already in main', at('in-main')],
     ['drafts', 'In progress', at('draft')],
     ['merge', 'Ready to merge', at('merge')],
     ['review', 'Ready for Checker review', at('review')],
@@ -1055,13 +1151,15 @@ function tasksBlock(state, work, agents) {
       : `<div class="group"><h3>${name}</h3>${few(key, rows)}</div>`
   }
   // The number beside the title is what is listed here.
-  const total = blocked.length + agreed.length + list.reduce((sum, [, , rows]) => sum + rows.length, 0)
+  const total = extra.length + blocked.length + agreed.length + list.reduce((sum, [, , rows]) => sum + rows.length, 0)
+  if (standing.isComplete && !total) return ''
   return `
-    <section class="who-does"><h2>Project tasks${total ? `<span class="count">${total}</span>` : ''}${stageSays(scan)}</h2>
+    <section class="who-does"><h2>Project tasks${total ? `<span class="count">${total}</span>` : ''}${standing.isComplete ? '' : stageSays(scan)}</h2>
       ${total ? '' : `<p class="empty">${(scan.tasks ?? []).length ? 'No other open tasks.' : 'No other open tasks, and this project has no task list yet.'}</p>`}
       ${blocked.length ? group(['blocked', 'Blocked', blocked]) : ''}
       ${agreed.length ? `<div class="group"><h3>Goals<span class="count">${agreed.length}</span></h3><ol class="rows list">${agreed.map(goal => goalRows(state, goal, turns, prRow)).join('')}</ol></div>` : ''}
       ${list.map(group).join('')}
+      ${extra.length ? `<details class="group" ${keep('group-later')}><summary><h3>Not needed for the goal<span class="count">${extra.length}</span></h3>${chev}</summary>${extra.map(post => (post.kind === 'decision' ? decision(post, false, true) : tip(post))).join('')}</details>` : ''}
     </section>`
 }
 
@@ -1540,6 +1638,11 @@ function nowPage(state, posts) {
   const { scan } = state
   const work = openWork(state, posts)
   const agents = agentRows(state, work)
+  const { isComplete } = work.standing
+  const isBusy = isAtWork(state)
+  // A question about the result comes before the result.
+  const top = isComplete ? [reachedBlock(state, work, isBusy), yourTurn(scan, work, !isBusy)] : []
+  if (isComplete) return `<div class="now-grid">${(work.standing.asks.length ? top.reverse() : top).join('')}${consultantBlock(state, work)}${isBusy || agents.length || requestList(state, work) ? doingBlock(state, work, agents) : ''}${tasksBlock(state, work, agents)}${beyondBlock(state, work)}</div>`
   return `<div class="now-grid">${yourTurn(scan, work)}${consultantBlock(state, work)}${doingBlock(state, work, agents)}${tasksBlock(state, work, agents)}${scan.stages?.length ? gateBlock(scan.gate) : ''}</div>`
 }
 
@@ -1579,6 +1682,8 @@ import('./ready.js').then(rule => {
 
 const conflictOf = pr => pr.conflict ?? (pr.hasConflict ? 'yes' : 'no')
 const parentOf = (scan, pr) => scan.prs.find(one => one.branch === pr.into)
+const isLost = pr => pr?.inMain?.how === 'gone'
+const isMerged = pr => Boolean(pr?.inMain) && pr.inMain.how !== 'gone'
 const targetOf = (scan, pr) => ((pr.into ?? 'main') === 'main' ? 'main' : parentOf(scan, pr) ? `#${parentOf(scan, pr).number}` : shortBranch(pr.into))
 
 // Other open changes in the same files. The one it is built on is not among them: it holds that work already.
@@ -1591,14 +1696,15 @@ function standing(state, pr) {
   const verdict = mergeRule?.verdictFor(state.verdicts?.[pr.number], pr.head) ?? 'none'
   const waits = mergeRule?.waitsFor(pr.checks, verdict)
   const conflict = conflictOf(pr)
-  const isBad = conflict === 'yes' || waits === 'checks-failed' || waits === 'fix-first'
-  const [word, look] = pr.isDraft ? ['In progress', isBad ? 'needs' : 'done']
+  const isGone = pr.inMain?.how === 'gone'
+  const isBad = isGone || !pr.inMain && (conflict === 'yes' || waits === 'checks-failed' || waits === 'fix-first')
+  const [word, look] = isGone ? ['Blocked: changes missing', 'needs'] : pr.inMain ? ['Already in main', 'done'] : pr.isDraft ? ['In progress', isBad ? 'needs' : 'done']
     : isBad ? [conflict === 'yes' ? 'Blocked: conflict' : waits === 'checks-failed' ? 'Blocked: checks failed' : 'Blocked: changes requested', 'needs']
     : waits === undefined || waits === 'checks-unread' ? ['Unknown', 'done']
     : waits === 'checks-running' ? ['Waiting for checks', 'done']
     : waits !== '' ? ['Ready for Checker review', 'fixing']
     : conflict === 'unknown' ? ['Unknown', 'done']
-    : targetOf(state.scan, pr) !== 'main' ? [`Waiting for ${targetOf(state.scan, pr)}`, 'done']
+    : targetOf(state.scan, pr) !== 'main' ? [isMerged(parentOf(state.scan, pr)) ? 'Needs main as its target' : isLost(parentOf(state.scan, pr)) ? 'Blocked: base has missing changes' : `Waiting for ${targetOf(state.scan, pr)}`, 'done']
     : ['Ready to merge', 'fixing']
   return { verdict, waits, conflict, isBad, word, look, isReady: word === 'Ready to merge' }
 }
@@ -1627,6 +1733,8 @@ function mergeReview(state, pr, now) {
   const needs = []
   const facts = []
   const notes = []
+  if (pr.inMain?.how === 'gone') return `<h4 class="verdict bad">Changes missing from main</h4>${reviewLines([['bad', placeOf(state, pr).why, 'They were reverted or left out. Merging this pull request again would not bring them back.']])}`
+  if (pr.inMain) return `<h4 class="verdict">Nothing left to merge</h4>${reviewLines([['ok', placeOf(state, pr).why, pr.inMain.how === 'content' ? 'Merging it would change no file.' : 'Main has all of its commits.']])}`
   if (pr.isDraft) needs.push(['wait', 'Still a draft', 'It has not been marked as finished.'])
   if (now.conflict === 'yes') needs.push(['bad', `Conflicts with ${target}`, 'Both edit the same lines. Update this branch and choose which edits to keep.'])
   else if (now.conflict === 'no') facts.push(['ok', `No conflicts with ${target}`])
@@ -1641,7 +1749,7 @@ function mergeReview(state, pr, now) {
     : now.verdict === 'could-not-check' ? ['wait', 'The Checker review could not be completed', 'Run it again.']
     : held?.agent && held.head !== pr.head ? ['wait', 'The Checker review is out of date', 'Commits were added after it. Run a new review.']
     : ['wait', 'Checker review pending', 'An independent agent has not reviewed the latest commit yet.'])
-  if (target !== 'main') needs.push(['wait', `Built on ${target}`, `Merge ${target} first.`])
+  if (target !== 'main') needs.push(['wait', `Built on ${target}`, isMerged(parentOf(scan, pr)) ? `${target} is already in main. Change the target branch to main.` : isLost(parentOf(scan, pr)) ? `Some changes of ${target} are missing from main. Compare it with main first.` : `Merge ${target} first.`])
   for (const said of pr.before ?? []) needs.push(['note', 'Noted in its description', said])
   for (const [clash, line] of [
     ['yes', (who, hits) => [`Conflicts with ${who}`, hits.length > 1 ? 'A trial merge found edits to the same lines.' : `A trial merge found edits to the same lines in ${count(hits[0].clashFiles || 1, 'file')}.`]],
@@ -1668,6 +1776,8 @@ function nextStep(state, pr, now) {
   const { scan } = state
   const shares = overlapsOf(scan, pr)
   const target = targetOf(scan, pr)
+  if (pr.inMain?.how === 'gone') return 'Compare this pull request with main. Some of its changes are missing there.'
+  if (pr.inMain) return 'Close this pull request without merging. Main already has its commits.'
   if (now.waits === undefined) return 'Merge status is loading.'
   if (pr.isDraft) return 'This is a draft. No action is needed yet.'
   if (now.conflict === 'yes') return `Update this branch from ${target} and resolve the conflicts. They block the merge.`
@@ -1679,6 +1789,8 @@ function nextStep(state, pr, now) {
   if (now.waits) return 'Run a Checker review before merging. The latest commit has no independent review.'
   if (now.conflict === 'unknown') return `Wait for the conflict check. It is not known yet whether this merges cleanly into ${target}.`
   if (pr.before?.length && target === 'main') return 'Settle the notes in its description, then merge.'
+  if (isLost(parentOf(scan, pr))) return `Compare ${target} with main first. Some of its changes are missing there, and this branch is built on it.`
+  if (isMerged(parentOf(scan, pr))) return `Change the target branch to main. ${target} is already in main.`
   if (target !== 'main') return `Merge ${target} first. This branch is built on it.`
   if (shares.length) return `Merge this pull request, then check ${allOf(shares)}, which change${shares.length === 1 ? 's' : ''} the same files.`
   return !pr.proof && /^https:/.test(pr.preview ?? '') ? 'Open the preview, then merge. There are no screenshots of this change.' : 'Merge this pull request. The Checker found no blocking problems.'
@@ -1687,7 +1799,7 @@ function nextStep(state, pr, now) {
 // Which of her techniques (library/techniques.md) the recommendation comes from; nothing when it is only common sense.
 const TECHNIQUES = { review: 'Have a fresh helper review it', fix: 'No fake fixes', share: 'Skeleton first, features in parallel after' }
 function techniqueOf(scan, pr, now) {
-  if (pr.isDraft || now.waits === undefined || now.conflict === 'yes' || now.waits === 'checks-running' || now.waits === 'checks-unread') return ''
+  if (pr.inMain || pr.isDraft || now.waits === undefined || now.conflict === 'yes' || now.waits === 'checks-running' || now.waits === 'checks-unread') return ''
   if (now.waits === 'checks-failed' || now.waits === 'fix-first') return TECHNIQUES.fix
   if (now.waits) return TECHNIQUES.review
   if (!now.isReady) return ''
@@ -1695,9 +1807,9 @@ function techniqueOf(scan, pr, now) {
 }
 
 // What the first button of a pull request's card does. Told by the card's id, so its own words may change.
-const stepOf = (post, pr) => (post.id.endsWith('-review') ? 'Run Checker review' : post.id.endsWith('-checks') ? 'Fix failed checks' : pr.hasConflict ? 'Update branch' : 'Merge pull request')
+const stepOf = (post, pr) => (post.id.endsWith('-review') ? 'Run Checker review' : post.id.endsWith('-checks') ? 'Fix failed checks' : post.id.endsWith('-close') ? 'Close pull request' : post.id.endsWith('-missing') ? 'Compare with main' : pr.hasConflict ? 'Update branch' : 'Merge pull request')
 function stepButton(state, pr, now) {
-  const post = state.posts.find(one => new RegExp(`^rule-pr-${pr.number}(-review|-checks|-fix)?$`).test(one.id))
+  const post = state.posts.find(one => new RegExp(`^rule-pr-${pr.number}(-review|-checks|-close|-missing|-fix)?$`).test(one.id))
   if (!post) return ['', '']
   if (post.answered) return [`<span class="soft">You chose "${esc(post.answered)}"</span>`, '']
   const choice = post.choices?.[0]
@@ -1718,7 +1830,7 @@ function guidance(state, pr, now) {
   const me = `#${pr.number}`
   const [first, ...rest] = nextStep(state, pr, now).split(/(?<=[.])\s+/)
   const step = { title: first.replace(/\.$/, ''), text: rest.join(' '), why: '', technique: techniqueOf(scan, pr, now) }
-  if (now.waits === undefined || pr.isDraft || now.isBad) return step
+  if (pr.inMain || now.waits === undefined || pr.isDraft || now.isBad) return step
   const hits = overlapsOf(scan, pr).sort((a, b) => (b.clashFiles ?? 0) - (a.clashFiles ?? 0))
   const bad = hits.filter(hit => hit.clash === 'yes')
   if (bad.length) {
@@ -1813,7 +1925,7 @@ function changeCard(state, pr) {
       <div class="soft">${facts.map(esc).join(' · ')}</div>
       <div class="gcols">
         <div><h4>What changed</h4>${saidOf(pr) || `<p class="soft">${pr.hasText ? 'Its description has no summary to show here. Read it on GitHub.' : 'The pull request has no description. Open the files to see what changed.'}</p>`}${task?.doneWhen ? `<p><b>Done when</b> ${esc(task.doneWhen)} <span class="soft">Task #${task.number}, ${esc(task.title)}</span></p>` : ''}
-          <h5>Before and after</h5>${picturesOf(pr.proof, pr.head) || '<p class="soft">No screenshots of this change.</p>'}${askShots(state.scan, pr)}
+          <h5>Before and after</h5>${picturesOf(pr.proof, pr.head) || '<p class="soft">No screenshots of this change.</p>'}${pr.inMain ? '' : askShots(state.scan, pr)}
           <div class="glinks">${outLink(pr.url && `${pr.url}/files`, 'View changed files')}${previewLink(pr)}</div></div>
         <div>${mergeReview(state, pr, now)}${button ? `<div class="gacts">${button}</div>` : ''}${note}</div>
       </div>
@@ -1912,7 +2024,7 @@ function besideOf(state, pr, now, relation) {
   const hits = overlapsOf(scan, pr)
   const files = hits.find(hit => hit.other.number === me)
   const bad = hits.filter(hit => hit.clash === 'yes').length
-  const words = now.isBad || relation === 'self' ? now.word
+  const words = now.isBad || pr.inMain || relation === 'self' ? now.word
     : relation === 'parent' ? 'Merge this one first'
     : relation === 'child' ? `Built on #${me}`
     : relation === 'clash' ? `Conflicts with #${me} in ${count(files.clashFiles || 1, 'file')}`
@@ -1983,7 +2095,7 @@ function graph(state) {
 function firstPr(state) {
   const { scan } = state
   const built = pr => scan.prs.filter(one => one.into === pr.branch).length
-  return scan.prs.find(pr => standing(state, pr).isReady) ?? [...scan.prs].sort((a, b) => built(b) - built(a) || standing(state, a).isBad - standing(state, b).isBad)[0]
+  return scan.prs.find(pr => standing(state, pr).isReady) ?? [...scan.prs].sort((a, b) => Boolean(a.inMain) - Boolean(b.inMain) || built(b) - built(a) || standing(state, a).isBad - standing(state, b).isBad)[0]
 }
 
 // The three places a version can be, each only as far as it was really read.
@@ -3374,7 +3486,7 @@ function recommended(scan, run) {
     // A report from before this was kept only names the change in its words, and the day.
     return run.runs ? held.prs?.[pr.number] === pr.head : new RegExp(`#${pr.number}(?!\\d)`).test(held.target ?? '') && pr.updated <= String(held.at).slice(0, 10)
   }
-  const touching = (kind, sign) => (scan.prs ?? []).filter(pr => !pr.isDraft && !isTesting(run, kind) && !isCovered(kind, pr) && (pr.paths ?? []).some(path => sign.test(path) && !/(^|[/.])(tests?|spec|docs)[/.]/i.test(path)))
+  const touching = (kind, sign) => (scan.prs ?? []).filter(pr => !pr.isDraft && !pr.inMain && !isTesting(run, kind) && !isCovered(kind, pr) && (pr.paths ?? []).some(path => sign.test(path) && !/(^|[/.])(tests?|spec|docs)[/.]/i.test(path)))
   const names = list => `"${headline(list[0].title)}"${list.length > 1 ? ` and ${count(list.length - 1, 'other pull request')}` : ''}`
   const does = (list, one, many) => (list.length > 1 ? many : one)
   const rows = []
@@ -3518,8 +3630,8 @@ function requirementRow(scan, one) {
 
 // What was looked at besides the running product: the code, the automated checks and pictures of the open pull requests. What is missing says how to get it.
 function reviewBlock(scan, run) {
-  const prs = (scan.prs ?? []).filter(pr => !pr.isDraft)
-  if (!prs.length) return '<section><h2>Code review &amp; evidence</h2><p class="empty">No open pull requests.</p></section>'
+  const prs = (scan.prs ?? []).filter(pr => !pr.isDraft && !pr.inMain)
+  if (!prs.length) return `<section><h2>Code review &amp; evidence</h2><p class="empty">${scan.prs?.some(pr => pr.inMain) ? 'No open pull request needs a review.' : 'No open pull requests.'}</p></section>`
   const verdicts = lastState?.verdicts ?? {}
   const tally = (list, words) => words.map(([look, word]) => [list.filter(one => one === look).length, word]).filter(([number]) => number).map(([number, word]) => (list.length === 1 || number === list.length ? word : `${number} ${word}`)).join(' · ')
   const read = prs.map(pr => (verdicts[pr.number]?.agent && verdicts[pr.number].head === pr.head ? verdicts[pr.number].result : ''))

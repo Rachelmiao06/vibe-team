@@ -116,6 +116,14 @@ describe('the first time: she does not know the words yet', () => {
     '我刚安装了 Tiny PM，怎么开始？',
     '怎么用 Tiny PM？',
     'Don’t worry about the tests, open Tiny PM',
+    'Use Tiny PM to make me a small website for my weekend pottery class. It needs the three dates and the price.',
+    'I want a small website for my weekend pottery class, with three dates and a price. Please make it with Tiny PM.',
+    'I\'d like Tiny PM to build a website for my pottery class',
+    'Build my pottery website using Tiny PM and put it online',
+    'I want a small website for my class, with three dates and prices. I just installed Tiny PM - please use it to make this.',
+    'Hi, I just installed Tiny PM. I want to make a small website for my weekend pottery class: what the class is, three dates with prices, and how people can contact me. I want a link to send to my friends.',
+    'I have installed Tiny PM and need a landing page for my shop.',
+    '用 Tiny PM 帮我做一个网站',
   ]) {
     test(`"${text.slice(0, 60)}" opens it`, async ($, on) => {
       const at = world(on)
@@ -129,6 +137,9 @@ describe('the first time: she does not know the words yet', () => {
     'How do I run the Tiny PM tests on a machine that has no browser, and which of the two commands in the instructions comes first?',
     'Please do not open Tiny PM in this chat, I only want to know which files the last pull request changed, and whether its checks passed or not.',
     `Read this text and shorten it: ${'word '.repeat(220)} How do I use Tiny PM?`,
+    'Don\'t use Tiny PM to build this, I only want a quick page.',
+    'I have Tiny PM here. Please don\'t use it for this small page.',
+    'Which files did the chat change when it made the page with Tiny PM yesterday?',
   ]) {
     test(`"${text.slice(0, 60)}" only says that it is installed, once`, async ($, on) => {
       const at = world(on)
@@ -261,6 +272,65 @@ describe('better structured: the chat knows how to work', () => {
     await $.tool.call({ tool: 'mcp__vibe-team__post', role: 'coordinator', kind: 'decision', text: 'Write a plan first?', options: ['Write the plan', 'Skip the plan'] } as any)
     const post = at.shown().posts.find((one: any) => one.kind === 'decision')
     await press(at, { kind: 'choice', postId: post.id, choice: 1 })
+    expect((await edit()).deny).toBeUndefined()
+  })
+
+  test('a refusal holds: the edit waits until she says to go on', async ($, on) => {
+    world(on)
+    await open($)
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    expect((await edit()).deny).toContain('no plan yet')
+    for (const no of ['no, write the plan first', 'thanks', 'No.', '先别写代码', "don't skip it"]) {
+      await says($, no)
+      expect((await edit()).deny).toContain('her answer was to wait')
+    }
+    await says($, "ok, don't wait for the plan, go ahead")
+    expect((await edit()).deny).toBeUndefined()
+  })
+
+  test('an answer that says wait holds, also when it begins with ok or yes', async ($, on) => {
+    world(on)
+    await open($)
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    await edit()
+    for (const no of ['Ok, wait, write the plan first', "okay so don't build it yet", 'yes, but wait until I send the dates', '好的，先等一下']) {
+      await says($, no)
+      expect((await edit()).deny).toContain('her answer was to wait')
+    }
+  })
+
+  test('a yes with a condition is still a yes', async ($, on) => {
+    world(on)
+    await open($)
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    for (const yes of ["ok build it, but don't change the footer", "I can't wait to see it, go ahead", '可以，开始吧，别动页脚', '好的，做吧，但不要改页脚']) {
+      expect((await edit()).deny).toContain('no plan yet')
+      await says($, 'no, the plan first')
+      await says($, yes)
+      expect((await edit()).deny).toBeUndefined()
+      await says($, 'no, the plan first')
+    }
+  })
+
+  test('she wants no GitHub: the advice to back up leaves the page', async ($, on) => {
+    const at = world(on, { scan: scanOf({ where: 'laptop' } as any) })
+    await open($)
+    const isShown = () => at.shown().posts.some((one: any) => one.id === 'rule-backup')
+    expect(isShown()).toBe(true)
+    const told = (await $.tool.call({ tool: 'mcp__vibe-team__post', text: 'You keep it on this laptop', settles: ['rule-backup'] } as any)) as any
+    expect(JSON.stringify(told)).toContain('Do not suggest it again')
+    expect(JSON.stringify(told)).not.toContain('Not open')
+    expect(isShown()).toBe(false)
+  })
+
+  test('a small goal that was agreed is its own plan', async ($, on) => {
+    world(on)
+    await open($)
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    const goal = (more: object) => $.tool.call({ tool: 'mcp__vibe-team__goal', title: 'Publish the class page', agreed: true, done_when: ['The page shows the three dates'], ...more } as any)
+    await goal({ parts: [{ name: 'Build the page' }, { name: 'Add the booking form' }] })
+    expect((await edit()).deny).toContain('no plan yet')
+    await goal({ title: 'Fix the price on the page', parts: [{ name: 'Fix the price' }] })
     expect((await edit()).deny).toBeUndefined()
   })
 

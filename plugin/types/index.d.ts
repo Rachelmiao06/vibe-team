@@ -9,6 +9,8 @@ export type PullRequest = {
   hasConflict: boolean
   /** The same, with room for "nobody could tell". Absent, like the two below, in a scan kept from before this field. */
   conflict?: 'yes' | 'no' | 'unknown'
+  /** Main holds it already, by its commits or by the same content; `by` is the pull request that brought it in. Null when it does not. gone: its commits are there, but not all of its changes. */
+  inMain?: { how: 'commits' | 'content' | 'gone'; by: number | null } | null
   /** It comes from somebody else's copy of the project; its branch is then written "owner:branch". */
   isFork?: boolean
   /** The branch it goes into: not main when it is built on another change. */
@@ -209,6 +211,16 @@ export type Post = {
   about?: string
   /** True when a rule made it from the project's state, false when a session posted it. */
   isFromRules: boolean
+  /** When a session posted it. */
+  at?: number
+  /** Whether the goal waits for it. Absent: it does. Recommended and optional ones never stand under "Needs you". */
+  weight?: 'recommended' | 'optional'
+  /** What it was posted for: a goal, the part of it that was under way, a request she made. It closes when that is settled. */
+  tie?: { goal?: string; part?: number; request?: string }
+  /** What the project must show before it is over: a copy on GitHub, or a published site. */
+  until?: 'github' | 'online' | ''
+  /** Closed without an answer from her, because of what is known now. `answered` is set with it. */
+  closed?: { why: string; at: number }
   /** A lesson suggested to her. It is saved only when she presses Save lesson. */
   lesson?: Lesson
   /** What Rachel answered for this post: the option's label or "Do it" pressed on the web page, or the choice she gave in the chat. Absent while it is open. */
@@ -465,7 +477,35 @@ export type PlanStep = { text: string; status: 'pending' | 'in_progress' | 'comp
 export type GoalPart = { name: string; note: string; status: 'next' | 'doing' | 'done'; after: number[]; steps: PlanStep[]; prs: number[] }
 
 /** Something big she wants, in parts. Not agreed yet, it is an idea. It belongs to the project and outlives the chat that wrote it down. */
-export type Goal = { id: string; title: string; isAgreed: boolean; parts: GoalPart[] }
+export type Goal = {
+  id: string
+  title: string
+  isAgreed: boolean
+  parts: GoalPart[]
+  /** The results she agreed to, each something a person can see. Absent on goals from before 2026-12-21: those end with their last part. Empty: nobody wrote them down yet. */
+  doneWhen?: GoalResult[]
+  /** What was accomplished and seen. Present only while every result is still the one that was seen. */
+  verified?: GoalProof
+}
+
+/** One agreed result, and what was seen when somebody looked. */
+export type GoalResult = { text: string; result: '' | 'passed' | 'failed'; how: string; by: '' | 'agent' | 'you'; at: number }
+export type GoalProof = {
+  /** What was accomplished, in one or two sentences. */
+  summary: string
+  /** Where it can be opened, or ''. */
+  link: string
+  /** Where to find or use it, when there is no link. */
+  see: string
+  /** An example of a change she could ask for next. */
+  next: string
+  at: number
+  /** The version of the project that was checked. */
+  sha: string
+}
+
+/** How this project was last published by a chat, so a later one does it the same way. */
+export type Publishes = { how: string; link: string; at: number }
 
 /** What happens under one combination of conditions: `when` holds the option picked for each condition, by its place. */
 export type Outcome = { when: number[]; is: 'works' | 'fails' | 'unknown'; title: string; text: string; where: string }
@@ -558,6 +598,7 @@ export type PanelState = {
   goals?: Goal[]
   /** How many goals the project ever had, so the id of a dropped one is never given again. */
   goalCount?: number
+  publishes?: Publishes | null
   /** Her last questions to the Consultant. */
   asks?: Ask[]
   /** What she asked for on the page, the newest last. */
@@ -608,6 +649,7 @@ export type ProjectMemory = {
   goals: Goal[]
   /** How many goals the project ever had, so the id of a dropped one is never given again. */
   goalCount?: number
+  publishes?: Publishes | null
   asks?: Ask[]
   requests?: Request[]
   preview?: Preview | null

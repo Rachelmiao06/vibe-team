@@ -1,6 +1,7 @@
 // Big goals: what she wants in the end, in parts (layers, rounds, phases). Small tasks are steps inside a part.
 // Pure: nothing here asks or runs anything. The chat's own task list only covers one request and is replaced by the next one.
-import type { Goal, GoalPart, PlanStep } from '../types'
+import { areAllDone, isOver, isReached, isUnverified } from './outcome.js'
+import type { Goal, GoalPart, GoalResult, PlanStep } from '../types'
 
 const STATUS = ['next', 'doing', 'done'] as const
 const MOST = 8
@@ -8,7 +9,8 @@ const text = (value: unknown, max: number) => (typeof value === 'string' ? value
 const statusOf = (value: unknown) => STATUS.find(one => one === value)
 const objects = (value: unknown) => (Array.isArray(value) ? value : []).filter(one => one !== null && typeof one === 'object') as Record<string, unknown>[]
 
-export const isOpen = (goal: Goal) => goal.parts.length === 0 || goal.parts.some(part => part.status !== 'done')
+// Built is not reached: a goal stays open until its results were seen.
+export const isOpen = (goal: Goal) => !isOver(goal)
 const isWaitedFor = (goal: Goal, part: GoalPart) => part.after.some(number => goal.parts[number - 1] !== undefined && goal.parts[number - 1]?.status !== 'done')
 export const canStart = (goal: Goal, part: GoalPart) => part.status === 'next' && !isWaitedFor(goal, part)
 
@@ -45,6 +47,49 @@ const waitInCircle = (parts: GoalPart[]) =>
     return false
   })
 
+// The results as they were agreed. One that keeps its words keeps what was seen.
+const resultsFrom = (rows: unknown, was: GoalResult[] = []) =>
+  (Array.isArray(rows) ? rows : []).map(row => text(row, 160)).filter(row => row !== '').slice(0, 6)
+    .map((row): GoalResult => was.find(one => one.text === row) ?? { text: row, result: '', how: '', by: '', at: 0 })
+
+// What says only that something was sent somewhere, or that it answers. It does not say what a visitor sees.
+const SENT = /\b(deploy(ed|ment)?|publish(ed)?|push(ed)?|merged?|live|online|uploaded|build|built|http\s*200|200 ok|returns? 200|status 200|no errors?|reachable|loads?)\b/i
+const SAW = /\b(saw|seen|shows?|showed|shown|displays?|displayed|lists?|listed|reads?|says?|contains?|includes?|appears?|appeared|opened|clicked|tapped|pressed|typed|filled|submitted|sent a|received|arrived|played|ran|printed|counted|compared|tried|confirmed)\b/i
+const isOnlySent = (how: string) => SENT.test(how) && !SAW.test(how)
+
+/** Writes down what was seen. `why` says what is missing; nothing is changed then. */
+export function verify(goal: Goal, input: unknown, known: { sha: string; missingLook: (link: string) => string }, now = Date.now()): { goal?: Goal; why?: string } {
+  const given = (input ?? {}) as Record<string, unknown>
+  const results = goal.doneWhen ?? []
+  if (!goal.isAgreed) return { why: 'An idea cannot be verified: she has not agreed to it yet.' }
+  if (results.length === 0) return { why: 'Not verified: this goal has no agreed results. Send done_when with it: what she asked to have, as results a person can see.' }
+  const checks = objects(given.checks)
+  const next = results.map((one, index) => {
+    const check = checks.find(row => Number(row.result) === index + 1)
+    if (!check) return one
+    const how = text(check.how, 240)
+    return { ...one, result: check.passed === false ? ('failed' as const) : ('passed' as const), how, by: check.by === 'you' ? ('you' as const) : ('agent' as const), at: now }
+  })
+  const unknown = checks.find(row => results[Number(row.result) - 1] === undefined)
+  if (unknown) return { why: `Not verified: there is no result ${String(unknown.result)}. The results are ${results.map((one, index) => `${index + 1} "${one.text}"`).join(', ')}.` }
+  const vague = next.find((one, index) => checks.some(row => Number(row.result) === index + 1) && (one.how.length < 12 || (one.result === 'passed' && isOnlySent(one.how))))
+  if (vague) return { why: `Not verified: for "${vague.text}", "how" has to say what was seen in the result itself, such as the words, the price or what happened after a click. That it was deployed, or that it answers, is not proof.` }
+  const missing = next.filter(one => one.result === '')
+  if (missing.length > 0) return { why: `Not verified: nothing says what was seen for ${missing.map(one => `${next.indexOf(one) + 1} "${one.text}"`).join(', ')}. Check each one and send them together.` }
+  const failed = next.filter(one => one.result === 'failed')
+  if (failed.length > 0) return { goal: { ...goal, doneWhen: next, verified: undefined }, why: `Kept: ${failed.map(one => `"${one.text}"`).join(', ')} did not pass, so the goal stays open. Fix it, then check again.` }
+  if (!areAllDone(goal)) return { why: `Not verified: ${goal.parts.filter(part => part.status !== 'done').map(part => `"${part.name}"`).join(', ')} is not done. Mark it done in the same call when it is.` }
+  const link = text(given.link, 300)
+  const see = text(given.see, 200)
+  const summary = text(given.summary, 300)
+  if (summary === '') return { why: 'Not verified: send summary, what was accomplished in one or two sentences.' }
+  if (link !== '' && !/^https?:\/\//i.test(link)) return { why: 'Not verified: link is a web address. For anything else, say in "see" where to find it.' }
+  if (link === '' && see === '') return { why: 'Not verified: say where the result can be seen or used, in link or in see.' }
+  const unseen = checks.every(row => row.by === 'you') ? '' : known.missingLook(link)
+  if (unseen !== '') return { why: `Not verified: ${unseen} Then send the same call again.` }
+  return { goal: { ...goal, doneWhen: next, verified: { summary, link, see, next: text(given.next, 160), at: now, sha: known.sha } } }
+}
+
 /**
  * One call of the tool: a goal written down, changed or dropped. `why` is set when nothing was kept.
  * `count` is how many goals the project ever had: the id of a dropped one is never given again, its steps still carry it.
@@ -66,7 +111,13 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
     title: title || (found?.title ?? ''),
     isAgreed,
     parts: rows && from ? partsFrom(rows, from, found) : (found?.parts ?? []).map(part => ({ ...part })),
+    // A goal agreed from now on has results to check, also while nobody wrote them down. An older one is left as it was.
+    ...(input.done_when !== undefined ? { doneWhen: resultsFrom(input.done_when, found?.doneWhen) } : found?.doneWhen ? { doneWhen: found.doneWhen } : isAgreed && !found?.isAgreed ? { doneWhen: [] } : {}),
+    ...(found?.verified ? { verified: found.verified } : {}),
   }
+  // What she agreed to is not made easier on the way.
+  const gone = found?.isAgreed && input.agreed !== true ? (found.doneWhen ?? []).find(one => !goal.doneWhen?.some(other => other.text === one.text)) : undefined
+  if (gone) return { why: `Nothing changed: "${gone.text}" was agreed as a result of this goal. Keep it in done_when with the same words. If she said yes to dropping or changing it, send agreed: true with the new list.` }
   if (isAgreed && goal.parts.length === 0) return { why: 'A goal she agreed to needs its parts. Without them, keep it as an idea with agreed: false.' }
   const changes = objects(input.update)
   if (changes.some(row => goal.parts[Number(row.part) - 1] === undefined)) return { why: `Nothing changed: "${goal.title}" has parts 1 to ${goal.parts.length}.` }
@@ -77,6 +128,8 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
     part.name = text(row.name, 80) || part.name
     if (row.note !== undefined) part.note = text(row.note, 200)
   }
+  // Reopened, or asked for more: what was seen before no longer covers it.
+  if (!isReached(goal)) delete goal.verified
   const stuck = waitInCircle(goal.parts)
   if (stuck) return { why: `Nothing changed: "${stuck.name}" would wait for itself, so it could never start. Change "after".` }
   // Finished ones make room first; an open one is never pushed out.
@@ -134,6 +187,9 @@ export function keepPr(goals: Goal[], steps: PlanStep[], project: string, number
   )
 }
 
+const VERIFY = (goal: Goal) =>
+  `Not complete yet: nobody has looked at the result. Open it as she will, check ${(goal.doneWhen ?? []).map((one, index) => `${index + 1} "${one.text}"`).join(', ')}, and send verified. Deployed is not checked.`
+
 /** Where a goal stands, in one line for the chat. */
 export function goalLine(goal: Goal) {
   const name = (part: GoalPart) => `part ${goal.parts.indexOf(part) + 1} "${part.name}"`
@@ -146,6 +202,8 @@ export function goalLine(goal: Goal) {
       return `Being done: ${name(part)}${left ? `, at "${left.text}"` : part.steps.length ? ', every step done: mark the part done, or give it a note that says what is left' : ''}.`
     }),
     free.length ? `Can start: ${free.map(name).join(', ')}.` : '',
+    goal.doneWhen?.length === 0 && goal.isAgreed ? 'Its results are not written down: send done_when, what she asked to have, as results a person can see.' : '',
+    isUnverified(goal) && goal.doneWhen?.length ? VERIFY(goal) : '',
   ].filter(line => line !== '').join(' ')
 }
 
@@ -164,6 +222,10 @@ export function hasParts(answer: string) {
   }
   return [...seen.values()].some(numbers => numbers.size >= 3)
 }
+
+/** Said to a chat that builds in a project where nothing was agreed: without a goal, nothing can be called finished. */
+export const NO_GOAL =
+  'Tiny PM: no goal is on the page for this project, so it cannot show what is finished. If she asked you to build or finish something, write it down now with mcp__vibe-team__goal, also when it is small and has one part: title, parts, and done_when, the results she asked for. If this is only a question or a small fix, do nothing and do not mention this.'
 
 export const NOT_ON_PAGE =
   'Tiny PM: your last answer laid out work in numbered parts, and the page does not show them. Put them there now with mcp__vibe-team__goal: agreed: true when she has said yes, agreed: false when it is still an idea. If it is not work for this project, do nothing and do not mention this.'

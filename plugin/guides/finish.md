@@ -1,11 +1,13 @@
 # The end of a big goal
 
-Two suggestions, one at a time, each said once in the "Consultant:" lines in the chat, with the reason in a few words. She decides. If she says no or passes over one, do not bring it up again for this goal. Never for a small fix.
+A goal is complete when each agreed result was seen after the last change: opened, read, tried. A deployment, a merge or a passing check only shows that something was sent. The goal tool's `verified` holds what was seen, and the Now page then says that the goal is complete.
+
+The two suggestions below are optional. They never keep a goal open. Give them one at a time, each said once in the "Consultant:" lines in the chat, with the reason in a few words. She decides. If she says no or passes over one, do not bring it up again for this goal. Never for a small fix.
 
 Something that does not go online, like a tool that only runs on her Mac, is "live" here once it is merged and she uses it.
 
-## Prove it: built, not live yet
-Rachel does this one herself. Do not send a test user in her place; that is only when she asks for a test.
+## Prove it: before a goal is called complete, when only she can judge a result
+A result that you can see yourself, you check yourself. For the rest, Rachel does this one herself. Do not send a test user in her place; that is only when she asks for a test.
 1. Give her the link to open (or how to start it) and three to five things to try, from the goal's "Done when" lines, each a specific action and the result to expect. Ask her to tell you what happened, in any form: words, pictures, a recording.
 2. Her record is the evidence. Do not fill in what she did not say; ask when something is unclear.
 3. Sort what went wrong, and show her your sorting before you act on it: fix now (it breaks a "Done when" line), later (a task on the project's list) or drop.

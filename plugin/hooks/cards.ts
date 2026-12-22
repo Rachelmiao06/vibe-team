@@ -1,5 +1,6 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
-import { placeOf, type Tip } from './advice.js'
+import { inMainWords, isGone, placeOf, type Tip } from './advice.js'
+import { isOver } from './outcome.js'
 import { verdictFor } from './ready.js'
 import type { Goal, LaptopBranch, Lesson, PanelState, PlanStep, Point, Post, PullRequest, Scan, Verdict } from '../types'
 
@@ -46,7 +47,8 @@ export const RUNNING = '-running'
 
 // What the rules can say from the project's real state, in the roles' voices.
 // A session adds its own messages with the post tool; these are the floor.
-export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post[] => {
+const BACKUP = /\bback(s|ed|ing)?[ -]?up\b|\bgithub\b/i
+export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}, asked: string[] = []): Post[] => {
   const posts: Post[] = []
   const rule = (id: string, role: Role, kind: Post['kind'], text: string, more: Partial<Post> = {}): Post => ({
     id: `rule-${id}`,
@@ -58,7 +60,9 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
     isFromRules: true,
     ...more,
   })
-  const ready = scan.prs.filter(pr => !pr.isDraft)
+  const ready = scan.prs.filter(pr => !pr.isDraft && !pr.inMain)
+  // Still open on GitHub with nothing left to merge: the one thing to do with these is to close them.
+  const held = scan.prs.filter(pr => !pr.isDraft && pr.inMain)
   const first = ready[0]
   const livePr = scan.live.pr ? `#${scan.live.pr}` : 'The latest version'
   const standing =
@@ -76,9 +80,30 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
       'report',
       first
         ? `${ready.length === 1 ? 'One pull request is' : `${ready.length} pull requests are`} open. Start with "${pr_name(first)}".`
-        : standing,
+        : held.length > 0
+          ? `${held.length === 1 ? 'One open pull request is' : `${held.length} open pull requests are`} already merged into main with other work.`
+          : standing,
     ),
   )
+  for (const pr of held) {
+    posts.push(
+      isGone(pr)
+        ? rule(`pr-${pr.number}-missing`, 'coordinator', 'decision', `Find what main is missing from "${pr_name(pr)}"?`, {
+            context: `${inMainWords(pr)}. They were reverted or left out, and merging this pull request again would not bring them back.`,
+            options: ['Compare it with main', 'Later'],
+            advice: 'Compare it with main first',
+            reason: 'Leaving them out may have been intended. If not, they need a new pull request.',
+            detail: `#${pr.number} · ${pr.title} · change nothing, report what is missing and why`,
+          })
+        : rule(`pr-${pr.number}-close`, 'coordinator', 'decision', `Close "${pr_name(pr)}"?`, {
+            context: `${inMainWords(pr)}. ${pr.inMain?.how === 'content' ? 'Merging it would change no file' : 'Main has all of its commits'}, so nothing is left to merge.`,
+            options: ['Close pull request', 'Later'],
+            advice: 'Close it without merging',
+            reason: 'An open pull request with nothing to merge looks like unfinished work. Its branch is kept, so you can reopen it.',
+            detail: `#${pr.number} · ${pr.title} · keep its branch`,
+          }),
+    )
+  }
   for (const pr of ready) {
     const clash = scan.collisions.find(one => one.a === pr.number || one.b === pr.number)
     const other = clash ? (clash.a === pr.number ? clash.b : clash.a) : 0
@@ -145,7 +170,10 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}): Post
     )
   }
   const unsaved = scan.laptopOnly.filter(item => !item.isOnGitHub)
-  if (scan.where === 'laptop') {
+  // Asked once: not when a part of a goal, or a question of a chat, is about the same copy.
+  if (scan.where === 'laptop' && asked.some(text => BACKUP.test(text))) {
+    // Nothing to add.
+  } else if (scan.where === 'laptop') {
     posts.push(
       rule('backup', 'checker', 'note', 'Back up this project', {
         context: 'It exists only on your laptop. A private repository on GitHub protects it if the laptop is lost.',
@@ -200,7 +228,7 @@ export function verdictOn(verdicts: Record<string, Verdict>, pr: PullRequest): V
 }
 
 // The ids of the rule posts one pull request can have, whatever the verdict.
-export const prPostIds = (pr: number) => [`rule-pr-${pr}`, `rule-pr-${pr}-fix`, `rule-pr-${pr}-review`, `rule-pr-${pr}-checks`, `rule-pr-${pr}${RUNNING}`]
+export const prPostIds = (pr: number) => [`rule-pr-${pr}`, `rule-pr-${pr}-fix`, `rule-pr-${pr}-review`, `rule-pr-${pr}-checks`, `rule-pr-${pr}-close`, `rule-pr-${pr}-missing`, `rule-pr-${pr}${RUNNING}`]
 
 // Every post the panel shows: the rule posts, each with the answer she already gave, then the session's own.
 export const allPosts = (state: PanelState, scan: Scan): Post[] => {
@@ -213,7 +241,8 @@ export const allPosts = (state: PanelState, scan: Scan): Post[] => {
     ...(explained[post.id] ? { explanation: explained[post.id] } : {}),
     ...(explaining.includes(post.id) ? { explainPending: true } : {}),
   })
-  return [...derive(scan, state.verdicts ?? {}).map(kept), ...state.posts]
+  const asked = [...(state.goals ?? []).filter(goal => !isOver(goal)).flatMap(goal => goal.parts.filter(part => part.status !== 'done').map(part => part.name)), ...state.posts.filter(post => post.kind !== 'report' && !post.answered && !state.dismissed.includes(post.id)).map(whole)]
+  return [...derive(scan, state.verdicts ?? {}, asked).map(kept), ...state.posts]
 }
 
 // The advice in the Consultant column comes from rules (advice.js), not from a post. Pressed, it is handled like a note of the Consultant.
@@ -247,6 +276,8 @@ export const say = {
     part === 0
       ? `In ${scan.path}: I want to do this idea: "${goal.title}". Say it back in one or two sentences with the parts you would do it in. When I say yes, keep the parts with mcp__vibe-team__goal and start.`
       : `In ${scan.path}: ${goal.parts[part - 1]?.status === 'doing' ? 'go on with' : 'start'} part ${part}, "${goal.parts[part - 1]?.name}", of "${goal.title}". ${goal.parts[part - 1]?.status === 'doing' ? 'It was started and left: first look at what is there. ' : ''}Take it up with mcp__vibe-team__goal (goal "${goal.id}", part ${part} "doing"). Begin each of its steps in your own task list with "Part ${part}: ". When it is done, go on with the next part by yourself.`,
+  check: (scan: Scan, goal: Goal) =>
+    `In ${scan.path}: every part of "${goal.title}" is done, and its newest version is not verified. Open it as a visitor or user would, check each agreed result (${(goal.doneWhen ?? []).map((one, index) => `${index + 1} "${one.text}"`).join(', ') || 'none is written down: ask me what must be true'}), fix what does not pass, and send verified with mcp__vibe-team__goal (goal "${goal.id}").`,
   part: (scan: Scan, name: string, missing: string | null) =>
     missing === null
       ? `In ${scan.path}: I want to put this project online with Vercel. Tell me what you would do and what I must do myself. Start when I say yes.`
@@ -360,7 +391,7 @@ export function projectFacts(scan: Scan, post: Post) {
   const about = Number(/^rule-pr-(\d+)/.exec(post.id)?.[1] ?? /#(\d+)/.exec(`${post.detail ?? ''} ${post.text}`)?.[1] ?? 0)
   const prLine = (pr: PullRequest) =>
     `- Change waiting: #${pr.number} "${clip(pr.title, 80)}", ${pr.fileCount} files, ${
-      pr.isDraft ? 'still a draft' : pr.hasConflict ? 'conflicts with the live version' : `automatic checks ${pr.checks}`
+      pr.inMain ? `${inMainWords(pr).toLowerCase()}, nothing left to merge` : pr.isDraft ? 'still a draft' : pr.hasConflict ? 'conflicts with the live version' : `automatic checks ${pr.checks}`
     }`
   const prs = [...scan.prs].sort((a, b) => Number(b.number === about) - Number(a.number === about))
   const laptop = scan.laptopOnly.filter(item => !item.isOnGitHub).map(item => shortBranch(item.branch))

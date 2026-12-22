@@ -18,8 +18,11 @@ const SKIP = [
   new RegExp(String.raw`^\s*${YES}(?:跳过|不用|不要)\s*(计划|规划|vercel|它|这个|这步|这一步)${REST}`, 'is'),
 ]
 
+// Words that say to start building. Right after a plan or Vercel stop, and not an answer to wait, they answer that stop.
+const GO = /\b(?:go\s+(?:ahead|on)|proceed|build\s+it|do\s+it|start\s+(?:building|coding|it)|write\s+the\s+code|don['’]?t\s+wait)\b|直接(?:做|写|开始)|开始(?:吧|做|写)|做吧/i
+
 /** The ids her message lets through. A no, a question, a doubt, another subject or a yes to another file lets nothing through. */
-export function letThrough(text: string, stopped: Stopped[], turn: number): string[] {
+export function letThrough(text: string, stopped: Stopped[], turn: number, isWait = false): string[] {
   const last = stopped.filter(one => one.turn === turn)
   const it = last.length === 1 ? last : []
   for (const shape of CHANGE) {
@@ -39,5 +42,7 @@ export function letThrough(text: string, stopped: Stopped[], turn: number): stri
     // "Skip it" about a file means leaving the file alone.
     return (kind === '' ? it.filter(one => one.kind !== 'file') : stopped.filter(one => one.kind === kind)).map(one => one.id)
   }
+  // "Ok build it, but don't change the footer", just after the plan was asked for: a yes with a condition. Never a file: that needs its name or "it".
+  if (!isWait && GO.test(text)) return it.filter(one => one.kind !== 'file').map(one => one.id)
   return []
 }

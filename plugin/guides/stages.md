@@ -21,7 +21,7 @@ In this order:
 
 ## Online
 - Before it opens: checked on a phone, keys not in the code, previews seen by her. Merging is her click.
-- The Now page lists what is missing before it is production ready, the most important first. Take one at a time, explain it, and start on her yes.
+- What is missing before it is production ready is optional once her goal is complete: a small site can be finished for what it is for and never need it. The Now page lists it, folded. Take one up only when she asks, or when the goal is public use by many people.
 
 ## Shared
 - Others can get it. Ask whether someone who has never seen it has tried it.
