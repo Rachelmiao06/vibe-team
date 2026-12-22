@@ -1,6 +1,7 @@
 // What the Consultant column says without asking a model: each piece is a rule with a sign that can be named, read from what is
 // known about the project. The page shows it, also when no chat is open; the plugin checks a press against this same file.
 // Plain JavaScript, because the browser reads it too (panel/advice.js is a link to it). Words only: nothing here runs anything.
+import { isOver } from './outcome.js'
 import { verdictFor, waitsFor } from './ready.js'
 
 // More than this at once is another list to work through.
@@ -130,7 +131,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
     })
   }
 
-  const goal = goals.find(one => one.isAgreed && isDone(one))
+  const goal = goals.find(one => one.isAgreed && isDone(one) && isOver(one))
   if (goal && !learned.some(title => plain(title) === plain(goal.title))) {
     found.push({
       id: `tip-lesson-${goal.id}`,

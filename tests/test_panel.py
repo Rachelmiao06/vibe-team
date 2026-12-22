@@ -204,7 +204,7 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'reviews.json', 'why.md'):
+        for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'reviews.json', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
         spec = importlib.util.spec_from_file_location('panel_server', os.path.join(ROOT, 'panel', 'server.py'))
         server = importlib.util.module_from_spec(spec)
@@ -324,7 +324,7 @@ class Panel(unittest.TestCase):
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_what_became_of_a_request_is_said_as_it_is(self):
         server = self.serve()
-        self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000}, inboxOffset=0)
         scan = self.script('scan.py', '~/dev/shop')
         now = int(time.time() * 1000)
         chat = {'id': 'chat-1', 'isHere': True, 'isWorking': False, 'main': None, 'plan': [], 'helpers': [], 'queued': []}
@@ -1400,6 +1400,81 @@ class Panel(unittest.TestCase):
         scan['gate'] = {'stage': 'Online', 'items': [{'text': 'Checked on a phone', 'isDone': None}]}
         scan['prs'], scan['collisions'], scan['tasks'], scan['issues'] = [], [], [], {'total': 0, 'closed': 0}
         return scan
+
+    def reached(self, **more):
+        """A small site whose goal is complete, with suggestions left over."""
+        at = int(time.time() * 1000) - 3600_000
+        scan = self.online()
+        scan['live']['sha'] = 'abc1234'
+        part = lambda name, status='done': {'name': name, 'note': '', 'status': status, 'after': [], 'steps': [], 'prs': []}
+        result = lambda text, how, **other: {'text': text, 'result': 'passed', 'how': how, 'by': 'agent', 'at': at, **other}
+        goal = {'id': 'g1', 'title': 'Put the pottery class website online', 'isAgreed': True, 'parts': [part('Build the page'), part('Publish it')],
+                'doneWhen': [result('The page lists three dates, each with a price', 'Opened the page: it lists March 7, 14 and 21, with $45, $45 and $60.'), result('Other people can open the link', 'Opened the link in a browser without an account.')],
+                'verified': {'summary': 'Your pottery class website is online. It shows the class, three dates with prices, and an email address.', 'link': 'https://pottery-class.vercel.app', 'see': '', 'next': 'Change the price of the March 7 class.', 'at': at, 'sha': 'abc1234'}}
+        card = lambda id, kind, text, **other: {'id': id, 'role': 'coordinator', 'kind': kind, 'text': text, 'advice': '', 'context': '', 'reason': '', 'source': '', 'detail': '', 'full': '', 'answered': '', 'explanation': '', 'explainPending': False,
+                                                 'isFromRules': id.startswith('rule-'), 'choices': [{'label': 'Yes', 'copy': 'x'}] if kind == 'decision' else [], 'doIt': 'x' if kind == 'note' else '', 'explain': 'x', 'weight': '', **other}
+        posts = [card('rule-backup', 'note', 'Back up this project', role='checker', context='It exists only on your laptop.'), card('post-1', 'decision', 'Add a booking form?', weight='optional'),
+                 card('post-2', 'note', 'The link stays dead until you sign in', answered='No longer needed', closed={'why': 'The site is online now.', 'at': at})]
+        return self.state_of(scan, goals=[goal], posts=posts, **more), goal, card
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_reached_goal_says_five_things_and_nothing_that_looks_unfinished(self):
+        server = self.serve()
+        state, goal, card = self.reached()
+        now = self.look(server, state, 'now', size='1440,1000')['now']
+        top, below = now.split('Not part of this goal', 1)
+        for said in ('Goal complete Put the pottery class website online Your pottery class website is online.', 'Open pottery-class.vercel.app', 'The page lists three dates, each with a price Opened the page: it lists March 7', 'Checked by the Main agent on',
+                     'Needs you Nothing. The goal needs no more work.', '1 earlier item closed automatically', 'The site is online now.', 'Change the price of the March 7 class.', '/tiny-pm'):
+            self.assertIn(said, top)
+        for unfinished in ('Back up this project', 'Add a booking form', 'Stage 3 of 4', 'Production readiness', 'Project tasks', 'No decisions needed', 'Suggested'):
+            self.assertNotIn(unfinished, top)
+        self.assertIn('Recommended 1', below)
+        self.assertIn('Add a booking form?', below.split('Optional improvements', 1)[1])
+        self.assertIn('Production readiness', below)
+        # All of it is closed until she opens it, and the number on the tab is not one more thing to do.
+        self.assertNotRegex(self.html['now'], r'<details class="group"[^>]* open')
+        self.assertNotRegex(self.whole['now'], r'<b>Now</b><span>\d')
+        self.assertEqual(self.html['now'].count('class="btn main"') + self.html['now'].count('class="btn small main"'), 1)
+        # A question the goal does not cover still needs her, and the card says so.
+        asked = self.look(server, {**state, 'posts': [*state['posts'], card('post-3', 'decision', 'Merge the new logo?')]}, 'now')['now']
+        self.assertIn('Needs you 1 item, listed below', asked)
+        self.assertIn('Merge the new logo?', asked.split('Not part of this goal', 1)[0])
+        # Then the question is what stands out, not the link.
+        self.assertNotIn('class="btn main" href', self.html['now'])
+        # A question about the result itself: it comes first, and nothing says that the goal is complete.
+        wrong = self.look(server, {**state, 'posts': [*state['posts'], card('post-5', 'decision', 'Change Sunday to Saturday?', about=goal['title'])]}, 'now')['now']
+        self.assertNotIn('Goal complete', wrong)
+        self.assertLess(wrong.index('Change Sunday to Saturday?'), wrong.index('Waiting for your answer Put the pottery class website online'))
+        self.assertIn('Needs you 1 item, listed above', wrong)
+        # A question the chat only recommends is not hidden behind "Nothing".
+        year = self.look(server, {**state, 'posts': [*state['posts'], card('post-4', 'decision', 'Which year are the dates in?', weight='recommended')]}, 'now')['now']
+        self.assertIn('Needs you Nothing is required. 1 question for you under Recommended: “Which year are the dates in?”', year)
+        # Published from this Mac without GitHub: the bar does not say that it exists only here.
+        # Another chat published after the check: said, and it can be verified again.
+        later = self.look(server, {**state, 'publishes': {'how': 'vercel --prod', 'link': 'https://pottery-class.vercel.app', 'at': int(time.time() * 1000)}}, 'now')['now']
+        self.assertIn('It was published again after this check. That version is not verified. Verify again', later)
+        self.assertNotIn('published again', now)
+        self.look(server, {**state, 'scan': {**state['scan'], 'where': 'laptop'}, 'publishes': {'how': 'vercel --prod', 'link': 'https://pottery-class.vercel.app', 'at': 1797866364491}}, 'now')
+        bar = self.words(self.whole['now'].split('id="top"', 1)[1].split('id="body"', 1)[0])
+        self.assertIn('Live · Dec 21', bar)
+        self.assertNotIn('Only on this Mac', bar)
+        # Changed after the check: it stays reached, and says what was not looked at.
+        state['scan']['live'].update(sha='fff0000', subject='Change the first price')
+        changed = self.look(server, state, 'now')['now']
+        self.assertIn('Goal complete', changed)
+        self.assertIn('The project changed after this check: “Change the first price”. That version is not verified. Verify again', changed)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_built_and_online_is_not_called_complete(self):
+        server = self.serve()
+        state, goal, _ = self.reached()
+        del goal['verified']
+        goal['doneWhen'][1].update(result='', how='')
+        now = self.look(server, state, 'now')['now']
+        self.assertNotIn('Goal complete', now)
+        self.assertIn('Verify “Put the pottery class website online” Every part is done. The result has not been checked yet. Verify', now)
+        self.assertIn('Done when The page lists three dates, each with a price Other people can open the link', now)
+        self.assertIn('data-post="goal-g1:check"', self.html['now'])
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_what_would_improve_an_online_site_is_started_on_now_and_judged_on_structure(self):

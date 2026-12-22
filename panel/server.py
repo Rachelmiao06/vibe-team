@@ -274,11 +274,19 @@ def card(post, scan):
     return {
         **keep,
         'isFromRules': False,
+        'weight': str(post.get('weight') or ''),
+        'closed': post.get('closed') if isinstance(post.get('closed'), dict) else None,
         'explainPending': False,
         'choices': [{'label': one, 'copy': f'In {path}. About "{whole}": I choose "{one}".'} for one in options or []],
         'doIt': scan['say']['doNote'].replace('{advice}', whole) if keep['kind'] == 'note' else '',
         'explain': f'Explain: {whole} Explain the reason and the trade-off clearly, with one example from my project.',
     }
+
+
+def published(name, known):
+    """How it was published last: a chat that is not connected notes it under a key of its own."""
+    noted = memory().get(f'published:{name}')
+    return max((one for one in (known, noted) if isinstance(one, dict)), key=lambda one: one.get('at') or 0, default=None)
 
 
 def show(name):
@@ -318,6 +326,7 @@ def show(name):
             'projects': names if name in names else [name, *names],
             'plan': [],
             'goals': kept.get('goals') or [],
+            'publishes': published(name, kept.get('publishes')),
             'preview': kept.get('preview'),
             'explores': kept.get('explores') or [],
             'verdicts': kept.get('verdicts') or {},
@@ -384,7 +393,7 @@ def refresh():
                 return
             posts = [post for post in state.get('posts') or [] if still_true(post, state['scan'], scan)]
             # What a chat had worked out from the old reading goes: next to the new one it would be wrong.
-            state.update(updatedAt=int(time.time() * 1000), scan=scan, posts=posts, checks=[], stepNote='', copy={'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']}, isWorking=False, helpers=[], shared=[{**one, 'isOpen': False} for one in state.get('shared') or []], chats=[{**chat, 'isWorking': False, 'helpers': []} for chat in state.get('chats') or []])
+            state.update(updatedAt=int(time.time() * 1000), scan=scan, publishes=published(scan.get('project'), state.get('publishes')), posts=posts, checks=[], stepNote='', copy={'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']}, isWorking=False, helpers=[], shared=[{**one, 'isOpen': False} for one in state.get('shared') or []], chats=[{**chat, 'isWorking': False, 'helpers': []} for chat in state.get('chats') or []])
             draft = STATE + '.page.tmp'
             with open(draft, 'w', encoding='utf-8') as out:
                 json.dump(state, out, ensure_ascii=False)
