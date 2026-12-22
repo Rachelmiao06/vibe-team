@@ -125,7 +125,7 @@ export const pinned = (typed: string, head: string) =>
     .replace(/\bgh\s+pr\s+merge\b/, `gh pr merge --match-head-commit ${head}`)
 
 // "merge 12 anyway" as her whole message, with at most a short yes before it. A question, a doubt or a quote is not an order.
-const YES = String.raw`(?:(?:ok|okay|yes|yeah|sure|fine|i know|please|just|go ahead|好的?|可以|行|我知道了?|没关系)[\s,，.。!！:：]+)*`
+export const YES = String.raw`(?:(?:ok|okay|yes|yeah|sure|fine|i know|please|just|go ahead|好的?|可以|行|我知道了?|没关系)[\s,，.。!！:：]+)*`
 const ANYWAY = new RegExp(`^\\s*${YES}(?:(?:and\\s+)?merge\\s+(?:pr\\s*)?#?(\\d+)\\s+anyway|(?:直接|强行|还是)合并\\s*(?:pr\\s*)?#?(\\d+))(?:[\\s,]+please|\\s*吧)?\\s*[.!。！]*\\s*$`, 'i')
 
 export function anywayNumber(text: string) {

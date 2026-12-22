@@ -154,6 +154,20 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Not: Letting any answer release the edit
   - Scope: Chats, Now
   - Source: conversation
+- 2026-12-21 · Only a clear yes to the stopped file lets an edit through
+  - Decision: A stopped edit opens only for a yes that is about it: "change notes.md anyway", "skip the plan" or "skip Vercel", typed as the message or pressed as a decision button that names it.
+  - Why: In the acceptance test, a yes to another file also changed the stopped file in 4 of 6 real chats.
+  - Not: Letting the edit through after any next message
+  - Scope: File guard
+  - Source: conversation
+  - Details: `plugin/hooks/edits.ts`. A plain "yes" opens nothing; the chat then says which words do. A yes for a file ends when another chat takes that file.
+- 2026-12-21 · Work is started once, whichever tab it was pressed in
+  - Decision: "Start" on a task or a part of a goal is a tracked request: a second press does nothing while the first is under way, and every open tab shows that it was sent.
+  - Why: In the acceptance test, the same task pressed in two tabs ran the agent twice, 4 of 4 times.
+  - Not: Remembering the press only in the tab where it was made
+  - Scope: Project tasks
+  - Source: conversation
+  - Details: `isAlreadyStarted` in `plugin/hooks/register.tsx`, `isTaken` in `panel/app.js`.
 - 2026-12-21 · Give advice in the main agent, and keep the Consultant as a second opinion
   - Decision: "Ask Consultant" is now "Ask Tiny PM". The main agent answers it and gives advice by four written lines: answer first, only what the project needs now, the more serious problem first, and what was seen apart from what is assumed or unknown. Under its answer, "Get a second opinion" asks the Consultant the same question, without the first answer. Advice made by the page's own rules is signed "Tiny PM", not "Consultant".
   - Why: In blind tests the four lines in plain Claude scored as well as the best Consultant version and better than the version in use, which scored below plain Claude. In three building runs the helper was not called.

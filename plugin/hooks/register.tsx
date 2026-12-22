@@ -17,6 +17,7 @@ import { keepChat, keepShared, openChats, sharedIn } from './chats'
 import { newExplore, sayExplore, sceneOf, scenarioFrom, withExplore } from './explore'
 import { estimate, goId, newPreview, sayCheck, sayPreview, wishFrom } from './preview'
 import { isCheckerReport, verdictIn } from './verdict'
+import { letThrough, type Stopped } from './edits'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import { askOf, entriesOf, entryNamed, lessonsText, lineOf, olderText, relatedText, relatedTo } from './memory.js'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
@@ -634,8 +635,9 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'tidy') return handOver($, scan, { from: 'tidy', step: 'tidy', label: 'Clean up old branches', about: scan.project }, withReport(say.tidy(scan)))
   if (click.kind === 'task') {
     const task = scan.tasks?.find(one => `task-${one.number}` === click.postId && !one.isDone)
-    if (task) await submitClick($, `Start: ${task.title}`, say.task(scan, task))
-    return
+    const from = `task-${task?.number}`
+    if (!task || (await isAlreadyStarted($, state, scan, from))) return
+    return handOver($, scan, { from, step: 'start', label: 'Start', about: `Task ${task.number}: ${task.title}` }, withReport(say.task(scan, task)))
   }
   if (click.kind === 'part') {
     const checked = state.goals?.find(one => click.postId === `goal-${one.id}:check` && one.isAgreed)
@@ -648,12 +650,14 @@ async function handleClick($: EngineInterface, line: string) {
       const goal = state.goals?.find(one => one.id === asked[1])
       if (!goal) return
       const part = goal.parts[Number(asked[2]) - 1]
+      const from = click.postId ?? ''
+      if (await isAlreadyStarted($, state, scan, from)) return
       // Starting an idea that has its parts is her yes to it.
       if (part && !goal.isAgreed) await update($, panel, (was): PanelState => ({ ...was, goals: (was.goals ?? []).map(one => (one.id === goal.id ? { ...one, isAgreed: true } : one)) }))
       // While the chat is still on something else, it takes the goal up itself, with the tool.
       if (part && !state.isWorking) onGoal = keyOf(scan.project, goal)
       await publish($)
-      return submitClick($, `Start: ${part?.name ?? goal.title}`, say.goal(scan, goal, part ? Number(asked[2]) : 0))
+      return handOver($, scan, { from, step: 'start', label: part?.status === 'doing' ? 'Continue' : 'Start', about: part?.name ?? goal.title }, withReport(say.goal(scan, goal, part ? Number(asked[2]) : 0)))
     }
     // "part-hosting" puts the site online; "part-safety:2" is the third thing Safety is judged on.
     const [id, index] = (click.postId ?? '').replace(/^part-/, '').split(':')
@@ -808,6 +812,7 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'choice') {
     const option = typeof click.choice === 'number' ? post.options[click.choice] : undefined
     if (option === undefined) return
+    hearYes(option, true)
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     // The answer to a question that something waited for belongs to that, and is not a second request.
     const waiting = (state.requests ?? []).find(one => waitsOn(one, post.id))
@@ -833,6 +838,12 @@ async function handleClick($: EngineInterface, line: string) {
 async function isAlreadySent($: EngineInterface, state: PanelState, from: string) {
   const open = Object.keys(await openChats($)).map(chatName)
   return (state.requests ?? []).some(one => one.from === from && isUnderWay(one, open, openDecisions(state).map(post => post.id)))
+}
+
+// Work is started once, also when it is pressed in two tabs. Reported as completed, it stays taken until the project was read again.
+async function isAlreadyStarted($: EngineInterface, state: PanelState, scan: Scan, from: string) {
+  const isUnread = (state.requests ?? []).some(one => one.from === from && one.state === 'completed' && !(Date.parse(scan.scannedAt) > (one.endedAt ?? 0)))
+  return isUnread || (await isAlreadySent($, state, from))
 }
 
 // A request she copied from the page and pasted here: known from now on, and it shows its way like one that was pressed.
@@ -1203,17 +1214,33 @@ let wasComposedAsleep = false
 // Told once in a chat: someone who works on Tiny PM itself names it all the time.
 let wasToldInstalled = false
 let beats = 0
-// How many times she has spoken since this copy loaded: a refused edit goes through once she has answered.
+// How many times she has spoken since this copy loaded, which edits were stopped after which message, and those she let through.
 let asks = 0
-const refused = new Map<string, number>()
+const stopped = new Map<string, Stopped>()
+const letGo = new Set<string>()
+// The message after which each edit was first stopped: a wait she said since then holds it.
+const since = new Map<string, number>()
+
+// Only a clear yes to the stopped thing itself opens it: any next message once did, also a yes to another file.
+function hearYes(text: string, isPressed = false) {
+  // A button has to name what it lets through: which stop "it" was is not on the button.
+  const isWait = isHold(text)
+  for (const id of letThrough(text, [...stopped.values()], isPressed ? -1 : asks, isWait)) letGo.add(id)
+  // "No, the plan first" keeps the same stop the subject: her next answer is about it too.
+  if (isWait && !isPressed) for (const one of stopped.values()) if (one.turn === asks) one.turn = asks + 1
+  // A later "no, the plan first", typed or pressed, takes back her yes to skipping the plan or Vercel. A yes to a file is about who holds it, and stays.
+  if (isWait) for (const one of stopped.values()) if (one.kind !== 'file') letGo.delete(one.id)
+}
+
 // "No, write the plan first" is an answer too, and it means wait: edits that were held back stay so until she says to go on.
 let heldAt = 0
 // A condition about one detail is not a wait: "ok build it, but don't change the footer".
 const HOLDS = /\b(?:wait|stop|hold\s+(?:on|off)|not\s+(?:yet|now)|(?:plan|vercel|spec)\s+first)\b|\b(?:don['’]?t|do\s+not|never)\s+(?:skip|build|code|start|continue|proceed|go\s+(?:on|ahead)|write\s+(?:any\s+)?code|do\s+(?:it|that|this)|(?:change|edit|touch)\s+(?:anything|any\s+files?|the\s+code))\b|^\s*(?:no|nope)[\s.!]*$|先(?:别|不|等|写)|(?:不要|别)(?:写代码|做|继续|开始|跳过|动手|改代码)|停(?:下|一下|止)|等(?:一下|等)|^\s*(?:不|不行|不可以|不要)[。！!.\s]*$/i
 const NO_NEED_TO_WAIT = /\b(?:don['’]?t|do\s+not|no\s+need\s+to|never|without|can['’]?t|cannot)\s+(?:wait|stop|hold)|(?:不用|不要|别)(?:等|停)/i
 const GOES_ON = /\b(?:skip|go\s+(?:ahead|on)|continue|proceed|yes|yeah|yep|ok|okay|sure|just|do\s+it|build\s+it)\b|继续|跳过|可以|好的|直接/i
+const isHold = (text: string) => HOLDS.test(text) && !NO_NEED_TO_WAIT.test(text)
 function hearHold(text: string) {
-  if (HOLDS.test(text) && !NO_NEED_TO_WAIT.test(text)) heldAt = asks
+  if (isHold(text)) heldAt = asks
   else if (GOES_ON.test(text) || NO_NEED_TO_WAIT.test(text)) heldAt = 0
 }
 
@@ -1270,11 +1297,15 @@ async function whyWait($: EngineInterface, file: string, agent: string) {
   const state = await read($, panel)
   const session = await $.session.id()
   const key = `${project}/${rest}`
-  const refuse = (id: string, why: string, said: string) => {
-    const before = refused.get(id)
-    const isHeld = before !== undefined && heldAt > before
-    if (agent === 'main' && before !== undefined && asks > before && !isHeld) return ''
-    if (before === undefined) refused.set(id, asks)
+  const refuse = (kind: Stopped['kind'], id: string, why: string, said: string) => {
+    if (agent === 'main' && letGo.has(id)) return ''
+    const first = since.get(id)
+    // She answered after this edit was first stopped, and her answer was to wait.
+    const isHeld = first !== undefined && heldAt > first
+    if (agent === 'main') {
+      if (first === undefined) since.set(id, asks)
+      stopped.set(id, { id, kind, file: rest, turn: asks })
+    }
     noteWait(agent, said)
     return isHeld ? `${why} She was asked, and her answer was to wait: do what she said instead. The edit goes through once she says to go on.` : why
   }
@@ -1286,9 +1317,11 @@ async function whyWait($: EngineInterface, file: string, agent: string) {
     holder !== undefined && !isOtherChat && holder.agent !== agent && state.helpers.some(helper => helper.id === holder.agent && !helper.isDone)
   if (isOtherChat || isOtherHelper) {
     const why = refuse(
-      `file:${key}:${agent}`,
+      'file',
+      // Her yes is about the one who holds the file now, not whoever comes next.
+      `file:${key}:${agent}:${holder.session}:${holder.agent}`,
       `${isOtherChat ? 'Another chat' : 'Another helper'} is changing ${rest} right now (last edit ${Math.max(1, Math.round((Date.now() - holder.at) / 60_000))} min ago). Two people in one file is how conflicts start. ${
-        agent === 'main' ? 'Do something else first, or ask Rachel; after she answers, the same edit goes through.' : 'Leave this file and say so in your report.'
+        agent === 'main' ? `Do something else first, or ask the project owner. Only they can let it through, with "change it anyway" or "change ${rest} anyway" as their message. After words like these, run the same edit again: this check reads what they wrote and decides. A plain yes, or a yes to something else, is not one. Do not change it another way.` : 'Leave this file and say so in your report.'
       }`,
       `${isOtherChat ? 'Another chat' : 'Another agent'} is changing ${rest}.`,
     )
@@ -1307,7 +1340,7 @@ async function whyWait($: EngineInterface, file: string, agent: string) {
     // A small project has its plan on the page: one part, with the results that were agreed. It needs no document as well.
     const isAgreedAndSmall = ((await mine($)).goals ?? []).some(goal => goal.isAgreed && isOpen(goal) && (goal.doneWhen?.length ?? 0) > 0 && goal.parts.length <= 1)
     if (!isAgreedAndSmall && !(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
-      const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`, 'A written plan, or your approval to continue without one.')
+      const why = refuse('plan', `plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. Only her words "skip the plan", typed or as the button of a decision, let the edit through; then run the same edit again. Do not write it another way.`, 'A written plan, or your approval to continue without one.')
       if (why !== '') return why
     }
   }
@@ -1633,6 +1666,7 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     const isHers = e.origin.kind === 'composer' || e.origin.kind === 'bridge' || e.origin.kind === 'sdk'
     if (!isHers) return next(e)
+    hearYes(e.text)
     asks += 1
     hearAnyway(e.text)
     hearHold(e.text)
