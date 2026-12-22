@@ -527,9 +527,8 @@ async function putAsk($: EngineInterface, id: string, text: string, options: str
   askedNow = `${ASK}${id}`
   const [chat, asked, own] = [chatName(await $.session.id()), askedNow, await mine($)]
   const post: Post = { id: askedNow, chat, role: 'coordinator', kind: 'decision', text, options, advice: '', context: context, about: aboutNow(own) || clip(own.requests?.find(one => one.id === atWork)?.about ?? lastTask, 60), isFromRules: false, ...cardFacts(own, text, context, atWork) }
-  // It takes the place of this chat's last question. What another open chat asked still waits.
-  const open = Object.keys(await openChats($)).map(chatName).filter(name => name !== chat)
-  await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK) || open.includes(one.chat ?? '')), post]) }))
+  // It takes the place of this chat's last question. What another chat asked still waits, also when that chat is closed now.
+  await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK) || (one.chat ?? chat) !== chat), post]) }))
   await changeRequests($, was => attach(was.requests ?? [], chat, atWork, asked))
   await publish($)
 }
@@ -871,7 +870,7 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'choice') {
     const option = typeof click.choice === 'number' ? post.options[click.choice] : undefined
     if (option === undefined) return
-    // Her answer is for the chat that asked, whichever one reads the inbox, and only there it can let anything through.
+    // Her answer is for the chat that asked, whichever one reads the inbox.
     if (post.chat && post.chat !== chatName(await $.session.id())) {
       const asker = Object.keys(await openChats($)).find(id => chatName(id) === post.chat)
       if (asker && (await passOn($, asker, click))) return
@@ -881,7 +880,8 @@ async function handleClick($: EngineInterface, line: string) {
         return publish($)
       }
     }
-    hearYes(option, true)
+    // What was stopped in the chat that asked is not what was stopped here: taking over its decision lets nothing through.
+    if (!post.chat || post.chat === chatName(await $.session.id())) hearYes(option, true)
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     // The answer to a question that something waited for belongs to that, and is not a second request.
     const waiting = (state.requests ?? []).find(one => waitsOn(one, post.id))

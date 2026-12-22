@@ -104,15 +104,33 @@ export function readAnswer(text: string, question: string, options: string[]): s
     return [...first].some((_, at) => /^[\u4e00-\u9fff]{2}$/.test(first.slice(at, at + 2)) && !/^(?:现在|我们|一下|这个|那个|可以|需要)$/.test(first.slice(at, at + 2)) && question.includes(first.slice(at, at + 2)))
   }
   if (PICKS.test(said)) return ANSWERED
+  // "No, go ahead and commit it", "不用再改了，直接提交": it starts with a no and then says yes. Which one counts only the chat can tell.
+  const turnsToYes = (rest: string) => {
+    const without = rest.replace(/\b(?:don['’]?t|do not|never|not)\s+[a-z]+(?:\s+(?:it|that|this|them))?/gi, '')
+    return /\b(?:yes|yeah|go ahead|go for it|do it|please do|proceed)\b/i.test(without) || without.split(/[,.;:!—–]|\b(?:then|and|but|just)\b/i).some(clause => isAbout(clause))
+  }
+  const turnsToYesZh = (rest: string) => rest.split(/[,，。；;！!]/).slice(1).some(clause => !/[不别没再]/.test(clause) && (/直接|可以|继续|开始/.test(clause) || isAboutZh(clause)))
+  // "先别提交" refuses what was asked. "不要忘了提交" and "不要提交错文件" hold the same word and do not.
+  const isJustZh = (rest: string) => {
+    const what = (rest.split(/[,，。；;！!]/)[0] ?? '').replace(/^(?:现在|先|急着|马上)+/, '').replace(/[了吧啊呢\s]+$/, '')
+    return /^[\u4e00-\u9fff]{2,}$/.test(what) && question.includes(what)
+  }
 
   const refusal = NO.exec(said)
   if (refusal) {
     const rest = said.slice(refusal[0].length)
+    if (turnsToYes(rest)) return null
     if (ENDS.test(rest) || HAS_CONDITION.test(rest) || /^\s*[,.;:!—–-]/.test(rest)) return no
     return null
   }
   const dont = DO_NOT.exec(said)
-  if (dont) return ENDS.test(said.slice(dont[0].length)) || isAbout(said.slice(dont[0].length)) ? no : null
+  if (dont) {
+    const rest = said.slice(dont[0].length)
+    // "Don't commit it yet", and not "don't commit the wrong file".
+    const what = /^\s*([a-z]+)(?:\s+(?:it|that|this|them|anything))?(?:\s+yet)?(.*)$/i.exec(rest)
+    const isRefused = what !== null && isAbout(what[1] ?? '') && (ENDS.test(what[2] ?? '') || HAS_CONDITION.test(what[2] ?? '') || /^\s*[,.;:!—–-]/.test(what[2] ?? ''))
+    return ENDS.test(rest) || (isRefused && !turnsToYes(what?.[2] ?? '')) ? no : null
+  }
   if (/^not (?:until|unless|before)\b/i.test(said)) return no
 
   const agreed = YES.exec(said)
@@ -136,12 +154,13 @@ export function readAnswer(text: string, question: string, options: string[]): s
   if (command && verbs.has((command[1] ?? '').toLowerCase()) && (ENDS.test(command[2] ?? '') || HAS_CONDITION.test(command[2] ?? ''))) return ANSWERED
 
   // "等测试通过再提交" puts it off; "如果测试通过就提交" is a yes with a condition.
-  if (/^等.+(?:再|之后|以后|了)/.test(said)) return isAboutZh(said) ? no : null
+  if (/^等.+(?:再|之后|以后|了)/.test(said)) return isAboutZh(said) && !turnsToYesZh(said) ? no : null
   if (/^(?:如果|要是|只要)/.test(said)) return isAboutZh(said.replace(/^[^,，就]*[,，就]/, '')) || /(?:就|，|,)(?:可以|好|行)[吧。！\s]*$/.test(said) ? ANSWERED : null
   const refusedZh = NO_ZH.exec(said)
   if (refusedZh) {
     const rest = said.slice(refusedZh[0].length)
-    return ENDS_ZH.test(rest) || /^[了吧\s]*[,，。；;！!]/.test(rest) || isAboutZh(rest) ? no : null
+    if (turnsToYesZh(rest)) return null
+    return ENDS_ZH.test(rest) || /^[了吧\s]*[,，。；;！!]/.test(rest) || isJustZh(rest) ? no : null
   }
   const agreedZh = YES_ZH.exec(said)
   if (agreedZh) {

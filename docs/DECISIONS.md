@@ -181,7 +181,7 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Not: Sending a press to the chat used last, or closing a question at the next message
   - Scope: Now, chats
   - Source: conversation
-  - Details: `passOn`, `closeAsk` in `plugin/hooks/register.tsx`, `readAnswer` in `plugin/hooks/asks.ts`. When the chat that asked is closed, its card has no buttons while other chats are open.
+  - Details: `passOn`, `closeAsk` in `plugin/hooks/register.tsx`, `readAnswer` in `plugin/hooks/asks.ts`. When the chat that asked is closed, its card stays, without buttons while other chats are open. An answer that starts with a no and may mean yes ("不用再改了，直接提交") closes nothing: the chat judges it.
 - 2026-12-22 · Remind a chat of the decisions with every message
   - Decision: While a project has active decisions, every message tells the chat to compare the request with them, and to ask before it goes against one.
   - Why: In the acceptance test, a chat was given a decision when it opened and then worked without following or naming it.

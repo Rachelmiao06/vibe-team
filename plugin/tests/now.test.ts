@@ -900,6 +900,47 @@ describe('a question at the end of a reply is on the page', () => {
       expect(waiting(at).map((one: any) => one.id)).toContain(id)
     })
 
+    test('the question of a chat that closed stays when another chat asks one', async ($, on) => {
+      const at = world(on)
+      on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
+      await open($)
+      await says($, 'Add a cart page')
+      await ends($, COMMIT)
+      await $.session.end({ sessionId: 'chat-1', reason: 'other' } as any)
+      at.me = 'chat-2'
+      await says($, 'Fix the footer links')
+      await ends($, 'Do you want me to change the colour?')
+      expect(waiting(at).map((one: any) => one.chat)).toEqual(['chat-1', 'chat-2'])
+      // A newer question of the same chat still takes the place of its own.
+      await ends($, COMMIT)
+      expect(waiting(at).map((one: any) => [one.chat, one.text])).toEqual([['chat-1', 'Do you want me to commit it now?'], ['chat-2', 'Do you want me to commit it now?']])
+    })
+
+    test('a chat that takes over the decision of a closed one gets none of its stops opened', async ($, on) => {
+      const at = world(on, { scan: scanOf({ steps: [{ id: 'spec', isDone: false }] }) })
+      on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
+      at.hasPlan = false
+      await open($)
+      await turn($)
+      await post($, { kind: 'decision', text: 'Build the cart with no plan?', options: ['Skip the plan', 'Write it first'] })
+      await $.turn.complete({ answer: 'Waiting.' } as any)
+      const id = waiting(at)[0].id
+      await $.session.end({ sessionId: 'chat-1', reason: 'other' } as any)
+      at.me = 'chat-2'
+      await says($, 'Fix the footer links')
+      await turn($)
+      const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/foot.ts`, old_string: 'a', new_string: 'b' })
+      expect((await edit()).deny).toContain('no plan yet')
+      await press(at, { kind: 'choice', postId: id, choice: 0, shown: 'shop' })
+      // The decision itself is taken, and the stop here holds.
+      expect(at.prompts.at(-1)).toContain('I choose "Skip the plan"')
+      expect((await edit()).deny).toContain('no plan yet')
+      // In the chat that asked, the same button still opens its own stop.
+      await post($, { kind: 'decision', text: 'Fix the footer with no plan?', options: ['Skip the plan', 'Write it first'] })
+      await press(at, { kind: 'choice', postId: waiting(at).at(-1).id, choice: 0, shown: 'shop' })
+      expect((await edit()).deny ?? '').not.toContain('no plan yet')
+    })
+
     test('a decision a chat posted goes back to that chat while it is open', async ($, on) => {
       const at = world(on)
       await open($)
@@ -995,6 +1036,11 @@ describe('a question at the end of a reply is on the page', () => {
     for (const text of ['可以，但是别动页脚', '如果测试通过就提交', '好的，提交吧', '提交吧', '好，不过先别合并']) expect([text, read(text, zh)]).toEqual([text, 'Answered in the chat'])
     for (const text of ['The logo is too small', 'ok now fix the header', 'no footer please', 'stop using blue', "don't use blue", 'no problem', 'why?', 'yes?', 'What would that change?', 'If the header is blue, make it red', 'ok thanks', 'yesterday it was fine', '']) expect([text, read(text)]).toEqual([text, null])
     for (const text of ['不要用蓝色', '好看吗？', '要加个页脚', '可以加个页脚', '为什么？', '标题太小了', '好的，再加个页脚', '先别改颜色']) expect([text, read(text, zh)]).toEqual([text, null])
+    // It starts with a no and means yes, or could: never written down as "Not now".
+    for (const text of ['No, go ahead and commit it', 'no, commit it', 'no, just commit it', 'wait, yes', "don't wait, commit it", "don't commit the wrong file", "don't forget to commit it"]) expect([text, read(text)]).toEqual([text, null])
+    for (const text of ['不用再改了直接提交', '不用再改了，直接提交', '不用测试直接提交吧', '不要忘了提交', '不用等了，提交吧', '不用了，直接提交吧', '等不及了，提交吧', '不要提交错文件']) expect([text, read(text, zh)]).toEqual([text, null])
+    for (const text of ["no, don't commit it", "no, don't do it", "don't commit it until the tests pass", "don't commit it, fix the logo"]) expect([text, read(text)]).toEqual([text, 'Not now'])
+    for (const text of ['不，先别提交', '不要现在提交', '不用提交了']) expect([text, read(text, zh)]).toEqual([text, 'Not now'])
     // Two ways to go: "no" is about one of them, and which way she goes only the chat can tell.
     const either = 'Should I start with these placeholder products, or do you want to give me your real list first?'
     expect(readAnswer('no, wait for my list', either, [])).toBe('Answered in the chat')
