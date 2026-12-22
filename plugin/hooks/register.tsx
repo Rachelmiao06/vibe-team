@@ -75,7 +75,6 @@ let scanTimer: { cancel: () => void } | null = null
 let isAutoScanning = false
 let wantsScan = false
 
-// Work changed the project: read it again shortly. Several changes close together are one reading.
 // Every review of an open pull request, and the latest pull requests of the others.
 const keptVerdicts = (verdicts: Record<string, Verdict>, scan: Scan) => {
   const isOpenPr = (number: string) => scan.prs.some(pr => String(pr.number) === number)
@@ -83,6 +82,7 @@ const keptVerdicts = (verdicts: Record<string, Verdict>, scan: Scan) => {
   return Object.fromEntries([...all.filter(([number]) => !isOpenPr(number)).slice(-VERDICTS_KEPT), ...all.filter(([number]) => isOpenPr(number))])
 }
 
+// Work changed the project: read it again shortly. Several changes close together are one reading.
 function scanSoon($: EngineInterface, waitMs = 800) {
   scanTimer?.cancel()
   scanTimer = $.clock.after(waitMs, () => void autoScan($))
@@ -1445,17 +1445,20 @@ async function decided($: EngineInterface) {
   // Not read (too slow, or stopped): said, and tried again with the next message. No file is an answer too.
   if (ran?.exitCode !== 0) return project === decidedFor ? '' : `- The decisions made before in ${project} could not be read just now: look in docs/DECISIONS.md before reversing anything.`
   const all = decidedLines(ran.stdout, project)
-  hasDecisions = all !== ''
   const lines = decidedLines(ran.stdout, project, true).split('\n').filter(line => /^  ([-*]|\d+[.)]) /.test(line))
   if (project === decidedFor) {
     const added = lines.filter(line => !toldDecisions.has(line))
-    const ended = [...toldDecisions].filter(line => !lines.includes(line))
-    toldDecisions = new Set(lines)
+    // Ended only when the log says so: the entry still stands there and no longer applies. A line or a file that is gone may be another branch.
+    const headOf = (line: string) => line.trim().split(' · ').slice(0, 2).join(' · ')
+    const ended = [...toldDecisions].filter(line => !lines.some(one => headOf(one) === headOf(line)) && ran.stdout.split('\n').some(one => headOf(one) === headOf(line)))
+    toldDecisions = new Set([...toldDecisions, ...added].filter(line => !ended.includes(line)))
+    hasDecisions = toldDecisions.size > 0 || all !== ''
     return [
       ...(added.length ? ['- Decided or reworded since the list you got before. Where both speak about the same, these count:', ...added] : []),
-      ...(ended.length ? ['- No longer in the log as it was: replaced, ended or reworded. Do not hold to these:', ...ended.map(line => line.split(' · ').slice(0, 2).join(' · '))] : []),
+      ...(ended.length ? ['- Replaced or ended since. Do not hold to these:', ...ended.map(line => `  ${headOf(line)}`)] : []),
     ].join('\n')
   }
+  hasDecisions = all !== ''
   decidedFor = project
   decidedPath = path
   toldDecisions = new Set(lines)

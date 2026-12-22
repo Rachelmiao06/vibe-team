@@ -230,6 +230,27 @@ describe('an old decision is looked at before it is changed', () => {
     expect(told).not.toContain('Decided or reworded since')
     expect(told).toContain('Do not hold to these:\n  - 2026-11-20 · Thing 20')
   })
+  test('a log that is gone for a moment, such as on an older branch, ends no decision, and a new wording is not an end', async ($, on) => {
+    const [tax, currency] = ['- 2026-11-02 · Prices include tax · consumers\n', '- 2026-11-03 · Show one currency · less to read\n']
+    const at = world(on, { log: tax + currency })
+    await open($)
+    const told = async (log: string) => {
+      at.log = log
+      return (((await says($, 'Add Ash 30')) as any).context ?? []).join('\n')
+    }
+    for (const log of [tax, '', tax + currency]) {
+      const now = await told(log)
+      expect(now).not.toContain('Do not hold to these')
+      expect(now).not.toContain('Decided or reworded')
+      expect(now).toContain('compare it with each decision')
+    }
+    const reworded = await told(tax.replace('consumers', 'buyers are consumers') + currency)
+    expect(reworded).toContain('buyers are consumers')
+    expect(reworded).not.toContain('Do not hold to these')
+    const replaced = await told(`${tax}${currency}- 2026-11-09 · Show prices without tax\n  - Replaces: 2026-11-02 · Prices include tax\n`)
+    expect(replaced).toContain('Do not hold to these:\n  - 2026-11-02 · Prices include tax')
+    expect(replaced).toContain('Show prices without tax')
+  })
   test('a chat stays with the decisions of its own project while the page shows another', async ($, on) => {
     const at = world(on, { log: '- 2026-11-02 · Prices include tax · consumers\n' })
     const told = async () => (((await says($, 'Add Ash 30')) as any).context ?? []).join('\n')
