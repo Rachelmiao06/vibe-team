@@ -182,3 +182,17 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Going live
   - Source: evaluation
   - Details: The check in `whyWait`, `plugin/hooks/register.tsx`.
+- 2026-12-22 · Remind a chat of the decisions with every message
+  - Decision: While a project has active decisions, every message tells the chat to compare the request with them, and to ask before it goes against one.
+  - Why: In the acceptance test, a chat was given a decision when it opened and then worked without following or naming it.
+  - Not: Refusing edits until a decision was named (a computer cannot tell which requests conflict, so it would stop unrelated work)
+  - Scope: Memory
+  - Source: conversation
+  - Details: `KEEP_DECISIONS` in `plugin/hooks/memory.js`, `decided` in `plugin/hooks/register.tsx`.
+- 2026-12-22 · Tell every chat the saved review of each pull request
+  - Decision: A chat gets the Checker's result for each open pull request with its commit, from the same record as the page, and again with the merge.
+  - Why: In the acceptance test, a chat said that no review was run although a safe one was saved.
+  - Not: Leaving it to the chat to remember which reviews it ran
+  - Scope: Checker
+  - Source: conversation
+  - Details: `newReviews` and `guardMerge` in `plugin/hooks/register.tsx`. Reviews are no longer deleted when a pull request is missing from the list.

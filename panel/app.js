@@ -2510,7 +2510,7 @@ function whereInCode(scan, one, stand) {
 }
 
 // Said before she presses: who reads the code, how long it takes, or that nobody can.
-const whoReads = otherwise => (canRead ? 'Claude reads the code on this Mac and changes nothing. It usually takes about a minute and counts toward your Claude plan.'
+const whoReads = otherwise => (canRead ? 'Claude reads the code on this Mac and changes nothing. It usually takes one to three minutes and counts toward your Claude plan.'
   : hasChat === false ? `Claude Code was not found on this Mac, and no Tiny PM chat is open. ${otherwise}` : hasChat ? 'The open Tiny PM chat reads the code and changes nothing. This can take a minute.' : '')
 
 const wishLink = (wish, label) => `<button class="link go" data-wish-for="${esc(wish)}">${label}</button>`
@@ -2945,7 +2945,7 @@ function effectBlock(state, real, map) {
   if (!kept || preview.isEditing) return ''
   if (kept.status === 'failed') return line(`No preview yet. ${esc(kept.why)}`, again)
   if (kept.status === 'asked') return kept.by !== 'page' && hasChat === false ? line('The chat that was reading the code is closed.', again)
-    : line(`Claude is reading the code to find real situations in your product. This usually takes about a minute. Asked at ${clock(kept.at)}.`, kept.by === 'page' ? '' : again)
+    : line(`Claude is reading the code to find real situations in your product. This usually takes one to three minutes. Asked at ${clock(kept.at)}.`, kept.by === 'page' ? '' : again)
   const trial = trialOf(kept)
   const isOld = kept.sha && scan.live?.sha && kept.sha !== scan.live.sha
   const needs = kept.needs ?? []
