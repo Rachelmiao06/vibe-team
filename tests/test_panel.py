@@ -347,6 +347,32 @@ class Panel(unittest.TestCase):
         self.assertNotIn('Requests 1', held)
         self.assertNotIn('Start implementation', held)
 
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_task_started_in_one_tab_is_taken_in_every_tab(self):
+        """Each picture is a tab that pressed nothing itself."""
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
+        now = int(time.time() * 1000)
+        task = {'number': 7, 'title': 'Cart page', 'isDone': False, 'doneWhen': '', 'touches': [], 'after': [], 'needsYou': False}
+        scan = {**self.script('scan.py', '~/dev/shop'), 'tasks': [task], 'scannedAt': '2026-12-20T00:00:00+00:00'}
+        chat = {'id': 'chat-1', 'isHere': True, 'isWorking': False, 'main': None, 'plan': [], 'helpers': [], 'queued': []}
+        request = {'id': 'h-1', 'at': now, 'from': 'task-7', 'step': 'start', 'label': 'Start', 'about': 'Task 7: Cart page', 'chat': 'chat-1', 'state': 'started'}
+
+        def button(**more):
+            self.look(server, self.state_of(scan, chats=[chat], requests=[{**request, **more}] if more else []), 'now')
+            return re.search(r'<button[^>]*data-post="task-7"[^>]*>([^<]*)', self.html['now'])
+        self.assertEqual(button()[1], 'Start')
+        self.assertIn('Ready to start', self.words(self.html['now']))
+        taken = button(state='started')
+        self.assertEqual(taken[1], 'Sent')
+        self.assertIn('disabled', taken[0])
+        self.assertNotIn('Ready to start', self.words(self.html['now']))
+        # Completed, and the project was not read since: still taken. Stopped, or its chat closed: it can be started again.
+        self.assertEqual(button(state='completed', endedAt=now)[1], 'Sent')
+        self.assertEqual(button(state='completed', endedAt=1)[1], 'Start')
+        self.assertEqual(button(state='ended', endedAt=now)[1], 'Start')
+        self.assertEqual(button(chat='chat-closed')[1], 'Start')
+
     def test_the_server_alone_says_what_a_chat_would(self):
         scan = self.script('scan.py', '~/dev/shop')
         server = self.serve()

@@ -1,6 +1,7 @@
 // Does Tiny PM do what Rachel built it for? Each test plays one moment of her working with it.
 // Nothing here touches a real project: git, GitHub, files and the page are stand-ins.
 import { describe, expect, mock, test } from 'claude-code/testing'
+import { letThrough } from '../hooks/edits'
 
 const HOME = '/Users/mac/dev'
 const WATCHED = 'shop'
@@ -22,8 +23,10 @@ const pull = (more: Record<string, unknown> = {}) => ({
 
 // Everything around the plugin. `files` are the paths that exist; `page` is every state the web page was given.
 function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as Record<string, unknown> } = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[] }
+  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[], claims: null as any }
   const clock = mock.clock(on)
+  // What another chat wrote there since.
+  on('store.get', { key: 'claims' }, (_: any, e: any, next: any) => (seen.claims ? { value: seen.claims } : next(e)))
   mock.store(on, { project: `~/dev/${WATCHED}`, inboxOffset: 0, ...store })
   on('session.id', () => ({ value: 'chat-1' }))
   on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
@@ -39,8 +42,8 @@ function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as
     return { text: e.text, context: e.context }
   })
   on('tool.call', () => ({ result: {} }))
-  on('turn.start', () => ({}))
-  on('turn.complete', () => ({}))
+  on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))
+  on('turn.complete', () => ({ text: '' }))
   on('agent.spawn', () => ({ model: 'm', agentId: 'helper-1' }))
   on('agent.report', (_: any, e: any) => ({ text: e.text }))
   on('fs.stat', (_: any, e: any) => {
@@ -245,12 +248,19 @@ describe('better structured: the chat knows how to work', () => {
     expect((await edit('src/app/shop/page.tsx')).deny).toBeUndefined()
   })
 
-  test('it is a reminder, not a lock: whatever she answers lets the edit through', async ($, on) => {
-    world(on)
+  test('only a yes to skipping the plan opens it, not whatever she says next', async ($, on) => {
+    const at = world(on)
     await open($)
     const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    for (const text of ['no, write the plan first', 'continue', 'yes, add the line to notes.md', 'skip it?']) {
+      expect((await edit()).deny).toContain('no plan yet')
+      await says($, text)
+    }
     expect((await edit()).deny).toContain('no plan yet')
-    await says($, 'no, write the plan first')
+    // The button of a decision counts when it names what it lets through.
+    await $.tool.call({ tool: 'mcp__vibe-team__post', role: 'coordinator', kind: 'decision', text: 'Write a plan first?', options: ['Write the plan', 'Skip the plan'] } as any)
+    const post = at.shown().posts.find((one: any) => one.kind === 'decision')
+    await press(at, { kind: 'choice', postId: post.id, choice: 1 })
     expect((await edit()).deny).toBeUndefined()
   })
 
@@ -288,17 +298,55 @@ describe('better structured: the chat knows how to work', () => {
     expect(at.prompts.join()).toContain('list the merged branches')
   })
 
-  test('an edit to a file another chat is in waits until she has spoken', async ($, on) => {
-    world(on, {
+  test('an edit to a file another chat is in waits until she lets that file through', async ($, on) => {
+    const at = world(on, {
       files: [`${HOME}/${WATCHED}/docs/SPEC.md`],
       store: { claims: { [`${WATCHED}/src/cart.ts`]: { session: 'chat-2', agent: 'main', at: Date.now() } } },
     })
     await open($)
     const edit = (file: string) => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/${file}`, old_string: 'a', new_string: 'b' }) as any
-    expect((await edit('src/cart.ts')).deny).toContain('Another chat is changing src/cart.ts')
+    expect((await edit('src/cart.ts')).deny).toContain('"change it anyway" or "change src/cart.ts anyway"')
     expect((await edit('src/other.ts')).deny).toBeUndefined()
-    await says($, 'go on')
+    for (const text of ['No, do not touch that file.', 'Hmm, not sure.', 'What prices are in prices.txt?', 'Cancel that, forget it.', 'Yes, go ahead and add the line to src/other.ts.', 'yes', 'go on', 'skip it']) {
+      await says($, text)
+      expect((await edit('src/cart.ts')).deny).toContain('Another chat is changing')
+    }
+    await says($, 'Yes, change it anyway.')
     expect((await edit('src/cart.ts')).deny).toBeUndefined()
+    // It was a yes about that chat. When another one takes the file, she is asked again.
+    at.claims = { [`${WATCHED}/src/cart.ts`]: { session: 'chat-3', agent: 'main', at: Date.now() } }
+    expect((await edit('src/cart.ts')).deny).toContain('Another chat is changing')
+  })
+})
+
+describe('the words that let a stopped edit through', () => {
+  const file = (name: string, turn = 1) => ({ id: name, kind: 'file' as const, file: name, turn })
+  const plan = { id: 'plan', kind: 'plan' as const, file: 'src/a.ts', turn: 1 }
+  const vercel = { id: 'vercel', kind: 'vercel' as const, file: 'app/x/page.tsx', turn: 1 }
+  test('a clear yes to that file', () => {
+    for (const text of ['Yes, change it anyway.', 'change src/cart.ts anyway', 'ok, edit `cart.ts` anyway please', 'go ahead and change it anyway', '好的，直接改吧', '还是改 cart.ts 吧', '直接改这个文件'])
+      expect(letThrough(text, [file('src/cart.ts')], 1)).toEqual(['src/cart.ts'])
+  })
+  test('nothing else', () => {
+    for (const text of ['yes', 'ok', 'go ahead', 'Continue.', 'no', "don't change it anyway", 'change it anyway?', 'change other.ts anyway', 'should I change it anyway', 'change art.ts anyway', 'merge 12 anyway',
+      'Yes, go ahead and add "Tea 12" to the end of extra.txt.', 'No, leave that file alone. Carry on with the rest.', 'skip it', 'skip the plan', '不要改', '别改', '先别直接改', '直接改 other.ts', ''])
+      expect(letThrough(text, [file('src/cart.ts')], 1)).toEqual([])
+  })
+  test('"it" is the one thing stopped since her last message, and a name that fits two files is not a yes', () => {
+    expect(letThrough('change it anyway', [file('a.ts', 1)], 3)).toEqual([])
+    expect(letThrough('change a.ts anyway', [file('a.ts', 1)], 3)).toEqual(['a.ts'])
+    expect(letThrough('change it anyway', [file('a.ts'), file('b.ts')], 1)).toEqual([])
+    expect(letThrough('change page.tsx anyway', [file('x/page.tsx'), file('y/page.tsx')], 1)).toEqual([])
+    expect(letThrough('change y/page.tsx anyway', [file('x/page.tsx'), file('y/page.tsx')], 1)).toEqual(['y/page.tsx'])
+  })
+  test('skipping a stage', () => {
+    for (const text of ['skip it', 'Skip the plan', 'skip the plan, go ahead', 'Skip the plan and build the first page', 'go ahead without a plan', 'ok, skip the plan for now', '跳过计划', '不用计划了，直接写代码'])
+      expect(letThrough(text, [plan], 1)).toEqual(['plan'])
+    for (const text of ['skip the plan?', "skip the plan, no wait", 'skip Vercel', 'skip the plan review', 'do not skip the plan', 'write the plan', '别跳过计划', '跳过计划，先等等'])
+      expect(letThrough(text, [plan], 1)).toEqual([])
+    expect(letThrough('skip Vercel', [plan, vercel], 1)).toEqual(['vercel'])
+    expect(letThrough('不用 Vercel', [vercel], 1)).toEqual(['vercel'])
+    expect(letThrough('skip it', [plan, file('a.ts')], 1)).toEqual([])
   })
 })
 
@@ -388,6 +436,41 @@ describe('the consultant\'s advice becomes her decision', () => {
     await press(at, { kind: 'task', postId: 'task-7' })
     expect(at.prompts[0]).toContain('start task #7')
     expect(at.prompts[0]).toContain('It is done when: the total is right')
+  })
+
+  test('a task pressed in two tabs is started once, and again only when that start is over', async ($, on) => {
+    const at = world(on)
+    await open($)
+    const start = () => press(at, { kind: 'task', postId: 'task-7' })
+    const begun = () => at.prompts.filter((text: string) => text.includes('start task #7')).length
+    const line = JSON.stringify({ at: Date.now(), kind: 'task', postId: 'task-7' }) + '\n'
+    at.inbox += line + line
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    expect(begun()).toBe(1)
+    const request = () => at.shown().requests.find((one: any) => one.from === 'task-7')
+    expect(request()).toMatchObject({ state: 'received', step: 'start', label: 'Start' })
+    await $.turn.start({ turnId: 't', text: at.prompts[0] } as any)
+    await start()
+    expect(begun()).toBe(1)
+    // Done, and the project was not read since: the task still looks open.
+    await $.tool.call({ tool: 'mcp__vibe-team__post', role: 'coordinator', kind: 'note', text: 'The total is right.', request: { id: request().id, status: 'completed' } } as any)
+    expect(request().state).toBe('completed')
+    await start()
+    expect(begun()).toBe(1)
+    // The project was read again and the task is still open: she can start it again.
+    at.scan = scanOf({ scannedAt: new Date(Date.now() + 60_000).toISOString() })
+    await press(at, { kind: 'read' })
+    await at.clock.advance(5000)
+    await at.clock.settle()
+    await start()
+    expect(begun()).toBe(2)
+    // Stopped without a report: over as well.
+    await $.turn.start({ turnId: 't2', text: at.prompts.at(-1) } as any)
+    await $.turn.complete({ turnId: 't2', answer: 'I stopped.' } as any)
+    expect(request().state).toBe('ended')
+    await start()
+    expect(begun()).toBe(3)
   })
 })
 

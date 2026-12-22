@@ -19,7 +19,7 @@ The full list. For an overview and how to start, see the [README](../README.md).
 ## Safeguards
 
 - 🚦 **Merge guard** — stops a chat from merging if checks fail or the Checker hasn't cleared the latest version.
-- 🔒 **File guard** — makes an edit wait when another chat has recently changed the same file. You can let it go ahead.
+- 🔒 **File guard** — makes an edit wait when another chat has recently changed the same file. Only your clear yes to that file lets it go ahead.
 - 🌙 **Overnight work** — runs up to two agreed tasks in the cloud and never merges them. Each open choice is saved as a version you can go back to.
 
 ## Agents
