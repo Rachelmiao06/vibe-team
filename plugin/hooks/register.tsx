@@ -1533,7 +1533,10 @@ const joined = (goal: Goal | undefined, link: string) =>
   ].filter(Boolean).join(' ')
 let wasToldFollowed = false
 async function folderOf($: EngineInterface) {
-  const name = /\/dev\/([^/]+)/.exec(await $.session.cwd())?.[1] ?? ''
+  // Before Tiny PM is opened, a chat runs nothing: the folder's own name, or the project a worktree is in. A name that was never
+  // watched has no memory, so a folder that only shares a name says nothing.
+  const cwd = await $.session.cwd()
+  const name = /\/([^/]+)\/\.claude\/worktrees\//.exec(cwd)?.[1] ?? /\/dev\/([^/]+)/.exec(cwd)?.[1] ?? cwd.replace(/\/+$/, '').split('/').pop() ?? ''
   return PROJECT_NAME.test(name) ? name : ''
 }
 async function followed($: EngineInterface) {
