@@ -20,6 +20,8 @@ export function entryNamed(title: string, entries: MemoryEntry[]): MemoryEntry |
 export const lineOf: (entry: MemoryEntry) => string
 export function olderText(entries: MemoryEntry[], given?: number): string
 export function lessonsText(entries: MemoryEntry[], most?: number): string
+/** Said with every message while a decision applies. */
+export const KEEP_DECISIONS: string
 export const relatedText: (found: { entry: MemoryEntry; words: string[] }[]) => string
 export function contextOf(name: string, entry: MemoryEntry, entries?: MemoryEntry[]): string
 export function askOf(post: string | null | undefined, known: { scan: Scan; entries: MemoryEntry[]; home?: string }): { label: string; text: string } | null

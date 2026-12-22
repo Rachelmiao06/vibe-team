@@ -6,28 +6,34 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 
 const folder = mkdtempSync(join(tmpdir(), 'workflow-chrome-'))
-const chrome = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${folder}`, '--no-first-run', '--window-size=1280,800', 'about:blank'])
-const address = new Promise(found => { let text = ''; chrome.stderr.on('data', part => { text += part; const met = /ws:\/\/\S+/.exec(text); if (met) found(met[0]) }) })
-const stop = () => { chrome.kill(); setTimeout(() => { rmSync(folder, { recursive: true, force: true, maxRetries: 5 }); process.exit() }, 400) }
-process.on('SIGTERM', stop)
+// Driven through a pipe, not a port: Chrome closes by itself when this program is gone, also when it was killed and could not clean up.
+const chrome = spawn(process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', ['--headless=new', ...(process.platform === 'linux' ? ['--no-sandbox'] : []), '--remote-debugging-pipe', `--user-data-dir=${folder}`, '--no-first-run', '--window-size=1280,800', 'about:blank'], { stdio: ['ignore', 'ignore', 'ignore', 'pipe', 'pipe'] })
+const [, , , ask, answers] = chrome.stdio
+chrome.on('exit', () => { rmSync(folder, { recursive: true, force: true, maxRetries: 5 }); process.exit() })
+ask.on('error', () => {})
+const stop = () => { chrome.kill(); setTimeout(() => chrome.kill('SIGKILL'), 3000) }
+for (const signal of ['SIGTERM', 'SIGINT', 'SIGHUP']) process.on(signal, stop)
 
-const socket = new WebSocket(await address)
-await new Promise(open => socket.addEventListener('open', open))
 let last = 0
 const waits = new Map()
 const messages = new Map()
-socket.addEventListener('message', ({ data }) => {
-  const said = JSON.parse(data)
+let rest = ''
+answers.setEncoding('utf8').on('data', part => {
+  const lines = (rest + part).split('\0')
+  rest = lines.pop()
+  for (const line of lines) hear(JSON.parse(line))
+})
+function hear(said) {
   waits.get(said.id)?.(said)
   const log = messages.get(said.sessionId)
   if (said.method === 'Runtime.exceptionThrown') log?.push(`error: ${said.params.exceptionDetails.exception?.description ?? said.params.exceptionDetails.text}`)
   if (said.method === 'Runtime.consoleAPICalled') log?.push(`${said.params.type}: ${said.params.args.map(one => one.value ?? one.description).join(' ')}`)
   if (said.method === 'Log.entryAdded') log?.push(`${said.params.entry.level}: ${said.params.entry.text} ${said.params.entry.url ?? ''}`)
-})
+}
 const cdp = (method, params = {}, sessionId) => new Promise((done, fail) => {
   const id = ++last
   waits.set(id, said => { waits.delete(id); said.error ? fail(new Error(said.error.message)) : done(said.result) })
-  socket.send(JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) }))
+  ask.write(`${JSON.stringify({ id, method, params, ...(sessionId ? { sessionId } : {}) })}\0`)
 })
 const tabs = new Map()
 async function newTab() {
