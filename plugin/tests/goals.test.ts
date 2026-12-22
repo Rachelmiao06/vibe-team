@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import { currentGoal, hasParts, keepPr, keepSteps, moveGoals, tieSteps } from '../hooks/goals'
 import { derive } from '../hooks/cards'
 import { forget, missingLook, noteProof, wayOf } from '../hooks/proof'
+import { ranResult } from '../hooks/runs'
 import { outcomeOf, outcomeWords, reconcile } from '../hooks/outcome.js'
 
 const HOME = '/Users/r/dev'
@@ -664,10 +665,12 @@ describe('a goal is reached when its results were seen, not when something was d
   }
   test('without a link, a command that does not run the result shows nothing', () => {
     const idle = [
-      '', 'npm run build', 'npm test', 'npm run lint', 'npm start', 'npx tsc --noEmit', 'cd app && npm run build', 'pnpm build', 'make', 'swift build', 'cargo test', './gradlew build', 'node_modules/.bin/vitest run',
+      '', 'npm run build', 'npm test', 'npm run lint', 'npm run ci', 'npm run e2e', 'npm run type-check', 'npm run app:build', 'npm run --silent build', 'npm install', 'pnpm add react', 'yarn', 'yarn test', 'bun test', 'npm start &', 'npx tsc --noEmit', 'cd app && npm run build', 'pnpm build', 'make', 'swift build', 'cargo test', './gradlew build', 'node_modules/.bin/vitest run',
       'grep -n total src/report.py', 'sed -n 1,20p report.py', 'sleep 1', 'date', 'ls', 'cat report.py | wc -l', 'chmod +x ./report.sh', 'which python3', 'open report.html',
       'python3 -m py_compile report.py', 'python3 -m pytest -q', 'python3 tests/test_report.py', 'python3 --version', 'python3 -c "print(1)"', 'node --check cli.js', 'node --test', 'bash -n report.sh', 'python3 -m http.server 8000',
       'echo "then run; python3 report.py"', "cat > run.sh <<'EOF'\npython3 report.py\nEOF", 'curl -I http://localhost:3000', 'curl -s -o /dev/null http://localhost:3000', 'python3 report.py &', 'python3 server.py & sleep 2; echo started', 'npx playwright install', '# python3 report.py',
+      'python3 report.py --help', './report.sh --help', 'node cli.js -h', 'go run . --help', 'true || python3 report.py', './scripts/run_tests.sh', 'python3 manage.py test', "bash -lc 'npm run build'",
+      '/bin/ls', '/bin/cat report.py', '/bin/sleep 1', 'python3 report.py > /dev/null 2>&1', 'python3 report.py &>/dev/null', 'curl -LO https://nodejs.org/dist/x.tgz', 'bash build.sh', 'make all', 'docker build .', 'java -version',
     ]
     expect(idle.filter(command => accepts(command))).toEqual([])
     expect(accepts('python3 server.py', '', { run_in_background: true })).toBe(false)
@@ -676,9 +679,19 @@ describe('a goal is reached when its results were seen, not when something was d
     const runs = [
       'python3 report.py --month 2026-11', 'cd ~/dev/shop && python3 -u report.py', 'MONTH=11 python3 "my report.py" | head -5', '.venv/bin/python report.py', 'uv run report.py', 'python3 -m report --month 11', 'timeout 20 node cli.js add milk',
       './report.sh', 'bash scripts/report.sh 2>&1', 'npx tsx src/cli.ts', 'npm run report', 'go run . --month 11', 'cargo run -- list', 'swift run', 'java -jar report.jar', 'npm run build && node dist/index.js', 'for m in 10 11; do python3 report.py $m; done', 'curl -s http://localhost:3000/',
+      'npm start', 'npm run start', 'npm run dev', 'python3 start.py', './start.sh', 'python3 build_report.py', 'python3 format_report.py', 'python3 publish_report.py', 'python3 check.py', 'python3 clean.py',
+      'pnpm report', 'yarn report', 'bun cli.ts', 'npx --yes tsx a.ts', 'npm --prefix app run report', 'pnpm --filter app run report', 'uv run --with pandas report.py', 'make run', 'docker run --rm report', 'java -cp out Report', 'swift report.swift', 'cargo r',
+      '(python3 report.py)', 'out=$(python3 report.py); echo "$out"', 'echo "Total: $(python3 report.py)"', 'python3 report.py &> out.txt; cat out.txt', 'bash -e report.sh', 'if python3 report.py; then echo ok; fi', 'timeout -k 5 10 python3 report.py',
+      'python3 report.py || true', 'python3 report.py 2>/dev/null', 'python3 report.py && curl -I http://localhost:3000', 'python3 -W ignore report.py',
       'python3 predict.py', 'python3 server.py & sleep 2; curl -s localhost:8000', 'npx playwright screenshot http://localhost:3000 page.png', 'python3 report.py 2>&1 | tail -3',
     ]
     expect(runs.filter(command => !accepts(command))).toEqual([])
+  })
+  test('it holds for commands that the rule was not written from', () => {
+    const runs = ['npm run -s report','node -r dotenv/config cli.js','yarn --cwd app report','./bin/mytool list','~/dev/shop/report.sh','cd app; ./report','python3.12 report.py | grep Total','set -e; python3 report.py','PYTHONPATH=src python3 -m shop.cli total','deno run --allow-net main.ts','ruby report.rb','poetry run python report.py','pipenv run python report.py','time ./report.sh','.build/debug/MyTool --month 11','target/release/report','npm start -- --month 11','sleep 1 && python3 report.py','python3 report.py < input.txt','cat data.csv | python3 report.py','timeout -s KILL 5 ./report.sh','docker compose run app','php artisan report','python3 report.py --title "Q3; draft & final"','npm exec tsx a.ts','bun run report','python3 src/latest_prices.py','node contest.js','python3 manage.py report','python3 report.py -h 20']
+    const idle = ['','python3','node','python3 -m unittest discover tests','git status','git commit -m "run python3 report.py"','git commit -m "$(cat <<\'EOF\'\npython3 report.py\nEOF\n)"','rg "python3 report.py"','npm ci','npx vitest','npx eslint .','npx tsc','bunx playwright install','xcodebuild -scheme App','swift test','go build ./...','go test ./...','cargo build --release','cargo check','pytest','.venv/bin/pytest','.venv/bin/pip install x','python3 -m pip install x','black report.py','head report.py','tail -5 out.txt','find . -name "*.py"','echo done','echo "$(date)"','touch report.py','./gradlew test','make test','make clean','python3 - <<EOF\nprint(1)\nEOF','python3 -c "import report"','npm view react','pnpm i','yarn install','brew install jq','vercel dev','node --version','wc -l report.py','sh -c "ls"','nohup ./server.sh &','diff a b','jq . package.json','npm run test:unit','kill 123','docker ps','docker build -t report .','cp a b && ls','source .venv/bin/activate','. .venv/bin/activate','python3 tests/e2e.py']
+    expect(runs.filter(command => !ranResult(command))).toEqual([])
+    expect(idle.filter(command => ranResult(command))).toEqual([])
   })
   test('with a link, only opening the link shows it, as before', () => {
     expect(accepts('python3 report.py', LINK)).toBe(false)
@@ -696,6 +709,7 @@ describe('a goal is reached when its results were seen, not when something was d
     const said = (await goal($, { update: [{ part: 1, status: 'done' }], verified: seen() })).result
     expect(said).toContain('Not verified')
     expect(said).toContain('ask the owner')
+    expect(said).toContain('python3 report.py')
     expect(at.shown().verified).toBe(undefined)
     expect((await goal($, { verified: seen('you') })).result).not.toContain('Not verified')
     expect(at.shown().doneWhen[0]).toMatchObject({ result: 'passed', by: 'you' })
