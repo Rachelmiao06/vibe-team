@@ -179,8 +179,15 @@ export function lessonsText(entries, most = 12) {
 export const relatedText = found => [
   '- From the project memory, because this message shares words with them. Judge which apply:',
   ...found.map(({ entry }) => `  ${lineOf(entry).slice(0, 700)}`),
-  `  When one shapes the work, name it in one line of your answer. When the request would reverse one, change nothing yet: ask first with ${POST}, as a decision that names the old one and its reason, with an option that keeps it. When none applies, do not mention them.`,
+  '  When none applies, do not mention them.',
 ].join('\n')
+
+/** Said with every message while a decision applies: a list given once, at the start, was read and then not followed. */
+export const KEEP_DECISIONS = `- Before you change anything for this message, by an edit or a command, compare it with each decision above and earlier in this chat that still applies.
+  It goes against one, also in a detail such as a number, a word or a place: change nothing yet, also not the part that fits. Name that decision and its reason, and ask with ${POST}, as a decision with two options: keep it, or replace it. This holds for a small change too.
+  The message itself says that the decision changes, or answers that question: that is the yes. Do it, and in the same work add the new entry to docs/DECISIONS.md with Replaces. Do not ask again.
+  One applies and nothing goes against it: follow it, and say in one line of your answer which one and how.
+  None applies: do the work and say nothing about decisions, also not that none applies.`
 
 const HOW = {
   decision: 'Keep to it unless I decide otherwise.', answer: 'Keep to it unless I decide otherwise.',

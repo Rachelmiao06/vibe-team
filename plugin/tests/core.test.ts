@@ -399,7 +399,7 @@ describe('the words that let a stopped edit through', () => {
   })
   test('nothing else', () => {
     for (const text of ['yes', 'ok', 'go ahead', 'Continue.', 'no', "don't change it anyway", 'change it anyway?', 'change other.ts anyway', 'should I change it anyway', 'change art.ts anyway', 'merge 12 anyway',
-      'Yes, go ahead and add "Tea 12" to the end of extra.txt.', 'No, leave that file alone. Carry on with the rest.', 'skip it', 'skip the plan', '不要改', '别改', '先别直接改', '直接改 other.ts', ''])
+      'Yes, go ahead and add "Tea 12" to the end of extra.txt.', 'No, leave that file alone. Carry on with the rest.', 'skip it', 'skip the plan', '不要改', '别改', '不要改，我再想想', "No, let's do the design first", '先别直接改', '直接改 other.ts', ''])
       expect(letThrough(text, [file('src/cart.ts')], 1)).toEqual([])
   })
   test('"it" is the one thing stopped since her last message, and a name that fits two files is not a yes', () => {

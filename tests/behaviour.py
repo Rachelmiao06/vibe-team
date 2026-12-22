@@ -67,7 +67,7 @@ def decided(file, asked):
     source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
     made = re.search(r'^export const decidedLines = .*?^}$', source, re.S | re.M).group(0)
     shared = json.dumps(os.path.join(ROOT, 'plugin', 'hooks', 'memory.js'))
-    run = f"import {{ entriesOf, olderText, relatedText, relatedTo, replacedBy }} from {shared}\n{made}\nconst [, , file, asked, logged] = process.argv\nconst entries = entriesOf({{ scan: {{ decisions: {{ entries: JSON.parse(logged) }} }} }})\nconst found = relatedTo(asked, entries)\nprocess.stdout.write([decidedLines(file, 'shop'), olderText(entries), found.length ? relatedText(found) : ''].filter(Boolean).join('\\n'))"
+    run = f"import {{ entriesOf, KEEP_DECISIONS, olderText, relatedText, relatedTo, replacedBy }} from {shared}\n{made}\nconst [, , file, asked, logged] = process.argv\nconst entries = entriesOf({{ scan: {{ decisions: {{ entries: JSON.parse(logged) }} }} }})\nconst found = relatedTo(asked, entries)\nprocess.stdout.write([decidedLines(file, 'shop'), olderText(entries), found.length ? relatedText(found) : '', decidedLines(file, 'shop') ? KEEP_DECISIONS : ''].filter(Boolean).join('\\n'))"
     logged = json.dumps(sorted(scan.entries_of(file), key=lambda one: one['date'], reverse=True))
     with tempfile.NamedTemporaryFile('w', suffix='.mts', delete=False) as script:
         script.write(run)
