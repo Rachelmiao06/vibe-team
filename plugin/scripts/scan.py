@@ -18,7 +18,7 @@ from datetime import datetime, timezone
 sys.dont_write_bytecode = True
 import command  # noqa: E402
 import proof  # noqa: E402
-from home import here  # noqa: E402
+from home import here, project_path, seed  # noqa: E402
 from kinds import Saved, kind_of, parts_of, starts_as_website  # noqa: E402
 from structure import structure  # noqa: E402
 
@@ -601,8 +601,24 @@ def uses_web(project):
         return True
 
 
+def owner_names(project):
+    """The words that name the owner in a task's "Needs:" line: you, me, owner, their GitHub login and their Git name."""
+    names = {'you', 'me', 'owner', 'the owner'}
+    for argv in (['gh', 'api', 'user', '--jq', '.login'], ['git', 'config', 'user.name']):
+        code, said = run(argv, project, 10)
+        if code == 0 and said.strip():
+            names |= {said.strip().lower(), said.strip().split()[0].lower()}
+    return names
+
+
+def is_owner(needs, owner):
+    first = re.split(r'[,;(]| and ', needs.strip().lower())[0].strip().lstrip('@')
+    return first != '' and first in owner
+
+
 def main():
-    project = os.path.expanduser(sys.argv[1])
+    seed()
+    project = project_path(sys.argv[1])
     name = project.rstrip('/').split('/')[-1]
     result = {'project': name, 'path': project, 'ok': True, 'problems': []}
 
@@ -848,6 +864,7 @@ def main():
     result['issues'] = {'total': len(issues), 'closed': closed}
     # The tasks themselves, in the order they were written; the open ones first when there are many.
     tasks = []
+    owner = owner_names(project)
     for issue in sorted((one for one in issues if one.get('number')), key=lambda one: (one.get('state') == 'CLOSED', one['number']))[:30]:
         def says(label):
             found = re.search(rf'^{label}:[ \t]*(.+)$', issue.get('body') or '', re.M | re.I)
@@ -859,7 +876,7 @@ def main():
                       # Folders or files it changes, as "project/path"; a path without a project is in this one.
                       'touches': [part.strip().strip('/') for part in says('Touches').split(',') if part.strip()][:12],
                       'after': [int(number) for number in re.findall(r'#(\d+)', says('After'))],
-                      'needsYou': says('Needs').lower().startswith('rachel')})
+                      'needsYou': is_owner(says('Needs'), owner)})
     result['tasks'] = sorted(tasks, key=lambda one: one['number'])
 
     # Scripts and menu bar tools have no website path: for them `steps` stays empty, which is how a chat tells them apart.

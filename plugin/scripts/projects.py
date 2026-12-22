@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""The projects the panel can watch: folders directly inside ~/dev that are git projects.
+"""The projects the panel can watch: folders directly inside the projects folder (home.py) that are git projects.
 
 Read-only. A folder counts when its name is letters, digits, spaces, dot, dash or underscore
 (the same rule the page's server uses) and it holds a .git.
 
-Usage: projects.py         print a JSON list of folder names, most recently worked on first, at most 40
+Usage: projects.py --folder print the projects folder, with ~ for the home folder
+       projects.py         print a JSON list of folder names, most recently worked on first, at most 40
        projects.py NAME    print {"ok": true, "name": NAME, "path": ...} when NAME is one of them,
                            else {"ok": false, "why": ...}
 """
@@ -14,7 +15,9 @@ import re
 import subprocess
 import sys
 
-DEV = os.path.expanduser('~/dev')
+from home import projects
+
+DEV = projects()
 NAME = re.compile(r'[A-Za-z0-9_.-][A-Za-z0-9_. -]{0,59}')
 MOST = 40
 
@@ -46,10 +49,10 @@ def listing():
 
 def check(name):
     if not is_name(name):
-        return {'ok': False, 'why': 'not a folder name inside ~/dev'}
+        return {'ok': False, 'why': 'not a folder name inside the projects folder'}
     path = os.path.join(DEV, name)
     if not os.path.isdir(path):
-        return {'ok': False, 'why': 'there is no folder with that name in ~/dev'}
+        return {'ok': False, 'why': f'there is no folder with that name in {DEV}'}
     if not os.path.exists(git_dir(name)):
         return {'ok': False, 'why': 'that folder is not a git project'}
     try:
@@ -62,4 +65,8 @@ def check(name):
 
 
 if __name__ == '__main__':
-    print(json.dumps(check(sys.argv[1]) if len(sys.argv) > 1 else listing()))
+    if sys.argv[1:] == ['--folder']:
+        home = os.path.expanduser('~')
+        print(json.dumps('~' + DEV[len(home):] if DEV == home or DEV.startswith(home + os.sep) else DEV))
+    else:
+        print(json.dumps(check(sys.argv[1]) if len(sys.argv) > 1 else listing()))

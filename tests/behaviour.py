@@ -19,7 +19,7 @@ sys.path.insert(0, os.path.join(ROOT, 'plugin', 'scripts'))
 sys.dont_write_bytecode = True
 import scan  # noqa: E402
 
-LIBRARY = os.path.join(ROOT, 'library', 'techniques.md')
+LIBRARY = os.path.join(ROOT, 'library', 'starter', 'techniques.md')
 NAMES = re.findall(r'^## (.+)$', open(LIBRARY, encoding='utf-8').read(), re.M)
 NEXT = {'package.json': '{"dependencies": {"next": "16.0.0", "react": "19.0.0"}}', 'CLAUDE.md': '# Shop\nNext.js. Commit after every working change.\n',
         'src/app/layout.tsx': 'export default function Layout({ children }) { return <html><body>{children}</body></html> }\n'}

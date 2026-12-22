@@ -4,7 +4,7 @@ One structure for every project, from a weekend vibe-coding toy to a team produc
 1. **Every feature lives in its own folder**, so parallel sessions edit different files and rarely collide.
 2. **Every outside tool sits behind one file**, so switching (another database, AI model, analytics) changes one file, not the app.
 
-For a website. setup.md builds it; when Rachel asks "is it organized?", compare the project with it.
+For a website. setup.md builds it; when the owner asks "is it organized?", compare the project with it.
 
 ## Folder layout (Next.js App Router + Tailwind + shadcn/ui)
 
@@ -73,7 +73,7 @@ A session touching one of these says so first; PRs that change them merge before
 | Turn a feature off | a flag in `lib/config.ts` |
 | Reuse the look in the next project | copy `globals.css`, `components/ui`, `components/shared` into a design-system repo |
 
-## GitHub automation · what happens by itself, what waits for Rachel
+## GitHub automation · what happens by itself, what waits for the owner
 
 | Moment | Automatic | Who triggers |
 |---|---|---|
@@ -82,12 +82,12 @@ A session touching one of these says so first; PRs that change them merge before
 | PR opened or updated | CI runs lint, typecheck, build (`.github/workflows/ci.yml`) | GitHub Actions |
 | PR opened or updated | Vercel builds a preview link and comments it on the PR | Vercel |
 | CI fails | Claude reads the failure, fixes, pushes; the PR updates | Claude (or the app's Auto-fix if she turns it on) |
-| **Merge** | **Never automatic. Rachel decides after the preview.** | Rachel ("merge it" or the button) |
+| **Merge** | **Never automatic. The owner decides after the preview.** | The owner ("merge it" or the button) |
 | PR merged | issue closes (`Closes #n`); branch deleted (repo setting); Vercel deploys production | GitHub + Vercel |
 | After a merge | the page shows which branches are behind or clash | Tiny PM |
-| Weekly / when it feels messy | clean-up of merged branches and old worktrees | the Git page shows them, Rachel approves |
+| Weekly / when it feels messy | clean-up of merged branches and old worktrees | the Git page shows them, the owner approves |
 
-Repo settings to switch on once at setup (each needs Rachel's yes, since they change GitHub settings):
+Repo settings to switch on once at setup (each needs the owner's yes, since they change GitHub settings):
 - Settings → General → Pull Requests → "Automatically delete head branches".
 - Settings → Branches → protect `main`: require a pull request before merging, require the CI check to pass.
   (Solo: no required reviewers; team: one review.)

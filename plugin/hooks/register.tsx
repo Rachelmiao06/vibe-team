@@ -25,6 +25,8 @@ import type { AgentFacts, Click, Explore, Goal, Helper, PanelState, PlanStep, Po
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
+// How a project is named in what the chats keep: "~/dev/<folder name>". The scripts read it as that folder in the owner's projects folder
+// (plugin/scripts/home.py), which is ~/dev unless they chose another.
 const DEV = '~/dev'
 // The project watched until she picks another.
 // $.store key: the project being watched, as "~/dev/<folder name>". Kept between sessions and reloads.
@@ -313,7 +315,7 @@ async function submitClick($: EngineInterface, label: string, sentence: string, 
   // What is tracked says by itself that it waits.
   if (!isTracked) await queueAsk($, `You pressed "${label}"`)
   await $.prompt
-    .submit({ text: `Panel click: Rachel pressed "${label}" on the Tiny PM page.\n${sentence}${note && `\n${note}`}` })
+    .submit({ text: `Panel click: you pressed "${label}" on the Tiny PM page.\n${sentence}${note && `\n${note}`}` })
     .catch(() => null)
 }
 
@@ -374,7 +376,7 @@ async function goOnWith($: EngineInterface, postId: string, choice: string, isPr
   return isWork(choice) ? waited : ''
 }
 
-// Rachel answered a decision in the chat: the Coordinator names it by id, or by words its headline holds.
+// The owner answered a decision in the chat: the Coordinator names it by id, or by words its headline holds.
 // Nothing changes unless exactly one open decision is meant.
 async function answerDecision($: EngineInterface, answers: { postId?: unknown; match?: unknown; choice?: unknown }) {
   const choice = String(answers.choice ?? '').trim().slice(0, 60)
@@ -877,7 +879,7 @@ function watchInbox($: EngineInterface) {
 // An agent's instructions: helpers/<name>.md, below the front matter. Empty when the file cannot be read.
 async function agentPrompt($: EngineInterface, name: string) {
   const file = await $.process.run(['cat', `${$.plugin.root}/helpers/${name}.md`], { timeoutMs: 10_000 }).catch(() => null)
-  return (file?.stdout ?? '').split('---').slice(2).join('---').trim()
+  return atHome($, (file?.stdout ?? '').split('---').slice(2).join('---').trim())
 }
 
 // The project being watched, as "~/dev/<folder name>": the stored one, or '' when none (or nonsense) is stored: a new user has no project yet.
@@ -968,12 +970,12 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
   }))
 }
 
-// Is this a project she can watch? A folder name (never a path) directly inside ~/dev that is a git project.
+// Is this a project she can watch? A folder name (never a path) directly inside the projects folder that is a git project.
 async function findProject($: EngineInterface, asked: unknown): Promise<{ name: string; why: string }> {
   const name = typeof asked === 'string' ? asked.trim() : ''
   if (name === '') return { name: '', why: 'no project name was given.' }
   if (name.includes('/') || name.includes('..') || !PROJECT_NAME.test(name)) {
-    return { name: '', why: `"${clip(name, 60)}" is not a folder name inside ${DEV} (a name, not a path: letters, digits, spaces, dot, dash and underscore).` }
+    return { name: '', why: `"${clip(name, 60)}" is not a folder name inside your projects folder (a name, not a path: letters, digits, spaces, dot, dash and underscore).` }
   }
   const ran = await $.process
     .run(['python3', '-B', `${$.plugin.root}/scripts/projects.py`, name], { timeoutMs: 20_000 })
@@ -1123,7 +1125,7 @@ async function scanNow($: EngineInterface): Promise<void> {
         : { ...was, status: 'failed', scan: null, projects, note: scan.problems.join('; ') },
     )
   } catch {
-    await update($, panel, (was): PanelState => ({ ...was, status: 'failed', note: 'Couldn’t read the project. Check that its folder is still in ~/dev.' }))
+    await update($, panel, (was): PanelState => ({ ...was, status: 'failed', note: 'Couldn’t read the project. Check that its folder is still in your projects folder.' }))
   }
   await publish($, true)
   const latest = (await read($, panel)).scan
@@ -1272,7 +1274,7 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
     const why = refuse(
       `file:${key}:${agent}`,
       `${isOtherChat ? 'Another chat' : 'Another helper'} is changing ${rest} right now (last edit ${Math.max(1, Math.round((Date.now() - holder.at) / 60_000))} min ago). Two people in one file is how conflicts start. ${
-        agent === 'main' ? 'Do something else first, or ask Rachel; after she answers, the same edit goes through.' : 'Leave this file and say so in your report.'
+        agent === 'main' ? 'Do something else first, or ask the owner; after she answers, the same edit goes through.' : 'Leave this file and say so in your report.'
       }`,
       `${isOtherChat ? 'Another chat' : 'Another agent'} is changing ${rest}.`,
     )
@@ -1291,12 +1293,12 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
     // A small project has its plan on the page: one part, with the results that were agreed. It needs no document as well.
     const isAgreedAndSmall = ((await mine($)).goals ?? []).some(goal => goal.isAgreed && isOpen(goal) && (goal.doneWhen?.length ?? 0) > 0 && goal.parts.length <= 1)
     if (!isAgreedAndSmall && !(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
-      const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`, 'A written plan, or your approval to continue without one.')
+      const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask the owner what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`, 'A written plan, or your approval to continue without one.')
       if (why !== '') return why
     }
     // Such a page is itself the sign of a website, also in a worktree or folder the scan has not read yet.
     if ((isWebsite || kind === 'unknown') && isNew && /(^|\/)app\/.+\/page\.(tsx|jsx)$/.test(rest) && !(await inProject('.vercel'))) {
-      const why = refuse(`vercel:${project}`, 'Vercel is not connected yet, so nobody could see this page. Connect it before adding pages. If Rachel says to skip it, the same edit goes through.', 'A connection to Vercel, or your approval to continue without it.')
+      const why = refuse(`vercel:${project}`, 'Vercel is not connected yet, so nobody could see this page. Connect it before adding pages. If the owner says to skip it, the same edit goes through.', 'A connection to Vercel, or your approval to continue without it.')
       if (why !== '') return why
     }
   }
@@ -1491,7 +1493,7 @@ async function standing($: EngineInterface) {
     ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} ${taken.includes(keyOf(project, goal)) ? 'Another open chat took it up: do not start a part of it here, unless she says that chat stopped.' : 'If she wants to go on with it, start there.'}`),
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
     await decidedAgain($),
-    '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
+    `- Techniques she has approved: ${homeOf($)}/library/techniques.md`,
   ].filter(line => line !== '').join('\n')
 }
 
@@ -1538,7 +1540,9 @@ async function followed($: EngineInterface) {
   ].filter(line => line !== '').join('\n')
 }
 
-const rules = ($: EngineInterface) => COORDINATOR.replaceAll('GUIDES/', `${$.plugin.root}/guides/`).replaceAll('SCRIPTS/', `${$.plugin.root}/scripts/`).replaceAll('PANEL/', `${panelFolder($)}/`)
+// TINY_PM/ in the rules, the helpers and the tools is the folder of this copy of Tiny PM, wherever it was installed.
+const atHome = ($: EngineInterface, text: string) => text.replaceAll('TINY_PM/', `${homeOf($)}/`).replaceAll('TINY_PM_FOLDER', homeOf($))
+const rules = ($: EngineInterface) => atHome($, COORDINATOR).replaceAll('GUIDES/', `${$.plugin.root}/guides/`).replaceAll('SCRIPTS/', `${$.plugin.root}/scripts/`).replaceAll('PANEL/', `${panelFolder($)}/`)
 
 // Opens Tiny PM in this chat: its tools, its helpers, and the project as the last chat left it.
 async function wake($: EngineInterface, isFirst: boolean) {
@@ -1587,7 +1591,7 @@ async function takeShot($: EngineInterface, scan: Scan) {
 }
 
 async function registerTools($: EngineInterface) {
-  for (const tool of TOOLS) await $.tool.register(tool)
+  for (const tool of TOOLS) await $.tool.register(JSON.parse(atHome($, JSON.stringify(tool))) as typeof tool)
   // The watched project is a stored value: written once here, so every later read finds the same one.
   const project = await watchedProject($)
   if (project !== '') await $.store.set(PROJECT_KEY, project).catch(() => null)
@@ -1908,7 +1912,7 @@ export const register: Register = on => {
     const state = await read($, panel)
     const shown = state.scan?.project ?? nameOf(await watchedProject($))
     const project = (typeof input.project === 'string' && input.project.trim()) || workOn || shown
-    if (!PROJECT_NAME.test(project) || project.includes('..')) return { result: 'Nothing was shown: project is a folder name inside ~/dev.' }
+    if (!PROJECT_NAME.test(project) || project.includes('..')) return { result: 'Nothing was shown: project is a folder name inside the projects folder.' }
     const isOnShow = project === shown
     const memory = isOnShow ? null : await loadMemory($, project)
     const held = (memory ?? state).preview ?? null
@@ -1932,7 +1936,7 @@ export const register: Register = on => {
     const state = await read($, panel)
     const shown = state.scan?.project ?? nameOf(await watchedProject($))
     const project = (typeof input.project === 'string' && input.project.trim()) || workOn || shown
-    if (!PROJECT_NAME.test(project) || project.includes('..')) return { result: 'Nothing was shown: project is a folder name inside ~/dev.' }
+    if (!PROJECT_NAME.test(project) || project.includes('..')) return { result: 'Nothing was shown: project is a folder name inside the projects folder.' }
     const memory = project === shown ? null : await loadMemory($, project)
     const held = (memory ?? state).explores ?? []
     const id = typeof input.id === 'string' ? input.id.trim() : ''
@@ -1950,7 +1954,7 @@ export const register: Register = on => {
     return { result: memory ? `Kept with ${project}: the page shows ${shown} now, so she sees it when she goes back.` : 'On the Structure page, marked as a simulation. Nothing was changed.' }
   })
 
-  // Rachel asked in the chat for another project: the panel moves to it.
+  // The owner asked in the chat for another project: the panel moves to it.
   on('tool.run', { tool: WATCH_TOOL }, async ($, e) => {
     const input = e as unknown as { project?: unknown }
     const answer = await switchProject($, input.project)
