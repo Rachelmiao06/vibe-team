@@ -418,6 +418,8 @@ export type Ask = {
   source?: string
   files?: string
   next?: Step
+  /** The question this asks the Consultant about again, as a second opinion. */
+  of?: string
   /** Consultant only when that helper really ran for it. */
   by?: 'consultant' | 'coordinator'
 }
@@ -560,7 +562,7 @@ export type PanelState = {
   goals?: Goal[]
   /** How many goals the project ever had, so the id of a dropped one is never given again. */
   goalCount?: number
-  /** Her last questions to the Consultant. */
+  /** Her last questions under "Ask Tiny PM", and the second opinions she asked for. */
   asks?: Ask[]
   /** What she asked for on the page, the newest last. */
   requests?: Request[]
@@ -619,7 +621,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button Rachel pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'memory' | 'watch' | 'read' | 'preview' | 'explore'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'second' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'memory' | 'watch' | 'read' | 'preview' | 'explore'
   /** For kind "regroup": the findings she moves, each to a group ("cause.dead-links") or to "none". */
   moves?: Record<string, string>
   postId?: string | null

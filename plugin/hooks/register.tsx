@@ -5,7 +5,7 @@ import { adviceFor } from './advice.js'
 import { factsOf, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
 import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from './handoff.js'
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
-import { answer, ANSWER_MAX, askFrom, askWords, keepAsk, QUESTION_MAX } from './asks'
+import { answer, ANSWER_MAX, askFrom, askWords, keepAsk, QUESTION_MAX, secondFrom, secondWords } from './asks'
 import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, whole, LESSON_CHOICES, lessonFrom } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
@@ -652,7 +652,14 @@ async function handleClick($: EngineInterface, line: string) {
     if (!ask) return
     await update($, panel, (was): PanelState => ({ ...was, asks: keepAsk(was.asks ?? [], ask) }))
     await publish($)
-    return submitClick($, 'Ask Consultant', askWords(scan, ask))
+    return submitClick($, 'Ask Tiny PM', askWords(scan, ask))
+  }
+  if (click.kind === 'second') {
+    const ask = secondFrom(state.asks ?? [], click.postId ?? '')
+    if (!ask) return
+    await update($, panel, (was): PanelState => ({ ...was, asks: keepAsk(was.asks ?? [], ask) }))
+    await publish($)
+    return submitClick($, 'Get a second opinion', secondWords(scan, ask))
   }
   if (click.kind === 'handoff' && /^q-/.test(click.postId ?? '')) {
     // The words come from what was kept here, never from the page: the press only says which answer and which step.
@@ -1164,7 +1171,7 @@ async function dropClaims($: EngineInterface, isGone: (claim: Claim) => boolean)
 const exists = ($: EngineInterface, path: string) => $.fs.stat(path).then(() => true, () => false)
 
 // Why this edit must wait, or nothing. Two kinds: somebody else is in the same file, or a stage was skipped.
-async function whyWait($: EngineInterface, file: string, agent: string, isNew: boolean) {
+async function whyWait($: EngineInterface, file: string, agent: string) {
   const at = /^(.*\/dev\/([^/]+))\/(\.claude\/worktrees\/[^/]+\/)?(.+)$/.exec(file)
   if (!at) return ''
   const [, root = '', project = '', tree = '', rest = ''] = at
@@ -1206,11 +1213,6 @@ async function whyWait($: EngineInterface, file: string, agent: string, isNew: b
     const guide = `${$.plugin.root}/guides/stages.md`
     if (!(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
       const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`, 'A written plan, or your approval to continue without one.')
-      if (why !== '') return why
-    }
-    // Such a page is itself the sign of a website, also in a worktree or folder the scan has not read yet.
-    if ((isWebsite || kind === 'unknown') && isNew && /(^|\/)app\/.+\/page\.(tsx|jsx)$/.test(rest) && !(await inProject('.vercel'))) {
-      const why = refuse(`vercel:${project}`, 'Vercel is not connected yet, so nobody could see this page. Connect it before adding pages. If Rachel says to skip it, the same edit goes through.', 'A connection to Vercel, or your approval to continue without it.')
       if (why !== '') return why
     }
   }
@@ -1939,7 +1941,7 @@ export const register: Register = on => {
       const file = String((e as unknown as { file_path?: unknown }).file_path ?? '')
       if (!(await isAwake($))) return next(e)
       noteLogged(file)
-      const why = await whyWait($, file, e.agentId ?? 'main', tool === 'Write' && !(await exists($, file)))
+      const why = await whyWait($, file, e.agentId ?? 'main')
       if (why !== '') return { deny: why }
       const result = await next(e)
       const path = (await read($, panel)).scan?.path

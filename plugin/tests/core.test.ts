@@ -261,19 +261,13 @@ describe('better structured: the chat knows how to work', () => {
     expect(done.deny).toBeUndefined()
   })
 
-  test('a new page waits until Vercel is connected', async ($, on) => {
-    world(on, { files: [`${HOME}/${WATCHED}/docs/SPEC.md`] })
-    await open($)
-    const done = (await $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/src/app/cart/page.tsx`, content: 'x' })) as any
-    expect(done.deny).toContain('Vercel is not connected')
-  })
-
-  for (const path of ['.claude/worktrees/first/src/app/cart/page.tsx', 'apps/web/src/app/cart/page.tsx'])
-    test(`so does a first page in ${path.split('/src')[0]}, before the project can be told to be a website`, async ($, on) => {
+  // Vercel is suggested when a piece of work lands; a page waits for nobody.
+  for (const path of ['src/app/cart/page.tsx', '.claude/worktrees/first/src/app/cart/page.tsx', 'apps/web/src/app/cart/page.tsx'])
+    test(`a new page in ${path.split('/src')[0] || 'the project'} goes through before Vercel is connected`, async ($, on) => {
       world(on, { scan: scanOf({ kind: { kind: 'unknown', name: '', madeWith: '' } }), files: [`${HOME}/${WATCHED}/docs/SPEC.md`] })
       await open($)
       const done = (await $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/${path}`, content: 'x' })) as any
-      expect(done.deny).toContain('Vercel is not connected')
+      expect(done.deny).toBeUndefined()
     })
 
   test('a press on a scan from before the buttons had their words reads the project again first', async ($, on) => {

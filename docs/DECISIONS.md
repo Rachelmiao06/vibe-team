@@ -123,3 +123,17 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Product name
   - Source: conversation
   - Details: "Vibe coding" and "open the panel" still open it: they are not the old name. The folder, plugin id and saved data keep vibe-team.
+- 2026-12-21 · Give advice in the main agent, and keep the Consultant as a second opinion
+  - Decision: "Ask Consultant" is now "Ask Tiny PM". The main agent answers it and gives advice by four written lines: answer first, only what the project needs now, the more serious problem first, and what was seen apart from what is assumed or unknown. Under its answer, "Get a second opinion" asks the Consultant the same question, without the first answer. Advice made by the page's own rules is signed "Tiny PM", not "Consultant".
+  - Why: In blind tests the four lines in plain Claude scored as well as the best Consultant version and better than the version in use, which scored below plain Claude. In three building runs the helper was not called.
+  - Not: Removing the Consultant, or calling it for every question
+  - Scope: Advice
+  - Source: evaluation
+  - Details: The evaluation files hold raw chat logs, so they stay on the Mac and are not in this public repository. Rules in `plugin/hooks/rules.ts`, the question in `plugin/hooks/asks.ts`.
+- 2026-12-21 · A new page does not wait for Vercel
+  - Decision: A new page is written whether or not Vercel is connected. Connecting it is suggested when a piece of work lands.
+  - Why: In a test run the rule held back four pages after the user had said to go on without accounts.
+  - Not: Refusing pages until `.vercel` exists
+  - Scope: Going live
+  - Source: evaluation
+  - Details: The check in `whyWait`, `plugin/hooks/register.tsx`.

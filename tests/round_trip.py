@@ -5,7 +5,7 @@ It works on a copy with a name, folders, port and project of its own, so it neve
 its chats remember, or a real project. It asks Claude for real and uses Rachel's plan, so it is not part of the ordinary tests.
 
 Usage: python3 tests/round_trip.py [one|two] [--keep]      (about two minutes; without a name both parts run at the same time)
-  one: a recommendation, a question, a plan, her approval, the work, a restart, a pasted request
+  one: a recommendation, a question, a second opinion, a plan, her approval, the work, a restart, a pasted request
   two: two chats on two projects
 """
 import glob
@@ -199,7 +199,12 @@ def one_chat(copy, dev, shop, tools, page, sessions):
     page.press(kind='ask', text='People do not find how to get help. Should the menu have a Help link at the end, on its own branch, without waiting for the two open changes? A branch is enough, no pull request yet.', tab='now')
     asked = until('the answer is where she asked', lambda: next((one for one in page.state().get('asks') or [] if one.get('answer')), None), 180)
     say(f'  by {asked["by"]}: {asked["answer"][:160]} · source: {asked.get("source")} · next: {asked.get("next")}')
-    assert asked['by'] == 'consultant', f'the Consultant was asked, and {asked["by"]} answered'
+    assert asked['by'] == 'coordinator', f'the main agent answers an ordinary question, and {asked["by"]} answered'
+    # The rules reached the chat: a question is answered there, without the Consultant.
+    page.press(kind='second', postId=asked['id'])
+    second = until('the second opinion is where she asked', lambda: next((one for one in page.state().get('asks') or [] if one.get('of') == asked['id'] and one.get('answer')), None), 240)
+    say(f'  second opinion by {second["by"]}: {second["answer"][:160]}')
+    assert second['by'] == 'consultant', f'a second opinion is the Consultant\'s, and {second["by"]} answered'
 
     page.press(kind='handoff', postId=asked['id'], step='plan')
     plan, seen = follow(page, asked['id'], ENDS, 180)

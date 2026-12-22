@@ -1,6 +1,6 @@
 # The end of a big goal
 
-Two suggestions, one at a time, each said once in the "Consultant:" lines in the chat, with the reason in a few words. She decides. If she says no or passes over one, do not bring it up again for this goal. Never for a small fix.
+Two suggestions, one at a time, each said once in the "Next:" lines in the chat, with the reason in a few words. She decides. If she says no or passes over one, do not bring it up again for this goal. Never for a small fix.
 
 Something that does not go online, like a tool that only runs on her Mac, is "live" here once it is merged and she uses it.
 
