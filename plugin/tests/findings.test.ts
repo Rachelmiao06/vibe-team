@@ -197,6 +197,8 @@ describe('a suspected cause', () => {
     const again = take(tests, { patterns: [{ name: 'Old cache', why: 'x', fix: 'y', by: 'coordinator' }], update: [{ id: 'a', pattern: 'Old cache' }, { id: 'b', pattern: 'Old cache' }] }).tests
     expect(Object.fromEntries(again.causes!.map(one => [one.name, one.status]))).toEqual({ 'Dead buttons': 'ruled-out', 'Lost focus': undefined, 'Old cache': undefined })
     expect(sayTests(scan, 'causes', tests)).toContain('Already ruled out: "Dead buttons" (Two files)')
+    // The Consultant is called only when she asks for it.
+    for (const verb of ['causes', 'checks', 'extract', 'browser'] as const) expect(sayTests(scan, verb, tests)).not.toContain('vibe-team:consultant')
   })
   test('keeps the group she corrected, whatever a later analysis says', () => {
     const confirmed = take(grouped(), { patterns: [{ name: 'Dead buttons', why: '', fix: '', by: 'coordinator', status: 'confirmed', proof: 'Same file', tried: ['a', 'b'].map(id => ({ id, holds: true, how: 'Read it' })) }] }).tests

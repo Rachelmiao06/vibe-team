@@ -61,7 +61,7 @@ export const secondWords = (scan: Scan, ask: Ask) =>
     `She asked for a second opinion from the Consultant on a question about ${scan.project} (${scan.path}). Her words: ${JSON.stringify(ask.text)}`,
     'It is a question to answer, not work to start: change no file, merge nothing, and do not add a decision to the page for it.',
     'Have the vibe-team:consultant helper answer it: give it her words, the project path, the part of the page she asked from and what you know of the project, but not the answer you or anyone gave before, so its opinion is its own. Run it in the foreground and wait for its answer in this turn: not in the background.',
-    `Then send its answer as it stands with mcp__vibe-team__post: replyTo "${ask.id}", text, and reason, source, detail and next when it gave them. Do not add your own view to it. If the helper cannot run, send that as the text, and do not answer in its place.`,
+    `Then send its answer as it stands with mcp__vibe-team__post: replyTo "${ask.id}", text, and reason, source, detail and next when it gave them. Do not add your own view to it. If it is too long to send, have the helper shorten it, not you. If the helper cannot run, send that as the text, and do not answer in its place.`,
   ].join('\n')
 
 type Came = Pick<Ask, 'reason' | 'source' | 'files' | 'next'>
