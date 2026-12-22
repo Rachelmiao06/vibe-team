@@ -206,7 +206,7 @@ describe('a suspected cause', () => {
     expect(cause(edited, 'Buttons without an action')!.status).toBeUndefined()
     const later = take(edited, { update: [{ id: 'b', pattern: 'Dead buttons' }] })
     expect(later.tests.failures[1]!.pattern).toBe('Lost focus')
-    expect(later.notes.join(' ')).toContain('Rachel grouped it herself')
+    expect(later.notes.join(' ')).toContain('you grouped it yourself')
     expect(sayTests(scan, 'causes', edited)).toContain('a ("Buttons without an action"), b ("Lost focus")')
     const alone = editGroup(edited, 'cause.lost-focus', 'Lost focus', { b: 'none', c: 'none' })!
     expect(alone.failures.slice(1).map(one => one.pattern)).toEqual([undefined, undefined])

@@ -251,7 +251,7 @@ const untitled = all => all.filter(one => one.kind === 'decision' && one.isCut)
  * What a press asks the chat: `post` is "use:d-1abc" for one entry, "add" for the whole log. Null when the button does not fit what is
  * recorded now, so a press about something that is gone does nothing.
  */
-export function askOf(post, { scan, entries, home = '~/dev/vibe-team' }) {
+export function askOf(post, { scan, entries, home = 'TINY_PM' }) {
   const [verb, id] = String(post ?? '').split(/:(.*)/s)
   const button = Object.hasOwn(ASKS, verb) ? ASKS[verb] : undefined
   if (!button || !scan?.path) return null

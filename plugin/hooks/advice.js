@@ -140,7 +140,7 @@ export function adviceFor({ scan, goals = [], verdicts = {}, chats = [], learned
       why: `Every part of ${quoted(goal.title)} is done, and no lesson is recorded for it.`,
       more: 'Without one, the next goal can repeat the same mistake.',
       step: 'lesson',
-      ask: `The goal "${goal.title}" is done and has no lesson yet. Follow "Prove it" and "Learn from it" in ~/dev/vibe-team/library/techniques.md: ask me how it went when I used it, and write down only what I tell you.`,
+      ask: `The goal "${goal.title}" is done and has no lesson yet. Follow "Prove it" and "Learn from it" in TINY_PM/library/techniques.md: ask me how it went when I used it, and write down only what I tell you.`,
       goal: goal.title,
     })
   }
