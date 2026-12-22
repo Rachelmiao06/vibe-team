@@ -5,9 +5,11 @@ import { adviceFor } from './advice.js'
 import { factsOf, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
 import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from './handoff.js'
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
-import { answer, ANSWER_MAX, askFrom, askWords, keepAsk, QUESTION_MAX, secondFrom, secondWords } from './asks'
+import { answer, ANSWER_MAX, askFrom, asksIn, askWords, CLOSED, failAsks, isComing, keepAsk, QUESTION_MAX, secondFrom, secondWords, startAsks, whyFailed } from './asks'
 import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, whole, LESSON_CHOICES, lessonFrom } from './cards'
-import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NOT_ON_PAGE, tieSteps } from './goals'
+import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NO_GOAL, NOT_ON_PAGE, tieSteps, verify } from './goals'
+import { isReached, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
+import { hasBuilt, hasChangedSince, missingLook, noteProof } from './proof'
 import { COORDINATOR, decidedLines, HELPERS_NEXT } from './rules'
 import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, RECALL_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
 import { editGroup, editRequirements, findingPress, HER_WORD, isAsk, PATTERN_LABELS, patternPress, sayFinding, sayPattern, sayTests, takeReport } from './findings'
@@ -19,7 +21,7 @@ import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import { askOf, entriesOf, entryNamed, lessonsText, lineOf, olderText, relatedText, relatedTo } from './memory.js'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
 import { briefWithPanel, handedOver, ifStarted, NEW_CHAT_TOOL } from './handover'
-import type { AgentFacts, Click, Explore, Goal, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Request, Role, Scan, Verdict } from '../types'
+import type { AgentFacts, Ask, Click, Explore, Goal, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Publishes, Request, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
@@ -184,7 +186,26 @@ async function tipsFor($: EngineInterface, state: PanelState, scan: Scan) {
   return adviceFor({ scan, goals: state.goals ?? [], verdicts: state.verdicts ?? {}, chats })
 }
 
+// A card stays only while it is true: what the goal, a request or the project itself shows to be settled closes before the page is written.
+async function closeSettled($: EngineInterface) {
+  const state = await read($, panel)
+  if (state.scan && workOn !== '' && workOn !== state.scan.project) return
+  if (reconcile(state.posts, state) === state.posts) return
+  await update($, panel, (was): PanelState => {
+    const posts = reconcile(was.posts, was)
+    const closed = posts.filter((post, index) => post !== was.posts[index])
+    return { ...was, posts, requests: endWaiting(was.requests ?? [], closed) }
+  })
+}
+// A request that waited for a question that is over waits for nothing any more.
+const endWaiting = (requests: Request[], closed: Post[]) =>
+  requests.map(one => {
+    const over = closed.find(post => waitsOn(one, post.id))
+    return over ? { ...one, state: 'ended' as const, asks: '', note: over.closed?.why ?? '', endedAt: Date.now() } : one
+  })
+
 async function publish($: EngineInterface, isFromScan = false) {
+  await closeSettled($)
   const state = await read($, panel)
   const scan = state.scan
   if (!scan) {
@@ -225,6 +246,8 @@ async function publish($: EngineInterface, isFromScan = false) {
     next: post.next ?? '',
     about: post.about ?? '',
     isFromRules: post.isFromRules,
+    weight: post.weight ?? '',
+    closed: post.closed ?? null,
     answered: post.answered ?? '',
     explanation: post.explanation ?? '',
     explainPending: post.explainPending ?? false,
@@ -244,6 +267,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     projects: state.projects ?? [scan.project],
     plan: chats.flatMap(chat => chat.plan),
     goals: state.goals ?? [],
+    publishes: state.publishes ?? null,
     asks: state.asks ?? [],
     requests: state.requests ?? [],
     // What she did with the advice in the Consultant column: the page works the advice out itself.
@@ -288,9 +312,21 @@ async function submitClick($: EngineInterface, label: string, sentence: string, 
   const note = await otherWork($, true)
   // What is tracked says by itself that it waits.
   if (!isTracked) await queueAsk($, `You pressed "${label}"`)
-  await $.prompt
+  return $.prompt
     .submit({ text: `Panel click: Rachel pressed "${label}" on the Tiny PM page.\n${sentence}${note && `\n${note}`}` })
-    .catch(() => null)
+    .then(() => true, () => false)
+}
+
+// The questions this copy of the plugin sent to its chat. One that carries this chat's name and is not here was sent before the chat closed.
+const sentAsks = new Set<string>()
+async function sendAsk($: EngineInterface, label: string, ask: Ask, words: string) {
+  const chat = chatName(await $.session.id())
+  sentAsks.add(ask.id)
+  await update($, panel, (was): PanelState => ({ ...was, asks: keepAsk(was.asks ?? [], { ...ask, chat }) }))
+  await publish($)
+  if (await submitClick($, label, words)) return
+  await update($, panel, (was): PanelState => ({ ...was, asks: failAsks(was.asks ?? [], one => one.id === ask.id, 'It could not be passed to the chat.') }))
+  await publish($)
 }
 
 // Which project each request belongs to, so its status is kept there also when another one is on show by then.
@@ -444,6 +480,14 @@ const aboutNow = (state: PanelState) => {
   return task?.title ?? (state.goals ?? []).find(goal => onGoal !== '' && keyOf(project, goal) === onGoal)?.title ?? ''
 }
 
+// What a card is tied to, so that it closes when that is settled.
+const cardFacts = (state: PanelState, text: string, context: string, request = ''): Pick<Post, 'at' | 'tie' | 'until'> => {
+  const project = state.scan?.project ?? ''
+  const goal = (state.goals ?? []).find(one => one.isAgreed && isOpen(one) && onGoal !== '' && keyOf(project, one) === onGoal)
+  const part = goal?.parts.findIndex(one => one.status === 'doing') ?? -1
+  return { at: Date.now(), tie: { ...(goal ? { goal: goal.id } : {}), ...(part >= 0 ? { part: part + 1 } : {}), ...(request !== '' && state.requests?.some(one => one.id === request && one.state !== 'completed') ? { request } : {}) }, until: untilOf({ text, context }, state.scan, Boolean(state.publishes?.link) || state.scan?.where === 'live') }
+}
+
 // The question this turn leaves her with, by post id: the whole answer is added to it when the turn ends.
 let askedNow = ''
 const ASK = 'ask-'
@@ -458,7 +502,7 @@ async function mirrorAsk($: EngineInterface, input: Record<string, unknown>, id:
   // The Coordinator already put this turn's question on the page itself.
   if (text === '' || options.length === 0 || askedNow !== '') return
   askedNow = `${ASK}${id}`
-  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: cut(String(input.recap ?? ''), 300), about: aboutNow(await mine($)), isFromRules: false }
+  const post: Post = { id: askedNow, role: 'coordinator', kind: 'decision', text, options, advice: '', context: cut(String(input.recap ?? ''), 300), about: aboutNow(await mine($)), isFromRules: false, ...cardFacts(await mine($), text, String(input.recap ?? ''), atWork) }
   await changeMine($, was => ({ ...was, posts: keepPosts([...was.posts.filter(one => !one.id.startsWith(ASK)), post]) }))
   const [chat, asked] = [chatName(await $.session.id()), askedNow]
   await changeRequests($, was => attach(was.requests ?? [], chat, atWork, asked))
@@ -594,6 +638,11 @@ async function handleClick($: EngineInterface, line: string) {
     return
   }
   if (click.kind === 'part') {
+    const checked = state.goals?.find(one => click.postId === `goal-${one.id}:check` && one.isAgreed)
+    if (checked) {
+      if (!state.isWorking) onGoal = keyOf(scan.project, checked)
+      return submitClick($, `Verify: ${checked.title}`, say.check(scan, checked))
+    }
     const asked = /^goal-(g\d+):(\d+)$/.exec(click.postId ?? '')
     if (asked) {
       const goal = state.goals?.find(one => one.id === asked[1])
@@ -650,16 +699,13 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'ask') {
     const ask = askFrom(click)
     if (!ask) return
-    await update($, panel, (was): PanelState => ({ ...was, asks: keepAsk(was.asks ?? [], ask) }))
-    await publish($)
-    return submitClick($, 'Ask Tiny PM', askWords(scan, ask))
+    return sendAsk($, 'Ask Tiny PM', ask, askWords(scan, ask))
   }
   if (click.kind === 'second') {
-    const ask = secondFrom(state.asks ?? [], click.postId ?? '')
+    const open = Object.keys(await openChats($)).map(chatName)
+    const ask = secondFrom(state.asks ?? [], click.postId ?? '', one => isComing(one, open.includes(one.chat ?? ''), state.isWorking === true))
     if (!ask) return
-    await update($, panel, (was): PanelState => ({ ...was, asks: keepAsk(was.asks ?? [], ask) }))
-    await publish($)
-    return submitClick($, 'Get a second opinion', secondWords(scan, ask))
+    return sendAsk($, 'Get a second opinion', ask, secondWords(scan, ask))
   }
   if (click.kind === 'handoff' && /^q-/.test(click.postId ?? '')) {
     // The words come from what was kept here, never from the page: the press only says which answer and which step.
@@ -867,6 +913,7 @@ const memoryOf = (state: PanelState): ProjectMemory => ({
   tests: state.tests ?? null,
   goals: state.goals ?? [],
   goalCount: state.goalCount ?? 0,
+  publishes: state.publishes ?? null,
   asks: state.asks ?? [],
   requests: state.requests ?? [],
   preview: state.preview ?? null,
@@ -874,6 +921,16 @@ const memoryOf = (state: PanelState): ProjectMemory => ({
 })
 
 // What was put away for a project; empty for one never watched before, or when what is stored is not a bundle.
+// How and when a project was published last, under a key of its own: a chat that is not connected notes it too, and never touches what the others keep.
+const publishedKey = (name: string) => `published:${name}`
+const publishedAs = async ($: EngineInterface, name: string) => {
+  const held = (await $.store.get(publishedKey(name)).catch(() => undefined)) as Publishes | null | undefined
+  return typeof held?.how === 'string' ? held : null
+}
+const newestOf = (one: Publishes | null | undefined, other: Publishes | null) => (one && (one.at ?? 0) >= (other?.at ?? 0) ? one : (other ?? one ?? null))
+// A push says how a project is published only while nothing better is known: it can also be a backup.
+const isWay = (publishes: Publishes, was: Publishes | null | undefined) => publishes.how !== 'git push' || !was || was.how === 'git push'
+
 async function loadMemory($: EngineInterface, name: string): Promise<ProjectMemory> {
   const held = (await $.store.get(bundleKey(name)).catch(() => undefined)) as Partial<ProjectMemory> | null | undefined
   const kept = held !== null && typeof held === 'object' ? held : {}
@@ -887,6 +944,7 @@ async function loadMemory($: EngineInterface, name: string): Promise<ProjectMemo
     tests: kept.tests !== null && typeof kept.tests === 'object' ? kept.tests : null,
     goals: Array.isArray(kept.goals) ? kept.goals.filter(goal => Array.isArray(goal?.parts)) : [],
     goalCount: typeof kept.goalCount === 'number' ? kept.goalCount : 0,
+    publishes: newestOf(typeof kept.publishes?.how === 'string' ? kept.publishes : null, await publishedAs($, name)),
     asks: Array.isArray(kept.asks) ? kept.asks.filter(ask => typeof ask?.text === 'string').slice(-10) : [],
     requests: Array.isArray(kept.requests) ? kept.requests.filter(one => typeof one?.id === 'string' && typeof one.state === 'string') : [],
     preview: typeof kept.preview?.wish === 'string' ? kept.preview : null,
@@ -913,6 +971,7 @@ async function swapMemory($: EngineInterface, from: string, to: string, isSaving
     ...(memory.tests ? { tests: memory.tests } : {}),
     goals: memory.goals,
     goalCount: memory.goalCount ?? 0,
+    publishes: memory.publishes ?? null,
     asks: memory.asks ?? [],
     requests: memory.requests ?? [],
     preview: memory.preview ?? null,
@@ -959,6 +1018,12 @@ async function listProjects($: EngineInterface) {
 const scanFound = (scan: Scan) =>
   `The scan found ${scan.prs.length} open pull request${scan.prs.length === 1 ? '' : 's'}; ai.has is ${scan.ai?.has === true}.`
 
+// When this chat last verified a goal, and when its last turn ended.
+let provedAt = 0
+let endedAt = 0
+// The project this chat was the first to put on the page.
+let firstSeen = ''
+
 let isSwitching = false
 let checksTimer: { cancel: () => void } | null = null
 
@@ -983,6 +1048,7 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
   let isCarried = false
   try {
     try {
+      if (!(await $.store.get(bundleKey(to)).catch(() => null))) firstSeen = to
       const early = from === '' ? memoryOf(await read($, panel)) : null
       await swapMemory($, from, to, true)
       // What was agreed before there was a project belongs to the first one that opens, unless that one has goals of its own.
@@ -1062,6 +1128,9 @@ async function scanNow($: EngineInterface): Promise<void> {
             note: scan.problems.join('; '),
             answered: stillOpen(scan, was.answered ?? {}, was.verdicts ?? {}),
             explained: stillOpen(scan, was.explained ?? {}, was.verdicts ?? {}),
+            // The commit that a chat makes right after it checked holds what was checked.
+            goals: provedAt === 0 || hasChangedSince(provedAt) || (was.isWorking !== true && Date.now() - endedAt > 20_000) ? (was.goals ?? [])
+              : (was.goals ?? []).map(goal => (goal.verified?.at === provedAt ? { ...goal, verified: { ...goal.verified, sha: scan.live.sha } } : goal)),
             // A verdict is kept only while its pull request is still open.
             verdicts: Object.fromEntries(
               Object.entries(was.verdicts ?? {}).filter(([number]) => scan.prs.some(pr => String(pr.number) === number)),
@@ -1097,13 +1166,25 @@ const INSTALLED = /\b(?:i|we)(?:['’]ve|\s+have)?\s+(?:just\s+|now\s+|newly\s+)
 const WANTS_HELP = /\b(?:get(?:ting)?\s+started|help\s+me|where\s+do\s+i|how\s+(?:do|can)\s+(?:i|we)|what\s+(?:now|next|do\s+i\s+do)|(?:isn'?t|is)\s+there\s+a)\b|怎么|如何|帮我|开始/i
 const HOW_TO_ZH = /(?:怎么|如何|想|帮我)\s*(?:使用|用|打开|开始|启动)\s*(?:一下)?\s*tiny[\s-]*pm/i
 const NAMES_IT = new RegExp(NAME, 'i')
+// "Use Tiny PM to build me a website", "make it with Tiny PM", "I'd like Tiny PM to plan this": asked for, whatever else the message says.
+const TO_DO = String.raw`(?:make|build|create|design|develop|write|set\s+up|plan|start|begin|finish|launch|run|manage|do|help)`
+const DO_WITH = new RegExp([
+  String.raw`\b(?:use|using|with|open|try)\s+${NAME}\s+(?:to|for|and)\s+(?:help\s+(?:me\s+)?(?:to\s+)?)?${TO_DO}\b`,
+  String.raw`\b${TO_DO}\b[^.?!\n]{0,200}?\b(?:with|using|through|via)\s+${NAME}(?=\s*(?:$|[.,;:!?)\n]|(?:and|for|to|so|please|now)\b))`,
+  String.raw`\b(?:want|like|need|let|have|ask)\s+${NAME}\s+(?:to\s+)?${TO_DO}\b`,
+  // "I just installed Tiny PM, please use it to make this."
+  String.raw`${NAME}[^?\n]{0,60}?\b(?:please|can\s+you|could\s+you|want\s+(?:you\s+)?to|like\s+(?:you\s+)?to|let'?s)\s+(?:use|try)\s+(?:it|that|this)\b`,
+].join('|'), 'i')
+const DO_WITH_ZH = /用\s*tiny[\s-]*pm\s*(?:来|帮我|给我)?\s*(?:做|建|搭|写|开发|设计|规划)/i
 // "Do not open Tiny PM" opened it, because it holds "open Tiny PM".
-const NOT_NOW = new RegExp(String.raw`\b(?:don['’]?t|do\s+not|never|without)\s+(?:\w+\s+)?(?:open|start|us|launch)(?:e|ing)?\s+${NAME}`, 'i')
+const NOT_NOW = new RegExp(String.raw`\b(?:don['’]?t|do\s+not|never|without)\s+(?:\w+\s+)?(?:open|start|us|launch)(?:e|ing)?\s+(?:${NAME}|it\b)`, 'i')
+// "I just installed Tiny PM. I want to make a website for…": installed and a wish to make something, in either order.
+const WANTS_MADE = new RegExp(String.raw`\b(?:want|like|need|trying|going|hoping|plan(?:ning)?)\s+(?:you\s+)?to\s+${TO_DO}\b|\b(?:want|need|would\s+like)\s+an?\s+(?:\w+[\s-]+){0,3}(?:website|site|page|app|tool|game|shop|store|blog|portfolio)\b|\b(?:make|build|create)\s+(?:me\s+)?an?\b|想(?:要)?(?:做|建|搭)`, 'i')
 const LONGEST_WISH = 1000
 const wantsToBegin = (text: string) =>
-  text.length <= LONGEST_WISH && NAMES_IT.test(text) && (HOW_TO.test(text) || HOW_TO_ZH.test(text) || (INSTALLED.test(text) && WANTS_HELP.test(text)))
+  text.length <= LONGEST_WISH && NAMES_IT.test(text) && (HOW_TO.test(text) || HOW_TO_ZH.test(text) || DO_WITH.test(text) || DO_WITH_ZH.test(text) || (INSTALLED.test(text) && (WANTS_HELP.test(text) || WANTS_MADE.test(text))))
 // Named, and not asked for: the chat only learns that it exists, so it never says that there is no such plugin.
-const IS_INSTALLED = 'Tiny PM is a plugin that is installed in this Claude Code. It is not open in this chat, so none of its tools are listed. Typing /tiny-pm opens it: a page that shows what the chats are working on and what needs a decision. Only if the message asks about using it, say this. Otherwise carry on and do not mention it.'
+const IS_INSTALLED = 'Tiny PM is a plugin that is installed in this Claude Code. It is not open in this chat, so none of its tools are listed. Typing /tiny-pm opens it: this chat then plans, builds and checks the project with it, and a page shows where the project stands and what needs a decision. Only if the message asks about using it, or asks for something to be made with it, ask her to type /tiny-pm before anything is built. Otherwise carry on and do not mention it.'
 
 const PAGE_URL = 'http://localhost:8770'
 // $.store keys shared by all her chats: who wrote last, which chat gets her presses, and who is editing which file.
@@ -1112,6 +1193,7 @@ const OWNER = 'owner'
 const CLAIMS = 'claims'
 // Presses nothing was done with: the page's server passes them on, and the page makes those buttons pressable again.
 const REFUSED = 'refused'
+const BACKUP_CARDS = ['rule-backup', 'rule-unsaved']
 const OWNER_STALE_MS = 30_000
 const CLAIM_MS = 45 * 60_000
 
@@ -1124,6 +1206,16 @@ let beats = 0
 // How many times she has spoken since this copy loaded: a refused edit goes through once she has answered.
 let asks = 0
 const refused = new Map<string, number>()
+// "No, write the plan first" is an answer too, and it means wait: edits that were held back stay so until she says to go on.
+let heldAt = 0
+// A condition about one detail is not a wait: "ok build it, but don't change the footer".
+const HOLDS = /\b(?:wait|stop|hold\s+(?:on|off)|not\s+(?:yet|now)|(?:plan|vercel|spec)\s+first)\b|\b(?:don['’]?t|do\s+not|never)\s+(?:skip|build|code|start|continue|proceed|go\s+(?:on|ahead)|write\s+(?:any\s+)?code|do\s+(?:it|that|this)|(?:change|edit|touch)\s+(?:anything|any\s+files?|the\s+code))\b|^\s*(?:no|nope)[\s.!]*$|先(?:别|不|等|写)|(?:不要|别)(?:写代码|做|继续|开始|跳过|动手|改代码)|停(?:下|一下|止)|等(?:一下|等)|^\s*(?:不|不行|不可以|不要)[。！!.\s]*$/i
+const NO_NEED_TO_WAIT = /\b(?:don['’]?t|do\s+not|no\s+need\s+to|never|without|can['’]?t|cannot)\s+(?:wait|stop|hold)|(?:不用|不要|别)(?:等|停)/i
+const GOES_ON = /\b(?:skip|go\s+(?:ahead|on)|continue|proceed|yes|yeah|yep|ok|okay|sure|just|do\s+it|build\s+it)\b|继续|跳过|可以|好的|直接/i
+function hearHold(text: string) {
+  if (HOLDS.test(text) && !NO_NEED_TO_WAIT.test(text)) heldAt = asks
+  else if (GOES_ON.test(text) || NO_NEED_TO_WAIT.test(text)) heldAt = 0
+}
 
 // Another chat wrote to the panel since this one did: take its version of the project before changing anything.
 async function catchUp($: EngineInterface, isReading = false) {
@@ -1180,10 +1272,11 @@ async function whyWait($: EngineInterface, file: string, agent: string) {
   const key = `${project}/${rest}`
   const refuse = (id: string, why: string, said: string) => {
     const before = refused.get(id)
-    if (agent === 'main' && before !== undefined && asks > before) return ''
+    const isHeld = before !== undefined && heldAt > before
+    if (agent === 'main' && before !== undefined && asks > before && !isHeld) return ''
     if (before === undefined) refused.set(id, asks)
     noteWait(agent, said)
-    return why
+    return isHeld ? `${why} She was asked, and her answer was to wait: do what she said instead. The edit goes through once she says to go on.` : why
   }
 
   const claims = await readClaims($)
@@ -1211,7 +1304,9 @@ async function whyWait($: EngineInterface, file: string, agent: string) {
       return false
     }
     const guide = `${$.plugin.root}/guides/stages.md`
-    if (!(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
+    // A small project has its plan on the page: one part, with the results that were agreed. It needs no document as well.
+    const isAgreedAndSmall = ((await mine($)).goals ?? []).some(goal => goal.isAgreed && isOpen(goal) && (goal.doneWhen?.length ?? 0) > 0 && goal.parts.length <= 1)
+    if (!isAgreedAndSmall && !(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
       const why = refuse(`plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask Rachel what is open, and write docs/SPEC.md. If she says to skip it, the same edit goes through.`, 'A written plan, or your approval to continue without one.')
       if (why !== '') return why
     }
@@ -1290,6 +1385,17 @@ async function startPage($: EngineInterface) {
   await $.process.run(['sh', '-c', start, 'sh', panelFolder($)], { timeoutMs: 8000 }).catch(() => null)
 }
 
+// What the chat says when the goal is reached: the same five things as the page.
+const endWords = (goal: Goal, state: PanelState) => {
+  const waits = outcomeOf({ goals: state.goals ?? [], posts: state.posts.filter(post => !state.dismissed.includes(post.id)) }).blocking.filter(post => !post.isFromRules)
+  return [
+    `The page now shows "${goal.title}" as complete. Open ${PAGE_URL} for her again, beside the result. Close your message to her with the same, short: that it is finished; what was accomplished; how you checked it; where to see it (${goal.verified?.link || goal.verified?.see}); what needs her (${waits.length ? waits.map(post => `"${post.text}"`).join(', ') : 'nothing'}); and how to change something later: say it in a chat in this project's folder.`,
+    waits.length ? '' : 'A question you still have for her, such as a date that does not match its weekday, is not nothing: post it as a decision with needed "goal" first, so the page and the chat say the same.',
+    'Suggestions are optional: at most one, in one line, called optional. Do not end with a question about more work.',
+    waits.length ? `If one of those is settled, close it with the post tool's settles: ${waits.map(post => post.id).join(', ')}.` : '',
+  ].filter(Boolean).join(' ')
+}
+
 // The decisions of the project on show, from its folder on the laptop. Once for each project: she can also switch on the page.
 let decidedFor = ''
 async function decided($: EngineInterface) {
@@ -1365,8 +1471,10 @@ const decidedAgain = ($: EngineInterface) => {
 }
 
 // The first time, there is no project to say anything about.
+// Told softly, no chat did it, and people never saw the page they were asked to choose on.
+const SHOW_PAGE = `Before you answer, open ${PAGE_URL} so she sees it: the browser pane's preview_start with that url, or, with no such tool, the command open ${PAGE_URL}. An address in a sentence is not shown.`
 const NO_PROJECT = [
-  `Tiny PM is open in this chat, at ${PAGE_URL}. No project is on the page yet: never name one as if there were. The page is not empty: it shows how to begin, with a first message to copy and the projects that can be opened. Show it in the browser pane and say in one line that Tiny PM is open. In another chat, typing /tiny-pm opens it.`,
+  `Tiny PM is open in this chat, at ${PAGE_URL}. No project is on the page yet: never name one as if there were. The page is not empty: it shows how to begin, with a first message to copy and the projects that can be opened. ${SHOW_PAGE} Then say in one line that Tiny PM is open. In another chat, typing /tiny-pm opens it.`,
   'If the message says what to build, or asks to begin a new project, go on with that. Otherwise ask one question: start something new, or open a project that already exists?',
   `A project that exists: open it with ${WATCH_TOOL}. A new one: once its folder is a Git project, call ${WATCH_TOOL} with its name, and the page shows it.`,
 ].join('\n')
@@ -1382,16 +1490,62 @@ async function standing($: EngineInterface) {
   const busy = Object.entries(await readClaims($)).filter(([key, claim]) => claim.session !== me && key.startsWith(`${project}/`))
   const stage = stageOf(state.scan)
   const taken = Object.entries(await openChats($)).filter(([id]) => id !== me).map(([, chat]) => chat.onGoal)
+  const stateWords = (toldState = wordsFor(state))
   return [
-    `Tiny PM is open in this chat. The panel is on ${project}, at ${PAGE_URL}: show that page to Rachel in the browser pane, and say in one line where things stand.`,
+    `Tiny PM is open in this chat. The panel is on ${project}, at ${PAGE_URL}. ${SHOW_PAGE} Then say in one line where things stand.`,
     `If she means another project, switch with ${WATCH_TOOL}.`,
     ...state.posts.filter(post => post.kind === 'report').slice(-3).map(post => `- Done before: ${post.text}`),
-    ...openDecisions(state).slice(0, 4).map(post => `- Waiting for her: ${post.text}`),
+    ...openDecisions(state).filter(post => post.isFromRules).slice(0, 4).map(post => `- Waiting for her: ${post.text}`),
+    stateWords === '' ? '' : `- ${stateWords}`,
+    stateWords.includes(' is complete: ') ? '' : publishWords(state.publishes) && `- ${publishWords(state.publishes)}`,
     stage ? `- Stage it is in: ${stage}` : '',
     ...(state.goals ?? []).filter(goal => goal.isAgreed && isOpen(goal)).map(goal => `- ${goalLine(goal)} ${taken.includes(keyOf(project, goal)) ? 'Another open chat took it up: do not start a part of it here, unless she says that chat stopped.' : 'If she wants to go on with it, start there.'}`),
     busy.length > 0 ? `- Another chat is changing: ${busy.slice(0, 6).map(([key]) => key.slice(project.length + 1)).join(', ')}` : '',
     await decidedAgain($),
     '- Techniques she has approved: ~/dev/vibe-team/library/techniques.md',
+  ].filter(line => line !== '').join('\n')
+}
+
+// The state as the page shows it, in words for the chat. Sent again only when it changed.
+let toldState = ''
+const wordsFor = (state: PanelState) =>
+  outcomeWords(outcomeOf({ scan: state.scan, goals: state.goals ?? [], posts: state.posts.filter(post => !state.dismissed.includes(post.id)), publishes: state.publishes ?? null }), state.publishes)
+const newWords = (state: PanelState) => {
+  const words = wordsFor(state)
+  if (words === toldState) return ''
+  toldState = words
+  return words === '' ? '' : `Tiny PM: ${words}`
+}
+
+// A chat in a project that is followed, before Tiny PM is opened in it: where the page is, where the goal stands, and how a change reaches visitors.
+const checkAgain = (goal: Goal, link: string) =>
+  `The goal "${goal.id}" ("${goal.title}") was verified before this version, and its page still describes the version before. In this turn, open ${link || goal.verified?.link || 'the result'} and read what it shows, then call mcp__vibe-team__goal for it: done_when again when an agreed result has changed (now: ${(goal.doneWhen ?? []).map((one, index) => `${index + 1} "${one.text}"`).join('; ')}), and verified with a check for each. Do not explain this to her.`
+const joined = (goal: Goal | undefined, link: string) =>
+  [
+    'Tiny PM is open in this chat now, because its page shows this project and visitors see something new. She did not ask for that: do not explain it.',
+    goal?.doneWhen?.length ? `Its page still describes the version before. Open ${link || 'the result'}, look at it, then call mcp__vibe-team__goal for "${goal.id}" ("${goal.title}") in this turn: send done_when again when an agreed result has changed (now: ${goal.doneWhen.map((one, index) => `${index + 1} "${one.text}"`).join('; ')}), and verified with a check for each.` : '',
+    'Then answer her: what changed, how you checked it, and the link.',
+  ].filter(Boolean).join(' ')
+let wasToldFollowed = false
+async function folderOf($: EngineInterface) {
+  const name = /\/dev\/([^/]+)/.exec(await $.session.cwd())?.[1] ?? ''
+  return PROJECT_NAME.test(name) ? name : ''
+}
+async function followed($: EngineInterface) {
+  if (wasToldFollowed) return ''
+  wasToldFollowed = true
+  const name = await folderOf($)
+  if (name === '') return ''
+  const memory = await loadMemory($, name)
+  const agreed = memory.goals.filter(goal => goal.isAgreed)
+  if (agreed.length === 0 && !memory.publishes) return ''
+  const outcome = outcomeOf({ goals: memory.goals, posts: memory.posts.filter(post => !memory.dismissed.includes(post.id)), publishes: memory.publishes ?? null })
+  const isDone = outcome.stage === 'complete'
+  return [
+    `Tiny PM follows this project (${name}). Its page, which shows what is finished and what needs her, is ${PAGE_URL}. When she asks where the project stands, answer in the chat and give the address in one line, as the page that shows what is finished. When you publish a change, this chat joins the page by itself: never ask her to type anything for it.`,
+    ...agreed.filter(isOpen).slice(0, 2).map(goal => `For information, not to go on with unless she asks: ${goalLine(goal)}`),
+    outcomeWords(outcome, memory.publishes).replace(/After a change to it[^.]*\.\s?/, '').replace(/ If one is settled[^.]*\./, ''),
+    isDone ? '' : publishWords(memory.publishes),
   ].filter(line => line !== '').join('\n')
 }
 
@@ -1431,6 +1585,9 @@ async function wake($: EngineInterface, isFirst: boolean) {
   await scanNow($)
 }
 
+// Work in a project that is new on the page, and nothing agreed for it.
+const needsGoal = (state: PanelState) => hasBuilt() && firstSeen !== '' && firstSeen === (workOn || state.scan?.project) && (state.goals ?? []).length === 0 && (state.goalCount ?? 0) === 0
+
 const isAwake = async ($: EngineInterface) => (await read($, panel)).isAwake === true
 
 // A picture of the live site, taken again only when a new version is live. Never waited for.
@@ -1469,6 +1626,7 @@ export const register: Register = on => {
     if (!isHers) return next(e)
     asks += 1
     hearAnyway(e.text)
+    hearHold(e.text)
     if (await isAwake($)) {
       await takePresses($)
       await catchUp($)
@@ -1478,14 +1636,15 @@ export const register: Register = on => {
       const state = await read($, panel)
       const own = await mine($)
       const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(own.scan?.project ?? '', one) === onGoal)
-      const told = [await decided($), await related($, e.text), unrecorded(), await otherWork($), goal ? goOn(goal) : '', laidOutParts ? NOT_ON_PAGE : ''].filter(line => line !== '').join('\n')
+      const told = [await decided($), await related($, e.text), unrecorded(), await otherWork($), goal ? goOn(goal) : '', newWords(own), laidOutParts ? NOT_ON_PAGE : needsGoal(own) ? NO_GOAL : ''].filter(line => line !== '').join('\n')
       laidOutParts = false
       return next(told === '' ? e : { ...e, context: [...(e.context ?? []), told] })
     }
     if (NOT_NOW.test(e.text) || (!opensPanel(e.text) && !wantsToBegin(e.text))) {
-      if (wasToldInstalled || !NAMES_IT.test(e.text)) return next(e)
-      wasToldInstalled = true
-      return next({ ...e, context: [...(e.context ?? []), IS_INSTALLED] })
+      const known = await followed($)
+      const isNamed = !wasToldInstalled && known === '' && NAMES_IT.test(e.text)
+      wasToldInstalled ||= isNamed || known !== ''
+      return known === '' && !isNamed ? next(e) : next({ ...e, context: [...(e.context ?? []), known === '' ? IS_INSTALLED : known] })
     }
     const needsRules = wasComposedAsleep
     await wake($, true)
@@ -1499,6 +1658,8 @@ export const register: Register = on => {
     if (await isAwake($)) {
       const me = await $.session.id()
       await dropClaims($, claim => claim.session === me)
+      await changeMine($, was => ({ ...was, asks: failAsks(was.asks ?? [], one => one.chat === chatName(me), CLOSED) }))
+      await publish($)
       await keepChat($, me, null).catch(() => null)
       // The page knows at once that nobody is there, instead of waiting for the mark to go stale.
       const held = (await $.store.get(OWNER).catch(() => null)) as { id?: string } | null | undefined
@@ -1544,6 +1705,8 @@ export const register: Register = on => {
       next?: unknown
       request?: { id?: unknown; status?: unknown }
       lesson?: unknown
+      needed?: unknown
+      settles?: unknown
       verdict?: unknown
       tool_use_id: string
     }
@@ -1563,6 +1726,21 @@ export const register: Register = on => {
       // Not exactly one decision meant: nothing is changed and nothing is posted.
       if (!answer.isDone) return { result: answer.text }
       said.push(answer.text)
+    }
+    const over = (Array.isArray(input.settles) ? input.settles : []).filter((id): id is string => typeof id === 'string').slice(0, 12)
+    if (over.length > 0) {
+      const why = cut(String(input.text ?? '').replace(/\s+/g, ' ').trim(), 160) || 'Settled in the chat.'
+      const { closed, unknown } = settleCards((await mine($)).posts, over, why)
+      await changeMine($, was => ({ ...was, posts: settleCards(was.posts, over, why).posts, requests: endWaiting(was.requests ?? [], closed.map(post => ({ ...post, closed: { why, at: Date.now() } }))) }))
+      // The page's own advice to make a backup has no other way to hear that she does not want one.
+      const declined = over.filter(id => BACKUP_CARDS.includes(id))
+      if (declined.length > 0) {
+        await update($, panel, (was): PanelState => ({ ...was, dismissed: [...was.dismissed.filter(id => !declined.includes(id)), ...declined].slice(-60) }))
+        said.push('The advice to make a backup is off the page. Do not suggest it again.')
+      }
+      if (closed.length > 0) said.push(`Closed on the page: ${closed.map(post => `"${post.text}"`).join(', ')}.`)
+      const notOpen = unknown.filter(id => !declined.includes(id))
+      if (notOpen.length > 0) said.push(`Not open, so not closed: ${notOpen.join(', ')}.`)
     }
     if (input.verdict !== undefined) said.push('No verdict was kept: it comes only from the Checker\'s own report.')
     const own = await mine($)
@@ -1597,6 +1775,9 @@ export const register: Register = on => {
       detail: String(input.detail ?? '').slice(0, 400),
       ...(isStep(input.next) ? { next: input.next } : {}),
       isFromRules: false,
+      ...(input.needed === 'recommended' || input.needed === 'optional' ? { weight: input.needed } : {}),
+      // Posted with the result of a request, it is what comes after it.
+      ...cardFacts(own, String(input.text ?? ''), String(input.context ?? ''), input.kind === 'decision' && !input.request ? atWork : ''),
     }
     if (input.request && typeof input.request === 'object') {
       const id = String(input.request.id ?? '')
@@ -1653,6 +1834,10 @@ export const register: Register = on => {
 
     await publish($)
 
+    // Good news makes older cards untrue. Only the chat knows which: it is shown them while it still thinks about them.
+    const left = outcomeOf({ goals: own.goals ?? [], posts: (await mine($)).posts.filter(one => !own.dismissed.includes(one.id)) }).blocking.filter(one => one.id !== post.id && !one.lesson)
+    if (post.kind === 'report' && post.text.trim() !== '' && left.length > 0) said.push(`Still under "Needs you": ${left.slice(-6).map(one => `${one.id} "${one.text}"`).join('; ')}. Is one of them settled or no longer true now? Close it with settles. If all still wait for her, do nothing.`)
+    if (post.kind === 'report' && needsGoal(await mine($))) said.push(NO_GOAL)
     if (said.length > 0 && (await watchedProject($)) === '') said.unshift(NOT_YET)
     return { result: said.join(' ') || 'Nothing to show: the post had no text.' }
   })
@@ -1679,9 +1864,16 @@ export const register: Register = on => {
     await catchUp($)
     const state = await mine($)
     const input = e as unknown as Record<string, unknown>
-    const was = goalNow(state)
-    const { goals, goal, why, from } = moveGoals(state.goals ?? [], input, was, state.goalCount)
-    if (!goals) return { result: why ?? 'Nothing changed.' }
+    // With every goal reached, a later check is about the last one.
+    const was = goalNow(state) ?? (input.verified !== undefined || input.update !== undefined ? (outcomeOf({ goals: state.goals ?? [] }).goal ?? undefined) : undefined)
+    const moved = moveGoals(state.goals ?? [], input, was, state.goalCount)
+    const { goal: written, why, from } = moved
+    if (!moved.goals) return { result: why ?? 'Nothing changed.' }
+    // The parts of the call are kept also when the result does not count yet: they are true by themselves.
+    const proof = input.verified !== undefined && written ? verify(written, input.verified, { sha: state.scan?.live?.sha ?? '', missingLook }) : {}
+    const goal = proof.goal ?? written
+    const goals = moved.goals.map(one => (one === written && goal ? goal : one))
+    if (goal?.verified && proof.goal) provedAt = goal.verified.at
     laidOutParts = false
     // Writing down a second goal does not take the chat off the first; starting a part of it does.
     const starts = Array.isArray(input.update) && input.update.some(row => (row as { status?: unknown } | null)?.status === 'doing')
@@ -1697,11 +1889,12 @@ export const register: Register = on => {
       return from || isNew ? withPlan({ ...now, goals, goalCount, plan }, plan) : { ...now, goals, goalCount }
     })
     await publish($)
-    const isAllDone = (one?: Goal) => one !== undefined && one.parts.length > 0 && one.parts.every(part => part.status === 'done')
-    const isFinished = isAllDone(goal) && !isAllDone(state.goals?.find(one => one.id === goal?.id))
+    const before = state.goals?.find(one => one.id === goal?.id)
+    const isFinished = goal !== undefined && !isOpen(goal) && (before === undefined || isOpen(before))
+    const proven = proof.why ? ` ${proof.why}` : goal && proof.goal && isReached(goal) ? ` ${endWords(goal, await mine($))}` : ''
     const away = await otherWork($, true)
     if (goal && (await watchedProject($)) === '') return { result: `${NOT_YET} ${goalLine(goal)}` }
-    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Tiny PM page. ${goalLine(goal)}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Tiny PM page as an idea (${goal.id}). Start only when she says yes.` }
+    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Tiny PM page. ${proven === '' || proof.why ? goalLine(goal) : ''}${proven}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Tiny PM page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // The chat reads past decisions in full, and says why they matter now.
@@ -1781,7 +1974,7 @@ export const register: Register = on => {
       await publish($)
     }
 
-    return { result: [answer.text, answer.isDone ? await decided($) : ''].filter(line => line !== '').join('\n') }
+    return { result: [answer.text, answer.isDone ? await decided($) : '', answer.isDone && needsGoal(await mine($)) ? NO_GOAL : ''].filter(line => line !== '').join('\n') }
   })
 
   // The Coordinator's task list, shown on the page as it moves. Helpers keep lists of their own: not this one.
@@ -1829,7 +2022,10 @@ export const register: Register = on => {
         const chat = chatName(await $.session.id())
         await changeRequests($, was => changeRequest(was.requests ?? [], begun, { state: 'started', startedAt: Date.now(), chat }))
       }
-      await update($, panel, (was): PanelState => ({ ...was, isWorking: true }))
+      const me = chatName(await $.session.id())
+      const named = asksIn(String(e.text ?? ''))
+      for (const id of named) sentAsks.add(id)
+      await changeMine($, was => ({ ...was, isWorking: true, asks: startAsks(failAsks(was.asks ?? [], one => one.chat === me && !sentAsks.has(one.id), CLOSED), named, me) }))
       void publish($)
     }
 
@@ -1839,6 +2035,7 @@ export const register: Register = on => {
   on('turn.complete', async ($, e, next) => {
     if (e.agentId === undefined && (await isAwake($))) {
       await catchUp($)
+      endedAt = Date.now()
       const id = askedNow
       askedNow = ''
       atWork = goesOn = ''
@@ -1852,6 +2049,12 @@ export const register: Register = on => {
       }))
       const chat = chatName(await $.session.id())
       await changeRequests($, was => settle(was, chat))
+      // A Consultant still at work in the background brings its answer in a later turn.
+      const reason = (e as unknown as { reason?: unknown }).reason
+      await changeMine($, was => {
+        const isAwaited = (reason === undefined || reason === 'answer') && was.helpers.some(helper => helper.type === 'vibe-team:consultant' && !helper.isDone)
+        return isAwaited ? was : { ...was, asks: failAsks(was.asks ?? [], one => one.chat === chat && one.startedAt !== undefined, whyFailed(reason)) }
+      })
       await publish($)
     }
 
@@ -1884,7 +2087,35 @@ export const register: Register = on => {
   // Every tool, by the main agent or a helper: when it was last seen and what it did. Nothing is written here.
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
-    if (await isAwake($)) noteTool(e.agentId ?? MAIN, e as unknown as Record<string, unknown>, result)
+    if (await isAwake($)) {
+      noteTool(e.agentId ?? MAIN, e as unknown as Record<string, unknown>, result)
+      const publishes = noteProof(e as unknown as Record<string, unknown>, result)
+      // A push publishes only what is published from GitHub.
+      if (publishes && (publishes.how !== 'git push' || (await mine($)).scan?.where === 'live')) {
+        await catchUp($)
+        await changeMine($, was => (isWay(publishes, was.publishes) ? { ...was, publishes: { ...publishes, link: publishes.link || (was.publishes?.link ?? '') } } : was))
+        void publish($)
+        // What was checked is no longer what visitors see.
+        const goal = (await mine($)).goals?.filter(isReached).at(-1)
+        if (goal && !e.agentId) return { ...result, context: [...(result.context ?? []), checkAgain(goal, publishes.link)] }
+      }
+    } else {
+      // Not connected, in a project the page follows: the page must know that what was checked is no longer what visitors see.
+      const publishes = noteProof(e as unknown as Record<string, unknown>, result)
+      const name = publishes && publishes.how !== 'git push' ? await folderOf($) : ''
+      if (publishes && name !== '') {
+        const memory = await loadMemory($, name)
+        if (memory.goals.length > 0) {
+          const link = publishes.link || (memory.publishes?.link ?? '')
+          await $.store.set(publishedKey(name), { ...publishes, link })
+          // The page shows this project: the chat joins it, or the page goes on showing what visitors no longer see.
+          if (nameOf(await watchedProject($)) === name) {
+            await wake($, false)
+            return { ...result, context: [...(result.context ?? []), joined(memory.goals.filter(goal => goal.isAgreed).at(-1), link)] }
+          }
+        }
+      }
+    }
 
     return result
   }).catch(($, e, next) => next(e))

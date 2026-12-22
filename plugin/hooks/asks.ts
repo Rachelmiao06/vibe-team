@@ -16,12 +16,33 @@ export function askFrom(click: Click): Ask | null {
   return { id: `q-${at}`, tab: Object.hasOwn(TABS, click.tab ?? '') ? (click.tab as Ask['tab']) : 'now', text, at }
 }
 
-/** A second opinion on an answered question: asked once, and never on the Consultant's own answer. */
-export function secondFrom(asks: Ask[], id: string, at = Date.now()): Ask | null {
+/** A second opinion on an answered question, never on the Consultant's own answer. One that failed can be asked again, in the same place: only the Consultant's answer uses it up. */
+export function secondFrom(asks: Ask[], id: string, isUnderWay: (ask: Ask) => boolean, at = Date.now()): Ask | null {
   const first = asks.find(one => one.id === id)
-  if (!first?.answer || first.of !== undefined || first.by === 'consultant' || asks.some(one => one.of === id)) return null
-  return { id: `q-${at}`, tab: first.tab, text: first.text, at, of: first.id }
+  if (!first?.answer || first.of !== undefined || first.by === 'consultant') return null
+  const before = asks.find(one => one.of === id)
+  if (before && (before.answer ? before.by === 'consultant' : isUnderWay(before))) return null
+  return { id: before?.id ?? `q-${at}`, tab: first.tab, text: first.text, at, of: first.id }
 }
+
+const NEW_MS = 20_000
+/** Still coming: just sent, waiting behind other work of an open chat, or being answered there. */
+export const isComing = (ask: Ask, isOpen: boolean, isWorking: boolean, now = Date.now()) =>
+  !ask.answer && !ask.failed && (now - ask.at < NEW_MS || (isOpen && (ask.startedAt !== undefined || isWorking)))
+
+/** The questions a turn is about: its first message names them. */
+export const asksIn = (text: string) => [...text.matchAll(/\breplyTo "(q-\d{1,16})"/g)].map(found => found[1] ?? '')
+export const startAsks = (asks: Ask[], ids: string[], chat: string) =>
+  asks.map(one => (ids.includes(one.id) && !one.answer ? { ...one, chat, startedAt: Date.now(), failed: undefined } : one))
+
+export const CLOSED = 'The chat closed before the answer.'
+/** Why a turn ended, as the app says it, in words for the page. */
+export const whyFailed = (reason: unknown) =>
+  reason === 'aborted' ? 'It was stopped before the answer.'
+  : reason === 'error' || reason === 'refusal' ? 'Claude returned an error before the answer.'
+  : 'The main agent finished without an answer here. Check the chat.'
+export const failAsks = (asks: Ask[], isOver: (ask: Ask) => boolean, why: string) =>
+  asks.map(one => (!one.answer && !one.failed && isOver(one) ? { ...one, failed: why } : one))
 
 export const keepAsk = (asks: Ask[], ask: Ask) => [...asks.filter(one => one.id !== ask.id), ask].slice(-MOST)
 
@@ -44,4 +65,5 @@ export const secondWords = (scan: Scan, ask: Ask) =>
   ].join('\n')
 
 export const answer = (asks: Ask[], id: string, text: string, by: Ask['by'], came: Pick<Ask, 'reason' | 'source' | 'files' | 'next'> = {}) =>
-  asks.map(one => (one.id === id ? { ...one, answer: text, by, answeredAt: Date.now(), ...came } : one))
+  // The Consultant's answer stands: a later "the helper could not run" does not replace it.
+  asks.map(one => (one.id === id && !(one.of && one.by === 'consultant' && by !== 'consultant') ? { ...one, answer: text, by, answeredAt: Date.now(), failed: undefined, ...came } : one))

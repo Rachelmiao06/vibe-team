@@ -11,8 +11,8 @@ Look first at what is done and go on from there. The website steps below are for
 4. Say what her yes covers: a folder in ~/dev, a private GitHub repository and a Vercel project.
 
 ## Steps
-1. Check node, git, gh and vercel, and that she is logged in to GitHub and Vercel. Ask before installing anything. She types her own passwords.
-2. Make ~/dev/<name>. Stop if it exists and has files in it. Start Next.js (App Router, TypeScript, Tailwind) and shadcn/ui in it.
+1. Check node, git, gh and vercel, and that she is logged in to GitHub and Vercel. Ask before installing anything. Not logged in: run `vercel login` or `gh auth login --web` yourself, in the background, and say that a page opens where she signs in or makes a free account. She types her own passwords there, and never needs a terminal.
+2. Make ~/dev/<name>. Stop if it exists and has files in it. One page that saves nothing: one index.html, nothing to install, and skip steps 5 to 8. Anything larger: start Next.js (App Router, TypeScript, Tailwind) and shadcn/ui in it.
 3. Private GitHub repository with the same name; push main.
 4. Connect Vercel to the repository, main as the live branch. Prove it once: one small visible change, pushed, seen live. Without this every later preview is missing.
 5. Folders as in skeleton.md beside this file, only what the idea needs now. Write docs/SPEC.md (who, the one thing, pages, not included, done when) and docs/DECISIONS.md.

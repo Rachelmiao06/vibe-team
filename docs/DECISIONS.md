@@ -123,6 +123,37 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Product name
   - Source: conversation
   - Details: "Vibe coding" and "open the panel" still open it: they are not the old name. The folder, plugin id and saved data keep vibe-team.
+- 2026-12-21 · Call a goal complete only when its agreed results were seen
+  - Decision: A goal carries the results that were agreed, and it is complete when each one was seen to be true after the last change.
+  - Why: "Do not treat deployment alone as proof that the goal has been achieved."
+  - Not: Complete when all parts are done, or when the site is online
+  - Scope: Goals, Now
+  - Source: conversation
+  - Details: `plugin/hooks/outcome.js` is read by the page and by the chats; `plugin/hooks/proof.ts` measures that the result was opened.
+- 2026-12-21 · Keep what a goal does not need apart from the goal
+  - Decision: Once a goal is complete, recommendations, optional improvements and production readiness are folded under "Not part of this goal".
+  - Why: "A project can be complete for its intended purpose while still having optional engineering improvements."
+  - Not: Suggestions among the open tasks of a finished project
+  - Scope: Now
+  - Source: conversation
+- 2026-12-21 · Close cards that are no longer true, and keep the reason
+  - Decision: Questions and notes close by themselves when the goal, the request or the project shows that they are settled, and each says why.
+  - Why: In a usability study, cards such as "sign in to Vercel" stayed under Needs you after the site was online.
+  - Not: Closing a question only because a part of the goal is done
+  - Scope: Now
+  - Source: conversation
+- 2026-12-21 · Let a chat that publishes a change join the page by itself
+  - Decision: A chat that was not connected, and that publishes a change to the project on the page, connects itself and verifies the goal again.
+  - Why: "The dashboard and chat should share a consistent understanding of project state." In a usability study the page kept the old price until the user typed /tiny-pm.
+  - Not: Connecting every chat in a followed project, which costs tokens in chats that change nothing visitors see
+  - Scope: Now, chats
+  - Source: conversation
+- 2026-12-21 · Hold back a refused edit until the user says to go on
+  - Decision: When the user answers "no" or "the plan first", the edit that was held back stays held back until they say to go on; "no GitHub" takes the advice to back up off the page.
+  - Why: The user asked to make sure that work does not continue after a refusal.
+  - Not: Letting any answer release the edit
+  - Scope: Chats, Now
+  - Source: conversation
 - 2026-12-21 · Give advice in the main agent, and keep the Consultant as a second opinion
   - Decision: "Ask Consultant" is now "Ask Tiny PM". The main agent answers it and gives advice by four written lines: answer first, only what the project needs now, the more serious problem first, and what was seen apart from what is assumed or unknown. Under its answer, "Get a second opinion" asks the Consultant the same question, without the first answer. Advice made by the page's own rules is signed "Tiny PM", not "Consultant".
   - Why: In blind tests the four lines in plain Claude scored as well as the best Consultant version and better than the version in use, which scored below plain Claude. In three building runs the helper was not called.

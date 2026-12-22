@@ -1,6 +1,8 @@
 // What the Memory part of the page holds, and what the chat is asked when a button there is pressed.
 // Plain JavaScript, because the browser reads it too (panel/memory.js is a link to it): the page shows and copies exactly what
 // the plugin sends. A press carries only a verb and an id; every word is worked out here. Nothing here writes a file.
+import { isOver as isGoalOver } from './outcome.js'
+
 
 const text = value => (typeof value === 'string' ? value.trim() : '')
 const bare = value => text(value).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
@@ -53,7 +55,7 @@ export function entriesOf({ scan, posts = [], goals = [], lessons = [] }) {
     isCut: one.isCut === true, isKey: one.isKey === true, isActive: !newer.has(at) && !isOver(one), status: text(one.status),
     replaces: text(one.replaces), newer: newer.has(at) ? ids[newer.get(at)] : '', older: older.has(at) ? ids[older.get(at)] : '',
   }))
-  const answered = posts.filter(post => post?.kind === 'decision' && post.answered).map(post => ({
+  const answered = posts.filter(post => post?.kind === 'decision' && post.answered && !post.closed).map(post => ({
     id: idOf('p', post.id), kind: 'answer', date: '', title: text(post.text), summary: `You answered: ${text(post.answered)}`, answer: text(post.answered),
     context: text(post.context), advice: [text(post.advice), text(post.reason)].filter(Boolean).join(': '),
   }))
@@ -66,8 +68,8 @@ export function entriesOf({ scan, posts = [], goals = [], lessons = [] }) {
   }))
   const lessonOf = title => learned.find(one => bare(one.goal) === bare(title))?.id ?? ''
   const finished = [
-    ...goals.filter(goal => goal.parts?.length > 0 && goal.parts.every(part => part.status === 'done'))
-      .map(goal => ({ id: `g-${goal.id}`, kind: 'done', date: '', title: text(goal.title), summary: goal.parts.map(part => part.name).join(', '), parts: goal.parts.map(part => text(part.name)), lesson: lessonOf(goal.title) })),
+    ...goals.filter(goal => goal.parts?.length > 0 && isGoalOver(goal))
+      .map(goal => ({ id: `g-${goal.id}`, kind: 'done', date: goal.verified ? new Date(goal.verified.at).toLocaleDateString('sv-SE') : '', title: text(goal.title), summary: text(goal.verified?.summary) || goal.parts.map(part => part.name).join(', '), parts: goal.parts.map(part => text(part.name)), lesson: lessonOf(goal.title) })),
     ...(scan?.tasks ?? []).filter(task => task.isDone)
       .map(task => ({ id: `t-${task.number}`, kind: 'done', date: text(task.doneOn), title: text(task.title), summary: text(task.doneWhen), number: task.number, parts: [], lesson: lessonOf(task.title) })),
   ]

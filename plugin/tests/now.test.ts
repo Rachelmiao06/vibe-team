@@ -317,6 +317,99 @@ describe('she asks Tiny PM from the page', () => {
     expect(at.shown().asks).toHaveLength(2)
   })
 
+  // Waiting, working, completed, failed: each only when it was seen.
+  const secondOf = (at: any, id: string) => at.shown().asks.find((one: any) => one.of === id)
+  const askSecond = async ($: any, at: any) => {
+    const id = await answered($, at)
+    await at.clock.advance(1000)
+    await press(at, { kind: 'second', postId: id, shown: 'shop' })
+    return id
+  }
+  const begin = async ($: any, at: any) => { await $.turn.start({ text: at.prompts.at(-1), turnId: 't2' }); await at.clock.settle() }
+
+  test('a question waits, and is at work only when its turn begins', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, ask)
+    expect(at.shown().asks[0].chat).toBeTruthy()
+    expect(at.shown().asks[0].startedAt).toBeUndefined()
+    // Another turn is not about it, also when it ends.
+    await turn($)
+    await $.turn.complete({ answer: 'Done.', reason: 'answer' } as any)
+    expect(at.shown().asks[0].startedAt).toBeUndefined()
+    expect(at.shown().asks[0].failed).toBeUndefined()
+    await begin($, at)
+    expect(at.shown().asks[0].startedAt).toBeTruthy()
+    await post($, { replyTo: at.shown().asks[0].id, text: 'Not yet.' })
+    await $.turn.complete({ answer: 'Sent.', reason: 'answer' } as any)
+    expect(at.shown().asks[0]).toMatchObject({ answer: 'Not yet.' })
+    expect(at.shown().asks[0].failed).toBeUndefined()
+  })
+
+  for (const [reason, words] of [['error', 'returned an error'], ['aborted', 'was stopped'], ['refusal', 'returned an error'], ['answer', 'without an answer here']] as const)
+    test(`a second opinion that ended with "${reason}" says so, and can be asked again in the same place`, async ($, on) => {
+      const at = world(on)
+      const id = await askSecond($, at)
+      await begin($, at)
+      // At work: a second press asks nothing more, however long it takes.
+      await at.clock.advance(60_000)
+      await press(at, { kind: 'second', postId: id, shown: 'shop' })
+      expect(at.prompts).toHaveLength(2)
+      await $.turn.complete({ answer: '', reason } as any)
+      const failed = secondOf(at, id)
+      expect(failed.failed).toContain(words)
+
+      await press(at, { kind: 'second', postId: id, shown: 'shop' })
+      expect(at.prompts).toHaveLength(3)
+      expect(at.shown().asks).toHaveLength(2)
+      expect(secondOf(at, id).id).toBe(failed.id)
+      expect(secondOf(at, id).failed).toBeUndefined()
+      await begin($, at)
+      await spawn($)
+      await report($, 'helper-1')
+      await post($, { replyTo: failed.id, text: 'Merge it after one review.' })
+      expect(secondOf(at, id)).toMatchObject({ answer: 'Merge it after one review.', by: 'consultant' })
+      await $.turn.complete({ answer: 'Sent.', reason: 'answer' } as any)
+
+      // The Consultant answered: now it is used up, and its answer stands.
+      await at.clock.advance(60_000)
+      await press(at, { kind: 'second', postId: id, shown: 'shop' })
+      expect(at.prompts).toHaveLength(3)
+    })
+
+  test('the main agent answering in its place does not use the second opinion up', async ($, on) => {
+    const at = world(on)
+    const id = await askSecond($, at)
+    await begin($, at)
+    await post($, { replyTo: secondOf(at, id).id, text: 'The Consultant could not run.' })
+    expect(secondOf(at, id).by).toBe('coordinator')
+    await press(at, { kind: 'second', postId: id, shown: 'shop' })
+    expect(at.prompts).toHaveLength(3)
+    expect(secondOf(at, id).answer).toBeUndefined()
+  })
+
+  test('a Consultant still at work in the background keeps its question open', async ($, on) => {
+    const at = world(on)
+    const id = await askSecond($, at)
+    await begin($, at)
+    await spawn($)
+    await $.turn.complete({ answer: 'It is on it.', reason: 'answer' } as any)
+    expect(secondOf(at, id).failed).toBeUndefined()
+    await report($, 'helper-1', 'failed')
+    await turn($)
+    await $.turn.complete({ answer: 'It failed.', reason: 'answer' } as any)
+    expect(secondOf(at, id).failed).toBeTruthy()
+  })
+
+  test('a chat that closes takes no question with it', async ($, on) => {
+    const at = world(on)
+    on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
+    const id = await askSecond($, at)
+    await begin($, at)
+    await $.session.end({ sessionId: 'chat-1', reason: 'other' } as any)
+    expect(secondOf(at, id).failed).toContain('closed before the answer')
+  })
+
   test('an answer to a question she never asked goes nowhere', async ($, on) => {
     const at = world(on)
     await open($)
