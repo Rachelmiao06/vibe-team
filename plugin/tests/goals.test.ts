@@ -2,7 +2,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { currentGoal, hasParts, keepPr, keepSteps, moveGoals, tieSteps } from '../hooks/goals'
 import { derive } from '../hooks/cards'
-import { noteProof, wayOf } from '../hooks/proof'
+import { forget, missingLook, noteProof, wayOf } from '../hooks/proof'
 import { outcomeOf, outcomeWords, reconcile } from '../hooks/outcome.js'
 
 const HOME = '/Users/r/dev'
@@ -652,6 +652,53 @@ describe('a goal is reached when its results were seen, not when something was d
     await look($)
     await goal($, { update: DONE, verified: VERIFIED })
     expect(at.seen.page.at(-1).publishes).toMatchObject({ how: 'vercel --prod' })
+  })
+  // A command-line tool, a script or a desktop app has no address to open: only a command that runs it shows the result.
+  const accepts = (command: string, link = '', extra: Record<string, unknown> = {}) => {
+    forget()
+    noteProof({ tool: 'Edit', file_path: '/p/src/report.py' }, {}, 1000)
+    if (command !== '') noteProof({ tool: 'Bash', command, ...extra }, {}, 2000)
+    const is = missingLook(link) === ''
+    forget()
+    return is
+  }
+  test('without a link, a command that does not run the result shows nothing', () => {
+    const idle = [
+      '', 'npm run build', 'npm test', 'npm run lint', 'npm start', 'npx tsc --noEmit', 'cd app && npm run build', 'pnpm build', 'make', 'swift build', 'cargo test', './gradlew build', 'node_modules/.bin/vitest run',
+      'grep -n total src/report.py', 'sed -n 1,20p report.py', 'sleep 1', 'date', 'ls', 'cat report.py | wc -l', 'chmod +x ./report.sh', 'which python3', 'open report.html',
+      'python3 -m py_compile report.py', 'python3 -m pytest -q', 'python3 tests/test_report.py', 'python3 --version', 'python3 -c "print(1)"', 'node --check cli.js', 'node --test', 'bash -n report.sh', 'python3 -m http.server 8000',
+      'echo "then run; python3 report.py"', "cat > run.sh <<'EOF'\npython3 report.py\nEOF", 'curl -I http://localhost:3000', 'curl -s -o /dev/null http://localhost:3000', 'python3 report.py &', 'python3 server.py & sleep 2; echo started', 'npx playwright install', '# python3 report.py',
+    ]
+    expect(idle.filter(command => accepts(command))).toEqual([])
+    expect(accepts('python3 server.py', '', { run_in_background: true })).toBe(false)
+  })
+  test('without a link, running the result shows it', () => {
+    const runs = [
+      'python3 report.py --month 2026-11', 'cd ~/dev/shop && python3 -u report.py', 'MONTH=11 python3 "my report.py" | head -5', '.venv/bin/python report.py', 'uv run report.py', 'python3 -m report --month 11', 'timeout 20 node cli.js add milk',
+      './report.sh', 'bash scripts/report.sh 2>&1', 'npx tsx src/cli.ts', 'npm run report', 'go run . --month 11', 'cargo run -- list', 'swift run', 'java -jar report.jar', 'npm run build && node dist/index.js', 'for m in 10 11; do python3 report.py $m; done', 'curl -s http://localhost:3000/',
+      'python3 predict.py', 'python3 server.py & sleep 2; curl -s localhost:8000', 'npx playwright screenshot http://localhost:3000 page.png', 'python3 report.py 2>&1 | tail -3',
+    ]
+    expect(runs.filter(command => !accepts(command))).toEqual([])
+  })
+  test('with a link, only opening the link shows it, as before', () => {
+    expect(accepts('python3 report.py', LINK)).toBe(false)
+    expect(accepts('npm run build', LINK)).toBe(false)
+    expect(accepts(`curl -s ${LINK}`, LINK)).toBe(true)
+    expect(accepts(`curl -sI ${LINK}`, LINK)).toBe(false)
+  })
+  test('a goal without a link is not complete after a build only; it is after a run, or when the owner saw it', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await $.tool.call({ tool: 'Write', file_path: `${HOME}/shop/report.py`, content: 'x' } as any)
+    await goal($, { title: 'Report the monthly total', parts: [{ name: 'Write the report' }], done_when: ['The report prints the total for November'] })
+    const seen = (by?: string) => ({ summary: 'The report prints the monthly total.', see: 'python3 report.py', checks: [{ result: 1, passed: true, how: 'The report shows the total for November.', ...(by ? { by } : {}) }] })
+    await $.tool.call({ tool: 'Bash', command: 'npm run build' } as any)
+    const said = (await goal($, { update: [{ part: 1, status: 'done' }], verified: seen() })).result
+    expect(said).toContain('Not verified')
+    expect(said).toContain('ask the owner')
+    expect(at.shown().verified).toBe(undefined)
+    expect((await goal($, { verified: seen('you') })).result).not.toContain('Not verified')
+    expect(at.shown().doneWhen[0]).toMatchObject({ result: 'passed', by: 'you' })
   })
   test('the address that is kept is the one that stays, not the one of a single deployment', () => {
     expect(noteProof({ tool: 'Bash', command: 'vercel --prod' }, { value: 'https://clay-eb8d221-sample.vercel.app Production: https://clay.vercel.app https://clay-eb8d221-sample.vercel.app' } as any)).toMatchObject({ link: 'https://clay.vercel.app' })
