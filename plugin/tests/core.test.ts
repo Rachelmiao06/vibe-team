@@ -22,11 +22,13 @@ const pull = (more: Record<string, unknown> = {}) => ({
 })
 
 // Everything around the plugin. `files` are the paths that exist; `page` is every state the web page was given.
-function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as Record<string, unknown> } = {}) {
+function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as Record<string, unknown>, beforeStore = (_: any) => {} } = {}) {
   const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[], claims: null as any }
   const clock = mock.clock(on)
   // What another chat wrote there since.
   on('store.get', { key: 'claims' }, (_: any, e: any, next: any) => (seen.claims ? { value: seen.claims } : next(e)))
+  // A test's own hooks on the store, such as another chat writing at the same moment, come before it.
+  beforeStore(on)
   mock.store(on, { project: `~/dev/${WATCHED}`, inboxOffset: 0, ...store })
   on('session.id', () => ({ value: 'chat-1' }))
   on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
@@ -329,7 +331,7 @@ describe('better structured: the chat knows how to work', () => {
   })
 
   // Her answer to "no plan yet" belongs to the goal she is on: every chat and helper on it follows it, another goal is asked again.
-  const goalOf = (id: string, title: string) => ({ id, title, isAgreed: true, parts: [{ name: 'Build the pages', status: 'doing' }, { name: 'Go live', status: 'next' }] })
+  const goalOf = (id: string, title: string) => ({ id, title, isAgreed: true, parts: [{ name: 'Build the pages', status: 'doing', after: [] }, { name: 'Go live', status: 'next', after: [] }] })
   const onGoal = (answers: Record<string, unknown> = {}, goals = [goalOf('g1', 'Build the shop')]) =>
     ({ store: { [`bundle:${WATCHED}`]: { posts: [], goals, goalCount: goals.length }, planAnswers: answers } })
   const code = ($: any, path = 'src/cart.ts', agentId?: string) =>
@@ -469,7 +471,7 @@ describe('better structured: the chat knows how to work', () => {
     })
 
   test('two goals in one project keep their own answers, and a dropped goal passes none on', async ($, on) => {
-    const two = [goalOf('g1', 'Build the shop'), { ...goalOf('g2', 'Add the blog'), parts: [{ name: 'Write the posts', status: 'next' }] }]
+    const two = [goalOf('g1', 'Build the shop'), { ...goalOf('g2', 'Add the blog'), parts: [{ name: 'Write the posts', status: 'next', after: [] }] }]
     world(on, onGoal({ [`plan:${WATCHED}:g1`]: { answer: 'wait', at: 1, said: 'plan first' }, [`plan:${WATCHED}:g2`]: { answer: 'skip', at: 1, said: 'skip the plan' } }, two))
     await open($)
     expect((await code($)).deny).toContain('her answer was to wait')
@@ -493,7 +495,7 @@ describe('better structured: the chat knows how to work', () => {
   })
 
   test('a finished goal passes its skip to nobody', async ($, on) => {
-    const done = { ...goalOf('g1', 'Build the shop'), parts: [{ name: 'Build the pages', status: 'done' }] }
+    const done = { ...goalOf('g1', 'Build the shop'), parts: [{ name: 'Build the pages', status: 'done', after: [] }] }
     world(on, onGoal({ [`plan:${WATCHED}:g1`]: { answer: 'skip', at: 1, said: 'skip the plan' } }, [done, goalOf('g2', 'Add the blog')]))
     await open($)
     expect((await code($)).deny).toContain('no plan yet')
@@ -533,16 +535,19 @@ describe('better structured: the chat knows how to work', () => {
   })
 
   test('two chats answering at the same moment both keep their answer', async ($, on) => {
-    world(on, onGoal())
     const wrote: any[] = []
     let isFirst = true
-    on('store.set', { key: 'planAnswers' }, async (_: any, e: any, next: any) => {
-      wrote.push(e.value)
-      if (!isFirst) return next(e)
-      isFirst = false
-      // Another chat keeps its wait for another goal between this chat's read and its write.
-      await next({ ...e, value: { [`plan:${WATCHED}:g2`]: { answer: 'wait', at: 1, said: 'plan first' } }, ifVersion: undefined })
-      return { value: { isSet: false } }
+    world(on, {
+      ...onGoal(),
+      beforeStore: (on: any) =>
+        on('store.set', { key: 'planAnswers' }, async (_: any, e: any, next: any) => {
+          wrote.push(e.value)
+          if (!isFirst) return next(e)
+          isFirst = false
+          // Another chat keeps its wait for another goal between this chat's read and its write.
+          await next({ ...e, value: { [`plan:${WATCHED}:g2`]: { answer: 'wait', at: 1, said: 'plan first' } }, ifVersion: undefined })
+          return { value: { isSet: false } }
+        }),
     })
     await open($)
     expect((await code($)).deny).toContain('no plan yet')
