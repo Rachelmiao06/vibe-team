@@ -146,6 +146,8 @@ export type Scan = {
   structure?: Structure | null
   /** The version `structure` was read from, and why that one. Absent, like otherVersions, in a scan kept from before this field: it was main then. */
   mapVersion?: MapVersion & {
+    /** Set only when it is another kind of project than main. */
+    kind?: Scan['kind']
     /** One sentence, for the page. */
     why: string
     /** Several branches could be the current one, and Git does not show which. */

@@ -59,16 +59,16 @@ def found_in(files, paths):
 
 
 def web_address(project, base='origin/main'):
-    """Where this version of the project is read on GitHub, or '' when it is not there. Other branches only when GitHub has the same commit."""
+    """Where this version of the project is read on GitHub, or '' when it is not there. Only when GitHub has the same commit."""
     repo = re.search(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$', run(['git', 'remote', 'get-url', 'origin'], project)[1].strip())
     if not repo:
         return ''
     branch = re.sub(r'^(refs/)?(heads|remotes)/', '', base).removeprefix('origin/')
-    if branch not in ('main', 'HEAD'):
-        at = lambda ref: run(['git', 'rev-parse', '-q', '--verify', ref], project)[1]
-        if not at(base) or at(base) != at(f'refs/remotes/origin/{branch}'):
-            return ''
-    return f'https://github.com/{repo.group(1)}/blob/{quote("main" if branch == "HEAD" else branch)}/'
+    branch = 'main' if branch == 'HEAD' else branch
+    at = lambda ref: run(['git', 'rev-parse', '-q', '--verify', ref], project)[1]
+    if not at(base) or at(base) != at(f'refs/remotes/origin/{branch}'):
+        return ''
+    return f'https://github.com/{repo.group(1)}/blob/{quote(branch)}/'
 
 
 def with_checks(parts, project, base):

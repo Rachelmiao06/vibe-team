@@ -88,6 +88,23 @@ class Which(Made):
         self.assertEqual((found['kind']['kind'], found['otherVersions']), ('website', []))
         self.assertIn('data', [part['id'] for part in found['structure']['parts']])
 
+    def test_a_branch_never_makes_an_empty_main_built_or_online(self):
+        self.save({'README.md': '# Water log', 'docs/SPEC.md': '# Plan'})
+        self.git('checkout', '-qb', 'iteration-1')
+        self.save(APP)
+        os.makedirs(os.path.join(self.project, '.vercel'))
+        found = self.scan()
+        self.assertEqual([(one['name'], one['isDone']) for one in found['stages'][:2]], [('Plan', True), ('Build', False)])
+        hosting = next(part for part in found['structure']['parts'] if part['id'] == 'hosting')
+        self.assertEqual(hosting['facts'][0]['is'], None, 'nothing on main shows what is online')
+
+    def test_the_kind_of_a_branch_is_told_of_its_map_only(self):
+        self.save(TOOL)
+        self.git('checkout', '-qb', 'site')
+        self.save(APP)
+        found = self.scan()
+        self.assertEqual((found['mapVersion']['name'], found['mapVersion']['kind']['kind'], found['kind']['kind']), ('site', 'website', 'tool'))
+
     def test_a_newer_branch_is_shown_beside_main_and_main_still_says_where_the_project_stands(self):
         self.save(SITE)
         self.git('checkout', '-qb', 'menu')
@@ -170,6 +187,12 @@ class Which(Made):
         self.assertEqual(link(), '')
         self.git('update-ref', 'refs/remotes/origin/claude/a#b', 'HEAD')
         self.assertEqual(link(), 'https://github.com/made-up/shop/blob/claude/a%23b/')
+        # main on this Mac can be ahead of GitHub's too.
+        self.git('checkout', '-q', 'main')
+        self.git('update-ref', 'refs/remotes/origin/main', 'main')
+        self.assertEqual(structure.web_address(self.project, 'refs/heads/main'), 'https://github.com/made-up/shop/blob/main/')
+        self.save({'b.js': 'x'})
+        self.assertEqual(structure.web_address(self.project, 'refs/heads/main'), '')
 
 
 class Beyond(Made):
