@@ -532,6 +532,25 @@ describe('better structured: the chat knows how to work', () => {
     expect(done.deny).toContain('Another chat is changing src/app/page.tsx')
   })
 
+  test('two chats answering at the same moment both keep their answer', async ($, on) => {
+    world(on, onGoal())
+    const wrote: any[] = []
+    let isFirst = true
+    on('store.set', { key: 'planAnswers' }, async (_: any, e: any, next: any) => {
+      wrote.push(e.value)
+      if (!isFirst) return next(e)
+      isFirst = false
+      // Another chat keeps its wait for another goal between this chat's read and its write.
+      await next({ ...e, value: { [`plan:${WATCHED}:g2`]: { answer: 'wait', at: 1, said: 'plan first' } }, ifVersion: undefined })
+      return { value: { isSet: false } }
+    })
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    await says($, 'skip the plan')
+    expect(Object.keys(wrote.at(-1) ?? {}).sort()).toEqual([`plan:${WATCHED}:g1`, `plan:${WATCHED}:g2`])
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+  })
+
   test('a skip lets nobody into a file another chat is changing', async ($, on) => {
     const at = onGoal({ [`plan:${WATCHED}:g1`]: { answer: 'skip', at: 1, said: 'skip the plan' } })
     world(on, { store: { ...at.store, claims: { [`${WATCHED}/src/cart.ts`]: { session: 'chat-2', agent: 'main', at: Date.now() } } } })

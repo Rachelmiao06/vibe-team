@@ -1342,26 +1342,33 @@ function hearYes(text: string, isPressed = false): Heard {
   return heard
 }
 
-const readPlanAnswers = async ($: EngineInterface) => {
-  const held = await $.store.get(PLAN_ANSWERS).catch(() => null)
-  return held !== null && typeof held === 'object' ? (held as Record<string, PlanAnswer>) : {}
-}
+const answersIn = (held: unknown) => (held !== null && typeof held === 'object' ? (held as Record<string, PlanAnswer>) : {})
+const readPlanAnswers = async ($: EngineInterface) => answersIn(await $.store.get(PLAN_ANSWERS).catch(() => null))
 // Keeps for the goal what the owner answered: a clear yes as skip, a wait as wait. Anything else is no answer, and nothing is kept.
+// Read and written with a version, as passOn does: two chats answering at the same moment both keep theirs.
 async function keepPlanAnswers($: EngineInterface, heard: Heard, text: string) {
   const ids = new Map<string, PlanAnswer['answer']>()
   for (const id of heard.skip) ids.set(id, 'skip')
   for (const id of heard.wait) ids.set(id, 'wait')
   // A later wait takes back a skip given for the goal the chat is on, for every agent on it, as it takes back a yes in this chat.
+  let onGoalNow = ''
   if (heard.isWait) {
     const state = await read($, panel)
     const goal = state.scan ? goalNow(state) : undefined
-    const id = goal && state.scan ? `plan:${keyOf(state.scan.project, goal)}` : ''
-    if (id !== '' && (await readPlanAnswers($))[id]?.answer === 'skip') ids.set(id, 'wait')
+    onGoalNow = goal && state.scan ? `plan:${keyOf(state.scan.project, goal)}` : ''
   }
-  if (ids.size === 0) return
+  if (ids.size === 0 && onGoalNow === '') return
   const said = clip(text.replace(/\s+/g, ' ').trim(), 200)
-  const kept = Object.fromEntries([...ids].map(([id, answer]) => [id, { answer, at: Date.now(), said }]))
-  await $.store.set(PLAN_ANSWERS, { ...(await readPlanAnswers($)), ...kept }).catch(() => null)
+  for (let turn = 0; turn < 5; turn += 1) {
+    const held = await $.store.get(PLAN_ANSWERS, { isVersioned: true }).catch(() => null)
+    if (held === null) return
+    const all = answersIn(held.value)
+    const now = new Map(ids)
+    if (onGoalNow !== '' && all[onGoalNow]?.answer === 'skip') now.set(onGoalNow, 'wait')
+    if (now.size === 0) return
+    const kept = Object.fromEntries([...now].map(([id, answer]) => [id, { answer, at: Date.now(), said }]))
+    if ((await $.store.set(PLAN_ANSWERS, { ...all, ...kept }, { ifVersion: held.version }).catch(() => ({ isSet: false }))).isSet) return
+  }
 }
 
 // "No, write the plan first" is an answer too, and it means wait: edits that were held back stay so until she says to go on.
