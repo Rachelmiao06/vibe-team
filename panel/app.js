@@ -373,8 +373,8 @@ function blocker(scan, { goal, part, number, held }, isFirst) {
     <details class="need" ${keepFirst(`need-goal-${goal.id}:${number}`, isFirst)}>
       <summary>${sign('you')}${kindOf('Blocked', held.length + 1)}<b class="q">Waiting for ${esc(waits)}</b>${chev}</summary>
       <div class="need-in">
-        <div class="ctx">Part ${number}, “${esc(bareName(part))}”, cannot ${part.status === 'doing' ? 'go on' : 'start'} without it.${afterWords(goal, part)}</div>
-        <p class="soft">Give it in the Claude chat. Then press the button: the chat checks that it is there before it starts.</p>
+        <div class="ctx">Part ${number}, “${esc(bareName(part))}”, cannot ${part.status === 'doing' ? 'go on' : 'start'} yet.${afterWords(goal, part)}</div>
+        <p class="soft">Send what is missing in the Claude chat, then press the button. The chat checks that it is there before it starts.</p>
         <div class="choices">${goalButton(scan, goal, number, isFirst)}</div>
         ${hint(`goal-${goal.id}:${number}`)}
       </div>

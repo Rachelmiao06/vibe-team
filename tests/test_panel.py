@@ -803,7 +803,7 @@ class Panel(unittest.TestCase):
         needs, rest = page.split('Needs you', 1)[1].split(' Agents ', 1)
         # Also while others work: they cannot get past it. It holds up more than the decision does.
         self.assertRegex(needs, r'^ 2 .*Blocked · holds up 3 parts Waiting for your two reference images .*Decision .*Which name for the plant list\?')
-        for said in ('Part 2, “Visual direction”, cannot start without it. “Main page” and “Test it” cannot start before it is done.', 'It’s ready, continue', 'For part 5, “Words”.', 'attach them there'):
+        for said in ('Part 2, “Visual direction”, cannot start yet. “Main page” and “Test it” cannot start before it is done.', 'It’s ready, continue', 'For part 5, “Words”.', 'attach them there'):
             self.assertIn(said, needs)
         # Once on the page, not also as a request that "requires approval".
         self.assertNotIn('Requests', rest)

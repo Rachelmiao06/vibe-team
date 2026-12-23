@@ -5,18 +5,18 @@ Rachel's feedback from building another product with Tiny PM, approved for build
 Status: `[x]` built and tested on the phase's branch · `[~]` partly, with what is missing · `[ ]` not started.
 
 ## Phase 1: a Now page to act on
-- [ ] The same work stands once
-- [ ] No contradictory statuses
-- [ ] Decisions, blockers, active work, upcoming tasks and optional suggestions are told apart
-- [ ] What blocks the most work comes first
-- [ ] Agents have their real names and roles
-- [ ] A waiting task says why and what it depends on
-- [ ] No Start while something it depends on is open
-- [ ] Every button says what it does
-- [ ] A press reaches the chat it belongs to
-- [ ] An agent stopped on purpose is not a failure
-- [ ] A backup recommendation names the branches and uncommitted work
-- [ ] The Build checklist follows the goal, with "For later" folded
+- [x] The same work stands once
+- [x] No contradictory statuses
+- [x] Decisions, blockers, active work, upcoming tasks and optional suggestions are told apart
+- [x] What blocks the most work comes first
+- [x] Agents have their real names and roles
+- [x] A waiting task says why and what it depends on
+- [x] No Start while something it depends on is open
+- [x] Every button says what it does
+- [~] A press reaches the chat it belongs to (goals and the project on show; a card is tied to a goal only when the chat was on one when it asked)
+- [x] An agent stopped on purpose is not a failure
+- [x] A backup recommendation names the branches and uncommitted work
+- [x] The Build checklist follows the goal, with "For later" folded
 
 ## Phase 2: agents to look into
 - [ ] Every agent opens, also completed and stopped ones, in a slide-over panel
