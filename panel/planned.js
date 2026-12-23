@@ -43,7 +43,7 @@ function plannedMap(parts) {
 
 const plannedRow = (goal, one) => {
   const [word, look] = one.stand === 'suggested' && goal.isAgreed ? ['Added since your approval', 'waiting'] : PLANNED[one.stand]
-  const about = [one.agreedAs && one.stand !== 'suggested' && one.agreedAs.does !== one.does ? `You approved: “${one.agreedAs.does.replace(/\.$/, '')}”.` : '', one.needs.length ? `Uses ${one.needs.join(', ').replace(/, ([^,]*)$/, ' and $1')}.` : '', one.why].filter(Boolean).join(' ')
+  const about = [!one.agreedAs ? '' : one.agreedAs.does !== one.does ? `You approved: “${one.agreedAs.does.replace(/\.$/, '')}”.` : 'What it uses, its kind or when it is needed changed since your approval.', one.needs.length ? `Uses ${one.needs.join(', ').replace(/, ([^,]*)$/, ' and $1')}.` : '', one.why].filter(Boolean).join(' ')
   return `<li><div class="what"><b>${esc(one.name)}</b><span>${esc(one.does)}</span>${about ? `<span class="soft">${esc(about)}</span>` : ''}</div><span class="state ${look}">${word}</span></li>`
 }
 

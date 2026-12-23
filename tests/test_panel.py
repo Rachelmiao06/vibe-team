@@ -1385,6 +1385,10 @@ class Panel(unittest.TestCase):
         other = goal(True)
         other['design']['parts'][0].update(isAgreed=False, agreedAs={'does': 'You see all trips.', 'kind': 'screens', 'needs': ['Saved trips'], 'isLater': False})
         other['design']['dropped'] = [{'name': 'Printed plan', 'agreedAs': {'does': 'You print a trip.', 'kind': 'files', 'needs': [], 'isLater': True}}]
+        # Also once it is in the code, where its badge says something else.
+        other['design']['parts'][1].update(isAgreed=False, agreedAs={'does': 'Trips are still there tomorrow.', 'kind': 'files', 'needs': [], 'isLater': False})
+        inCode = self.look(server, self.state_of({**built, 'plannedThere': ['src/save.js']}, goals=[other]), 'structure')['structure']
+        self.assertRegex(inCode, r'Trips are still there tomorrow\. What it uses, its kind or when it is needed changed since your approval\.')
         changed = self.look(server, self.state_of(blank, goals=[other]), 'structure')['structure']
         for said in ('You approved: “You see all trips”.', 'Changed since your approval', 'Removed since your approval Printed plan You print a trip.'):
             self.assertIn(said, changed)
