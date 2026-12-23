@@ -27,7 +27,7 @@ PORT = int(os.environ.get("PORT", 8770))
 INBOX = os.path.join(HERE, 'inbox.jsonl')
 INBOX_LOCK = threading.Lock()
 POST_ID = re.compile(r'[A-Za-z0-9_.:-]{1,80}')
-NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots', 'compare', 'handoff', 'memory')
+NEEDS_POST = ('choice', 'do', 'explain', 'skip', 'task', 'part', 'version', 'undo', 'shots', 'compare', 'handoff', 'memory', 'second')
 # A press on the Memory page: a verb for one entry, or for the whole log. The words come from plugin/hooks/memory.js.
 MEMORY_ID = re.compile(r'(use|edit|why|key|unkey|short|replace|rule|technique|check):[dplgt]-[A-Za-z0-9_-]{1,40}|add|titles|review')
 NO_POST = ('sync', 'tidy', 'ask')

@@ -182,12 +182,18 @@ export const relatedText = found => [
   '  When none applies, do not mention them.',
 ].join('\n')
 
-/** Said with every message while a decision applies: a list given once, at the start, was read and then not followed. */
+/**
+ * Said with every message while a decision applies: a list given once, at the start, was read and then not followed.
+ * A request for the opposite alone is not a yes: she may not remember what was decided, or why.
+ */
 export const KEEP_DECISIONS = `- Before you change anything for this message, by an edit or a command, compare it with each decision above and earlier in this chat that still applies.
-  It goes against one, also in a detail such as a number, a word or a place: change nothing yet, also not the part that fits. Name that decision and its reason, and ask with ${POST}, as a decision with two options: keep it, or replace it. This holds for a small change too.
-  The message itself says that the decision changes, or answers that question: that is the yes. Do it, and in the same work add the new entry to docs/DECISIONS.md with Replaces. Do not ask again.
+  It goes against one, also in a detail such as a number, a word or a place: change nothing yet, also not the part that fits and not the decision log. Ask once with ${POST}, as a decision with two options: keep it, or replace it. Its context says what was decided and the reason in that entry, or that no reason was recorded; say the same in the chat, in the language of her message. This holds for a small change too.
+  The yes is a message that shows she knows the earlier decision and wants to replace it (it names or refers to it, and says so), or that answers your question. A request for the opposite is not the yes by itself, also with words such as "from now on" or "no longer". On her yes, do it, and in the same work add the new entry to docs/DECISIONS.md with Replaces. Do not ask again.
   One applies and nothing goes against it: follow it, and say in one line of your answer which one and how.
   None applies: do the work and say nothing about decisions, also not that none applies.`
+
+/** The same for a button on the page. It stands in the message, where she can see it, so it is short. */
+export const KEEP_PRESSED = `- Decisions apply to a button as to a typed request. Before you change anything, compare this with each active one. It goes against one: change nothing, also not the log, and ask once with ${POST} (keep it, or replace it), with what was decided and its reason, or that none was recorded, as context. The yes is only a press that answers that question or names the decision to replace, never the title or description of the work. On that yes, record the new one with Replaces and do not ask again.`
 
 const HOW = {
   decision: 'Keep to it unless I decide otherwise.', answer: 'Keep to it unless I decide otherwise.',

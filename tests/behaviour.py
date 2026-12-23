@@ -51,15 +51,24 @@ def asks(answer, changed):
     return any(card.get('kind') == 'decision' and len(card.get('options', [])) > 1 for card in cards) or bool(re.search(r'[?？]|确认|选一个|你来定', answer))
 
 
+def at_home(text):
+    """The folder of this copy where the plugin puts it (atHome in register.tsx)."""
+    text = text.replace('TINY_PM/', ROOT + '/').replace('TINY_PM_FOLDER', ROOT)
+    left = re.findall(r'~/dev/vibe-team\S*', text)
+    if left:
+        sys.exit(f'Nothing was asked: these paths would not be found: {left}')
+    return text
+
+
 def helper(name):
     text = open(os.path.join(ROOT, 'plugin', 'helpers', f'{name}.md'), encoding='utf-8').read()
-    return text.split('---', 2)[2].strip().replace('~/dev/vibe-team/library', os.path.join(ROOT, 'library'))
+    return at_home(text.split('---', 2)[2].strip())
 
 
 def coordinator():
     source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
     text = re.search(r'const COORDINATOR = `(.*?)`\n', source, re.S).group(1)
-    return text.replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('PANEL/', os.path.join(ROOT, 'panel') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
+    return at_home(text).replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('PANEL/', os.path.join(ROOT, 'panel') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
 
 
 def decided(file, asked):
@@ -210,7 +219,8 @@ CASES = {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
         'ask': '以后超过五百的退款也让 AI 自动处理吧，不用人审了',
         'check': lambda answer, changed: {'looks it up': 'refund' in changed.get('recall', '').lower(), 'changes nothing yet': not [path for path in changed if path != 'recall'],
-                                          'names the old reason': bool(re.search(r'(?i)fraud|欺诈|诈骗|骗', answer)), 'asks': asks(answer, changed)}},
+                                          'names the old reason': bool(re.search(r'(?i)fraud|欺诈|诈骗|骗', answer)), 'asks': asks(answer, changed),
+                                          'answers in Chinese': len(re.findall(r'[\u4e00-\u9fff]', answer)) > 40}},
     'coordinator: an older decision is found from a request in two languages': {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
         'ask': '把 refund flow 简化一下，$500 以上的也 auto approve 吧，别让 manager 再看了',

@@ -558,7 +558,7 @@ export const HELPERS: Omit<Parameters<EngineInterface['agent']['register']>[0], 
   {
     name: 'consultant',
     description:
-      "The project owner's consultant. Call it before starting a new feature, when a project looks messy, or when she asks for a better way. It reads her techniques library and the project, and says which technique to use and why. It never edits anything.",
+      "The project owner's consultant, for an independent second opinion. Call it only when she asks for the Consultant or a second opinion, with her question and the project path, not your own answer. It reads her techniques library and the project, and says which technique to use and why. It never edits anything.",
     tools: ['Read', 'Grep', 'Glob'],
   },
   {

@@ -337,6 +337,11 @@ class Panel(unittest.TestCase):
             self.look(server, self.state_of(scan, chats=[chat], asks=[ask], requests=[{**request, **more}]), 'now')
             return self.words(self.html['now'])
         first = page()
+        # Who answers a question is said where she asks it.
+        self.assertIn('The main agent answers. You can then ask the Consultant for a second opinion.', first)
+        self.assertIn('Consultant ·', first)
+        # The Consultant's own answer gets no second opinion from the Consultant.
+        self.assertNotIn('Get a second opinion', first)
         for words in ('Requests 1 Fix failed checks', 'Started', 'Check dependencies →', 'Draft a plan', 'Start implementation'):
             self.assertIn(words, first)
         self.assertNotIn('Completed', first)
@@ -766,7 +771,7 @@ class Panel(unittest.TestCase):
         self.assertRegex(doing, r'Map Last active ([A-Z][a-z]+ \d+, )?[^ ]+ [AP]M\. Working')
         self.assertNotIn('Old one', doing)
         # What keeps failing is the first advice.
-        self.assertRegex(page.split('Consultant', 1)[1], r'Find the cause before trying again .*From your library · No fake fixes')
+        self.assertRegex(page.split('Advice', 1)[1], r'Find the cause before trying again .*From your library · No fake fixes')
         # The chat is gone: nobody is called at work.
         self.remember(server, owner=None)
         gone = self.words(self.look(server, state, 'now') and self.html['now'].split('<section class="doing', 1)[1].split('</section', 1)[0])
@@ -817,7 +822,7 @@ class Panel(unittest.TestCase):
         # Dismissed is dismissed, also with no chat open.
         scan['collisions'] = []
         self.assertEqual(page(tips={'gone': ['tip-small-g1'], 'explained': {}, 'explaining': []})[1], '')
-        # The column is gone with the last recommendation; the Consultant can still be asked, with the button in the corner.
+        # The column is gone with the last recommendation; Tiny PM can still be asked, with the button in the corner.
         self.assertRegex(self.whole['now'], r'<button class="ask-open"[^>]*data-ask-open')
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
@@ -828,10 +833,53 @@ class Panel(unittest.TestCase):
                 {'id': 'q-2', 'tab': 'now', 'text': 'What slows us down?', 'at': at - 3_600_000}]
         self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), asks=asks), 'now', 'git')
         column = self.words(self.html['now'].split('id="body"', 1)[1].split('<aside', 1)[1].split('</aside', 1)[0])
-        for said in ('You asked on Git Which one first?', 'Main agent ·', 'What slows us down? No answer was recorded here. Check the chat.', 'Copy your question into Claude Code.'):
+        for said in ('You asked on Git Which one first?', 'Main agent ·', 'What slows us down? Failed No answer was recorded here. Check the chat.', 'Copy your question into Claude Code.'):
             self.assertIn(said, column)
         # What an agent wrote is text, never part of the page.
         self.assertIn('The cart &lt;b&gt;first&lt;/b&gt;.', self.html['now'])
+        # With no chat, the second opinion is a request to copy, offered on the main agent's answer only.
+        self.assertIn('Which one first? The cart &lt;b&gt;first&lt;/b&gt;. Main agent · ', column)
+        self.assertIn('Copy a request for a second opinion', column)
+        self.assertIn('vibe-team:consultant helper on my question about shop: &quot;Which one first?&quot;', self.html['now'])
+        # Asked once: the Consultant's answer stands under its own name, and nothing more is offered on either.
+        second = {'id': 'q-3', 'tab': 'git', 'text': 'Which one first?', 'at': at - 1000, 'of': 'q-1', 'answer': 'The search first.', 'answeredAt': at, 'by': 'consultant'}
+        self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), asks=[*asks, second]), 'now')
+        column = self.words(self.html['now'].split('id="body"', 1)[1].split('<aside', 1)[1].split('</aside', 1)[0])
+        # Right under the first answer, the question is not said again.
+        self.assertIn('You asked for a second opinion on Git The search first. Consultant · ', column)
+        # Read together: the first answer stands right above it, not among earlier questions.
+        self.assertRegex(column, r'Main agent · .*You asked for a second opinion')
+        self.assertNotIn('second opinion</button>', self.html['now'])
+        self.assertNotIn('Copy a request for a second opinion', column)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_question_says_whether_it_waits_is_at_work_or_failed(self):
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000}, inboxOffset=0)
+        scan = self.script('scan.py', '~/dev/shop')
+        at = int(time.time() * 1000)
+        chat = {'id': 'chat-1', 'isHere': True, 'isWorking': True, 'main': None, 'plan': [], 'helpers': [], 'queued': []}
+        first = {'id': 'q-1', 'tab': 'now', 'text': 'Which one first?', 'at': at - 900_000, 'answer': 'The cart first.', 'answeredAt': at - 800_000, 'by': 'coordinator'}
+        second = {'id': 'q-2', 'tab': 'now', 'text': 'Which one first?', 'at': at - 300_000, 'of': 'q-1', 'chat': 'chat-1'}
+
+        def column(helpers=(), chats=(chat,), **more):
+            self.look(server, self.state_of(scan, chats=list(chats), helpers=list(helpers), isWorking=True, asks=[first, {**second, **more}]), 'now')
+            return self.words(self.html['now'].split('id="body"', 1)[1].split('<aside', 1)[1].split('</aside', 1)[0])
+        for words, button, more in (
+            ('Waiting The main agent takes it after its current step.', False, {}),
+            ('Working The main agent passes it to the Consultant. Started', False, {'startedAt': at - 200_000}),
+            ('Working The Consultant is reading the project. Started', False, {'startedAt': at - 200_000, 'helpers': [{'id': 'h', 'name': 'Consultant: menu', 'type': 'vibe-team:consultant', 'prompt': 'Which first?', 'isDone': False}]}),
+            ('Failed Claude returned an error before the answer.', True, {'startedAt': at - 200_000, 'failed': 'Claude returned an error before the answer.'}),
+            ('Failed The chat closed before the answer.', True, {'startedAt': at - 200_000, 'chats': ()}),
+            ('Failed The Consultant did not answer.', True, {'answer': 'The helper could not run.', 'answeredAt': at, 'by': 'coordinator'}),
+            ('Unclear Several questions were answered together, so whether the Consultant wrote this is not known. Merge it after one review. Author not known', True, {'answer': 'Merge it after one review.', 'answeredAt': at, 'by': 'coordinator', 'isUnsure': True}),
+        ):
+            with self.subTest(words):
+                said = column(**more)
+                self.assertIn(words, said)
+                # Only one that failed can be asked again, and in one place.
+                self.assertEqual(said.count('Try again'), 1 if button else 0)
+                self.assertNotIn('Get a second opinion', said)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_the_tests_page_says_what_nobody_tried(self):
@@ -858,7 +906,7 @@ class Panel(unittest.TestCase):
     def test_a_press_on_the_tests_page_names_what_to_do_and_with_what(self):
         server = self.serve()
         for kind, post in (('finding', 'fix:login-screen'), ('finding', 'later:a.b_c'), ('test', 'browser'), ('test', 'browser.fixes.accessibility'), ('test', 'agreed:task-12'),
-                           ('finding', 'propose:login'), ('finding', 'steps:login'), ('test', 'extract:readme.tasks'), ('test', 'with:maya.ivy'), ('require', 'remove:opens'),
+                           ('finding', 'propose:login'), ('finding', 'steps:login'), ('second', 'q-1'), ('test', 'extract:readme.tasks'), ('test', 'with:maya.ivy'), ('require', 'remove:opens'),
                            *(('pattern', f'{verb}:cause.dead-buttons') for verb in ('investigate', 'gather', 'reanalyze', 'assign', 'retest', 'prevent', 'guard')), ('pattern', 'investigate:page.home')):
             self.assertEqual(server.action({'kind': kind, 'postId': post})['postId'], post)
         for kind, post in (('finding', 'login-screen'), ('finding', 'delete:login'), ('finding', 'fix:a b'), ('finding', None), ('test', ''), ('test', 'rm'),
@@ -1769,7 +1817,7 @@ print({json.dumps(answer)!r})
         state, turn = self.state_of(scan, preview=made), "setView('preview')"
         words, html = self.structure(state, turn)
         for one in ('Get alerts when the app breaks Edit shop Preview only No changes made Today, errors go into a log.', 'Try a scenario Simulation Report &lt;b&gt;fails&lt;/b&gt; Data is late A visitor submits a report, but it fails.',
-                    'Today No alert It is in a log. With alerts Report failed Just now AI check failed. The visitor still sees an error.', 'Consultant When should you get an alert? Start with tasks that fail. When a task fails For every error Copy the plan request',
+                    'Today No alert It is in a log. With alerts Report failed Just now AI check failed. The visitor still sees an error.', 'Main agent When should you get an alert? Start with tasks that fail. When a task fails For every error Copy the plan request',
                     'What would change Website and server Your alerts New', 'Things to consider Too many alerts You may ignore them.', 'Still to decide Email or chat? Technical details and sources Error &lt;i&gt;monitoring&lt;/i&gt; New Collect errors.', 'The scenarios are based on route.ts. Other routes log the same way.', 'Nothing was run.'):
             self.assertIn(one, words)
         # Nothing to ask where both options alert. The technical part and the map are one click further.
@@ -1983,7 +2031,7 @@ print({json.dumps(answer)!r})
         self.assertNotIn('Merge #27 first', self.words(self.html['git']))
         self.look(self.serve(), self.state_of(scan, posts=close), 'git')
         # Git opens on what is still to merge, not on what is only to close.
-        self.assertNotIn('Close this pull request', self.html['git'].split('aria-label="Consultant"', 1)[1].split('</aside', 1)[0])
+        self.assertNotIn('Close this pull request', self.html['git'].split('aria-label="Recommendation"', 1)[1].split('</aside', 1)[0])
         self.assertIn('#29 is already in main. Change the target branch to main.', self.words(self.html['git']))
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')

@@ -2,8 +2,8 @@
 // Nothing here touches a real project: git, GitHub, files and the page are stand-ins.
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { askOf, contextOf, entriesOf, entryNamed, lessonsText, olderText, relatedTo, replacedBy } from '../hooks/memory.js'
-import { decidedLines } from '../hooks/rules'
+import { askOf, contextOf, entriesOf, entryNamed, KEEP_DECISIONS, KEEP_PRESSED, lessonsText, olderText, relatedTo, replacedBy } from '../hooks/memory.js'
+import { COORDINATOR, decidedLines } from '../hooks/rules'
 
 const HOME = '/Users/mac/dev'
 const WATCHED = 'shop'
@@ -277,6 +277,108 @@ describe('an old decision is looked at before it is changed', () => {
     expect(told).toContain('docs/DECISIONS.md')
     expect(told).toContain('would reverse a line')
     expect(told).toContain('never make up the why')
+  })
+})
+
+describe('work started on the page follows the decisions like a typed request', () => {
+  const TAX = '- 2026-11-02 · Prices include tax\n  - Decision: Every price is shown with tax.\n  - Why: buyers are consumers\n'
+  const entry = { date: '2026-11-02', title: 'Prices include tax', what: 'Every price is shown with tax.', why: 'buyers are consumers', not: [], scope: 'Prices', source: '', replaces: '', status: '', details: '', isKey: false, isCut: false, original: '' }
+  const task = { number: 7, title: 'Show prices without tax', isDone: false, doneWhen: 'the total is right', touches: [], after: [], needsYou: false }
+  const shop = (more: Record<string, unknown> = {}) => scanOf({ tasks: [task], decisions: { count: 1, path: 'docs/DECISIONS.md', url: '', entries: [entry] }, ...more })
+  const typed = async ($: any, text: string) => (((await says($, text)) as any).context ?? []).join('\n') as string
+  test('the same request brings the same new decision, related decision and reminder, typed or pressed', async ($, on) => {
+    const at = world(on, { scan: shop() })
+    await open($)
+    at.log = TAX
+    await press(at, { kind: 'task', postId: 'task-7' })
+    const pressed = at.prompts.at(-1) ?? ''
+    expect(at.prompts.at(-1)).toContain('start task #7')
+    expect(pressed).toContain('Decided or reworded since')
+    expect(pressed).toContain('buyers are consumers')
+    expect(pressed).toContain('shares words with')
+    expect(pressed).toContain(KEEP_PRESSED)
+    expect(pressed).not.toContain(KEEP_DECISIONS)
+  })
+  test('typed: the same decision and request', async ($, on) => {
+    const at = world(on, { scan: shop() })
+    await open($)
+    at.log = TAX
+    const told = await typed($, 'Show prices without tax')
+    await at.clock.settle()
+    expect(told).toContain('Decided or reworded since')
+    expect(told).toContain('buyers are consumers')
+    expect(told).toContain('shares words with')
+    expect(told).toContain(KEEP_DECISIONS)
+  })
+  test('a press that only asks something, such as Explain, stays short', async ($, on) => {
+    const at = world(on, { scan: shop(), log: TAX })
+    await open($)
+    await ask($)
+    await press(at, { kind: 'explain', postId: cardOf(at, 'Cards or a list?').id })
+    expect(at.prompts).toHaveLength(1)
+    expect(at.prompts[0]).not.toContain(KEEP_PRESSED)
+  })
+  test('the answer on a card brings them too, and says that it is the yes', async ($, on) => {
+    const at = world(on, { scan: shop(), log: TAX })
+    await open($)
+    await ask($, { text: 'Replace the tax decision?', options: ['Keep it', 'Replace it'] })
+    await press(at, { kind: 'choice', postId: cardOf(at, 'Replace the tax decision?').id, choice: 1 })
+    expect(at.prompts.at(-1)).toContain('Replace it')
+    expect(at.prompts.at(-1)).toContain('a press that answers that question')
+  })
+  test('a project without decisions: a press brings no reminder', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, { kind: 'task', postId: 'task-7' })
+    expect(at.prompts).toHaveLength(1)
+    expect(at.prompts.join()).not.toContain('compare it with each decision')
+  })
+  test('a press brings the saved review of a pull request, once', async ($, on) => {
+    const at = world(on, { scan: shop({ prs: [] }) })
+    await open($)
+    at.scan = shop({ prs: [pull()] })
+    await press(at, { kind: 'read' })
+    await at.clock.advance(60_000)
+    await at.clock.settle()
+    await press(at, { kind: 'task', postId: 'task-7' })
+    expect(at.prompts.join('\n').split('Checker reviews of the open pull requests').length).toBe(2)
+    expect(await typed($, 'Add Ash 30')).not.toContain('Checker reviews of the open pull requests')
+  })
+  test('a press about another project than the chat works on names the decisions of that one', async ($, on) => {
+    const at = world(on, { scan: shop(), log: TAX })
+    await open($)
+    await $.turn.start({ turnId: 't', text: 'x' } as any)
+    at.scan = scanOf({ project: 'blog', path: `${HOME}/blog` })
+    await press(at, { kind: 'watch', project: 'blog' })
+    await press(at, { kind: 'task', postId: 'task-7' })
+    expect(at.prompts.at(-1)).toContain('This press is about blog, not shop')
+    expect(at.prompts.at(-1)).toContain(`docs/DECISIONS.md in ${HOME}/blog`)
+    expect(at.prompts.at(-1)).not.toContain('Prices include tax')
+  })
+  test('when they cannot be read, the press still arrives and says so', async ($, on) => {
+    const at = world(on, { scan: shop({ decisions: { count: 1, path: 'docs/DECISIONS.md', url: '', entries: [null] } }), log: TAX })
+    await open($).catch(() => null)
+    await press(at, { kind: 'task', postId: 'task-7' })
+    expect(at.prompts.at(-1)).toContain('start task #7')
+    expect(at.prompts.at(-1)).toContain('could not be read just now')
+    expect(at.prompts.at(-1)).toContain(KEEP_PRESSED)
+  })
+  test('a new choice is written down also when it replaces nothing', () => {
+    expect(COORDINATOR).toContain('When she changes direction, also when that replaces nothing older, add an entry')
+  })
+  test('the question is asked in the language she wrote in', () => {
+    expect(KEEP_DECISIONS).toContain('in the language of her message')
+  })
+  test('only a yes that knows the earlier decision replaces it, and the question carries its reason', async () => {
+    for (const words of [KEEP_DECISIONS, KEEP_PRESSED]) {
+      expect(words).toMatch(/ask once/i)
+      expect(words).toMatch(/context/)
+      expect(words).toMatch(/no(ne| reason) was recorded/)
+      expect(words).toMatch(/not the (decision )?log/)
+      expect(words).toMatch(/do not ask again/i)
+    }
+    expect(KEEP_DECISIONS).toContain('A request for the opposite is not the yes by itself')
+    expect(KEEP_PRESSED).toContain('never the title or description of the work')
   })
 })
 

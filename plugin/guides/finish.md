@@ -2,7 +2,7 @@
 
 A goal is complete when each agreed result was seen after the last change: opened, read, tried. A deployment, a merge or a passing check only shows that something was sent. The goal tool's `verified` holds what was seen, and the Now page then says that the goal is complete.
 
-The two suggestions below are optional. They never keep a goal open. Give them one at a time, each said once in the "Consultant:" lines in the chat, with the reason in a few words. She decides. If she says no or passes over one, do not bring it up again for this goal. Never for a small fix.
+The two suggestions below are optional. They never keep a goal open. Give them one at a time, each said once in the "Next:" lines in the chat, with the reason in a few words. She decides. If she says no or passes over one, do not bring it up again for this goal. Never for a small fix.
 
 Something that does not go online, like a tool that only runs on her Mac, is "live" here once it is merged and she uses it.
 

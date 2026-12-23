@@ -278,18 +278,20 @@ function proofBlock(pr) {
     </div>`
 }
 
-// --- Now: what needs her, who is doing what, what is left, and the Consultant beside it ---
+// --- Now: what needs her, who is doing what, what is left, and the advice beside it ---
 
 // Advice carries the name of a helper only when that helper really gave it. A card made by a rule says so itself.
 const speaker = post => (post.isFromRules ? (post.role === 'checker' && !/^rule-pr-/.test(post.id) ? 'coordinator' : post.role) : post.by ? post.role : 'coordinator')
 const adviser = post => post.adviceBy || speaker(post)
 const SAYS = { coordinator: 'Main agent recommends', consultant: 'Consultant recommends', checker: 'Checker says' }
+// Advice made by the page's own rules is Tiny PM's, never an agent's.
+const nameOf = post => (post.isFromRules && speaker(post) === 'consultant' ? 'Tiny PM' : roleName[speaker(post)])
 // Who says it stands above the advice, so the advice does not repeat it.
 const bare = advice => {
   const text = advice.replace(/^(the )?(consultant|checker|main agent|coordinator) (recommends|suggests|says|advises)( that)?:?\s+/i, '')
   return text.charAt(0).toUpperCase() + text.slice(1)
 }
-// Advice she may take or leave stands in the Consultant's column, never among what needs her.
+// Advice she may take or leave stands in the Advice column, never among what needs her.
 const isAdvice = post => post.kind === 'note' && speaker(post) === 'consultant'
 
 // The first thing stands open until she closes it herself.
@@ -333,7 +335,7 @@ function decision(post, isFirst, isAside = false) {
   const more = [post.reason !== why && post.reason && `<p>${esc(post.reason)}</p>`, post.full && `<div class="full">${plain(post.full)}</div>`, technical && `<p>${esc(technical)}</p>`].filter(Boolean).join('')
   return `
     <details class="need${post.chat ? ' asked' : ''}" ${keepFirst(`need-${post.id}`, isFirst)}>
-      <summary>${sign('you')}<span class="from">${roleName[speaker(post)]}${about ? ` · ${esc(about)}` : ''}</span><b class="q">${esc(post.text)}</b>${chev}</summary>
+      <summary>${sign('you')}<span class="from">${nameOf(post)}${about ? ` · ${esc(about)}` : ''}</span><b class="q">${esc(post.text)}</b>${chev}</summary>
       <div class="need-in">
         ${why ? `<div class="ctx">${esc(why)}</div>` : ''}
         ${!pr ? lookLink(post) : isMerge || pr.proof ? proofBlock(pr) : tryLink(pr) && `<p class="look-at">${tryLink(pr)}</p>`}
@@ -354,7 +356,7 @@ function tip(post) {
     <div class="tip by-${who}">
       <div class="badge">${icon(roleIcon[who])}</div>
       <div class="tip-body">
-        <div class="role">${roleName[who]}</div>
+        <div class="role">${nameOf(post)}</div>
         <div class="title">${esc(post.text)}</div>
         ${post.context ? `<div class="soft">${esc(post.context)}</div>` : ''}
         ${post.source ? `<div class="source">${icon('book')}${esc(post.source)}</div>` : ''}
@@ -790,14 +792,15 @@ function consultantBlock(state, work) {
   // With the goal reached, advice waits until she asks for it.
   const isFolded = work.standing.isComplete && !opened.has('more-tips')
   return `
-    <aside class="advisor" aria-labelledby="advisor-name"><h2 id="advisor-name">${icon('star')}Consultant</h2>
+    <aside class="advisor" aria-labelledby="advisor-name"><h2 id="advisor-name">${icon('star')}Advice</h2>
       ${tips.length && !isFolded ? `<ol class="tips${opened.has('more-tips') ? ' all' : ''}">${tips.map(tipCard).join('')}</ol>` : ''}
       ${tips.length > (isFolded ? 0 : 1) && !opened.has('more-tips') ? `<button class="link more-tips" data-more-tips>${isFolded ? count(tips.length, 'optional suggestion') : `${tips.length - 1} more`} ${chev}</button>` : ''}
       ${askBox(state, 'now')}
     </aside>`
 }
 
-// --- Ask Consultant: her own question, from any part of the page. The answer comes back to where she asked ---
+// --- Ask Tiny PM: her own question, from any part of the page, answered by the main agent where she asked.
+// The Consultant answers only as a second opinion she asks for, and its name stands only on what it said ---
 
 const TAB_NAME = Object.fromEntries(PAGES.map(name => [name, HEAD[name][0]]))
 // What she is typing in each box, and what became of the last question sent from it. Kept here, so a redraw loses nothing.
@@ -805,46 +808,73 @@ const asking = { now: { typed: '', note: '' }, pop: { typed: '', note: '' }, isO
 const readAnswers = new Set(list(localStorage.getItem('answers-read')))
 const isRead = ask => readAnswers.has(`${scope}:${ask.id}`)
 const ANSWER_SOON_MS = 20_000
-const ANSWER_LATE_MS = 15 * 60_000
 const here = () => (page() === 'why' ? 'now' : page())
 
-function askedRow(state, ask, place) {
-  // A chat at work long after she asked is at work on something else.
-  const age = Date.now() - ask.at
-  const isBusy = hasChat !== false && (age < ANSWER_SOON_MS || (age < ANSWER_LATE_MS && (state.isWorking || (state.helpers ?? []).some(one => !one.isDone))))
+// Where a question without an answer is: each word only when the plugin saw it happen.
+function askState(state, ask) {
+  const chat = chatsOf(state).find(one => one.id === ask.chat)
+  const isOpen = hasChat !== false && (chat !== undefined || (!ask.chat && Boolean(state.isWorking)))
+  const isWorking = chat ? chat.isWorking : Boolean(state.isWorking)
+  if (ask.failed) return ['Failed', 'bad', ask.failed]
+  if (isOpen && ask.startedAt) {
+    const isHere = ask.of && (state.helpers ?? []).some(one => /consultant/.test(one.type) && !one.isDone)
+    return ['Working', 'on', `${isHere ? 'The Consultant is reading the project' : ask.of ? 'The main agent passes it to the Consultant' : 'The main agent is on it'}. Started ${when(ask.startedAt)}.`]
+  }
+  if (hasChat !== false && Date.now() - ask.at < ANSWER_SOON_MS) return ['Waiting', 'off', 'Sent to the main agent.']
+  if (isOpen && isWorking) return ['Waiting', 'off', 'The main agent takes it after its current step.']
+  if (!ask.chat) return ['Failed', 'bad', 'No answer was recorded here. Check the chat.']
+  return ['Failed', 'bad', isOpen ? 'The chat did not take it.' : 'The chat closed before the answer.']
+}
+const askStatus = ([word, tone, why]) => `<p class="progress" role="status"><span class="is ${tone}">${word}</span><span>${esc(why)}</span></p>`
+
+function askedRow(state, ask, place, isUnder = false) {
+  // The Consultant did not answer: what the main agent said of it is no second opinion.
+  const isMissed = Boolean(ask.of && ask.answer && ask.by !== 'consultant')
+  const again = ask.of ? secondOffer(state, (state.asks ?? []).find(one => one.id === ask.of), true) : ''
   const answer = ask.answer
-    ? `<p>${esc(ask.answer)}</p>${ask.reason && !same(ask.answer, ask.reason) ? `<p>${esc(ask.reason)}</p>` : ''}${ask.source ? `<span class="tip-from">${esc(ask.source)}</span>` : ''}<span class="meta">${ask.by === 'consultant' ? 'Consultant' : 'Main agent'} · ${when(ask.answeredAt)}</span>`
-    : isBusy ? '<span class="meta">Waiting for the answer…</span>' : '<span class="meta">No answer was recorded here. Check the chat.</span>'
+    ? `${isMissed ? askStatus(ask.isUnsure ? ['Unclear', 'off', 'Several questions were answered together, so whether the Consultant wrote this is not known.'] : ['Failed', 'bad', 'The Consultant did not answer.']) : ''}<p>${esc(ask.answer)}</p>${ask.reason && !same(ask.answer, ask.reason) ? `<p>${esc(ask.reason)}</p>` : ''}${ask.source ? `<span class="tip-from">${esc(ask.source)}</span>` : ''}<span class="meta">${ask.by === 'consultant' ? 'Consultant' : ask.isUnsure ? 'Author not known' : 'Main agent'} · ${when(ask.answeredAt)}</span>${isMissed ? again : secondOffer(state, ask)}`
+    : `${askStatus(askState(state, ask))}${again}`
   // Advice can be taken further from here, with the question and everything the answer came with.
   const from = { from: ask.id, question: ask.text, recommendation: ask.answer, reasoning: ask.reason, files: ask.files ? [ask.files] : [], source: ask.source }
-  const further = ask.answer && steps ? `${progress(ask.id)}<div class="offers">${steps.stepsAfter(ask.next).map((step, index) => stepOffer(from, step, index ? '' : ' go')).join('')}</div>` : ''
-  return `<li><span class="meta">You asked${place === 'now' && ask.tab !== 'now' ? ` on ${TAB_NAME[ask.tab] ?? 'the page'}` : ''}</span><b>${esc(ask.text)}</b>${answer}${further}</li>`
+  const further = ask.answer && !isMissed && steps ? `${progress(ask.id)}<div class="offers">${steps.stepsAfter(ask.next).map((step, index) => stepOffer(from, step, index ? '' : ' go')).join('')}</div>` : ''
+  return `<li><span class="meta">${ask.of ? 'You asked for a second opinion' : 'You asked'}${place === 'now' && ask.tab !== 'now' ? ` on ${TAB_NAME[ask.tab] ?? 'the page'}` : ''}</span>${isUnder ? '' : `<b>${esc(ask.text)}</b>`}${answer}${further}</li>`
 }
 
-const askCopy = text => `${WAKE}Ask the Consultant about ${lastState?.scan.project ?? ''}: ${text}`
+const askCopy = text => `${WAKE}A question about ${lastState?.scan.project ?? ''}: ${text}`
+// Offered until the Consultant has answered. With no chat, the same press copies the request.
+function secondOffer(state, ask, isAgain = false) {
+  if (!ask || ask.of || ask.by === 'consultant') return ''
+  const before = (state.asks ?? []).find(one => one.of === ask.id)
+  // One that failed carries the button itself, and it is asked again in the same place.
+  if (before && (!isAgain || (before.answer ? before.by === 'consultant' : askState(state, before)[0] !== 'Failed'))) return ''
+  const copy = `Get a second opinion from the vibe-team:consultant helper on my question about ${state.scan.project}: ${JSON.stringify(ask.text)}. Give it my question, not your answer, and show its answer as it stands.`
+  return `<button class="link second" data-act="second" data-post="${esc(ask.id)}" data-copy="${esc(copy)}">${hasChat === false ? 'Copy a request for a second opinion' : before ? 'Try again' : 'Get a second opinion'}</button>`
+}
 function askBox(state, place) {
   const { typed, note } = asking[place]
   const all = (state.asks ?? []).filter(one => place === 'now' || one.tab === asking.tab).toReversed()
   const isNew = one => !one.answer || Date.now() - one.answeredAt < 24 * 3600_000
-  const [first, rest] = all[0] && isNew(all[0]) ? [all.slice(0, 1), all.slice(1)] : [[], all]
+  // A second opinion stands under the answer it was asked about, so the two are read together.
+  const top = all[0] && isNew(all[0]) ? [...all.filter(one => one.id === all[0].of), all[0]] : []
+  const [first, rest] = [top, all.filter(one => !top.includes(one))]
   const copy = askCopy(typed.trim())
   return `
-    ${first.length ? `<ol class="asked">${first.map(one => askedRow(state, one, place)).join('')}</ol>` : ''}
+    ${first.length ? `<ol class="asked">${first.map((one, index) => askedRow(state, one, place, index > 0 && one.of === first[0].id)).join('')}</ol>` : ''}
     ${rest.length ? `<details class="more earlier" ${keep(`asked-${place}`)}><summary>${chev}Earlier questions<span class="count">${rest.length}</span></summary><ol class="asked">${rest.map(one => askedRow(state, one, place)).join('')}</ol></details>` : ''}
-    <div class="ask-box" data-ask="${place}"><input type="text" maxlength="300" autocomplete="off" placeholder="Ask Consultant…" aria-label="Ask the Consultant a question" value="${esc(typed)}"><button data-ask-send aria-label="${hasChat === false ? 'Copy the question' : 'Send the question'}"${off(typed.trim().length < 2)}>${icon(hasChat === false ? 'copy' : 'send')}</button></div>
+    <div class="ask-box" data-ask="${place}"><input type="text" maxlength="300" autocomplete="off" placeholder="Ask Tiny PM…" aria-label="Ask Tiny PM a question" value="${esc(typed)}"><button data-ask-send aria-label="${hasChat === false ? 'Copy the question' : 'Send the question'}"${off(typed.trim().length < 2)}>${icon(hasChat === false ? 'copy' : 'send')}</button></div>
     <div class="ask-note" role="status">${
       note === 'sent' ? 'Sent. The answer appears here.'
       : note === 'copied' ? 'Copied. Paste it into Claude Code.'
       : note ? `${note === 'no chat' ? 'Not sent: no Tiny PM chat is open.' : 'Not sent: it could not be passed on.'} <button class="link go" data-copy-text="${esc(copy)}">Copy it for a chat</button>`
-      : hasChat === false ? 'Copy your question into Claude Code.' : ''}</div>`
+      : hasChat === false ? 'Copy your question into Claude Code.' : 'The main agent answers. You can then ask the Consultant for a second opinion.'}</div>`
 }
 
 // The button at the corner of every part, and the small sheet it opens. On Now the box itself is on the page.
 function askCorner(state) {
   const news = (state.asks ?? []).filter(one => one.answer && one.tab !== 'now' && !isRead(one))
   return `
-    ${asking.isOpen ? `<div class="ask-pop" role="dialog" aria-label="Ask Consultant"><div class="ask-top"><b>${icon('star')}Consultant</b><span class="meta">about ${TAB_NAME[asking.tab]}</span><button class="link" data-ask-close>Close</button></div>${askBox(state, 'pop')}</div>` : ''}
-    <button class="ask-open${news.length ? ' news' : ''}" data-ask-open aria-expanded="${asking.isOpen}">${icon('star')}<span>${news.length ? 'Answer ready' : 'Ask Consultant'}</span>${news.length ? '<i aria-hidden="true"></i>' : ''}</button>`
+    ${asking.isOpen ? `<div class="ask-pop" role="dialog" aria-label="Ask Tiny PM"><div class="ask-top"><b>${icon('star')}Ask Tiny PM</b><span class="meta">about ${TAB_NAME[asking.tab]}</span><button class="link" data-ask-close>Close</button></div>${askBox(state, 'pop')}</div>` : ''}
+    <button class="ask-open${news.length ? ' news' : ''}" data-ask-open aria-expanded="${asking.isOpen}">${icon('star')}<span>${news.length ? 'Answer ready' : 'Ask Tiny PM'}</span>${news.length ? '<i aria-hidden="true"></i>' : ''}</button>`
 }
 
 // Draws something with a box in it, and puts her back where she was typing.
@@ -1825,7 +1855,7 @@ function stepButton(state, pr, now) {
   return [button, hint(post.id)]
 }
 
-// What the Consultant says about the picked change: what decides it, what to do, and on request why. Conflicts between open changes
+// What the page's own rules say about the picked change: what decides it, what to do, and on request why. Conflicts between open changes
 // come before the routine next step, because they decide the order of merging.
 function guidance(state, pr, now) {
   const { scan } = state
@@ -1860,7 +1890,7 @@ function guidance(state, pr, now) {
   return step
 }
 
-const sayBox = (title, text, more, act) => `<aside class="gsay" aria-label="Consultant">${icon('star')}<div class="gsay-text"><b>${esc(title)}</b>${text ? `<span>${esc(text)}</span>` : ''}${more}</div>${act}</aside>`
+const sayBox = (title, text, more, act) => `<aside class="gsay" aria-label="Recommendation">${icon('star')}<div class="gsay-text"><b>${esc(title)}</b>${text ? `<span>${esc(text)}</span>` : ''}${more}</div>${act}</aside>`
 
 function sayAbout(state) {
   const { scan } = state
@@ -2241,7 +2271,7 @@ const PARTS = {
 const LINKS = [['checks', 'hosting', 'before merge'], ['screens', 'safety', 'asks'], ['safety', 'server', 'allows'], ['server', 'ai', 'asks'], ['server', 'outside', 'asks'],
   ['server', 'login', 'asks'], ['server', 'payments', 'charges'], ['server', 'email', 'sends'], ['server', 'files', 'stores'], ['server', 'data', 'saves'], ['server', 'arts', 'shows'],
   ['jobs', 'data', 'refreshes'], ['ai', 'quality', 'answers'], ['hosting', 'watching', 'reports']]
-// Why a part matters, said in the consultant's note when the part's own line does not say it already.
+// Why a part matters, said in the recommendation when the part's own line does not say it already.
 const WHY = {
   screens: 'It is the only part of the app that visitors see.', outside: 'They already have this data, or do this job better.', payments: 'People can pay without you storing a card number.',
   files: 'Photos and videos are too large for the database.', arts: 'They decide most of the first impression.', safety: 'Without it, a stranger could read a secret key or use up the services you pay for.',
@@ -2643,7 +2673,7 @@ function missingBlock(scan, real) {
     const state = fact.is === true ? (fact.verified ? 'Verified' : 'Configured') : fact.is === null ? 'Unverified' : 'Missing'
     return `<li class="risk tip-body${isOpen ? ' open' : ''}"><div class="rk-head"><button class="rk-name" data-gap="${esc(key)}" data-again="1" aria-expanded="${isOpen}"><span class="is ${fact.is === true ? 'yes' : 'no'}" role="img" aria-label="${state}">${icon(fact.is === true ? 'check' : fact.is === null ? 'help' : 'warn')}</span><b>${esc(riskTitle(fact))}</b></button>
       <button class="chip" data-show-part="${esc(id)}" data-again="1" aria-label="Show ${esc(partName(real, id))} on the map">${icon(markOf(scan, id, standOf(scan, real.get(id))))}${esc(partName(real, id))}</button><span class="end">${isOpen ? '' : act(gap, false)}<button class="fold" data-gap="${esc(key)}" data-again="1" aria-label="${isOpen ? 'Close' : 'Open'} ${esc(riskTitle(fact))}" aria-expanded="${isOpen}">${icon('chev')}</button></span></div>
-      ${isOpen ? `<div class="rk-more"><p>${esc(gap.why ?? '')}${fact.note ? ` <span class="soft">${esc(fact.note)}</span>` : ''}</p>${fact.is === true ? `<div class="rk-foot"><span></span>${act(gap, false)}</div>` : `<div class="rk-foot"><p class="advice">${icon('star')}<b class="role">${roleName.consultant}</b><span>${esc(gap.how ?? '')}</span></p>${act(gap, true)}</div>`}</div>` : ''}${hint(key)}</li>`
+      ${isOpen ? `<div class="rk-more"><p>${esc(gap.why ?? '')}${fact.note ? ` <span class="soft">${esc(fact.note)}</span>` : ''}</p>${fact.is === true ? `<div class="rk-foot"><span></span>${act(gap, false)}</div>` : `<div class="rk-foot"><p class="advice">${icon('star')}<b class="role">Tiny PM</b><span>${esc(gap.how ?? '')}</span></p>${act(gap, true)}</div>`}</div>` : ''}${hint(key)}</li>`
   }
   const list = gaps => `<ul class="risks">${gaps.map(row).join('')}</ul>`
   const group = (key, title, gaps, mark = '') => (gaps.length ? `<details class="rk-group" ${keep(`ready-${key}`)}><summary>${mark}<h4>${title}</h4><span>${gaps.length}</span>${chev}</summary>${list(gaps)}</details>` : '')
@@ -2946,7 +2976,7 @@ function momentBlock(kept, trial) {
     ${one.note ? `<p class="stays">${icon('info')}<span>${esc(one.note)}</span></p>` : ''}${want}</section>`
 }
 
-// The Consultant's question. Picking an option changes the scenario beside it at once, and goes along when a plan is asked for.
+// The main agent's question about a preview. Picking an option changes the scenario beside it at once, and goes along when a plan is asked for.
 function adviceBlock(scan, kept, trial) {
   const { question } = kept
   const goes = `preview-${kept.id}:go`
@@ -2957,7 +2987,7 @@ function adviceBlock(scan, kept, trial) {
   const count = Object.keys(trial.wants).length
   const fits = !question || !count ? '' : isLike(kept, trial.wants, trial.option) ? `Matches your ${count === 1 ? 'answer' : `${count} answers`} in the scenarios.` : kept.question.options.some((_, index) => isLike(kept, trial.wants, index)) ? 'Does not match your answers in the scenarios.' : 'No option matches all your answers. Pick the closest one.'
   const request = `In ${scan.path}: draft a plan for this change, ${JSON.stringify(kept.wish)}.${question ? ` "${question.text}" ${option}.` : ''} I tried it in a preview${kept.summary ? `: ${kept.summary}` : '.'} Say back what you would do and in which components. Start when I say yes.`
-  return `<aside class="advice-side tip-body"><h4>${icon('star')}${roleName.consultant}</h4>
+  return `<aside class="advice-side tip-body"><h4>${icon('star')}${roleName.coordinator}</h4>
     ${question ? `<h5 id="ask-${esc(kept.id)}">${esc(question.text)}</h5><p class="says">${esc(question.advice)}${question.source ? `<span class="soft source">${esc(question.source)}</span>` : ''}</p>
       <div class="options" role="radiogroup" aria-labelledby="ask-${esc(kept.id)}">${question.options.map((name, index) => `<label><input type="radio" name="option" value="${index}" data-option="${index}"${index === trial.option ? ' checked' : ''}><span>${esc(name)}</span></label>`).join('')}</div>${fits ? `<p class="soft fits" role="status">${fits}</p>` : ''}`
     : '<h5>Is this what you want?</h5><p class="says">This change leaves nothing to choose first. If the scenarios look right, a plan is the next step.</p>'}
@@ -3442,7 +3472,7 @@ const runCopy = {
   browser: 'test the site in a browser with your test users', accessibility: 'test it with the keyboard only and a screen reader, and measure the contrast', ai: 'have Noor ask the AI the same things many ways',
   manual: 'tell me in a few lines what to try myself, then write down what I saw', fixes: 'do the steps of the fixed findings again', again: 'run the last browser test again, with the same test users, on the newest version',
   agreed: 'test each requirement on the Tests page by using the product, not by reading the code', extract: 'list what the plan, the README and the agreed tasks say this product must do, as requirements, and test nothing yet',
-  causes: 'read all findings for the causes several of them share, and name each pattern with its suspected cause and the fix', checks: 'ask the Consultant which check or rule would stop each fixed finding from coming back, and build nothing yet',
+  causes: 'read all findings for the causes several of them share, and name each pattern with its suspected cause and the fix', checks: 'recommend which check or rule would stop each fixed finding from coming back, and build nothing yet',
   review: 'have the Checker review the open pull requests it has not read', shots: 'take before and after pictures of the open pull requests that have none',
 }
 const runButton = (scan, kinds, label, look) => testButton('test', kinds, label, `In ${scan.path}: ${kinds.split('.').map(kind => runCopy[kind]).join('; ')}. Write the result on the Tests page.`, look)
@@ -3758,7 +3788,7 @@ const PATTERN_COPY = {
   reanalyze: name => `the cause "${name}" was ruled out. Look for other causes of these findings, and change no code.`,
   assign: name => `fix the shared cause of these findings ("${name}") once, then do the steps of each again.`,
   retest: name => `retest the findings that were fixed ("${name}"), and change no code.`,
-  prevent: name => `ask the Consultant which one check would stop "${name}" from coming back. Build nothing.`,
+  prevent: name => `recommend the one check that would stop "${name}" from coming back. Build nothing.`,
   guard: name => `create the proposed check for "${name}", and run it on the original mistake and on the fix.`,
 }
 const isPossible = group => group.open > 0 && group.cause?.status !== 'ruled-out'
@@ -3905,7 +3935,7 @@ function preventionView(scan, run) {
     const { proposal } = one
     const isRule = proposal?.kind === 'rule'
     const make = proposal ? `${press(one, 'guard', 'Create check', `create the check for "${one.title}": ${proposal.verifies} Run it on the original mistake and on the fix.`)}${press(one, 'rule', 'Save as rule', `write a rule that stops "${one.title}" from coming back.`)}`
-      : press(one, 'propose', 'Recommend a check', `ask the Consultant which check would stop "${one.title}" from coming back. Build nothing.`)
+      : press(one, 'propose', 'Recommend a check', `recommend a check that would stop "${one.title}" from coming back. Build nothing.`)
     return `
       <details class="finding" ${keep(`prevent-${one.id}`)}>
         <summary><span class="f-head"><b>${esc(one.title)}</b><span class="soft"><span class="tried">${icon('check')}Fixed and retested</span>${[prOf(one) && `PR ${prOf(one)}`, one.retest?.by, dayOf(one.retest?.at)].filter(Boolean).map(text => `<span>${esc(text)}</span>`).join('')}</span></span>

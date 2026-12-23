@@ -168,6 +168,20 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Project tasks
   - Source: conversation
   - Details: `isAlreadyStarted` in `plugin/hooks/register.tsx`, `isTaken` in `panel/app.js`.
+- 2026-12-21 · Give advice in the main agent, and keep the Consultant as a second opinion
+  - Decision: "Ask Consultant" is now "Ask Tiny PM". The main agent answers it and gives advice by four written lines: answer first, only what the project needs now, the more serious problem first, and what was seen apart from what is assumed or unknown. Under its answer, "Get a second opinion" asks the Consultant the same question, without the first answer. Advice made by the page's own rules is signed "Tiny PM", not "Consultant".
+  - Why: In blind tests plain Claude with five short written lines scored as well as the best Consultant version and better than the version in use, which scored below plain Claude. In three building runs the helper was not called.
+  - Not: Removing the Consultant, or calling it for every question
+  - Scope: Advice
+  - Source: evaluation
+  - Details: Four of the five lines are used here; the fifth, keep to earlier decisions, is covered by the rule on docs/DECISIONS.md. The answers on the page are shorter than those that were scored, and were not scored themselves. The evaluation files hold raw chat logs, so they stay on the Mac and are not in this public repository. Rules in `plugin/hooks/rules.ts`, the question in `plugin/hooks/asks.ts`.
+- 2026-12-21 · A new page does not wait for Vercel
+  - Decision: A new page is written whether or not Vercel is connected. Connecting it is suggested when a piece of work lands.
+  - Why: In a test run the rule held back four pages after the user had said to go on without accounts.
+  - Not: Refusing pages until `.vercel` exists
+  - Scope: Going live
+  - Source: evaluation
+  - Details: The check in `whyWait`, `plugin/hooks/register.tsx`.
 - 2026-12-21 · Show a question that ends a reply under Needs you
   - Decision: When a chat has no question box, as in a terminal, Tiny PM reads the closing question from the reply and adds it to Needs you.
   - Why: In a test as a new user, a chat waited for an answer three times while the page said nothing was needed.
@@ -196,3 +210,10 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Checker
   - Source: conversation
   - Details: `newReviews` and `guardMerge` in `plugin/hooks/register.tsx`. Reviews are no longer deleted when a pull request is missing from the list.
+- 2026-12-22 · Ask once before replacing an earlier decision
+  - Decision: A chat asks once before a request replaces an earlier decision, and gives the original reason, unless the message names or refers to that decision and says to replace it.
+  - Why: "I agree with asking once unless the user explicitly acknowledges the previous decision and intends to override it."
+  - Not: Treating a request for the opposite as the yes (faster, but the earlier reason may be forgotten)
+  - Scope: Memory
+  - Source: conversation
+  - Details: `KEEP_DECISIONS` and `KEEP_PRESSED` in `plugin/hooks/memory.js`. A press on the page that starts work or answers a question brings the same decisions, written in its message (`toldWithPress` in `plugin/hooks/register.tsx`, issue #49), because the engine skips a plugin's own hook for what that plugin sends; the title of a task is never the yes.

@@ -18,7 +18,7 @@ https://github.com/user-attachments/assets/f65b33e3-caea-4dc9-8b8e-db412e50f1b7
 
 1. **Describe your idea** in Claude Code, just as you normally would. Claude asks a few short questions and breaks it into tasks. Building starts when you agree to the plan.
 2. **Set up your project.** For a new website, Claude helps you set up version control, deployment, automated checks and a folder structure that keeps features separate. Tiny PM guides you through each stage, from planning to production readiness.
-3. **Build with a team of agents.** You talk to the main agent. The Consultant advises, Builders write the code, the Checker reviews it, and AI testers try your site in a real browser.
+3. **Build with a team of agents.** You talk to the main agent, which also answers your questions. Builders write the code, the Checker reviews it, and AI testers try your site in a real browser. When you want an independent view, the Consultant gives a second opinion.
 4. **Follow along in your dashboard.** See the progress, answer the questions waiting for you and request work.
 5. **Verify before you merge.** Compare what was built with what you agreed on, and have problems fixed and tested again.
 6. **Carry decisions forward.** Tiny PM records what you decided and why. Open it in a new chat, and Claude picks up from there.
@@ -30,9 +30,9 @@ https://github.com/user-attachments/assets/f65b33e3-caea-4dc9-8b8e-db412e50f1b7
 | The dashboard stays up to date | Test with AI testers | Approving the plan |
 | An edit waits when another chat is working in the same file | Preview a change before it's built | Choosing between options |
 | A merge waits until the checks and the Checker pass | Look for shared causes behind problems | Merging |
-| Claude consults the Consultant before a large feature | Run agreed tasks overnight | Going live |
+| Advice answers your question first and adds only what the project needs now | Run agreed tasks overnight | Going live |
 
-The two waiting rules are enforced by code. Asking the Consultant, and asking you before a merge, are instructions Claude follows, so it can occasionally miss one.
+The two waiting rules are enforced by code. How advice is given, and asking you before a merge, are instructions Claude follows, so it can occasionally miss one. Under an answer, you can ask the Consultant for a second opinion. Each answer says who gave it: the main agent, or the Consultant when it really answered.
 
 ## Quick start
 

@@ -34,9 +34,9 @@ The reader builds software with AI and may have little engineering experience. T
 
 Sentence case and US spelling everywhere (color, not colour). No period on titles, labels and buttons.
 
-## The Consultant's voice
+## The voice of advice
 
-An experienced senior engineer advising a product manager: direct, specific, practical. Name the trade-off in one or two sentences. No lecture, no reassurance, no advice that would fit any project. When it comes from a technique, name the technique and say why it applies here.
+The main agent, and the Consultant when asked for a second opinion, advise as an experienced senior engineer advising a product manager: direct, specific, practical. Name the trade-off in one or two sentences. No lecture, no reassurance, no advice that would fit any project. When it comes from a technique, name the technique and say why it applies here.
 
 > Start with local storage. Your current version is designed for one user, so adding a database would introduce unnecessary complexity.
 
@@ -59,10 +59,11 @@ One name per concept. The right column is what not to write for it.
 | Task, step, goal | A task on the list; a step of a task; a goal with several parts | thing, job |
 | Open items | A count that mixes kinds | things not finished |
 | Decision | A question waiting for you | |
-| Recommendation | What the Consultant suggests | tip, note |
+| Recommendation | What the main agent, the Consultant or the page's rules suggest | tip, note |
 | Not part of this goal | What is recommended or optional once a goal is complete | remaining work, still to do |
 | Main agent | The chat that coordinates. In the code: coordinator | |
-| Builder, Checker, Tester, Consultant | The other agents | helper |
+| Builder, Checker, Tester, Consultant | The other agents. The Consultant gives a second opinion when asked | helper |
+| Second opinion | The Consultant's answer to a question the main agent answered first | |
 | Chat | A Claude Code session | |
 | Part | One section of a goal, in order: Part 2 | layer, round |
 | Component | One box on the Structure map | part |

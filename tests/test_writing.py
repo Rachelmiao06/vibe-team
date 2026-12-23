@@ -62,7 +62,7 @@ class Writing(unittest.TestCase):
     def test_every_chat_is_pointed_at_the_guide(self):
         self.assertIn('GUIDES/writing.md', open(os.path.join(ROOT, 'plugin/hooks/rules.ts'), encoding='utf-8').read())
         guide = open(os.path.join(ROOT, 'plugin/guides/writing.md'), encoding='utf-8').read()
-        for part in ('## Principles', '## Glossary', '## Status words', "## The Consultant's voice"):
+        for part in ('## Principles', '## Glossary', '## Status words', '## The voice of advice'):
             self.assertIn(part, guide)
 
 

@@ -1,5 +1,5 @@
 // From advice to work: the one next step a recommendation offers, the words the Main agent gets with it, and how far it came.
-// The Consultant only advises. The page, the plugin and the text she copies all use this file, so they never say different things.
+// Advice only advises: acting on it is the Main agent's. The page, the plugin and the text she copies all use this file, so they never say different things.
 // Plain JavaScript, because the browser reads it too (panel/handoff.js is a link to it). Words only: nothing here runs anything.
 
 const READ_ONLY = 'Change no file and merge nothing.'
@@ -20,7 +20,7 @@ export const isStep = step => typeof step === 'string' && Object.hasOwn(STEPS, s
 /** What may be asked after an answer: the step the answer names, and always a plan or the work itself. */
 export const stepsAfter = next => [...new Set([...(isStep(next) ? [next] : []), 'plan', 'act'])]
 
-const ROLES = 'Who does what: you coordinate; a Builder makes any change; the vibe-team:checker helper reviews it before a merge; the Consultant only advised and changes nothing. Every rule about approval still holds.'
+const ROLES = 'Who does what: you coordinate; a Builder makes any change; the vibe-team:checker helper reviews it before a merge; whoever gave the advice (you, or the vibe-team:consultant helper) only advised, and acting on it is yours. Every rule about approval still holds.'
 const line = (name, text) => (text ? `${name}: ${text}` : '')
 
 /** How the Main agent says what became of it. */

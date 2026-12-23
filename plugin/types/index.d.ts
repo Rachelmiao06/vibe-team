@@ -430,8 +430,16 @@ export type Ask = {
   source?: string
   files?: string
   next?: Step
+  /** The question this asks the Consultant about again, as a second opinion. */
+  of?: string
   /** Consultant only when that helper really ran for it. */
   by?: 'consultant' | 'coordinator'
+  /** The Consultant ran in a turn about several questions, so whose answer this is cannot be known. */
+  isUnsure?: boolean
+  /** The chat that took it, when its turn began, and why no answer came. Each only when it was seen. */
+  chat?: string
+  startedAt?: number
+  failed?: string
 }
 
 /** The one next step a recommendation offers (hooks/handoff.js). */
@@ -464,6 +472,8 @@ export type Helper = AgentFacts & {
   name: string
   type: string
   prompt: string
+  /** The questions from the page that the turn was answering when this helper started. */
+  forAsks?: string[]
   isDone: boolean
   /** How its run ended, and when. Absent while it runs. */
   end?: 'completed' | 'failed' | 'stopped'
@@ -601,7 +611,7 @@ export type PanelState = {
   /** How many goals the project ever had, so the id of a dropped one is never given again. */
   goalCount?: number
   publishes?: Publishes | null
-  /** Her last questions to the Consultant. */
+  /** Her last questions under "Ask Tiny PM", and the second opinions she asked for. */
   asks?: Ask[]
   /** What she asked for on the page, the newest last. */
   requests?: Request[]
@@ -661,7 +671,7 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button the owner pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'memory' | 'watch' | 'read' | 'preview' | 'explore'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'second' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'memory' | 'watch' | 'read' | 'preview' | 'explore'
   /** For kind "regroup": the findings she moves, each to a group ("cause.dead-links") or to "none". */
   moves?: Record<string, string>
   postId?: string | null
