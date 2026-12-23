@@ -51,15 +51,24 @@ def asks(answer, changed):
     return any(card.get('kind') == 'decision' and len(card.get('options', [])) > 1 for card in cards) or bool(re.search(r'[?？]|确认|选一个|你来定', answer))
 
 
+def at_home(text):
+    """The folder of this copy where the plugin puts it (atHome in register.tsx)."""
+    text = text.replace('TINY_PM/', ROOT + '/').replace('TINY_PM_FOLDER', ROOT)
+    left = re.findall(r'~/dev/vibe-team\S*', text)
+    if left:
+        sys.exit(f'Nothing was asked: these paths would not be found: {left}')
+    return text
+
+
 def helper(name):
     text = open(os.path.join(ROOT, 'plugin', 'helpers', f'{name}.md'), encoding='utf-8').read()
-    return text.split('---', 2)[2].strip().replace('~/dev/vibe-team/library', os.path.join(ROOT, 'library'))
+    return at_home(text.split('---', 2)[2].strip())
 
 
 def coordinator():
     source = open(os.path.join(ROOT, 'plugin', 'hooks', 'rules.ts'), encoding='utf-8').read()
     text = re.search(r'const COORDINATOR = `(.*?)`\n', source, re.S).group(1)
-    return text.replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('PANEL/', os.path.join(ROOT, 'panel') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
+    return at_home(text).replace('GUIDES/', os.path.join(ROOT, 'plugin', 'guides') + '/').replace('SCRIPTS/', os.path.join(ROOT, 'plugin', 'scripts') + '/').replace('PANEL/', os.path.join(ROOT, 'panel') + '/').replace('${POST_TOOL}', 'the post tool').replace('${WATCH_TOOL}', 'the watch tool')
 
 
 def decided(file, asked):
