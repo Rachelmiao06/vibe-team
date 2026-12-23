@@ -1,7 +1,6 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
 import { inMainWords, isGone, placeOf, type Tip } from './advice.js'
 import { isOver, waitOf } from './outcome.js'
-import { isWork } from './requests'
 import { verdictFor } from './ready.js'
 import type { Goal, GoalPart, LaptopBranch, Lesson, PanelState, PlanStep, Point, Post, PullRequest, Scan, Verdict } from '../types'
 
@@ -71,7 +70,9 @@ export function backupWords(scan: Scan) {
 }
 /** Whether a card offers to make a copy of a project that is not safe yet. */
 export const isBackup = (post: Pick<Post, 'id' | 'text' | 'context'>, scan: Scan) =>
-  /^rule-(backup|unsaved)$/.test(post.id) || (scan.where === 'laptop' && /\bback(ing|ed|s)?[ -]?up\b|\bprivate (github )?repo(sitory)?\b/i.test(`${post.text} ${post.context ?? ''}`))
+  /^rule-(backup|unsaved)$/.test(post.id) || (scan.where === 'laptop' && (/\bprivate (github )?repo(sitory)?\b/i.test(post.text) || (/\bback(ing|ed|s)?[ -]?up\b/i.test(post.text) && /\b(project|repo(sitory)?|github|branch(es)?|main|code|commits?)\b/i.test(post.text))))
+// Her choice itself asks for the copy. "Keep it only on this Mac" is an answer too, and must not bring an order to upload.
+const asksForCopy = (option: string) => /\b(yes|ok|create|back(ing)?[ -]?up|upload|push|set (it )?up|go ahead|do it)\b/i.test(option) && !/\b(no|not|don['’]?t|never|only|keep|without|local(ly)?|later|instead)\b/i.test(option)
 /** Added to her yes, so that the copy holds what the card said. */
 const backupOrder = (scan: Scan, post: Post) => {
   if (!isBackup(post, scan)) return ''
@@ -300,7 +301,7 @@ const waitWords = (part: GoalPart | undefined) => (part && waitOf(part) !== '' ?
 
 export const say = {
   pick: (scan: Scan, post: Post, option: string) =>
-    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === MERGE ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}${isWork(option) ? backupOrder(scan, post) : ''}${post.lesson ? ` The lesson: ${JSON.stringify(post.lesson)}.` : ''}`,
+    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === MERGE ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}${asksForCopy(option) ? backupOrder(scan, post) : ''}${post.lesson ? ` The lesson: ${JSON.stringify(post.lesson)}.` : ''}`,
   // These three are written once, in scripts/scan.py: the page's server says the same with no chat open.
   doNote: (scan: Scan, post: Post) => (scan.say?.doNote ?? '').replace('{advice}', () => whole(post)) + backupOrder(scan, post),
   explain: (post: Post) =>

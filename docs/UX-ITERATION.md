@@ -17,6 +17,7 @@ Status: `[x]` built and tested on the phase's branch · `[~]` partly, with what 
 - [x] An agent stopped on purpose is not a failure
 - [x] A backup recommendation names the branches and uncommitted work
 - [x] The Build checklist follows the goal, with "For later" folded
+- [x] Results and working previews open from the page when their address is saved (asked for before the beta)
 
 ## Phase 2: agents to look into
 - [ ] Every agent opens, also completed and stopped ones, in a slide-over panel

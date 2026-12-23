@@ -816,6 +816,56 @@ class Panel(unittest.TestCase):
         for said in ('Approve and start', 'Suggested 1 Optional. The goal does not need these.', 'Read from the project: Branches only on this Mac: main and iteration-1.', 'To finish Build Project rules in CLAUDE.md For later 1'):
             self.assertIn(said, tasks)
 
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_saved_address_opens_and_a_hostile_one_does_not(self):
+        server = self.serve()
+        self.remember(server, owner=None)
+        scan = {**self.script('scan.py', '~/dev/shop'), 'project': 'garden', 'where': 'laptop', 'tasks': [], 'prs': [], 'collisions': []}
+        part = lambda name, status, note, **more: {'name': name, 'note': note, 'status': status, 'after': [], 'steps': [], 'prs': [], **more}
+        question = lambda context: {'id': 'post-1', 'role': 'coordinator', 'kind': 'decision', 'text': 'Which look?', 'advice': '', 'reason': '', 'context': context, 'source': '', 'detail': '', 'full': '', 'answered': '',
+                                    'explanation': '', 'explainPending': False, 'isFromRules': False, 'choices': [{'label': 'Warm', 'copy': 'x'}], 'doIt': '', 'explain': 'x'}
+
+        def page(context, *parts):
+            goals = [{'id': 'g1', 'title': 'Plan a garden', 'isAgreed': True, 'parts': list(parts), 'doneWhen': [{'text': 'It opens', 'result': '', 'by': '', 'how': ''}]}] if parts else []
+            words = self.look(server, self.state_of(scan, project='garden', goals=goals, posts=[question(context)] if context else []), 'now')['now']
+            return words, re.findall(r'<p class="look-at"><a class="link go" href="([^"]*)"', self.html['now'])
+        note = 'Opens only while the project runs on this Mac. It may show an error while agents are changing it.'
+        words, links = page('See http://localhost:5173/looks.', part('Looks', 'doing', 'Three looks at http://127.0.0.1:4000/a?b=1&c=2.'))
+        self.assertEqual(links, ['http://localhost:5173/looks', 'http://127.0.0.1:4000/a?b=1&amp;c=2'])
+        self.assertEqual(words.count(note), 2)
+        # A secure address needs no such line; no address, no link.
+        words, links = page('See https://example.com/looks.')
+        self.assertEqual((links, note in words), (['https://example.com/looks'], False))
+        self.assertEqual(page('Three looks are ready.', part('Looks', 'doing', 'Drawn.'))[1], [])
+        # Only this Mac or a secure page, and nothing that breaks out of the link.
+        for hostile in ('http://localhost@evil.example/x', 'http://localhost.evil.example/x', 'http://evil.example/x', 'javascript:alert(1)//http:', 'https://user:pass@evil.example/', 'http://127.0.0.1.evil.example'):
+            self.assertEqual(page(f'Open {hostile} now', part('Looks', 'doing', hostile))[1], [], hostile)
+        page('See https://example.com/"onmouseover="alert(1) <img src=x onerror=alert(1)>')
+        self.assertNotRegex(self.html['now'], r'<img src=x|<a[^>]*onmouseover')
+        # Built and not verified: it opens, and still says that nobody checked it. A file is named where it is.
+        words, links = page('', part('Looks', 'done', 'Saved in docs/looks.html'), part('Page', 'done', 'Runs at http://localhost:5173'))
+        self.assertIn('http://localhost:5173', links)
+        for said in ('The result has not been checked yet.', 'Not verified', 'Saved in docs/looks.html', note):
+            self.assertIn(said, words)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_missing_thing_stays_beside_a_question_and_a_merge_stands_once(self):
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
+        scan = {**self.script('scan.py', '~/dev/shop'), 'project': 'garden', 'tasks': [], 'collisions': []}
+        number = scan['prs'][0]['number']
+        part = lambda **more: {'name': 'Looks', 'note': '', 'status': 'doing', 'after': [], 'steps': [], 'prs': [], **more}
+        card = lambda id, text, **more: {'id': id, 'role': 'coordinator', 'kind': 'decision', 'text': text, 'advice': '', 'reason': '', 'context': '', 'source': '', 'detail': '', 'full': '', 'answered': '', 'explanation': '',
+                                         'explainPending': False, 'isFromRules': False, 'choices': [{'label': 'Yes', 'copy': 'x'}], 'doIt': '', 'explain': 'x', **more}
+
+        def needs(one, post):
+            goals = [{'id': 'g1', 'title': 'Plan a garden', 'isAgreed': True, 'parts': [one]}]
+            return self.look(server, self.state_of(scan, project='garden', goals=goals, posts=[post]), 'now')['now'].split('Needs you', 1)[1].split('Project tasks', 1)[0]
+        tie = {'goal': 'g1', 'part': 1}
+        self.assertIn('Waiting for your three images', needs(part(waits='your three images'), card('post-1', 'Which font?', tie=tie)))
+        self.assertNotIn('Blocked', needs(part(waits='your three images'), card('post-1', 'Can you send your three images?', tie=tie)))
+        self.assertNotIn('Blocked', needs(part(note='Waiting for your merge', prs=[number]), card(f'rule-pr-{number}', 'Merge the looks?', isFromRules=True)))
+
     def test_advice_from_rules_names_a_technique_that_exists(self):
         read = lambda *path: open(os.path.join(ROOT, *path)).read()
         library = {title.strip(): 'Status: draft' in body for title, body in re.findall(r'^## ([^\n]+)\n(.*?)(?=^## |\Z)', read('library', 'starter', 'techniques.md'), re.M | re.S)}

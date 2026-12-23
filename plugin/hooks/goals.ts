@@ -1,6 +1,6 @@
 // Big goals: what she wants in the end, in parts (layers, rounds, phases). Small tasks are steps inside a part.
 // Pure: nothing here asks or runs anything. The chat's own task list only covers one request and is replaced by the next one.
-import { areAllDone, canStart, isOver, isReached, isUnverified, openBefore, waitOf } from './outcome.js'
+import { areAllDone, canStart, isOver, isReached, isUnverified, openBefore, takeUp, waitOf } from './outcome.js'
 import type { Goal, GoalPart, GoalResult, PlanStep } from '../types'
 
 const STATUS = ['next', 'doing', 'done'] as const
@@ -124,9 +124,10 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
     if (!part) continue
     part.status = statusOf(row.status) ?? part.status
     part.name = text(row.name, 80) || part.name
-    if (row.note !== undefined) part.note = text(row.note, 200)
     // Taken up or done, it waits for nothing any more, unless the same call says what.
-    if (row.waits !== undefined || (statusOf(row.status) ?? 'next') !== 'next') part.waits = text(row.waits, 160)
+    if ((statusOf(row.status) ?? 'next') !== 'next') takeUp(part)
+    if (row.note !== undefined) part.note = text(row.note, 200)
+    if (row.waits !== undefined) part.waits = text(row.waits, 160)
     if (!part.waits) delete part.waits
   }
   // Reopened, or asked for more: what was seen before no longer covers it.
@@ -172,7 +173,8 @@ export const keepSteps = (goals: Goal[], steps: PlanStep[], project: string): Go
       if (own.length === 0) return part
       // What an earlier request finished for this part stays; its open steps are replaced by the new list.
       const earlier = part.steps.filter(step => step.status === 'completed' && !own.some(one => one.text === step.text))
-      return { ...part, status: part.status === 'next' && own.some(step => step.status === 'in_progress') ? ('doing' as const) : part.status, steps: [...earlier, ...own].slice(-20) }
+      const isTaken = part.status === 'next' && own.some(step => step.status === 'in_progress')
+      return { ...(isTaken ? takeUp({ ...part }) : part), status: isTaken ? ('doing' as const) : part.status, steps: [...earlier, ...own].slice(-20) }
     })
     return { ...goal, parts }
   })

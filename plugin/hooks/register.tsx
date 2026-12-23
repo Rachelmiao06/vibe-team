@@ -620,8 +620,9 @@ const FOR_CHAT = ['part', 'task', 'do', 'handoff', 'choice', 'sync', 'tidy', 've
 async function ownerOf($: EngineInterface, state: PanelState, scan: Scan, click: Click) {
   if (click.isPassed || !FOR_CHAT.includes(click.kind ?? '')) return ''
   const post = state.posts.find(one => one.id === click.postId)
-  // A question that ended a reply goes back to the chat that asked, further down.
+  // An answer goes straight to the chat that asked, further down, while that one is open.
   if (post?.id.startsWith(ASK)) return ''
+  if (click.kind === 'choice' && post?.chat && [await $.session.id(), ...Object.keys(await openChats($))].some(id => chatName(id) === post.chat)) return ''
   const goal = (state.goals ?? []).find(one => one.id === (/^goal-(g\d+):/.exec(click.postId ?? '')?.[1] ?? post?.tie?.goal))
   const key = goal ? keyOf(scan.project, goal) : ''
   if (key !== '' && onGoal === key) return ''

@@ -1,7 +1,7 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { backupWords, derive, isBackup, say } from '../hooks/cards'
-import { goalLine, moveGoals } from '../hooks/goals'
+import { goalLine, keepSteps, moveGoals } from '../hooks/goals'
 import { canStart, heldBy, isHers, isLocalGoal, partAsked, splitGate, waitOf } from '../hooks/outcome.js'
 
 const GARDEN = { title: 'Build an interactive prototype of the garden planner', done_when: ['The planner opens on this Mac'], parts: [{ name: 'Data', after: [] }, { name: 'Visual direction', after: [] }, { name: 'Main page', after: [2] }, { name: 'Test it', after: [1, 3] }] }
@@ -35,6 +35,17 @@ describe('a part that waits for something', () => {
     // Another word on it leaves the wait as it is.
     expect(moveGoals(held, { update: [{ part: 2, note: 'Two ideas so far' }] }).goals[0]?.parts[1]?.waits).toBe('your two reference images')
   })
+  test('an old note that says it waits goes too when the part is taken up, by the tool or by a step', () => {
+    const noted = planned([{ part: 2, note: 'Waiting for your three images' }])
+    expect(waitOf(moveGoals(noted, { update: [{ part: 2, status: 'doing' }] }).goals?.[0]?.parts[1] as any)).toBe('')
+    expect(moveGoals(noted, { update: [{ part: 2, status: 'doing', note: 'Waiting for your OK' }] }).goals?.[0]?.parts[1]?.note).toBe('Waiting for your OK')
+    const steps = [{ text: 'Part 2: Draw', status: 'in_progress', goal: 'garden:g1' }] as any
+    for (const goals of [noted, planned([{ part: 2, waits: 'your three images' }])]) {
+      const part = keepSteps(goals as any, steps, 'garden')[0]?.parts[1] as any
+      expect([part.status, waitOf(part)]).toEqual(['doing', ''])
+    }
+    expect(waitOf(noted?.[0]?.parts[1] as any)).toBe('your three images')
+  })
   test('what it holds up is counted through the parts in between', () => {
     const [goal] = planned() as any
     expect(heldBy(goal, goal.parts[1]).map((part: any) => part.name)).toEqual(['Main page', 'Test it'])
@@ -59,8 +70,11 @@ describe('the list of the stage follows the goal', () => {
   })
   test('any other goal keeps the whole list', () => {
     const goal = (title: string, results: string[] = []) => moveGoals([], { title, done_when: results, parts: [{ name: 'Build' }] }).goals[0] as any
-    for (const one of [goal('Open the shop'), goal('Build a prototype', ['It opens at a public link']), goal('Deploy the prototype')]) expect(splitGate(gate, one, scanOf()).later).toEqual([])
+    for (const one of [goal('Open the shop'), goal('Build a prototype', ['It opens at a public link']), goal('Deploy the prototype'), goal('Clickable prototype', ['Anyone can open it from a URL']), goal('Prototype to hosted site'), goal('Replace the prototype with the real app for customers')]) expect(splitGate(gate, one, scanOf()).later).toEqual([])
     expect(isLocalGoal(planned()[0] as any, scanOf({ where: 'live' }))).toBe(false)
+    // "Prototype" alone is taken for local only while the project is nowhere else; "nothing is published" is no wish to publish.
+    expect([isLocalGoal(goal('Build a prototype'), scanOf()), isLocalGoal(goal('Build a prototype'), scanOf({ where: 'github' }))]).toEqual([true, false])
+    expect(isLocalGoal(goal('Local prototype', ['Nothing is published']), scanOf())).toBe(true)
   })
 })
 
@@ -75,7 +89,10 @@ describe('a backup says what it holds', () => {
     expect(isBackup(post, scan)).toBe(true)
     expect(say.pick(scan, post, 'Create it')).toContain('Include every branch that is only on this Mac: main and iteration-1.')
     expect(say.pick(scan, post, 'Not now')).not.toContain('Include every branch')
+    // Declining in other words brings no order to upload, and a feature of the product is not a backup of the project.
+    for (const option of ['Keep it only on this Mac', 'Leave it for later', 'Use a local copy instead']) expect(say.pick(scan, post, option)).not.toContain('Include every branch')
     expect(isBackup({ ...post, text: 'Which colour?', context: '' }, scan)).toBe(false)
+    expect(isBackup({ ...post, text: 'Should the app back up reminders to iCloud?', context: 'The project has none.' }, scan)).toBe(false)
   })
   test('the rule of Tiny PM says it too', () => {
     const card = derive(scan, {}).find(one => one.id === 'rule-backup')
@@ -147,6 +164,17 @@ describe('a press reaches the chat it belongs to', () => {
     await press(at, 'goal-g1:1')
     expect(at.seen.prompts.join()).toContain('start part 1, "Data"')
     expect(at.store.get('passed') ?? []).toEqual([])
+  })
+  test('an answer goes straight to the chat that asked, not by way of the chat on the goal', async ($, on) => {
+    const post = { id: 'post-font', chat: 'chat-3', role: 'coordinator', kind: 'decision', text: 'Which font?', options: ['Inter', 'Lora'], advice: '', context: '', isFromRules: false, at: Date.now(), tie: { goal: 'g1', part: 1 } }
+    const kept = bundle()
+    const at = world(on, { 'bundle:garden': { ...kept['bundle:garden'], posts: [post] }, chats: { ...other(), 'chat-3': { ...other()['chat-2'], onGoal: '', isWorking: false } } })
+    await open($)
+    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'choice', postId: 'post-font', choice: 0 }) + '\n'
+    await at.clock.advance(1000)
+    await at.clock.settle()
+    expect(at.store.get('passed').map((one: any) => one.to)).toEqual(['chat-3'])
+    expect(at.seen.prompts).toEqual([])
   })
   test('one that was passed here is not passed on again', async ($, on) => {
     const line = JSON.stringify({ at: Date.now(), kind: 'part', postId: 'goal-g1:1', isPassed: true })

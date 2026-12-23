@@ -21,11 +21,18 @@ export const isUnverified = goal => goal.isAgreed && isTracked(goal) && areAllDo
 const numberOf = (goal, part) => goal.parts.indexOf(part) + 1
 /** The parts it waits for that are not done. */
 export const openBefore = (goal, part) => (part.after ?? []).map(number => goal.parts[number - 1]).filter(one => one && one.status !== 'done')
+const WAITS = /^(?:waiting|waits) (?:for|on)\s+([^.!?]+)/i
+/** It was taken up: what it waited for is there, so neither the field nor an old note says that it still waits. */
+export function takeUp(part) {
+  delete part.waits
+  if (WAITS.test(text(part.note))) part.note = ''
+  return part
+}
 /** What it waits for besides other parts, in the words that were written down: its own field, else a note that begins with it. '' when nothing says so. */
 export function waitOf(part) {
   if (part.status === 'done') return ''
   if (text(part.waits)) return text(part.waits)
-  const found = /^(?:waiting|waits) (?:for|on)\s+([^.!?]+)/i.exec(text(part.note))
+  const found = WAITS.exec(text(part.note))
   return found ? found[1].trim() : ''
 }
 /** Only she can give it: it says "you" or "your". */
@@ -53,13 +60,17 @@ export function partAsked(goals, tie) {
 
 // --- What the stage asks, for this goal ---
 
-const LOCAL = /\b(prototype|mock-?up|wireframes?|proof of concept|locally|localhost|on (this|my|your|her|the) (mac|laptop|computer))\b/i
-const PUBLIC = /\b(deploy(s|ed|ment)?|production|publish(es|ed)?|vercel|online|launch(es|ed)?|app store|public(ly)?|live (site|link|url|page)|shar(ed|eable|able) link)\b/i
+const LOCAL = /\b(locally|localhost|local (prototype|app|version|demo|page)|on (this|my|your|her|the) (mac|laptop|computer))\b/i
+// A trial version is taken for local only while the project is nowhere else.
+const TRIAL = /\b(prototype|mock-?up|wireframes?|proof of concept)\b/i
+const PUBLIC = /\b(deploy(s|ed|ment)?|production|publish(es|ed)?|vercel|online|launch(es|ed)?|app store|public(ly)?|live (site|link|url|page)|shar(ed|eable|able) link|url|hosted|hosting|website|customers|testflight|any(one|body)|real app)\b/i
+// "Nothing is published" asks for no publishing.
+const NOT_PUBLIC = /\b(nothing|not|no|never|without)\b[^.,;:\n]{0,24}?\b(deploy\w*|production|publish\w*|online|public\w*|hosted|hosting|launch\w*)\b/gi
 /** Agreed as something that runs on this computer. Only when its own words say so and none speaks of putting it online: otherwise nobody knows. */
 export function isLocalGoal(goal, scan) {
   if (!goal?.isAgreed || scan?.where === 'live') return false
-  const words = [goal.title, ...(goal.doneWhen ?? []).map(one => one.text), ...goal.parts.map(part => part.name)].map(text).join('\n')
-  return LOCAL.test(words) && !PUBLIC.test(words)
+  const words = [goal.title, ...(goal.doneWhen ?? []).map(one => one.text), ...goal.parts.map(part => part.name)].map(text).join('\n').replace(NOT_PUBLIC, '')
+  return (LOCAL.test(words) || (TRIAL.test(words) && scan?.where === 'laptop')) && !PUBLIC.test(words)
 }
 const LATER = /\bvercel\b|\bproduction\b|\bpull request\b|\bgithub issues\b/i
 const TOGETHER = /\brun in parallel\b/i

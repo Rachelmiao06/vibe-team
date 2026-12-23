@@ -300,9 +300,25 @@ const keepFirst = (key, isFirst) => (isFirst ? `data-keep="${esc(key)}" data-fir
 
 // The page a question is about, when its words hold a link to one.
 function lookLink(post) {
-  const found = /https:\/\/[^\s)"'<>]+[^\s)"'<>.,;:]/.exec(`${post.context} ${post.detail}`)?.[0]
-  return found ? `<p class="look-at"><a class="link go" href="${esc(found)}" target="_blank" rel="noopener">Open ${esc(clip(found.replace(/^https:\/\//, '').replace(/\/$/, ''), 48))} ↗</a></p>` : ''
+  return openLink(`${post.context} ${post.detail}`)
 }
+// The first address in saved words that may be opened: a secure one, or this computer's own. Nothing is asked of it, so nothing is claimed.
+function addressIn(text) {
+  for (const [found] of String(text ?? '').matchAll(/https?:\/\/[^\s)"'<>`]+[^\s)"'<>`.,;:!?]/gi)) {
+    if (!URL.canParse(found)) continue
+    const { protocol, hostname, username, password } = new URL(found)
+    const isLocal = ['localhost', '127.0.0.1'].includes(hostname)
+    if (!username && !password && (protocol === 'https:' || isLocal)) return { url: found, isLocal }
+  }
+  return null
+}
+const LOCAL_NOTE = 'Opens only while the project runs on this Mac. It may show an error while agents are changing it.'
+function openLink(text) {
+  const found = addressIn(text)
+  return found ? `<p class="look-at"><a class="link go" href="${esc(found.url)}" target="_blank" rel="noopener">Open ${esc(clip(found.url.replace(/^https?:\/\//i, '').replace(/\/$/, ''), 48))} ↗</a>${found.isLocal ? `<span class="soft">${LOCAL_NOTE}</span>` : ''}</p>` : ''
+}
+// What a part that is done left behind, as its own words say it: a file by its place. An address stands as a link instead.
+const madeOf = part => (part.status === 'done' && !addressIn(part.note) && /(^|\s)[\w~.-]*\/[\w~./-]*\.[a-z][a-z0-9]{1,4}\b/i.test(part.note ?? '') ? part.note : '')
 
 const plainWords = text => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 // Says nothing that the other does not say already.
@@ -495,7 +511,7 @@ function yourTurn(scan, work, isComplete = false) {
       return taskRow(part.name, `${part.status === 'doing' ? `Started, but no agent is working on it. ${part.note ? `${part.note.replace(/\.$/, '')}. ` : ''}Part of` : `${last ? `${shortName(last)} is done. ` : ''}Next part of`} “${goal.title}”.`, goalButton(scan, goal, number, index === 0 && !first.length), sign('you'), kind === 'paused' ? 'Paused' : 'Ready to start')
     }),
   ]
-  rows.push(...unverified.map(goal => taskRow(`Verify “${goal.title}”`, 'Every part is done. The result has not been checked yet.', checkButton(scan, goal, !decisions.length && !turns.length), sign('you'), 'Ready to verify')))
+  rows.push(...unverified.map(goal => taskRow(`Verify “${goal.title}”`, 'Every part is done. The result has not been checked yet.', checkButton(scan, goal, !decisions.length && !turns.length), sign('you'), 'Ready to verify') + madeIn(goal)))
   const count = needsCount(work)
   // Once the goal is reached, that is said there.
   if (isComplete && !count) return ''
@@ -513,6 +529,12 @@ const CLOSED_MS = 3 * 24 * 3600_000
 function closedCards({ closed }) {
   if (!closed.length) return ''
   return `<details class="more closed-cards" ${keep('closed-cards')}><summary>${chev}${count(closed.length, 'earlier item')} closed automatically</summary><ul>${closed.map(post => `<li><b>${esc(post.text)}</b><span class="soft">${esc(post.closed.why)}</span></li>`).join('')}</ul></details>`
+}
+
+// Where the result can be seen before it was verified: the newest address its parts or results name. The row above says that nobody checked it.
+function madeIn(goal) {
+  const opens = [...(goal.doneWhen ?? []).map(one => one.how), ...goal.parts.map(part => part.note)].reverse().map(openLink).find(Boolean)
+  return opens ? `<li class="opens">${opens}</li>` : ''
 }
 
 // Asks a chat to look at the result. The page never calls a goal complete by itself.
@@ -549,7 +571,7 @@ function reachedBlock(state, work, isBusy) {
       <p class="reached-state${isAsked ? ' is-asked' : ''}">${mark}${stands}</p>
       <h2 id="reached-name">${esc(goal.title)}</h2>
       <p class="reached-sum">${esc(summary)}</p>
-      ${isLink ? `<p class="look-at">${open(waits ? 'btn' : 'btn main')}</p>` : ''}
+      ${isLink ? `<p class="look-at">${open(waits ? 'btn' : 'btn main')}${addressIn(link)?.isLocal ? `<span class="soft">${LOCAL_NOTE}</span>` : ''}</p>` : ''}
       <dl class="about-agent">
         ${see ? row('Where to find it', esc(see)) : ''}
         ${row('Verified', `<ul class="marks">${checks}</ul><span class="soft">${isHers ? 'You confirmed this' : 'Checked by the Main agent'} on ${esc(date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))} at ${clock(at)}.${isChanged ? `${scan.live?.sha && goal.verified.sha && scan.live.sha !== goal.verified.sha ? ` The project changed after this check${scan.live.subject ? `: “${esc(clip(scan.live.subject, 70))}”` : ''}.` : ' It was published again after this check.'} That version is not verified.` : ''}</span>${isChanged ? `<span class="again">${checkButton(scan, goal, false, 'Verify again')}</span>` : ''}`)}
@@ -1137,16 +1159,18 @@ const isAway = (state, title) => (Array.isArray(overnight[state.scan.project]) ?
 // Not while a helper works, and not when the part only waits for a merge that stands there already.
 const isAtWork = state => hasChat !== false && (state.isWorking || state.helpers.some(helper => !helper.isDone))
 // A part that waits for something only she can give stands there also while others work: they cannot get past it.
+const isMergeAsked = (part, decisions) => (part.prs ?? []).some(number => decisions.some(post => new RegExp(`^rule-pr-${number}(\\D|$)`).test(post.id)))
 function goalTurns(state, decisions) {
   const agreed = openGoals(state).filter(goal => goal.isAgreed)
   const asks = decisions.map(post => outcome?.partAsked(agreed, post.tie)?.part)
   const blocked = agreed.flatMap(goal => goal.parts
-    .filter(part => waitOf(part) && outcome.isHers(waitOf(part)) && !openBefore(goal, part).length && !asks.includes(part))
+    // Not when its question says the same, or when it only waits for a merge that stands there already.
+    .filter(part => waitOf(part) && outcome.isHers(waitOf(part)) && !openBefore(goal, part).length && !isMergeAsked(part, decisions) && !decisions.some(post => outcome.partAsked([goal], post.tie)?.part === part && same(`${post.text} ${post.context}`, waitOf(part))))
     .map(part => ({ goal, part, number: goal.parts.indexOf(part) + 1, kind: 'blocked', held: outcome.heldBy(goal, part) })))
   if (isAtWork(state)) return blocked
   return [...blocked, ...agreed.flatMap(goal => {
     const part = goal.parts.find(one => one.status === 'doing' && !waitOf(one)) ?? goal.parts.find(one => canStartPart(goal, one))
-    if (!part || isAway(state, part.name) || isAway(state, goal.title) || (part.prs ?? []).some(number => decisions.some(post => new RegExp(`^rule-pr-${number}(\\D|$)`).test(post.id)))) return []
+    if (!part || isAway(state, part.name) || isAway(state, goal.title) || isMergeAsked(part, decisions)) return []
     // Its question is on the page: the answer moves it, not a second start.
     if (asks.includes(part)) return []
     return [{ goal, part, number: goal.parts.indexOf(part) + 1, kind: part.status === 'doing' ? 'paused' : 'ready' }]
@@ -1164,10 +1188,11 @@ function goalRows(state, goal, { turns, decisions }, prRow) {
     const waits = waitOf(part)
     const lead = sign(part.status === 'done' ? 'done' : isTurn ? 'you' : part.status === 'doing' ? 'now' : 'open', isPartLive(state, goal, part))
     const end = part.status === 'done' ? aside('Done') : isTurn ? mark('Needs you', 'needs') : waits && !before.length ? aside('Waiting') + goalButton(scan, goal, index + 1, false) : part.status === 'doing' ? (isPartLive(state, goal, part) ? mark('Main agent · working', 'working') : mark('In progress', 'found')) : before.length ? aside('Waiting') : isAway(state, part.name) || isAway(state, goal.title) ? aside('Cloud agent · working') : goalButton(scan, goal, index + 1, false)
-    const note = part.status === 'done' ? '' : [part.note, waits && !same(part.note, waits) ? `Waiting for ${waits.replace(/\.$/, '')}.` : '', before.length && part.status === 'next' ? `Waiting for ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
+    const note = part.status === 'done' ? madeOf(part) : [part.note, waits && !same(part.note, waits) ? `Waiting for ${waits.replace(/\.$/, '')}.` : '', before.length && part.status === 'next' ? `Waiting for ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
     const made = part.status === 'done' ? [] : scan.prs.filter(pr => (part.prs ?? []).includes(pr.number))
     const inside = (part.status === 'doing' && part.steps?.length ? stepList(part.steps, hasChat === false) : '') + (made.length ? `<ol class="rows jobs">${made.map(pr => prRow({ pr, ...placeOf(state, pr) })).join('')}</ol>` : '')
-    return inside ? foldRow(part.name, note, end, inside, `part-${goal.id}-${index + 1}`, lead) : taskRow(part.name, note, end, lead)
+    const opens = openLink(part.note)
+    return (inside ? foldRow(part.name, note, end, inside, `part-${goal.id}-${index + 1}`, lead) : taskRow(part.name, note, end, lead)) + (opens ? `<li class="opens">${opens}</li>` : '')
   })
   const done = goal.parts.filter(part => part.status === 'done').length
   // Closed, the goal is one row like any other task, and still says where it is.
