@@ -254,7 +254,7 @@ describe('several chats at once', () => {
   })
   test('how it works is said the first time only, and the way to the page once for a moment that matters', async ($, on) => {
     const at = world(on, bundle)
-    expect((await says($, 'vibe coding, open the panel')).context.join()).toContain('It is the first time she opens Tiny PM')
+    expect(await told($, 'vibe coding, open the panel')).toContain('It is the first time she opens Tiny PM')
     expect(at.store.get('met')).toBeDefined()
     const ask = async (text: string) => String(((await call($, 'vibe-team__post', { kind: 'decision', text, options: ['A', 'B'] })) as any).result)
     expect(await ask('Which logo?')).toContain('http://localhost:8770/?project=shop#now')

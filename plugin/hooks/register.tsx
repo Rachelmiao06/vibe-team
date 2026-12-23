@@ -121,9 +121,9 @@ async function restoreMemory($: EngineInterface) {
 
 // The project this chat is on. Each chat has its own, and so has each tab of the page: another chat never moves either of them. '' until the
 // chat did something or was started inside a project: it then follows the last one that was opened.
-let own = ''
+let chatProject = ''
 async function stayOn($: EngineInterface, project: string) {
-  own = project
+  chatProject = project
   await update($, ownKept, () => project, { lasts: 'transcript' })
 }
 // The project this chat's work is for. She can put another one on show while it works: the work stays with its own.
@@ -168,7 +168,7 @@ async function sayHere($: EngineInterface) {
   const state = await read($, panel)
   if (state.isAwake !== true) return
   const project = workOn || (state.scan?.project ?? nameOf(await watchedProject($)))
-  const work = { project, isFree: own === '', planFor: planFor || project, isWorking: state.isWorking === true, onGoal, plan: state.plan ?? [], main: factsOf(MAIN), helpers: state.helpers.map(helper => ({ ...helper, ...factsOf(helper.id) })), queued: state.queued ?? [] }
+  const work = { project, isFree: chatProject === '', planFor: planFor || project, isWorking: state.isWorking === true, onGoal, plan: state.plan ?? [], main: factsOf(MAIN), helpers: state.helpers.map(helper => ({ ...helper, ...factsOf(helper.id) })), queued: state.queued ?? [] }
   const me = await $.session.id()
   // What an agent reported can be long, and stands in its record: the other chats need only how it stands.
   await keepChat($, me, { ...work, link: await chatLink($), helpers: work.helpers.map(({ result, ...helper }) => helper) }).catch(() => null)
@@ -797,9 +797,9 @@ async function takeClick($: EngineInterface, click: Click): Promise<boolean | vo
     if (click.kind === 'read' && !Object.values(await openChats($)).some(chat => chat.project === click.shown)) return
     const me = await $.session.id()
     const others = Object.entries(await openChats($)).filter(([id]) => id !== me)
-    const there = (others.find(([, chat]) => chat.project === click.shown && !chat.isFree) ?? (own === '' ? undefined : others.find(([, chat]) => chat.isFree)))?.[0]
+    const there = (others.find(([, chat]) => chat.project === click.shown && !chat.isFree) ?? (chatProject === '' ? undefined : others.find(([, chat]) => chat.isFree)))?.[0]
     if (there) return (await passOn($, there, { ...click, isPassed: true })) ? undefined : false
-    if (own !== '' || !(await switchProject($, click.shown)).isDone) return false
+    if (chatProject !== '' || !(await switchProject($, click.shown)).isDone) return false
   }
   await catchUp($)
   // These buttons send words the scan holds. One kept from before it held them is read again; without them the press is not used up.
@@ -1139,7 +1139,7 @@ async function agentPrompt($: EngineInterface, name: string) {
 
 // The project being watched, as "~/dev/<folder name>": the stored one, or '' when none (or nonsense) is stored: a new user has no project yet.
 async function watchedProject($: EngineInterface) {
-  if (own !== '') return `${DEV}/${own}`
+  if (chatProject !== '') return `${DEV}/${chatProject}`
   const held = await $.store.get(PROJECT_KEY).catch(() => undefined)
   const name = typeof held === 'string' && held.startsWith(`${DEV}/`) ? held.slice(DEV.length + 1) : ''
   return PROJECT_NAME.test(name) && !name.includes('..') ? `${DEV}/${name}` : ''
@@ -1994,7 +1994,7 @@ const rules = ($: EngineInterface) => atHome($, COORDINATOR).replaceAll('GUIDES/
 
 // Opens Tiny PM in this chat: its tools, its helpers, and the project as the last chat left it.
 async function wake($: EngineInterface, isFirst: boolean) {
-  if (own === '') own = await read($, ownKept)
+  if (chatProject === '') chatProject = await read($, ownKept)
   await registerTools($)
   await update($, panel, (was): PanelState => ({ ...was, isAwake: true }))
   await update($, opened, () => true, { lasts: 'transcript' })
@@ -2301,7 +2301,7 @@ export const register: Register = on => {
       }
       const away = await otherWork($, true)
       if (away !== '') said.push(`Kept with ${workOn}, so she does not see it on the page now${post.kind === 'decision' ? `: ask her in the chat too. This decision's id is ${post.id}` : ''}. ${away}`)
-      else said.push(post.kind === 'decision' ? `Shown in the Tiny PM panel. This decision's id is ${post.id}. ${pointToPage('decision', own || workOn)}`.trim() : 'Shown in the Tiny PM panel.')
+      else said.push(post.kind === 'decision' ? `Shown in the Tiny PM panel. This decision's id is ${post.id}. ${pointToPage('decision', chatProject || workOn)}`.trim() : 'Shown in the Tiny PM panel.')
     }
 
     await publish($)
@@ -2367,7 +2367,7 @@ export const register: Register = on => {
     const proven = proof.why ? ` ${proof.why}` : goal && proof.goal && isReached(goal) ? ` ${endWords(goal, await mine($))}` : ''
     const away = await otherWork($, true)
     if (goal && (await watchedProject($)) === '') return { result: `${NOT_YET} ${goalLine(goal)}` }
-    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Tiny PM page. ${isFinished ? '' : `${pointToPage('goal', own || workOn)} `}${proven === '' || proof.why ? goalLine(goal) : ''}${proven}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Tiny PM page as an idea (${goal.id}). Start only when she says yes.` }
+    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Tiny PM page. ${isFinished ? '' : `${pointToPage('goal', chatProject || workOn)} `}${proven === '' || proof.why ? goalLine(goal) : ''}${proven}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Tiny PM page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // The chat reads past decisions in full, and says why they matter now.
@@ -2488,7 +2488,7 @@ export const register: Register = on => {
       await catchUp($)
       // A chat stays with its project, whatever is on show, until it says so itself with the watch tool: every guess marked work nobody did.
       if (workOn === '') workOn = nameOf(await watchedProject($))
-      if (own === '' && workOn !== '') await stayOn($, workOn)
+      if (chatProject === '' && workOn !== '') await stayOn($, workOn)
       noteTurn()
       hasWrapped = false
       proposed = ''
