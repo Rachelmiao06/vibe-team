@@ -334,6 +334,7 @@ async function submitClick($: EngineInterface, label: string, sentence: string, 
     .then(() => true, () => false)
 }
 
+const NOT_PASSED = 'It could not be passed to the chat.'
 // The questions this copy of the plugin sent to its chat. One that carries this chat's name and is not here was sent before the chat closed.
 const sentAsks = new Set<string>()
 async function sendAsk($: EngineInterface, label: string, ask: Ask, words: string) {
@@ -342,7 +343,7 @@ async function sendAsk($: EngineInterface, label: string, ask: Ask, words: strin
   await update($, panel, (was): PanelState => ({ ...was, asks: keepAsk(was.asks ?? [], { ...ask, chat }) }))
   await publish($)
   if (await submitClick($, label, words, { isWork: false })) return
-  await update($, panel, (was): PanelState => ({ ...was, asks: failAsks(was.asks ?? [], one => one.id === ask.id, 'It could not be passed to the chat.') }))
+  await update($, panel, (was): PanelState => ({ ...was, asks: failAsks(was.asks ?? [], one => one.id === ask.id, NOT_PASSED) }))
   await publish($)
 }
 
@@ -369,12 +370,15 @@ async function changeRequests($: EngineInterface, change: (state: PanelState) =>
 }
 
 // Writes down that this chat took it, and hands it to the Main agent with the id to report on. The page shows the rest of its way.
-async function handOver($: EngineInterface, scan: Scan, one: Pick<Request, 'from' | 'step' | 'label' | 'about'>, words: (id: string) => string, id = `h-${Date.now()}`) {
+async function handOver($: EngineInterface, scan: Scan, one: Pick<Request, 'from' | 'step' | 'label' | 'about'>, words: (id: string) => string, id = `h-${Date.now()}`): Promise<boolean> {
   const request: Request = { ...one, id, at: Number(id.slice(2)), about: clip(one.about, 160), state: 'received', chat: chatName(await $.session.id()) }
   requestsIn.set(id, scan.project)
   await update($, panel, (was): PanelState => ({ ...was, requests: keepRequest(was.requests ?? [], request) }))
   await publish($)
-  if (words !== NO_WORDS) await submitClick($, one.label, words(id), { isTracked: true })
+  if (words === NO_WORDS || (await submitClick($, one.label, words(id), { isTracked: true }))) return true
+  await changeRequests($, was => changeRequest(was.requests ?? [], id, { state: 'blocked', note: NOT_PASSED, endedAt: Date.now() }))
+  await publish($)
+  return false
 }
 const NO_WORDS = () => ''
 const withReport = (sentence: string) => (id: string) => `${sentence}\nRequest ${id}. ${reportWords(id)}`
@@ -585,7 +589,8 @@ async function closeAsk($: EngineInterface, text: string) {
 // $.store key: presses on the way from the chat that reads the inbox to the chat whose question they answer.
 const PASSED = 'passed'
 type Passed = { to: string; line: string; at: number }
-const passedIn = (held: unknown) => (Array.isArray(held) ? (held as Passed[]) : []).filter(one => Date.now() - one.at < CLICK_MAX_AGE_MS)
+const passedIn = (held: unknown) => (Array.isArray(held) ? (held as Passed[]) : [])
+const isExpired = (one: Passed) => Date.now() - one.at >= CLICK_MAX_AGE_MS
 async function passOn($: EngineInterface, to: string, click: Click) {
   for (let turn = 0; turn < 5; turn += 1) {
     const held = await $.store.get(PASSED, { isVersioned: true })
@@ -597,9 +602,31 @@ async function takePassed($: EngineInterface) {
   const me = await $.session.id()
   const held = await $.store.get(PASSED, { isVersioned: true })
   const all = passedIn(held.value)
-  const own = all.filter(one => one.to === me)
-  if (own.length === 0 || !(await $.store.set(PASSED, all.filter(one => one.to !== me), { ifVersion: held.version })).isSet) return
-  for (const one of own) await handleClick($, one.line)
+  const isLeft = (one: Passed) => one.to !== me && !isExpired(one)
+  if (all.every(isLeft) || !(await $.store.set(PASSED, all.filter(isLeft), { ifVersion: held.version })).isSet) return
+  for (const one of all) {
+    // The chat it was for never took it. Whichever chat sees that says so, or its button stays "Sent" for good.
+    if (isExpired(one)) await giveBack($, JSON.parse(one.line) as Click)
+    else if (one.to === me) await handleClick($, one.line)
+  }
+}
+
+// Tells the page that nothing was done with a press, so its button works again.
+async function giveBack($: EngineInterface, click: Click) {
+  const held = await $.store.get(REFUSED).catch(() => null)
+  const one = { at: click.at ?? Date.now(), saidAt: Date.now(), project: click.shown ?? nameOf(await watchedProject($)), id: click.postId ?? click.kind ?? '' }
+  await $.store.set(REFUSED, [...(Array.isArray(held) ? held : []), one].slice(-20)).catch(() => null)
+}
+
+// Her answer did not reach the chat: the question is open again, and what waited for it waits again.
+async function reopen($: EngineInterface, post: Post, waiting?: Request) {
+  await update($, panel, (was): PanelState => {
+    const { [post.id]: _, ...answered } = was.answered ?? {}
+    return { ...was, answered, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: post.answered } : one)) }
+  })
+  if (waiting) await changeRequests($, was => changeRequest(was.requests ?? [], waiting.id, waiting))
+  await publish($)
+  return false
 }
 
 // Writes what Explain shows on a post. A rule post is rebuilt on every scan, so its explanation lives in the state's maps.
@@ -672,7 +699,14 @@ async function handleClick($: EngineInterface, line: string) {
     return
   }
   if (click === null || typeof click !== 'object') return
-  if (typeof click.at === 'number' && Date.now() - click.at > CLICK_MAX_AGE_MS) return
+  const isOld = typeof click.at === 'number' && Date.now() - click.at > CLICK_MAX_AGE_MS
+  if (isOld && (click.kind === 'watch' || click.kind === 'read')) return
+  // The page called it sent. When it was too old, or the chat did not get it, the page hears that too.
+  if (isOld || (await takeClick($, click)) === false) await giveBack($, click)
+}
+
+// Acts on one press. False when it had to reach the chat and did not.
+async function takeClick($: EngineInterface, click: Click): Promise<boolean | void> {
   // Picking a project on the page is done here, with the same checks as the watch tool; the Coordinator is not asked.
   // Awaited, so a press that follows it in the inbox is about the new project.
   if (click.kind === 'watch') {
@@ -686,11 +720,7 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'read') return scanSoon($)
   // "Goal 1, part 1" is in every project: a press counts only for the one her page showed. Another chat can have switched since.
   const now = async () => nameOf(await watchedProject($))
-  const unlock = async () => {
-    const held = await $.store.get(REFUSED).catch(() => null)
-    const one = { at: click.at ?? Date.now(), project: click.shown ?? (await now()), id: click.postId ?? click.kind ?? '' }
-    await $.store.set(REFUSED, [...(Array.isArray(held) ? held : []), one].slice(-20)).catch(() => null)
-  }
+  const unlock = () => giveBack($, click)
   const isElsewhere = async () => {
     const onShow = await now()
     if (click.shown === undefined || click.shown === onShow) return false
@@ -710,7 +740,8 @@ async function handleClick($: EngineInterface, line: string) {
   const scan = state.scan
   if (!scan || (needsWords && !scan.say)) {
     await unlock()
-    return submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`, { isWork: false })
+    await submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`, { isWork: false })
+    return
   }
   if (click.kind === 'sync') return handOver($, scan, { from: 'sync', step: 'sync', label: 'Update laptop main', about: scan.project }, withReport(say.syncMain(scan)))
   if (click.kind === 'tidy') return handOver($, scan, { from: 'tidy', step: 'tidy', label: 'Clean up old branches', about: scan.project }, withReport(say.tidy(scan)))
@@ -746,8 +777,8 @@ async function handleClick($: EngineInterface, line: string) {
     if (!part) return
     if (index === undefined) return id === 'hosting' ? submitClick($, 'Put it online with Vercel', say.part(scan, part.name, null)) : undefined
     const fact = part.facts?.[Number(index)]
-    if (fact?.is === false) await submitClick($, `${part.name}: ${fact.text}`, say.part(scan, part.name, fact.text))
-    if (fact?.is === null) await submitClick($, 'Run check', sayCheck(scan, part.name, fact.text))
+    if (fact?.is === false) return submitClick($, `${part.name}: ${fact.text}`, say.part(scan, part.name, fact.text))
+    if (fact?.is === null) return submitClick($, 'Run check', sayCheck(scan, part.name, fact.text))
     return
   }
   // She typed a change on the Structure page: it is on the page as asked at once, and the chat estimates it.
@@ -757,7 +788,9 @@ async function handleClick($: EngineInterface, line: string) {
     const preview = newPreview(wish, click.at ?? Date.now(), scan.live.sha, sceneOf(scan, state.explores ?? [], click.postId ?? ''))
     await update($, panel, (was): PanelState => ({ ...was, preview }))
     await publish($)
-    return submitClick($, 'Preview impact', sayPreview.ask(scan, preview), { isWork: false })
+    if (await submitClick($, 'Preview impact', sayPreview.ask(scan, preview), { isWork: false })) return
+    await update($, panel, (was): PanelState => (was.preview?.id === preview.id ? { ...was, preview: { ...was.preview, status: 'failed', why: NOT_PASSED } } : was))
+    return publish($)
   }
   // Her question about how one component behaves: the chat reads the code and answers with a simulation.
   if (click.kind === 'explore') {
@@ -766,19 +799,21 @@ async function handleClick($: EngineInterface, line: string) {
     const one = newExplore(part.id, ask, click.at ?? Date.now(), scan.live.sha)
     await update($, panel, (was): PanelState => ({ ...was, explores: withExplore(was.explores ?? [], one) }))
     await publish($)
-    return submitClick($, 'Explore', sayExplore(scan, one, part.name), { isWork: false })
+    if (await submitClick($, 'Explore', sayExplore(scan, one, part.name), { isWork: false })) return
+    await update($, panel, (was): PanelState => ({ ...was, explores: (was.explores ?? []).map(held => (held.id === one.id ? { ...held, status: 'failed', why: NOT_PASSED } : held)) }))
+    return publish($)
   }
   if (click.postId?.startsWith('preview-')) {
     // The page's server made this estimate itself and sent it along with the press.
     const preview = click.preview && click.postId === goId(click.preview) ? click.preview : state.preview
     if (!preview || preview.status !== 'ready') return
-    if (click.kind === 'do' && click.postId === goId(preview)) await submitClick($, 'Draft a plan', sayPreview.go(scan, preview))
+    if (click.kind === 'do' && click.postId === goId(preview)) return submitClick($, 'Draft a plan', sayPreview.go(scan, preview))
     return
   }
   if (click.kind === 'version') {
     // "version-51:2" is the second version of pull request 51.
     const [, pr, version] = /^version-(\d{1,6}):(\d{1,2})$/.exec(click.postId ?? '') ?? []
-    if (pr && version) await handOver($, scan, { from: click.postId ?? '', step: 'version', label: `Go back to version ${version}`, about: `Pull request #${pr}` }, withReport(say.version(scan, Number(pr), Number(version))))
+    if (pr && version) return handOver($, scan, { from: click.postId ?? '', step: 'version', label: `Go back to version ${version}`, about: `Pull request #${pr}` }, withReport(say.version(scan, Number(pr), Number(version))))
     return
   }
   if (click.kind === 'ask') {
@@ -816,8 +851,7 @@ async function handleClick($: EngineInterface, line: string) {
     const pressed = patternPress(click.postId, state.tests)
     // Renamed or settled since the page showed it: the button works again, instead of saying "sent" about nothing.
     if (!pressed) return unlock()
-    await submitClick($, `${PATTERN_LABELS[pressed.verb]}: ${pressed.name}`, sayPattern(scan, pressed))
-    return
+    return submitClick($, `${PATTERN_LABELS[pressed.verb]}: ${pressed.name}`, sayPattern(scan, pressed))
   }
   if (click.kind === 'regroup') {
     await update($, panel, (was): PanelState => ({ ...was, tests: editGroup(was.tests, click.postId ?? '', typeof click.text === 'string' ? click.text : '', click.moves ?? {}) }))
@@ -831,7 +865,7 @@ async function handleClick($: EngineInterface, line: string) {
   }
   if (click.kind === 'test' || click.kind === 'trial') {
     const asked = sayTests(scan, click.postId ?? '', state.tests, click.kind === 'trial' && typeof click.text === 'string' ? click.text : '')
-    if (asked !== '') await submitClick($, 'Run a test', asked)
+    if (asked !== '') return submitClick($, 'Run a test', asked)
     return
   }
   if (click.kind === 'memory') {
@@ -914,16 +948,20 @@ async function handleClick($: EngineInterface, line: string) {
     await publish($)
     const sentence = say.pick(scan, post, option) + saved + askReason(post, option)
     // Tiny PM saves or dismisses a lesson itself: nothing is handed over.
-    if (post.lesson) return submitClick($, option, sentence, { isWork: false })
-    if (waiting && isWork(option)) return submitClick($, option, withReport(sentence)(waiting.id))
-    if (!isWork(option)) return submitClick($, option, sentence)
-    return handOver($, scan, { from: post.id, step: 'choice', label: option, about: post.text }, withReport(sentence))
+    if (post.lesson) {
+      await submitClick($, option, sentence, { isWork: false })
+      return
+    }
+    const isTaken = waiting && isWork(option) ? await submitClick($, option, withReport(sentence)(waiting.id))
+      : !isWork(option) ? await submitClick($, option, sentence)
+      : await handOver($, scan, { from: post.id, step: 'choice', label: option, about: post.text }, withReport(sentence))
+    return isTaken || reopen($, post, waiting)
   }
   if (click.kind === 'do') {
     if (post.role === 'consultant') await logAdvice($, post.text, 'Do it')
     await markAnswered($, post, 'Do it')
     await publish($)
-    return handOver($, scan, { from: post.id, step: 'do', label: 'Do it', about: post.text }, withReport(say.doNote(scan, post) + askReason(post, 'Do it')))
+    return (await handOver($, scan, { from: post.id, step: 'do', label: 'Do it', about: post.text }, withReport(say.doNote(scan, post) + askReason(post, 'Do it')))) || reopen($, post)
   }
 }
 

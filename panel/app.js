@@ -321,6 +321,7 @@ function decision(post, isFirst, isAside = false) {
   const look = index => (done === index ? 'picked' : index === 0 && !isSent && !isAside ? 'main' : '')
   // Her answer can reach only the chat that asked. While others are open and that one is not, a button would reach nobody.
   const isAway = Boolean(post.chat) && (lastState?.chats ?? []).length > 0 && !lastState.chats.some(chat => chat.id === post.chat)
+  const later = !isAway ? '' : `<button class="btn"${off(isSent)} data-act="skip" data-post="${esc(post.id)}" data-skip="${esc(post.id)}">Not now</button>`
   const choices = (isAway ? [] : post.choices)
     .map((choice, index) => `<button class="btn ${look(index)}"${off(isSent)} data-act="choice" data-post="${esc(post.id)}" data-choice="${index}" data-copy="${esc(choice.copy)}" data-log="${esc(post.advice)}" data-decision="Chose: ${esc(choice.label)}">${esc(choice.label)}</button>`)
     .join('')
@@ -340,8 +341,8 @@ function decision(post, isFirst, isAside = false) {
         ${why ? `<div class="ctx">${esc(why)}</div>` : ''}
         ${!pr ? lookLink(post) : isMerge || pr.proof ? proofBlock(pr) : tryLink(pr) && `<p class="look-at">${tryLink(pr)}</p>`}
         ${recommend}
-        ${isAway ? '<p class="soft">The chat that asked this is not open. Open it to answer.</p>' : post.choices.length || post.isFromRules ? '' : '<p class="soft">Answer this question in the chat.</p>'}
-        <div class="choices">${choices}${changes}${changes && more ? '' : explain}
+        ${isAway ? '<p class="soft">The chat that asked this is not open. Open it to answer, or choose “Not now” to put the question away.</p>' : post.choices.length || post.isFromRules ? '' : '<p class="soft">Answer this question in the chat.</p>'}
+        <div class="choices">${choices}${later}${changes}${changes && more ? '' : explain}
           ${more ? `<details class="context" ${keep(`tech-${post.id}`)}><summary>Context${chev}</summary><div>${more}${changes && explain}</div></details>` : ''}</div>
         ${hint(post.id)}
         ${explained(post)}
@@ -1207,16 +1208,23 @@ function decisionLog(log) {
 
 // What was learned when a big goal ended, from her own record of trying it. The chat writes it on her yes; the page only shows it.
 let lessons = {}
+let isLessonsUnread = false
 const lessonsOf = project => (Array.isArray(lessons[project]) ? lessons[project] : []).filter(one => one && typeof one.goal === 'string')
 async function loadLessons() {
   try {
     const reply = await fetch('lessons.json')
-    const found = (reply.ok && await reply.json()) || {}
-    if (JSON.stringify(found) === JSON.stringify(lessons) || isHeld()) return
+    if (!reply.ok) throw new Error('not read')
+    const found = await reply.json()
+    if (found === null || typeof found !== 'object' || Array.isArray(found)) throw new Error('another form')
+    if ((JSON.stringify(found) === JSON.stringify(lessons) && !isLessonsUnread) || isHeld()) return
     lessons = found
+    isLessonsUnread = false
     if (lastState) draw(lastState)
   } catch {
-    // Being written right now: the next look finds it.
+    // Read before, it keeps what it had. Never read, "no lessons" would be wrong.
+    if (isLessonsUnread || Object.keys(lessons).length || isHeld()) return
+    isLessonsUnread = true
+    if (lastState) draw(lastState)
   }
 }
 
@@ -1228,6 +1236,7 @@ import('./memory.js').then(found => {
   if (lastState && !isHeld()) draw(lastState)
 }, () => null)
 const VIEWS = ['decisions', 'lessons', 'completed', 'history']
+const LESSONS_UNREAD = 'Lessons could not be read, so none are shown. Nothing was deleted. Ask Claude to check panel/lessons.json.'
 const askedView = location.hash.split('/')[1]
 const memory = { project: null, view: VIEWS.includes(askedView) ? askedView : 'decisions', typed: '', words: '', scope: '', status: '', isFiltered: false, chat: 0, id: '', isLong: false, note: null }
 const KIND_WORD = { decision: 'Decision', answer: 'Answer', lesson: 'Lesson', done: 'Completed' }
@@ -1382,7 +1391,7 @@ function memoryBlock(state, posts) {
   const open = [...shared, ...listed].find(entry => entry.id === memory.id) ?? (isWideMemory.matches ? (shared[0] ?? listed[0]) : undefined)
   const detail = open ? memoryDetail(open, entries, scan, views.chat) : ''
   const label = { decisions: 'Decisions', lessons: 'Lessons', completed: 'Completed', history: 'History' }
-  const totals = { decisions: views.active.length, lessons: views.lessons.length, completed: views.completed.length, history: '' }
+  const totals = { decisions: views.active.length, lessons: isLessonsUnread ? '' : views.lessons.length, completed: views.completed.length, history: '' }
   const marks = { decisions: 'layers', lessons: 'bulb', completed: 'done', history: 'clock' }
   const tabList = VIEWS.map(name => `<button class="mem-view${view === name ? ' on' : ''}" data-mem-view="${name}" aria-pressed="${view === name}">${icon(marks[name])}${label[name]}${totals[name] === '' ? '' : `<span>${totals[name]}</span>`}</button>`).join('')
 
@@ -1439,11 +1448,12 @@ function memoryBlock(state, posts) {
     ? `<div class="empty"><p>No matching entries.</p>${elsewhere ? `<button class="link go" data-mem-view="history">Show ${elsewhere === 1 ? '1 match' : `${elsewhere} matches`} in History</button>` : ''}</div>`
     : `<div class="empty"><p>${{
       decisions: views.decided.length ? 'No decisions for this filter.' : (scan.decisions?.count ? 'The decision log has no entries with a date, so none can be listed.' : 'No decisions recorded. The chat adds one, with its reason, when you choose a direction.'),
-      lessons: 'No lessons recorded. Claude suggests one on Now when a goal is finished, a test failure repeats or you correct a mistake. You save, edit or dismiss it.',
+      lessons: isLessonsUnread ? LESSONS_UNREAD : 'No lessons recorded. Claude suggests one on Now when a goal is finished, a test failure repeats or you correct a mistake. You save, edit or dismiss it.',
       completed: 'No completed goals or tasks.',
       history: 'No entries. Decisions, lessons and completed tasks appear here.',
     }[view]}</p>${view === 'lessons' ? review : ''}</div>`
-  const foot = !isDecisions || words || isLong ? '' : [
+  const missing = isLessonsUnread && view === 'history' ? `<p class="soft" role="status">${LESSONS_UNREAD}</p>` : ''
+  const foot = !isDecisions || words || isLong ? missing : [
     untitled ? `<div class="mem-hint"><p class="soft">${untitled} of ${views.decided.length} entries ${untitled === 1 ? 'has' : 'have'} no short version. The page shows the start of the original text.</p>${memoryButton('titles', 'Suggest short versions', 'small')}</div>` : '',
     unread > 0 && views.decided.length ? `<p class="soft">${unread} more ${unread === 1 ? 'is' : 'are'} only in the log: no date, or older than the newest 200.</p>` : '',
     scan.decisions ? decisionLog(scan.decisions).join('') : '',
@@ -2901,7 +2911,7 @@ function proposalHead(state) {
   const kept = state.preview
   if (preview.isEditing || isWaitingWish(state) || kept?.status !== 'ready') return wishBox(state)
   return `<div class="idea"><h3>${esc(kept.title || kept.wish)}</h3><button class="link go" data-wish-edit>${icon('edit')}Edit</button></div>
-    <p class="soft your-words">${esc(state.scan.project)}<i></i>Preview only<i></i>No changes made</p>${kept.summary ? `<p class="gist">${esc(kept.summary)}</p>` : ''}`
+    <p class="soft your-words">${esc(state.scan.project)}<i></i>Preview only<i></i>No changes made<i></i>Nothing was run</p>${kept.summary ? `<p class="gist">${esc(kept.summary)}</p>` : ''}`
 }
 
 function wishBox(state) {
@@ -2956,8 +2966,28 @@ function effectBlock(state, real, map) {
   return `${notes.map(one => `<p class="caution">${icon('warn')}<span>${esc(one)}</span></p>`).join('')}
     <div class="trial">${momentBlock(kept, trial)}${adviceBlock(scan, kept, trial)}</div>
     ${flowBlock(kept)}
-    ${needs.length ? `<section class="weigh"><h3>Things to consider</h3><ul>${needs.map(one => `<li><b>${esc(one.name)}</b><span>${esc(one.why)}</span></li>`).join('')}</ul></section>` : ''}
+    ${needs.length ? `<section class="weigh"><h3>Things to consider</h3>${restsOn('estimate')}<ul>${needs.map(one => `<li><b>${esc(one.name)}</b><span>${esc(one.why)}</span></li>`).join('')}</ul></section>` : ''}
     ${sourcesBlock(state, real, map, again)}`
+}
+
+// What a sentence of a preview rests on. Nothing was run, so one that says how the product behaves, such as "Save still works", is never a fact here.
+const CLAIMS = /\b(?:works|working|still|unaffected|unchanged|untouched|intact|safe)\b|\b(?:will|would|should|can|to|not|does|do)(?:n['’]t)?\s+work\b|\b(?:not|never|isn['’]t|aren['’]t|won['’]t be)\s+(?:be\s+)?(?:affected|broken|touched)\b|\b(?:does|do|will|would)(?:\s+not|n['’]t)\s+(?:break|affect|change)\b|\b(?:stays?|remains?|keeps?)\s+(?:the same|as (?:it is|before)|working)\b|\b(?:as before|nothing else changes)\b/i
+const restsOn = (kind, where = '') => `<small class="rests ${kind}">${kind === 'seen' ? `Seen in the code · ${esc(where)}` : kind === 'unverified' ? 'Not verified' : 'Estimated impact'}</small>`
+function statement(title, text, where, extra = '') {
+  const kind = where === undefined ? 'estimate' : where ? 'seen' : 'unverified'
+  const isClaim = CLAIMS.test(title)
+  const said = String(text ?? '').match(/[^.!?。！？]+(?:[.!?。！？]+(?=\s|$)|[.!?。！？](?=\S)|$)/g)?.reduce((all, piece) => {
+    // "route.ts" and "$1.50" hold a dot that ends no sentence.
+    if (all.length && !/^\s/.test(piece)) all[all.length - 1] += piece
+    else all.push(piece)
+    return all
+  }, []) ?? []
+  const is = piece => isClaim || CLAIMS.test(piece)
+  const [plainly, claimed] = [said.filter(piece => !is(piece)), said.filter(is)].map(all => all.join('').trim())
+  const line = words => (words ? `<span>${esc(words)}</span>` : '')
+  const head = title ? `<b>${esc(title)}</b>${extra}` : ''
+  if (isClaim || kind === 'unverified') return `${head}${line(isClaim ? claimed : String(text ?? ''))}${restsOn('unverified')}`
+  return `${title || plainly ? `${head}${line(plainly)}${restsOn(kind, where)}` : ''}${claimed ? `${line(claimed)}${restsOn('unverified')}` : ''}`
 }
 
 function momentBlock(kept, trial) {
@@ -2971,9 +3001,9 @@ function momentBlock(kept, trial) {
   const want = !one.want?.answers ? '' : `<div class="want" role="group" aria-label="${esc(one.want.ask)}"><b>${esc(one.want.ask)}</b><div>${one.want.answers.map((answer, index) => `<button class="btn small" data-want="${index}" aria-pressed="${wanted === index}">${esc(answer.text)}</button>`).join('')}</div></div>`
   return `<section class="part-card moment" id="part-card"><div class="ex-head"><h4>Try a scenario</h4><span class="tag">Simulation</span></div>
     <div class="moments" role="group" aria-label="Scenarios">${chips}</div><p class="story">${esc(one.story)}</p>
-    <div class="sides" aria-live="polite"><div><h5>Today</h5><div class="side">${pic(one.today.icon)}<p><b>${esc(one.today.title)}</b><span>${esc(one.today.text)}</span></p></div></div>
-      <div class="after"><h5>${esc(kept.after || 'With this change')}</h5><div class="side${result.acts ? ' acts' : ''}">${pic(result.icon)}<p><b>${esc(result.title)}</b>${result.acts && result.icon === 'bell' ? '<i>Just now</i>' : ''}<span>${esc(result.text)}</span></p></div></div></div>
-    ${one.note ? `<p class="stays">${icon('info')}<span>${esc(one.note)}</span></p>` : ''}${want}</section>`
+    <div class="sides" aria-live="polite"><div><h5>Today</h5><div class="side">${pic(one.today.icon)}<p>${statement(one.today.title, one.today.text, one.where ?? '')}</p></div></div>
+      <div class="after"><h5>${esc(kept.after || 'With this change')}</h5><div class="side${result.acts ? ' acts' : ''}">${pic(result.icon)}<p>${statement(result.title, result.text, undefined, result.acts && result.icon === 'bell' ? '<i>Just now</i>' : '')}</p></div></div></div>
+    ${one.note ? `<p class="stays">${icon('info')}<span>${statement('', one.note)}</span></p>` : ''}${want}</section>`
 }
 
 // The main agent's question about a preview. Picking an option changes the scenario beside it at once, and goes along when a plan is asked for.
@@ -2999,7 +3029,7 @@ function adviceBlock(scan, kept, trial) {
 function flowBlock(kept) {
   const steps = kept.flow ?? []
   if (!steps.length) return ''
-  return `<section class="flow"><h3>What would change</h3><ol>${steps.map(one => `<li class="${one.kind}">${pic(one.icon)}<b>${esc(one.name)}</b>${one.kind === 'same' ? '' : `<span class="tag ${one.kind}">${KIND_OF[one.kind] ?? ''}</span>`}</li>`).join(`<li class="to" aria-hidden="true">${icon('arrow')}</li>`)}</ol></section>`
+  return `<section class="flow"><h3>What would change</h3>${restsOn('estimate')}<ol>${steps.map(one => `<li class="${one.kind}">${pic(one.icon)}<b>${esc(one.name)}</b>${one.kind === 'same' ? '' : `<span class="tag ${one.kind}">${KIND_OF[one.kind] ?? ''}</span>`}</li>`).join(`<li class="to" aria-hidden="true">${icon('arrow')}</li>`)}</ol></section>`
 }
 
 // What can wait, and one click further what the preview rests on.
@@ -3010,9 +3040,9 @@ function sourcesBlock(state, real, map, again) {
   const rows = kept.affected ?? [...changed.map(one => ({ name: partName(real, one.part), part: one.part, kind: one.isGone ? 'removed' : 'changed', what: one.why, where: one.where })),
     ...added.map(one => ({ name: one.name, part: '', kind: 'new', what: `${one.why}${one.place ? ` Where it would run: ${one.place}.` : ''}`, where: '' })),
     ...(kept.unknown ?? []).filter(one => !changed.some(other => other.part === one.part)).map(one => ({ name: partName(real, one.part), part: one.part, kind: 'unknown', what: one.why, where: '' }))]
-  const row = one => `<li>${icon(one.part && real.has(one.part) ? markOf(scan, one.part, standOf(scan, real.get(one.part))) : 'layers')}<div><b>${esc(one.name)}</b><span class="tag ${one.kind}">${KIND_OF[one.kind] ?? ''}</span><span class="why">${esc(one.what)}</span>${one.where ? `<span class="soft basis">Based on ${esc(one.where)}</span>` : ''}</div></li>`
+  const row = one => `<li>${icon(one.part && real.has(one.part) ? markOf(scan, one.part, standOf(scan, real.get(one.part))) : 'layers')}<div><b>${esc(one.name)}</b><span class="tag ${one.kind}">${KIND_OF[one.kind] ?? ''}</span><span class="why">${statement('', one.what)}</span>${one.where ? `<span class="soft basis">Based on ${esc(one.where)}</span>` : ''}</div></li>`
   const files = [...new Set((kept.scenarios ?? []).map(one => one.where).filter(Boolean))]
-  const basis = [files.length && `The scenarios are based on ${joined(files)}.`, kept.assumes, 'Anything without a file is inferred. This is an estimate from reading the code. Nothing was run.'].filter(Boolean).join(' ')
+  const basis = [files.length && `The scenarios are based on ${joined(files)}.`, kept.assumes, 'Nothing was run.'].filter(Boolean).join(' ')
   const still = kept.undecided ?? []
   return `<div class="ends">${still.length ? `<p class="still"><b>Still to decide</b>${still.map(one => `<span>${esc(one)}</span>`).join('')}</p>` : ''}
     <details class="sources" ${keep('preview-sources')}><summary>Technical details and sources${chev}</summary>
@@ -4406,6 +4436,9 @@ function heldInStructure() {
   return held ? [...held.attributes].filter(one => one.name.startsWith('data-') && one.name !== 'data-copy').map(one => `[${one.name}="${CSS.escape(one.value)}"]`).join('') : ''
 }
 
+// What was saved could not be read: empty lists below would otherwise look like nothing was ever saved.
+const unreadLine = state => (state.unread ? `<p class="caution unread" role="status">${icon('warn')}<span>Saved goals, questions and test results could not be read, so this page may look empty. Nothing was deleted. Do not delete the file: ask Claude to check ${esc(state.unread)}.</span></p>` : '')
+
 function draw(state) {
   const { scan } = state
   scopeTo(scan.project)
@@ -4423,10 +4456,10 @@ function draw(state) {
   // While she types a wish, Structure stays as it is: a redraw would break off the word she is writing.
   const isTyping = document.activeElement?.matches?.('[data-wish], [data-ask]') && drawnFor === scan.project
   const views = {
-    now: () => nowPage(state, posts),
+    now: () => unreadLine(state) + nowPage(state, posts),
     structure: () => (isTyping && filled[isSheets() ? 'sheet-structure' : 'body']) || structurePage(state),
     git: () => project(state) + checksBlock(state.checks),
-    tests: () => testsPage(state.tests ?? null, scan),
+    tests: () => unreadLine(state) + testsPage(state.tests ?? null, scan),
     review: () => memoryBlock(state, posts),
     why: () => whyPage(reviews['vibe-team']),
   }
