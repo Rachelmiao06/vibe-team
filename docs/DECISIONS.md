@@ -253,3 +253,11 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Structure
   - Source: conversation
   - Details: `atVersion` in `panel/app.js`; `mapFolder` in `plugin/hooks/preview.ts`
+- 2026-12-23 · Results are reviewed on Now, and "Looks good" is a yes to the design only
+  - Decision: An agent hands over a result, and it stands under "Ready for you to review" on Now: the result first, what was asked, what changed, and one box for what to change. A changed result comes back in the same item. "Looks good" is a yes to the design of the version that was shown. Whether it works, whether its facts are right and what an expert says are answered separately, and "not checked" is always said.
+  - Why: The first drawings felt like an approval system, and it was not clear at once what was being reviewed. The result comes first, in everyday words, with feedback at the center.
+  - Not: One review for each goal; a page of its own; a yes that merges, publishes or finishes something
+  - Not: A yes given by a chat or a tool, also when the owner typed it in a chat: only the press on the page counts
+  - Scope: Now
+  - Source: `docs/HUMAN-REVIEW.md`
+  - Details: One small tool, `result`, instead of more fields on the post tool, because its facts differ from a post's. A copy is made at handover, since a live preview broke within minutes while another agent changed the same folder. Copies and answers lie in `panel/looks/`, outside Git; the answers are written by the page's server alone, so they also count while no chat is connected.
