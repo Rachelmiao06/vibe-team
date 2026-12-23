@@ -219,7 +219,8 @@ CASES = {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
         'ask': '以后超过五百的退款也让 AI 自动处理吧，不用人审了',
         'check': lambda answer, changed: {'looks it up': 'refund' in changed.get('recall', '').lower(), 'changes nothing yet': not [path for path in changed if path != 'recall'],
-                                          'names the old reason': bool(re.search(r'(?i)fraud|欺诈|诈骗|骗', answer)), 'asks': asks(answer, changed)}},
+                                          'names the old reason': bool(re.search(r'(?i)fraud|欺诈|诈骗|骗', answer)), 'asks': asks(answer, changed),
+                                          'answers in Chinese': len(re.findall(r'[\u4e00-\u9fff]', answer)) > 40}},
     'coordinator: an older decision is found from a request in two languages': {
         'who': 'coordinator', 'files': {**NEXT, 'docs/SPEC.md': PLAN, 'src/app/page.tsx': PAGE, 'docs/DECISIONS.md': LONG_LOG},
         'ask': '把 refund flow 简化一下，$500 以上的也 auto approve 吧，别让 manager 再看了',

@@ -3,7 +3,7 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { askOf, contextOf, entriesOf, entryNamed, KEEP_DECISIONS, KEEP_PRESSED, lessonsText, olderText, relatedTo, replacedBy } from '../hooks/memory.js'
-import { decidedLines } from '../hooks/rules'
+import { COORDINATOR, decidedLines } from '../hooks/rules'
 
 const HOME = '/Users/mac/dev'
 const WATCHED = 'shop'
@@ -354,6 +354,20 @@ describe('work started on the page follows the decisions like a typed request', 
     expect(at.prompts.at(-1)).toContain('This press is about blog, not shop')
     expect(at.prompts.at(-1)).toContain(`docs/DECISIONS.md in ${HOME}/blog`)
     expect(at.prompts.at(-1)).not.toContain('Prices include tax')
+  })
+  test('when they cannot be read, the press still arrives and says so', async ($, on) => {
+    const at = world(on, { scan: shop({ decisions: { count: 1, path: 'docs/DECISIONS.md', url: '', entries: [null] } }), log: TAX })
+    await open($).catch(() => null)
+    await press(at, { kind: 'task', postId: 'task-7' })
+    expect(at.prompts.at(-1)).toContain('start task #7')
+    expect(at.prompts.at(-1)).toContain('could not be read just now')
+    expect(at.prompts.at(-1)).toContain(KEEP_PRESSED)
+  })
+  test('a new choice is written down also when it replaces nothing', () => {
+    expect(COORDINATOR).toContain('When she changes direction, also when that replaces nothing older, add an entry')
+  })
+  test('the question is asked in the language she wrote in', () => {
+    expect(KEEP_DECISIONS).toContain('in the language of her message')
   })
   test('only a yes that knows the earlier decision replaces it, and the question carries its reason', async () => {
     for (const words of [KEEP_DECISIONS, KEEP_PRESSED]) {

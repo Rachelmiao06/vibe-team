@@ -187,7 +187,7 @@ export const relatedText = found => [
  * A request for the opposite alone is not a yes: she may not remember what was decided, or why.
  */
 export const KEEP_DECISIONS = `- Before you change anything for this message, by an edit or a command, compare it with each decision above and earlier in this chat that still applies.
-  It goes against one, also in a detail such as a number, a word or a place: change nothing yet, also not the part that fits and not the decision log. Ask once with ${POST}, as a decision with two options: keep it, or replace it. Its context says what was decided and the reason in that entry, or that no reason was recorded; say the same in the chat. This holds for a small change too.
+  It goes against one, also in a detail such as a number, a word or a place: change nothing yet, also not the part that fits and not the decision log. Ask once with ${POST}, as a decision with two options: keep it, or replace it. Its context says what was decided and the reason in that entry, or that no reason was recorded; say the same in the chat, in the language of her message. This holds for a small change too.
   The yes is a message that shows she knows the earlier decision and wants to replace it (it names or refers to it, and says so), or that answers your question. A request for the opposite is not the yes by itself, also with words such as "from now on" or "no longer". On her yes, do it, and in the same work add the new entry to docs/DECISIONS.md with Replaces. Do not ask again.
   One applies and nothing goes against it: follow it, and say in one line of your answer which one and how.
   None applies: do the work and say nothing about decisions, also not that none applies.`

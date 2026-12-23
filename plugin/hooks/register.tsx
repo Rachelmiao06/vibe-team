@@ -319,13 +319,16 @@ async function queueAsk($: EngineInterface, text: string) {
   void publish($)
 }
 
+// Sent with a press when what it should bring could not be put together: the chat then looks itself.
+const NOT_TOLD = `- The earlier decisions and saved reviews could not be read just now. Read docs/DECISIONS.md in the project before you change anything, and say in the chat that they were missing.\n${KEEP_PRESSED}`
+
 // A click on the web page becomes a prompt for the Coordinator. Framed as the plugin's message, never as her typed words.
 async function submitClick($: EngineInterface, label: string, sentence: string, { isTracked = false, isWork = true } = {}) {
   const note = await otherWork($, true)
   // What is tracked says by itself that it waits.
   if (!isTracked) await queueAsk($, `You pressed "${label}"`)
   // The engine does not run a plugin's own hook on what that plugin sends, so what a typed message gets there is written into this one.
-  const told = isWork ? await toldWithPress($, sentence).catch(() => '') : ''
+  const told = isWork ? await toldWithPress($, sentence).catch(() => NOT_TOLD) : ''
   return $.prompt
     .submit({ text: [`Panel click: you pressed "${label}" on the Tiny PM page.`, sentence, note, told].filter(line => line !== '').join('\n') })
     .then(() => true, () => false)
