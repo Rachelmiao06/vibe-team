@@ -78,6 +78,7 @@ export function factsOf(agent: string): AgentFacts {
   return { ...facts, ...(failed && failed.times >= STUCK_AT ? { stuck: { what: failed.what, times: failed.times } } : {}) }
 }
 
-/** The run of a helper of this kind that really gave its answer in this chat, or ''. Advice carries the name only with it. */
-export const reportOf = (kind: 'consultant' | 'checker', helpers: Helper[], since = 0) =>
-  helpers.findLast(one => one.type === `vibe-team:${kind}` && one.isDone && one.end === 'completed' && (one.endedAt ?? 0) >= since)?.id ?? ''
+/** The run of a helper of this kind that really gave its answer in this chat, or ''. Advice carries the name only with it.
+ *  For a question from the page it must be a run started for that question: one for another question can end after this one was asked. */
+export const reportOf = (kind: 'consultant' | 'checker', helpers: Helper[], ask?: { id: string; at: number }) =>
+  helpers.findLast(one => one.type === `vibe-team:${kind}` && one.isDone && one.end === 'completed' && (!ask || (one.forAsk === ask.id && (one.endedAt ?? 0) >= ask.at)))?.id ?? ''

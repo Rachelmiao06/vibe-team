@@ -245,6 +245,7 @@ describe('she asks Tiny PM from the page', () => {
       await press(at, { ...ask, at: Date.now() + 5 })
       await at.clock.advance(1000)
       if (ran) {
+        await begin($, at)
         await spawn($)
         await report($, 'helper-2')
       }
@@ -255,6 +256,7 @@ describe('she asks Tiny PM from the page', () => {
       expect(at.shown().posts).toHaveLength(posts)
     })
 
+  const begin = async ($: any, at: any, text = at.prompts.at(-1)) => { await $.turn.start({ text, turnId: 't2' }); await at.clock.settle() }
   // A second opinion: her question again, to the Consultant, once, and signed by whoever really answered.
   const answered = async ($: any, at: any) => {
     await open($)
@@ -284,6 +286,7 @@ describe('she asks Tiny PM from the page', () => {
       await press(at, { kind: 'second', postId: id, shown: 'shop' })
       await at.clock.advance(1000)
       if (ran) {
+        await begin($, at)
         await spawn($)
         await report($, 'helper-1')
       }
@@ -300,6 +303,7 @@ describe('she asks Tiny PM from the page', () => {
     // Not answered yet.
     await press(at, { kind: 'second', postId: id, shown: 'shop' })
     expect(at.prompts).toHaveLength(1)
+    await begin($, at)
     await spawn($)
     await report($, 'helper-1')
     await post($, { replyTo: id, text: 'Not yet.' })
@@ -346,7 +350,6 @@ describe('she asks Tiny PM from the page', () => {
     await press(at, { kind: 'second', postId: id, shown: 'shop' })
     return id
   }
-  const begin = async ($: any, at: any) => { await $.turn.start({ text: at.prompts.at(-1), turnId: 't2' }); await at.clock.settle() }
 
   test('a question waits, and is at work only when its turn begins', async ($, on) => {
     const at = world(on)
@@ -407,6 +410,108 @@ describe('she asks Tiny PM from the page', () => {
     await press(at, { kind: 'second', postId: id, shown: 'shop' })
     expect(at.prompts).toHaveLength(3)
     expect(secondOf(at, id).answer).toBeUndefined()
+  })
+
+  // The Consultant's name goes only to the question its run was started for, whatever else she asked meanwhile.
+  const next = { ...ask, text: 'What does a branch cost?' }
+  const other = (at: any) => at.shown().asks.find((one: any) => one.text === next.text)
+  const end = async ($: any, at: any) => { await $.turn.complete({ answer: 'Sent.', reason: 'answer' } as any); await at.clock.advance(1000) }
+
+  for (const when of ['before the Consultant starts', 'while the Consultant reads'])
+    test(`a question asked ${when} for another one is not signed by it, and can get its own second opinion`, async ($, on) => {
+      const at = world(on)
+      const id = await askSecond($, at)
+      await begin($, at)
+      const askNext = async () => { await at.clock.advance(1000); await press(at, { ...next, at: Date.now() }); await at.clock.advance(1000) }
+      if (when.startsWith('before')) await askNext()
+      await spawn($)
+      if (when.startsWith('while')) await askNext()
+      await report($, 'helper-1')
+      await post($, { replyTo: secondOf(at, id).id, text: 'Merge it after one review.' })
+      expect(secondOf(at, id)).toMatchObject({ answer: 'Merge it after one review.', by: 'consultant' })
+      await end($, at)
+
+      await begin($, at)
+      await post($, { replyTo: other(at).id, text: 'Nothing.' })
+      expect(other(at)).toMatchObject({ answer: 'Nothing.', by: 'coordinator' })
+      await end($, at)
+      await press(at, { kind: 'second', postId: other(at).id, shown: 'shop' })
+      expect(secondOf(at, other(at).id)).toBeTruthy()
+    })
+
+  test('a question that names the Consultant is signed by it', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await press(at, { ...ask, text: 'What does the Consultant think of the cart?' })
+    await begin($, at)
+    await spawn($)
+    await report($, 'helper-1')
+    await post($, { replyTo: at.shown().asks[0].id, text: 'Keep it small.' })
+    expect(at.shown().asks[0]).toMatchObject({ answer: 'Keep it small.', by: 'consultant' })
+  })
+
+  test('a Consultant that answers in a later turn signs its own question, not the one asked meanwhile', async ($, on) => {
+    const at = world(on)
+    const id = await askSecond($, at)
+    await begin($, at)
+    await spawn($)
+    await end($, at)
+    await press(at, { ...next, at: Date.now() })
+    await begin($, at)
+    await report($, 'helper-1')
+    await post($, { replyTo: other(at).id, text: 'Nothing.' })
+    await end($, at)
+    await begin($, at, 'Helper helper-1 finished.')
+    await post($, { replyTo: secondOf(at, id).id, text: 'Merge it after one review.' })
+    expect(other(at).by).toBe('coordinator')
+    expect(secondOf(at, id).by).toBe('consultant')
+  })
+
+  test('a helper started again in a later turn goes on with the same question', async ($, on) => {
+    const at = world(on)
+    const id = await askSecond($, at)
+    await begin($, at)
+    await spawn($)
+    await end($, at)
+    await report($, 'helper-1', 'failed')
+    await begin($, at, 'Helper helper-1 failed.')
+    await spawn($)
+    await report($, 'helper-2')
+    await post($, { replyTo: secondOf(at, id).id, text: 'Merge it after one review.' })
+    expect(secondOf(at, id).by).toBe('consultant')
+  })
+
+  test('two questions in one turn: neither is signed by the Consultant, since nobody can tell which it answered', async ($, on) => {
+    const at = world(on)
+    const id = await askSecond($, at)
+    await at.clock.advance(1000)
+    await press(at, { ...next, at: Date.now() })
+    await begin($, at, at.prompts.slice(-2).join('\n'))
+    await spawn($)
+    await report($, 'helper-1')
+    await post($, { replyTo: other(at).id, text: 'Nothing.' })
+    await post($, { replyTo: secondOf(at, id).id, text: 'Merge it.' })
+    expect([other(at).by, secondOf(at, id).by]).toEqual(['coordinator', 'coordinator'])
+  })
+
+  test('after a restart, a run for the old question does not sign the new one', async ($, on) => {
+    const at0 = Date.now() - 600_000
+    const first = { id: 'q-1', tab: 'now', text: 'Which first?', at: at0, answer: 'The cart.', answeredAt: at0, by: 'coordinator' }
+    const at = world(on, { kept: { 'bundle:shop': { asks: [first, { id: 'q-2', tab: 'now', text: 'Which first?', at: at0, of: 'q-1', chat: 'chat-1', startedAt: at0 }] } } })
+    on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
+    await open($)
+    await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true } as any)
+    await at.clock.settle()
+    // The turn after the restart names no question: a helper started there belongs to none.
+    await turn($)
+    await spawn($)
+    await press(at, { ...next, at: Date.now() })
+    await at.clock.advance(1000)
+    await report($, 'helper-1')
+    await end($, at)
+    await begin($, at)
+    await post($, { replyTo: other(at).id, text: 'Nothing.' })
+    expect(other(at).by).toBe('coordinator')
   })
 
   test('a Consultant still at work in the background keeps its question open', async ($, on) => {

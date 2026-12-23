@@ -350,6 +350,8 @@ let lastSaid = ''
 let atWork = ''
 let goesOn = ''
 const helperFor = new Map<string, string>()
+// The question from the page this turn answers, or '': a helper started now works for that one only. Two in one turn cannot be told apart, so neither counts.
+let answering = ''
 
 async function changeRequests($: EngineInterface, change: (state: PanelState) => Request[]) {
   const state = await read($, panel)
@@ -1957,7 +1959,7 @@ export const register: Register = on => {
       // "None of your techniques covers this" is not a source.
       const source = String(input.source ?? '').trim()
       const came = { reason: cut(String(input.reason ?? ''), 300), source: /^(none|no|not|n\/a)\b/i.test(source) ? '' : source.slice(0, 120), files: String(input.detail ?? '').slice(0, 400), ...(isStep(input.next) ? { next: input.next } : {}) }
-      const by = reportOf('consultant', own.helpers, ask.at) !== '' ? 'consultant' : 'coordinator'
+      const by = reportOf('consultant', own.helpers, ask) !== '' ? 'consultant' : 'coordinator'
       await changeMine($, was => ({ ...was, asks: answer(was.asks ?? [], ask.id, text, by, came) }))
       await publish($)
       return { result: `Shown where she asked, as ${by === 'consultant' ? 'the Consultant\'s answer' : 'your own answer: the vibe-team:consultant helper did not run for it'}.` }
@@ -2236,6 +2238,9 @@ export const register: Register = on => {
       const me = chatName(await $.session.id())
       const named = asksIn(String(e.text ?? ''))
       for (const id of named) sentAsks.add(id)
+      // A turn that brings a helper's result goes on with the question that helper was started for.
+      const about = new Set(named.length > 0 ? named : (await read($, panel)).helpers.filter(one => e.text.includes(one.id)).map(one => one.forAsk ?? ''))
+      answering = about.size === 1 ? [...about][0]! : ''
       await changeMine($, was => ({ ...was, isWorking: true, asks: startAsks(failAsks(was.asks ?? [], one => one.chat === me && !sentAsks.has(one.id), CLOSED), named, me) }))
       void publish($)
     }
@@ -2251,7 +2256,7 @@ export const register: Register = on => {
       hasWrapped = false
       const id = askedNow
       askedNow = ''
-      atWork = goesOn = ''
+      atWork = goesOn = answering = ''
       // What it asked before still waits when she wrote about something else meanwhile.
       const waits = id !== '' ? id : ((await openAsk($))?.id ?? '')
       if (waits !== '') noteAsked(waits)
@@ -2405,7 +2410,7 @@ export const register: Register = on => {
     await catchUp($)
     const id = spawned.agentId ?? e.tool_use_id
     if (atWork !== '') helperFor.set(id, atWork)
-    const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), isDone: false, project: workOn || nameOf(await watchedProject($)) }
+    const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), ...(answering === '' ? {} : { forAsk: answering }), isDone: false, project: workOn || nameOf(await watchedProject($)) }
     await update($, panel, (was): PanelState => ({ ...was, helpers: [...was.helpers, helper].slice(-12) }))
 
     await publish($)

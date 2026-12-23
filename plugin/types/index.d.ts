@@ -470,6 +470,8 @@ export type Helper = AgentFacts & {
   name: string
   type: string
   prompt: string
+  /** The question from the page that the turn was answering when this helper started. */
+  forAsk?: string
   isDone: boolean
   /** How its run ended, and when. Absent while it runs. */
   end?: 'completed' | 'failed' | 'stopped'
