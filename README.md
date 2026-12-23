@@ -19,7 +19,7 @@ https://github.com/user-attachments/assets/f65b33e3-caea-4dc9-8b8e-db412e50f1b7
 1. **Describe your idea** in Claude Code, just as you normally would. Claude asks only what would change the plan, then proposes a goal, its parts and a simple structure. One yes covers all three. Claude is told to wait for it, and for most kinds of project an edit before a plan is also stopped.
 2. **Set up your project.** For a new website, Claude helps you set up version control, deployment, automated checks and a folder structure that keeps features separate. Tiny PM guides you through each stage, from planning to production readiness.
 3. **Build with a team of agents.** You talk to the main agent, which also answers your questions. Builders write the code, the Checker reviews it, and AI testers try your site in a real browser. When you want an independent view, the Consultant gives a second opinion.
-4. **Follow along in your dashboard.** See the progress, answer the questions waiting for you and request work.
+4. **Follow along in your dashboard.** See the progress, look at each result, say in your own words what to change, and answer the questions waiting for you.
 5. **Verify before you merge.** Compare what was built with what you agreed on, and have problems fixed and tested again. A test result counts only while the code it covers stays the same.
 6. **Carry decisions forward.** Tiny PM records what you decided and why. Open it in a new chat, and Claude picks up from there.
 
@@ -86,7 +86,7 @@ To update, run `git -C ~/tiny-pm pull`, then restart the dashboard.
 
 ## What's in the dashboard
 
-- ⚡ **Now** — what needs your decision, and each agent at work. Open one to see what it made and what it did.
+- ⚡ **Now** — what needs your decision, results to look at and give feedback on, and each agent at work. Open one to see what it made and what it did.
 - 🗺️ **Structure** — the structure Claude plans before there is code, then a map of what was really built. Simulate scenarios and preview changes.
 - 🌿 **Git** — what changed, what conflicts and what you can undo.
 - 🧪 **Tests** — verify requirements, run AI usability tests, investigate failures and prevent recurring problems.

@@ -18,6 +18,12 @@ export const IMPACT_TOOL = 'mcp__vibe-team__impact'
 
 export const EXPLORE_TOOL = 'mcp__vibe-team__explore'
 
+export const RESULT_TOOL = 'mcp__vibe-team__result'
+
+// One of the answers about a result that is not hers to give.
+const checked = (description: string, more: Record<string, { type: 'string' | 'boolean'; description: string }>) => ({ type: 'object' as const, description, properties: more, required: Object.keys(more) })
+const PASSED = { type: 'boolean' as const, description: 'false when it did not pass' }
+
 // A simulation of how something behaves today.
 const CONDITIONS = {
   type: 'array',
@@ -578,6 +584,38 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         change: { type: 'object', description: 'A change worth previewing, when the simulation shows a weakness', properties: { label: { type: 'string', description: 'The button: "Preview cloud sync"' }, wish: { type: 'string', description: 'The change in one sentence' } }, required: ['label', 'wish'] },
       },
       required: ['question', 'conditions', 'outcomes'],
+    },
+    isDeferred: false,
+  },
+  {
+    name: 'result',
+    description:
+      'Hand over a result she can look at (a page, a picture, a text, a screen of the running app), or a new version of one, also after a small change to how it looks. Tiny PM keeps a copy and shows it on Now under "Ready for you to review". She says there what to change, or that it looks good: that yes is hers alone, and only to the design. English, by TINY_PM/plugin/guides/writing.md, addressed to "you".',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        title: { type: 'string', description: 'What was changed, without judging it: "Today page: new layout", not "A calmer Today page"' },
+        asked: { type: 'string', description: 'What she asked for, in one line: "You asked for larger names."' },
+        changed: { type: 'array', items: { type: 'string' }, description: 'What she will notice, in one to three sentences in all' },
+        files: { type: 'array', items: { type: 'string' }, description: 'The result: pages (HTML), pictures, PDF, Markdown or text in the project. With an address, also the source files behind it: the page then notices when they change' },
+        address: { type: 'string', description: 'Where it runs on this computer: "http://127.0.0.1:3000/today". A picture of it is saved, and she can try it there' },
+        screen: { type: 'string', enum: ['phone', 'desktop'], description: 'phone when it is made for a phone' },
+        problems: { type: 'array', items: { type: 'string' }, description: 'Every known problem and everything that was not tested, one sentence each' },
+        checks: {
+          type: 'object',
+          description: 'Only what was really done. Left out, the page says "Not checked"',
+          properties: {
+            works: checked('It was tried', { passed: PASSED, how: { type: 'string', description: 'What was tried, and what was seen' } }),
+            facts: checked('Its facts were compared with a source', { passed: PASSED, how: { type: 'string', description: 'Which facts were compared, and whether they match' }, source: { type: 'string', description: 'The source' } }),
+            expert: checked('A person who knows the subject looked at it. Never an agent', { who: { type: 'string', description: 'Who' }, said: { type: 'string', description: 'What they said' } }),
+          },
+        },
+        part: { type: 'integer', description: 'The number of the part of the goal it belongs to' },
+        required: { type: 'boolean', description: 'true only when she asked to see it before it is used: the parts that come after this one then wait for her yes' },
+        changes: { type: 'string', description: 'For a new version: the id of the review, "r-…"' },
+        said: { type: 'string', description: 'For a new version, when she asked for it in this chat and not on the page: her words, exactly as she typed them, in whole sentences' },
+      },
+      required: ['title', 'changed'],
     },
     isDeferred: false,
   },

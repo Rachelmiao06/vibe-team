@@ -19,8 +19,19 @@ export const isUnverified = goal => goal.isAgreed && isTracked(goal) && areAllDo
 // --- What a part waits for ---
 
 const numberOf = (goal, part) => goal.parts.indexOf(part) + 1
-/** The parts it waits for that are not done. */
-export const openBefore = (goal, part) => (part.after ?? []).map(number => goal.parts[number - 1]).filter(one => one && one.status !== 'done')
+/** The parts it waits for that are not done, or whose result she asked to see first and has not said yes to. */
+export const openBefore = (goal, part) => (part.after ?? []).map(number => goal.parts[number - 1]).filter(one => one && (one.status !== 'done' || one.look))
+/** Marks the parts whose result waits for her yes, and only those. `waits`: what is asked for before use, by goal and part. The same list when nothing changed. */
+export function withLooks(goals, waits) {
+  let isChanged = false
+  const next = goals.map(goal => {
+    const looks = new Map(waits.filter(one => one.goal === goal.id).map(one => [goal.parts.find(part => part.name === one.name) ?? goal.parts[one.number - 1], one.id]))
+    if (goal.parts.every(part => (part.look ?? '') === (looks.get(part) ?? ''))) return goal
+    isChanged = true
+    return { ...goal, parts: goal.parts.map(({ look, ...part }, index) => (looks.has(goal.parts[index]) ? { ...part, look: looks.get(goal.parts[index]) } : part)) }
+  })
+  return isChanged ? next : goals
+}
 const WAITS = /^(?:waiting|waits) (?:for|on)\s+([^.!?]+)/i
 /** It was taken up: what it waited for is there, so neither the field nor an old note says that it still waits. */
 export function takeUp(part) {

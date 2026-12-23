@@ -59,19 +59,21 @@ const LOOKS_FIRST = ['page', 'image', 'document', 'text']
 const MOST_SEEN = 6
 const unsure = file => (file.how === 'during' ? '<span class="soft">Changed while this agent’s command ran. Another agent may have made it.</span>' : '')
 
+// One file as it looks. `from` is said in place of the time it was written, where the copy is of another moment (review.js).
+function madeFigure(file, from) {
+  const open = `<a class="link go" href="${esc(file.url)}" target="_blank" rel="noopener">Open ↗</a>`
+  const line = `<figcaption><span><b>${esc(file.name)}</b><small>${OPENS[file.kind]} · ${from ?? when(file.at)}</small>${unsure(file)}</span>${open}</figcaption>`
+  if (file.kind === 'image') return `<figure data-file="${esc(file.name)}"><a${file.screen ? ' class="on-phone"' : ''} href="${esc(file.url)}" target="_blank" rel="noopener"><img src="${esc(file.url)}?${file.at}" alt="${esc(file.name)}" loading="lazy"></a>${line}</figure>`
+  if (file.kind === 'page' || (from && file.kind === 'text')) return `<figure data-file="${esc(file.name)}"><div class="made-page${file.kind === 'text' ? ' text' : ''}${file.screen ? ' on-phone' : ''}"><iframe src="${esc(file.url)}?${file.at}" sandbox="allow-scripts" loading="lazy" title="${esc(file.name)}"></iframe></div>${line}</figure>`
+  return `<figure>${line}</figure>`
+}
+
 // What can be looked at comes first, and is seen here without opening anything. A page runs alone: it cannot reach this one.
 function madeBlock(files) {
   const all = files.filter(file => file.url && file.isThere).sort((one, other) => LOOKS_FIRST.indexOf(one.kind) - LOOKS_FIRST.indexOf(other.kind) || other.at - one.at)
   if (!all.length) return ''
-  const one = file => {
-    const open = `<a class="link go" href="${esc(file.url)}" target="_blank" rel="noopener">Open ↗</a>`
-    const line = `<figcaption><span><b>${esc(file.name)}</b><small>${OPENS[file.kind]} · ${when(file.at)}</small>${unsure(file)}</span>${open}</figcaption>`
-    if (file.kind === 'image') return `<figure><a href="${esc(file.url)}" target="_blank" rel="noopener"><img src="${esc(file.url)}?${file.at}" alt="${esc(file.name)}" loading="lazy"></a>${line}</figure>`
-    if (file.kind === 'page') return `<figure><div class="made-page"><iframe src="${esc(file.url)}?${file.at}" sandbox="allow-scripts" loading="lazy" title="${esc(file.name)}"></iframe></div>${line}</figure>`
-    return `<figure>${line}</figure>`
-  }
-  return `<section><h3>What it made</h3><div class="made">${all.slice(0, MOST_SEEN).map(one).join('')}</div>
-    ${all.length > MOST_SEEN ? `<details class="more" ${keep('agent-made')}><summary>${chev}${all.length - MOST_SEEN} more</summary><div class="made">${all.slice(MOST_SEEN).map(one).join('')}</div></details>` : ''}</section>`
+  return `<section><h3>What it made</h3><div class="made">${all.slice(0, MOST_SEEN).map(file => madeFigure(file)).join('')}</div>
+    ${all.length > MOST_SEEN ? `<details class="more" ${keep('agent-made')}><summary>${chev}${all.length - MOST_SEEN} more</summary><div class="made">${all.slice(MOST_SEEN).map(file => madeFigure(file)).join('')}</div></details>` : ''}</section>`
 }
 
 function filesBlock(files, bare) {
@@ -142,10 +144,11 @@ const nameIn = one => {
 
 // Drawn beside the page. The previews stand apart: a clock that moves on must not load them again.
 const drawnOver = {}
+const OVER = ['head', 'made', 'rest', 'say', 'more']
 function drawAgent(state) {
   const over = document.getElementById('over')
-  const id = agentIn()
-  const found = id && state ? agentPanel(state, id) : null
+  const id = agentIn() || reviewIn()
+  const found = id && state ? (agentIn() ? agentPanel : reviewPanel)(state, id) : null
   if (!id) {
     if (over.open) over.close()
     delete drawnOver.id
@@ -153,22 +156,23 @@ function drawAgent(state) {
   }
   if (!found) return
   if (drawnOver.id !== id) {
-    for (const part of ['head', 'made', 'rest']) delete drawnOver[part]
+    for (const part of OVER) delete drawnOver[part]
     drawnOver.id = id
     over.scrollTop = 0
   }
-  for (const part of ['head', 'made', 'rest']) {
+  for (const part of OVER) {
     const html = found[part] ?? ''
     if (drawnOver[part] === html) continue
     drawnOver[part] = html
     document.getElementById(`over-${part}`).innerHTML = html
   }
+  dressReview()
   if (!over.open) over.showModal()
 }
 
 // Closing goes back to where she was on Now.
 const over = document.getElementById('over')
-over.addEventListener('close', () => { if (agentIn()) location.hash = '#now' })
+over.addEventListener('close', () => { if (agentIn() || reviewIn()) location.hash = '#now' })
 // A press beside the panel closes it.
 over.addEventListener('click', event => { if (event.target === over || event.target.closest('[data-close]')) over.close() })
 setInterval(loadAgents, 3000)

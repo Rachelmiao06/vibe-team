@@ -578,9 +578,23 @@ export type GoalPart = {
   after: number[]
   /** What it waits for besides other parts, such as "your three reference images". Absent when nothing was written down. */
   waits?: string
+  /** A result of this part that she asked to see before it is used, and has not said yes to: the id of the review. */
+  look?: string
   steps: PlanStep[]
   prs: number[]
 }
+
+/** What was checked of a result, each with its evidence. One that is missing was not checked, and none stands for another. */
+export type LookChecks = {
+  works?: { passed: boolean; how: string }
+  facts?: { passed: boolean; how: string; source: string }
+  /** A person who knows the subject, never an agent. */
+  expert?: { who: string; said: string }
+}
+/** What a chat reads of a result that was handed over: panel/looks/<project>/reviews.json, written by scripts/reviews.py. */
+export type Reviewed = { id: string; isRequired?: boolean; part?: { goal: string; number: number; name: string }; versions: { number: number; title: string; asked: string; chat: string; shown: string[]; address: string }[] }
+/** A review that holds up what comes after a part of a goal. */
+export type LookWait = { id: string; part: { goal: string; number: number; name: string } }
 
 /** Something big she wants, in parts. Not agreed yet, it is an idea. It belongs to the project and outlives the chat that wrote it down. */
 export type Goal = {
@@ -798,7 +812,13 @@ export type ProjectMemory = {
 /** One line of panel/inbox.jsonl: a button the owner pressed on the web page. */
 export type Click = {
   at?: number
-  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'second' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'memory' | 'watch' | 'read' | 'preview' | 'explore'
+  kind?: 'choice' | 'do' | 'explain' | 'skip' | 'sync' | 'tidy' | 'task' | 'part' | 'version' | 'undo' | 'shots' | 'compare' | 'ask' | 'second' | 'handoff' | 'finding' | 'test' | 'pattern' | 'trial' | 'require' | 'regroup' | 'memory' | 'watch' | 'read' | 'preview' | 'explore' | 'review'
+  /** For kind "review": the version she saw, what she said about it, and the place she pointed at. `text` is her words, `postId` the review. */
+  version?: number
+  say?: 'good' | 'feedback'
+  spot?: { file: string; x: number; y: number; where: string }
+  /** Already given to the chat that made the result, or to the one that takes over. */
+  isRouted?: boolean
   /** For kind "regroup": the findings she moves, each to a group ("cause.dead-links") or to "none". */
   moves?: Record<string, string>
   postId?: string | null

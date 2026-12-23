@@ -3,17 +3,18 @@ import type { EngineInterface, Register } from 'claude-code'
 
 import { adviceFor } from './advice.js'
 import { authorOf, factsOf, inProjects, MAIN, noteAsked, noteStop, noteTool, noteTurn, noteWait, reportOf, wasHalted } from './agents'
-import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from './handoff.js'
+import { handoffWords, isStep, reportWords, reviewWords, requestIn, STEPS, stepsAfter } from './handoff.js'
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
 import { answer, ANSWER_MAX, askFrom, asksIn, askWords, CLOSED, closingAsk, failAsks, isComing, keepAsk, QUESTION_MAX, readAnswer, secondFrom, secondWords, startAsks, whyFailed } from './asks'
 import { allPosts, backupWords, chips, clip, cut, explainAsk, isBackup, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, verdictOn, whole, LESSON_CHOICES, lessonFrom } from './cards'
 import { noteBefore } from './design.js'
+import { NOT_YOURS, answersForOwner, goOnWords, handedFrom, handedWords, noteTyped, saveResult, typedLately, waitsIn } from './look'
 import { pointTo, type Moment } from './pointer'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NO_GOAL, NOT_ON_PAGE, tieSteps, verify } from './goals'
-import { isReached, openBefore, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
+import { isReached, openBefore, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf, withLooks } from './outcome.js'
 import { hasBuilt, hasChangedSince, missingLook, noteProof } from './proof'
 import { COORDINATOR, decidedLines, HELPERS_NEXT, WHO } from './rules'
-import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, RECALL_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
+import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, RECALL_TOOL, RESULT_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
 import { editGroup, editRequirements, findingPress, HER_WORD, isAsk, PATTERN_LABELS, patternPress, sayFinding, sayPattern, sayTests, takeReport } from './findings'
 import { keepChat, keepShared, openChats, sharedIn } from './chats'
 import { canWrite, chatLink, filesBy, foldersIn, keepRecords, logged, loggedFor, noteFiles, ofProject } from './record'
@@ -25,7 +26,7 @@ import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import { askOf, entriesOf, entryNamed, KEEP_DECISIONS, KEEP_PRESSED, lessonsText, lineOf, olderText, relatedText, relatedTo } from './memory.js'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
 import { briefWithPanel, handedOver, ifStarted, NEW_CHAT_TOOL } from './handover'
-import type { AgentFacts, AgentRecord, Ask, Click, Criterion, Explore, Goal, Helper, Mark, PanelState, PlanStep, Post, Preview, ProjectMemory, Publishes, Request, Role, Scan, Verdict } from '../types'
+import type { AgentFacts, AgentRecord, Ask, Click, Criterion, Explore, Goal, Helper, Mark, PanelState, PlanStep, Post, Preview, ProjectMemory, Publishes, Request, Reviewed, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
@@ -686,7 +687,7 @@ async function reopen($: EngineInterface, post: Post, waiting?: Request) {
 }
 
 // Presses that ask for work or an answer, so it matters which chat gets them. Her own word on something is written down by any chat.
-const FOR_CHAT = ['part', 'task', 'do', 'handoff', 'choice', 'sync', 'tidy', 'version', 'shots', 'compare', 'undo', 'test', 'trial', 'pattern', 'memory', 'preview', 'explore', 'ask']
+const FOR_CHAT = ['part', 'task', 'do', 'handoff', 'choice', 'sync', 'tidy', 'version', 'shots', 'compare', 'undo', 'test', 'trial', 'pattern', 'memory', 'preview', 'explore', 'ask', 'review']
 // The other open chat a press belongs to, by session id: the one on this goal, else one on this project when this chat works on
 // something else. '' when this chat may take it itself.
 async function ownerOf($: EngineInterface, state: PanelState, scan: Scan, click: Click) {
@@ -786,6 +787,43 @@ async function handleClick($: EngineInterface, line: string) {
   if (isOld || (await takeClick($, click)) === false) await giveBack($, click)
 }
 
+// Reads again which parts wait for her yes to a result, from what she really pressed. Without an answer nothing is let go.
+async function readLooks($: EngineInterface) {
+  const project = (await mine($)).scan?.project ?? ''
+  const waits = project === '' ? null : await waitsIn($, project)
+  if (waits) await changeMine($, was => ({ ...was, goals: withLooks(was.goals ?? [], waits) }))
+}
+const hasLooks = (goals: Goal[] = []) => goals.some(goal => goal.parts.some(part => part.look))
+
+// What she said on the page about a result that was handed over. Her words go to the chat that made it, else to the one that is on the project.
+async function takeReview($: EngineInterface, scan: Scan, click: Click) {
+  const id = click.postId ?? ''
+  const found = await $.fs.read(`${panelFolder($)}/looks/${scan.project}/reviews.json`).then(text => (JSON.parse(text) as Reviewed[]).find(one => one.id === id), () => undefined)
+  const version = found?.versions.find(one => one.number === click.version)
+  if (!found || !version) return false
+  const me = await $.session.id()
+  const isMaker = chatName(me) === version.chat
+  if (!click.isRouted && !isMaker) {
+    const maker = Object.entries(await openChats($)).find(([chat, work]) => chatName(chat) === version.chat && work.project === scan.project)?.[0]
+    // Closed: the chat on its goal takes over, or else one on this project.
+    const next = maker ?? (await ownerOf($, await read($, panel), scan, { ...click, postId: found.part ? `goal-${found.part.goal}:${found.part.number}` : '' }))
+    if (next !== '') return passOn($, next, { ...click, isPassed: true, isRouted: true })
+  }
+  if (click.say === 'good') {
+    // It was written down before it came here. Only what waited for it is moved, and only then the chat is told.
+    const waits = found.isRequired ? await waitsIn($, scan.project) : null
+    if (!waits || waits.some(one => one.id === id)) return
+    await update($, panel, (was): PanelState => ({ ...was, goals: withLooks(was.goals ?? [], waits) }))
+    await publish($)
+    return submitClick($, 'Looks good', goOnWords(click, version.title), { isWork: false })
+  }
+  if (typeof click.text !== 'string' || click.text.trim() === '') return false
+  const words = click.text
+  const goal = (await read($, panel)).goals?.find(one => one.id === found.part?.goal)
+  return handOver($, scan, { from: `review-${id}`, step: 'revise', label: `Change: ${version.title}`, about: words }, request =>
+    reviewWords({ request, path: scan.path, id, version: version.number, title: version.title, asked: version.asked, part: found.part ? `part ${found.part.number} "${found.part.name}"${goal ? ` of the goal "${goal.title}" (${goal.id})` : ''}` : '', result: [...(version.shown ?? []), version.address].filter(Boolean).join(', '), text: words, spot: click.spot ?? null, copy: `${panelFolder($)}/looks/${scan.project}/${id}/${version.number}`, isTakenOver: !isMaker }))
+}
+
 // Acts on one press. False when it had to reach the chat and did not.
 async function takeClick($: EngineInterface, click: Click): Promise<boolean | void> {
   // Picking a project on the page is done here, with the same checks as the watch tool; the Coordinator is not asked.
@@ -834,6 +872,7 @@ async function takeClick($: EngineInterface, click: Click): Promise<boolean | vo
     await submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`, { isWork: false })
     return
   }
+  if (click.kind === 'review') return takeReview($, scan, click)
   const owner = await ownerOf($, state, scan, click)
   if (owner !== '' && (await passOn($, owner, { ...click, isPassed: true }))) return
   if (click.kind === 'sync') return handOver($, scan, { from: 'sync', step: 'sync', label: 'Update laptop main', about: scan.project }, withReport(say.syncMain(scan)))
@@ -852,7 +891,8 @@ async function takeClick($: EngineInterface, click: Click): Promise<boolean | vo
     }
     const asked = /^goal-(g\d+):(\d+)$/.exec(click.postId ?? '')
     if (asked) {
-      const goal = state.goals?.find(one => one.id === asked[1])
+      if (hasLooks(state.goals)) await readLooks($)
+      const goal = (await read($, panel)).goals?.find(one => one.id === asked[1])
       if (!goal) return
       const part = goal.parts[Number(asked[2]) - 1]
       const from = click.postId ?? ''
@@ -1922,7 +1962,7 @@ async function isFirstTime($: EngineInterface) {
   return true
 }
 const pointedAt = new Map<Moment, number>()
-const pointToPage = async ($: EngineInterface, moment: Moment) => pointTo(pointedAt, moment, pageOf(nameOf(await watchedProject($))), Date.now())
+const pointToPage = async ($: EngineInterface, moment: Moment, at?: string) => pointTo(pointedAt, moment, pageOf(nameOf(await watchedProject($))), Date.now(), at)
 const NO_PROJECT = [
   `Tiny PM is open in this chat, at ${PAGE_URL}. No project is on the page yet: never name one as if there were. The page is not empty: it shows how to begin, with a first message to copy and the projects that can be opened. ${showPage(PAGE_URL)} Then say in one line that Tiny PM is open. In another chat, typing /tiny-pm opens it.`,
   'If the message says what to build, or asks to begin a new project, go on with that. Otherwise ask one question: start something new, or open a project that already exists?',
@@ -2102,6 +2142,7 @@ export const register: Register = on => {
     asks += 1
     hearAnyway(e.text)
     hearHold(e.text)
+    noteTyped(e.text)
     if (await isAwake($)) {
       await keepPlanAnswers($, heard, e.text)
       await takePresses($)
@@ -2109,6 +2150,8 @@ export const register: Register = on => {
       const stillAsked = await closeAsk($, e.text)
       await queueAsk($, e.text)
       await takePasted($, e.text)
+      // She can have said yes on the page while no chat was open.
+      if (hasLooks((await mine($)).goals)) await readLooks($)
       const state = await read($, panel)
       const own = await mine($)
       const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => one.isAgreed && isOpen(one) && keyOf(own.scan?.project ?? '', one) === onGoal)
@@ -2358,6 +2401,7 @@ export const register: Register = on => {
   // Something big she wants, or a change to it.
   on('tool.run', { tool: GOAL_TOOL }, async ($, e) => {
     await catchUp($)
+    if (hasLooks((await mine($)).goals)) await readLooks($)
     const state = await mine($)
     const input = e as unknown as Record<string, unknown>
     // With every goal reached, a later check is about the last one.
@@ -2398,6 +2442,25 @@ export const register: Register = on => {
     const away = await otherWork($, true)
     if (goal && (await watchedProject($)) === '') return { result: `${NOT_YET} ${goalLine(goal)}` }
     return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Tiny PM page. ${isFinished ? '' : `${await pointToPage($, 'goal')} `}${proven === '' || proof.why ? goalLine(goal) : ''}${proven}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Tiny PM page as an idea (${goal.id}). Start only when she says yes.` }
+  })
+
+  // A finished result she can look at. The tool keeps a copy; it has no way to say yes for her.
+  on('tool.run', { tool: RESULT_TOOL }, async ($, e) => {
+    await catchUp($)
+    const own = await mine($)
+    const project = own.scan?.project ?? nameOf(await watchedProject($))
+    if (project === '') return { result: NOT_YET }
+    const { handed, why } = handedFrom(e as unknown as Record<string, unknown>, goalNow(own), typedLately())
+    if (!handed) return { result: `Not handed over: ${why}` }
+    const chat = chatName(await $.session.id())
+    const saved = await saveResult($, handed, { project, cwd: await $.session.cwd(), chat, link: await chatLink($) })
+    if (!saved.ok) return { result: `Not handed over: ${saved.why}` }
+    await catchUp($)
+    if (saved.isRequired || hasLooks(own.goals)) await readLooks($)
+    // The new version is what became of her request.
+    await changeRequests($, was => (was.requests ?? []).map(one => (one.from === `review-${saved.id}` && one.state !== 'completed' ? { ...one, state: 'completed' as const, note: `Version ${saved.version} is ready for you to review.`, asks: '', endedAt: Date.now() } : one)))
+    await publish($)
+    return { result: `${handedWords(saved, handed)} ${await pointToPage($, 'result', `now/review/${saved.id}`)}`.trim() }
   })
 
   // The chat reads past decisions in full, and says why they matter now.
@@ -2601,6 +2664,8 @@ export const register: Register = on => {
 
   // Every tool, by the main agent or a helper: when it was last seen and what it did. Nothing is written here.
   on('tool.call', async ($, e, next) => {
+    // Her answer to a review is hers: a chat or a helper that would give it another way is stopped, also when it is not connected.
+    if (answersForOwner(e as unknown as Record<string, unknown>)) return { deny: NOT_YOURS }
     const began = Date.now()
     const result = await next(e)
     if (await isAwake($)) {

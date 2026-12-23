@@ -51,3 +51,22 @@ export function requestIn(text) {
   if (!found || !isStep(found[2])) return null
   return { id: found[1], step: found[2], from: found[3], about: (/^Recommendation: (.+)$/m.exec(text)?.[1] ?? '').slice(0, 160) }
 }
+
+/** What she wants changed about a result, for the chat that made it. The same words when the page can only copy them: then without a request. */
+export function reviewWords({ request = '', path, id, version, title, asked = '', part = '', result = '', text, spot = null, copy = '', isTakenOver = false }) {
+  return [
+    `In ${path}: change version ${version} of the result "${title}", as she asks.`,
+    request && `Request ${request}`,
+    `Review: ${id}`,
+    line('What she had asked for', asked),
+    line('Part of', part),
+    line('The result', result),
+    isTakenOver ? `The chat that made it is closed, so you take it over. ${copy ? `What she saw is in ${copy}.` : ''}`.trim() : '',
+    'Her words, exactly as she wrote them:',
+    '"""',
+    text,
+    '"""',
+    spot ? `She pointed at the ${spot.where} of ${/\.html?$/i.test(spot.file) ? `what was in view of ${spot.file}, which she may have scrolled` : spot.file} (${spot.x}% from the left, ${spot.y}% from the top).` : '',
+    `Change that and nothing else. Then hand over the new version with mcp__vibe-team__result and changes "${id}": it comes back to her in the same place${request ? ', and the page then shows this request as answered. If it cannot be done, or only she can decide it, report the request with mcp__vibe-team__post as "blocked" or "needs_approval"' : ''}. This is no yes to the design, a merge or a release.`,
+  ].filter(Boolean).join('\n')
+}

@@ -205,7 +205,7 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'agent.js', 'planned.js', 'design.js', 'verify.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
+        for name in ('index.html', 'app.js', 'agent.js', 'review.js', 'planned.js', 'design.js', 'verify.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
         # A review a chat wrote: each owner's own, so it is not in the panel folder that Git keeps.
         shutil.copy(os.path.join(ROOT, 'tests', 'reviews.json'), folder)
@@ -223,6 +223,9 @@ class Panel(unittest.TestCase):
         self.addCleanup(httpd.shutdown)
         # The projects of this made-up home, not the ones on this computer.
         server.made.projects = lambda: os.path.join(self.home, 'dev')
+        # And its own copies of what was handed over for review.
+        server.looks.reviews.projects = server.made.projects
+        server.looks.reviews.here = lambda *parts: os.path.join(folder, *parts[1:])
         return server
 
     def ask(self, server, method, path, body=None, **headers):
@@ -272,7 +275,7 @@ class Panel(unittest.TestCase):
     def test_no_two_parts_of_the_page_use_one_name(self):
         # Branches that each add a function with the same name merge without a conflict, and then the last one quietly replaces the first.
         text = ''
-        for name in ('app.js', 'agent.js', 'planned.js'):
+        for name in ('app.js', 'agent.js', 'review.js', 'planned.js'):
             with open(os.path.join(ROOT, 'panel', name), encoding='utf-8') as file:
                 text += file.read()
         names = re.findall(r'^(?:async )?(?:function\*?|const|let|class) ([\w$]+)', text, re.M)
@@ -1382,6 +1385,10 @@ class Panel(unittest.TestCase):
         other = goal(True)
         other['design']['parts'][0].update(isAgreed=False, agreedAs={'does': 'You see all trips.', 'kind': 'screens', 'needs': ['Saved trips'], 'isLater': False})
         other['design']['dropped'] = [{'name': 'Printed plan', 'agreedAs': {'does': 'You print a trip.', 'kind': 'files', 'needs': [], 'isLater': True}}]
+        # Also once it is in the code, where its badge says something else.
+        other['design']['parts'][1].update(isAgreed=False, agreedAs={'does': 'Trips are still there tomorrow.', 'kind': 'files', 'needs': [], 'isLater': False})
+        inCode = self.look(server, self.state_of({**built, 'plannedThere': ['src/save.js']}, goals=[other]), 'structure')['structure']
+        self.assertRegex(inCode, r'Trips are still there tomorrow\. What it uses, its kind or when it is needed changed since your approval\.')
         changed = self.look(server, self.state_of(blank, goals=[other]), 'structure')['structure']
         for said in ('You approved: “You see all trips”.', 'Changed since your approval', 'Removed since your approval Printed plan You print a trip.'):
             self.assertIn(said, changed)

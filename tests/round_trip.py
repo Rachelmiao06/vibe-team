@@ -4,9 +4,10 @@
 It works on a copy with a name, folders, port and project of its own, so it never reads or writes the page in use, its inbox, what
 its chats remember, or a real project. It asks Claude for real and uses Rachel's plan, so it is not part of the ordinary tests.
 
-Usage: python3 tests/round_trip.py [one|two] [--keep]      (about two minutes; without a name both parts run at the same time)
+Usage: python3 tests/round_trip.py [one|two|three] [--keep]      (about two minutes; without a name all parts run at the same time)
   one: a recommendation, a question, a second opinion, a plan, her approval, the work, a restart, a pasted request
   two: two chats on two projects
+  three: a result to review, feedback from the page, the new version, and her yes
 """
 import glob
 import http.client
@@ -22,8 +23,8 @@ import time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 CLAUDE = os.environ.get('CLAUDE_CODE_EXECPATH') or 'claude'
-# Each part has a name and a port of its own, so both run at the same time.
-PARTS = {'one': ('vibe-trial-one', 8779), 'two': ('vibe-trial-two', 8778)}
+# Each part has a name and a port of its own, so they run at the same time.
+PARTS = {'one': ('vibe-trial-one', 8779), 'two': ('vibe-trial-two', 8778), 'three': ('vibe-trial-three', 8777)}
 PART = next((word for word in sys.argv[1:] if word in PARTS), '')
 NAME, PORT = PARTS.get(PART, ('', 0))
 STORE = os.path.expanduser(f'~/.claude/plugins/store/{NAME}_inline-*.json')
@@ -38,7 +39,7 @@ def make_copy(base):
     """The plugin and its page under another name: the app then keeps their memory in another file, and their tools have other names."""
     copy, dev = os.path.join(base, NAME), os.path.join(base, 'dev')
     for part in ('plugin', 'panel', 'library'):
-        shutil.copytree(os.path.join(ROOT, part), os.path.join(copy, part), symlinks=True, ignore=shutil.ignore_patterns('state.json', 'inbox.jsonl', 'overnight.json', 'lessons.json', 'last', 'shots', 'tests', '__pycache__'))
+        shutil.copytree(os.path.join(ROOT, part), os.path.join(copy, part), symlinks=True, ignore=shutil.ignore_patterns('state.json', 'inbox.jsonl', 'overnight.json', 'lessons.json', 'last', 'looks', 'states', 'shots', 'tests', '__pycache__'))
     for folder, _, names in os.walk(copy):
         for name in names:
             path = os.path.join(folder, name)
@@ -91,7 +92,7 @@ class Session:
         skip = ('CLAUDE_CODE_PLUGIN_DIRS', 'CLAUDECODE', 'CLAUDE_CODE_SESSION_ID', 'CLAUDE_CODE_CHILD_SESSION', 'CLAUDE_CODE_MESSAGING_SOCKET', 'CLAUDE_CODE_MESSAGING_TOKEN', 'CLAUDE_CODE_HOST_SESSION_ID', 'CLAUDE_CODE_SIMPLE')
         env = {**{key: value for key, value in os.environ.items() if key not in skip}, 'PATH': tools + os.pathsep + os.environ['PATH']}
         argv = [CLAUDE, '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--model', 'sonnet', '--setting-sources', '', '--strict-mcp-config', '--plugin-dir', os.path.join(copy, 'plugin'),
-                '--allowedTools', f'Read,Edit,Write,Grep,Glob,Agent,mcp__{NAME}__post,mcp__{NAME}__goal,mcp__{NAME}__watch,Bash(git:*)', *more]
+                '--allowedTools', f'Read,Edit,Write,Grep,Glob,Agent,mcp__{NAME}__post,mcp__{NAME}__goal,mcp__{NAME}__watch,mcp__{NAME}__result,Bash(git:*)', *more]
         self.log = open(os.path.join(os.path.dirname(copy), 'session.log'), 'a')
         self.process = subprocess.Popen(argv, cwd=shop, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=self.log, text=True)
         self.rows, self.id, self.of_claude = queue.Queue(), None, 0
@@ -127,7 +128,7 @@ class Session:
 
 class Page:
     def __init__(self, copy):
-        self.state_file = os.path.join(copy, 'panel', 'state.json')
+        self.folder = os.path.join(copy, 'panel')
         self.process = subprocess.Popen([sys.executable, '-B', os.path.join(copy, 'panel', 'server.py')], env={**os.environ, 'PORT': str(PORT)})
 
     def ask(self, method, path, body=None):
@@ -137,9 +138,10 @@ class Page:
         link.close()
         return json.loads(text)
 
-    def state(self):
+    def state(self, project=''):
+        """What a tab on this project shows. Without one: the project that was written last."""
         try:
-            with open(self.state_file, encoding='utf-8') as file:
+            with open(os.path.join(self.folder, 'states', f'{project}.json') if project else os.path.join(self.folder, 'state.json'), encoding='utf-8') as file:
                 return json.load(file)
         except (OSError, ValueError):
             return {}
@@ -163,12 +165,12 @@ def until(what, find, seconds):
     raise AssertionError(f'did not happen in {seconds} s: {what}')
 
 
-def follow(page, origin, ends, seconds=150):
-    """Every state one request went through, until it is one of `ends`."""
+def follow(page, origin, ends, seconds=150, project='', old=''):
+    """Every state one request went through, until it is one of `ends`. `old`: an earlier request from the same card."""
     seen = []
 
     def look():
-        one = next((one for one in page.state().get('requests') or [] if one['from'] == origin), None)
+        one = next((one for one in page.state(project).get('requests') or [] if one['from'] == origin and one['id'] != old), None)
         if one and (not seen or seen[-1] != one['state']):
             seen.append(one['state'])
             say(f'  {one["label"]}: {one["state"]}{" · " + one["note"] if one.get("note") else ""}')
@@ -261,28 +263,64 @@ def two_chats(copy, dev, shop, tools, page, sessions):
     first = opened(copy, shop, tools, page)
     sessions.append(first)
     page.press(kind='handoff', postId='tip-files-12-13', step='investigate')
-    of_shop, _ = follow(page, 'tip-files-12-13', ENDS)
+    of_shop, _ = follow(page, 'tip-files-12-13', ENDS, project='shop')
     assert first.id.startswith(of_shop['chat'])
 
     second = opened(copy, cafe, tools, page)
     sessions.append(second)
-    until('the second chat put its own project on the page', lambda: page.state()['scan']['project'] == 'cafe', 60)
-    assert not page.state()['requests'], 'the cafe shows a request of the shop'
+    until('the second chat has a page for its own project', lambda: page.state('cafe')['scan']['project'] == 'cafe', 60)
+    assert not page.state('cafe')['requests'], 'the cafe shows a request of the shop'
     page.press(shown='cafe', kind='handoff', postId='tip-files-12-13', step='investigate')
-    done, _ = follow(page, 'tip-files-12-13', ENDS)
+    done, _ = follow(page, 'tip-files-12-13', ENDS, project='cafe')
     assert second.id.startswith(done['chat']) and done['id'] != of_shop['id'], f'taken by {done["chat"]}'
-    say('✓ the second chat took it, and the first did not')
+    assert page.state('shop')['scan']['project'] == 'shop' and [one['id'] for one in page.state('shop')['requests']] == [of_shop['id']], 'the tab of the shop changed'
+    say('✓ the second chat took it, and the tab of the shop stayed as it was')
 
-    # A page left open on the other project must not start work in this one.
+    # The tab of the shop is still open, and the cafe's chat is the newest: the press must reach the chat of the shop.
     page.press(shown='shop', kind='handoff', postId='tip-files-12-13', step='investigate')
-    time.sleep(8)
-    assert [one['id'] for one in page.state()['requests']] == [done['id']], 'a press for the shop was taken for the cafe'
-    say('✓ a press from a page of the other project started nothing')
+    again, _ = follow(page, 'tip-files-12-13', ENDS, project='shop', old=of_shop['id'])
+    assert first.id.startswith(again['chat']), f'a press for the shop was taken by {again["chat"]}'
+    assert [one['id'] for one in page.state('cafe')['requests']] == [done['id']], 'requests of two projects were mixed'
+    say('✓ a press in the tab of the shop reached its own chat, and each project kept its own requests')
 
-    assert page.ask('POST', '/act', {'kind': 'watch', 'project': 'shop'}).get('ok')
-    until('she switched the page back', lambda: page.state()['scan']['project'] == 'shop', 60)
-    assert [one['id'] for one in page.state()['requests']] == [of_shop['id']], 'requests of two projects were mixed'
-    say('✓ each project kept its own requests')
+
+def a_review(copy, dev, shop, tools, page, sessions):
+    """Nobody names the tool to the chat: that a result is handed over comes from the rules."""
+    with open(os.path.join(shop, 'index.html'), 'w', encoding='utf-8') as out:
+        out.write('<!doctype html><title>Shop</title><style>h1 { font-size: 16px }</style><h1>Bread of today</h1><p>Rye, wheat and spelt.</p>')
+    git_says(shop, 'add', '.'), subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'A page'], cwd=shop, check=True)
+    session = opened(copy, shop, tools, page)
+    sessions.append(session)
+    listed = lambda: page.ask('GET', '/looks.json?project=shop')['reviews']
+
+    def answer(one, say_, **more):
+        version = one['versions'][-1]
+        told = page.ask('POST', '/review', {'project': 'shop', 'review': one['id'], 'version': version['number'], 'hash': version['hash'], 'say': say_, **more})
+        assert told.get('ok'), told
+        return told
+
+    session.tell('The heading of index.html is hard to read. Make the page nicer to look at, with a larger heading. Edit the file here, no branch and no pull request.')
+    one = until('the result is there to review', lambda: next(iter(listed()), None), 240)
+    version = one['versions'][-1]
+    say(f'  "{version["title"]}" · asked: {version["asked"]} · changed: {version["changed"]} · problems: {version.get("problems")} · checks: {version.get("checks")}')
+    assert one['stands'] == 'ready' and any(file['name'].endswith('index.html') and file['isThere'] for file in version['files']), one
+    assert version['before'], 'the page as it was is missing'
+    session.rows.get(timeout=120)
+
+    words = 'The heading should be dark green.'
+    assert answer(one, 'feedback', text=words)['isSent'], 'a chat is open, and the feedback was not sent to it'
+    until('the page says that the feedback is with the chat', lambda: listed()[0]['stands'] == 'sent', 10)
+    one = until('the new version came back to the same review', lambda: next((one for one in listed() if len(one['versions']) == 2 and one['stands'] == 'ready'), None), 240)
+    assert len(listed()) == 1, 'the new version became a second item'
+    say(f'  "{one["versions"][-1]["title"]}" · said: {one["versions"][-1].get("said")} · changed: {one["versions"][-1]["changed"]}')
+    session.rows.get(timeout=120)
+
+    answer(one, 'good')
+    assert listed()[0]['stands'] == 'approved'
+    say('✓ her yes is kept')
+    with open(os.path.join(shop, 'index.html'), 'a', encoding='utf-8') as out:
+        out.write('<p>Closed on Monday.</p>')
+    until('a change after her yes brings it back', lambda: listed()[0]['stands'] == 'changed', 10)
 
 
 ENDS = ('completed', 'blocked', 'ended', 'approval')
@@ -297,7 +335,7 @@ def main():
         shop, tools = make_project(base, dev)
         say(f'copy in {base}')
         page = Page(copy)
-        {'one': one_chat, 'two': two_chats}[PART](copy, dev, shop, tools, page, sessions)
+        {'one': one_chat, 'two': two_chats, 'three': a_review}[PART](copy, dev, shop, tools, page, sessions)
         say('All of it worked.')
     finally:
         for session in sessions:
