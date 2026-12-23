@@ -738,7 +738,8 @@ let advisor = null
 let steps = null
 // Whether the goal is reached, and what still keeps it open: the same file as in the chats, so the two never disagree.
 let outcome = null
-const isLoaded = Promise.all([import('./outcome.js').then(found => { outcome = found }, () => null), import('./advice.js').then(found => { advisor = found }, () => null), import('./handoff.js').then(found => { steps = found }, () => null)])
+let [planner, judge] = [null, null] // design.js and verify.js: what a goal plans, and whether a test result still counts
+const isLoaded = Promise.all([import('./outcome.js').then(found => { outcome = found }, () => null), import('./advice.js').then(found => { advisor = found }, () => null), import('./handoff.js').then(found => { steps = found }, () => null), import('./design.js').then(found => { planner = found }, () => null), import('./verify.js').then(found => { judge = found }, () => null)])
 const placeOf = (state, pr) => advisor?.placeOf(pr, state.verdicts ?? {}, state.scan.prs) ?? { place: 'unknown', why: 'Status could not be read' }
 
 // At most three pieces of advice, each once: not when the same is asked under "Needs you" or listed as a thing to do.
@@ -2882,8 +2883,8 @@ function structurePage(whole) {
   const found = scan.structure
   const empty = scan.mapVersion?.empty
   if (found === undefined && !empty) return '<section class="structure"><p class="empty">Scanning the project. The map shows here when the scan is done.</p></section>'
-  const planned = plannedBlock(state, false)
-  if (!found && planned) return `<section class="structure">${planned}</section>`
+  const goalPlan = plannedBlock(state, false)
+  if (!found && goalPlan) return `<section class="structure">${goalPlan}</section>`
   if (!found) return `<section class="structure"><div class="st-head"><div><p>${kindLine(scan)}</p>${version}</div></div><p class="empty">${empty ? `${esc(empty.why)} ${esc(empty.next)}` : isSite(scan) ? 'No web pages in this project yet, so there is no map.' : 'No code in this project yet, so there is no map.'}</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
   const isPreview = preview.isOn() && !scan.isLookOnly

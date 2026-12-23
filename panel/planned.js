@@ -1,10 +1,6 @@
 // The structure a goal plans, on the Structure page: the whole page while there is no code to draw, one quiet block beside the map once there is.
 // The rules are the plugin's own (design.js, verify.js), so the page and the chat never disagree.
 
-let planner = null
-let judge = null
-import('./design.js').then(found => { planner = found; if (lastState) draw(lastState) }, () => null)
-import('./verify.js').then(found => { judge = found; if (lastState) draw(lastState) }, () => null)
 
 const PLANNED = { suggested: ['Suggested', 'waiting'], approved: ['Planned', 'found'], before: ['In the code before', 'found'], built: ['In the code, not tested', 'fixing'], verified: ['Verified', 'fixed'], failed: ['Test failed', 'bad'] }
 
