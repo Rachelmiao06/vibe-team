@@ -210,3 +210,10 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Checker
   - Source: conversation
   - Details: `newReviews` and `guardMerge` in `plugin/hooks/register.tsx`. Reviews are no longer deleted when a pull request is missing from the list.
+- 2026-12-22 · Ask once before replacing an earlier decision
+  - Decision: A chat asks once before a request replaces an earlier decision, and gives the original reason, unless the message names or refers to that decision and says to replace it.
+  - Why: "I agree with asking once unless the user explicitly acknowledges the previous decision and intends to override it."
+  - Not: Treating a request for the opposite as the yes (faster, but the earlier reason may be forgotten)
+  - Scope: Memory
+  - Source: conversation
+  - Details: `KEEP_DECISIONS` and `KEEP_PRESSED` in `plugin/hooks/memory.js`. A press on the page that starts work or answers a question brings the same decisions, written in its message (`toldWithPress` in `plugin/hooks/register.tsx`, issue #49), because the engine skips a plugin's own hook for what that plugin sends; the title of a task is never the yes.

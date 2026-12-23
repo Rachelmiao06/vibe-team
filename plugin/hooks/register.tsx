@@ -19,7 +19,7 @@ import { estimate, goId, newPreview, sayCheck, sayPreview, wishFrom } from './pr
 import { isCheckerReport, verdictIn } from './verdict'
 import { letThrough, type Stopped } from './edits'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
-import { askOf, entriesOf, entryNamed, KEEP_DECISIONS, lessonsText, lineOf, olderText, relatedText, relatedTo } from './memory.js'
+import { askOf, entriesOf, entryNamed, KEEP_DECISIONS, KEEP_PRESSED, lessonsText, lineOf, olderText, relatedText, relatedTo } from './memory.js'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
 import { briefWithPanel, handedOver, ifStarted, NEW_CHAT_TOOL } from './handover'
 import type { AgentFacts, Ask, Click, Explore, Goal, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Publishes, Request, Role, Scan, Verdict } from '../types'
@@ -320,12 +320,14 @@ async function queueAsk($: EngineInterface, text: string) {
 }
 
 // A click on the web page becomes a prompt for the Coordinator. Framed as the plugin's message, never as her typed words.
-async function submitClick($: EngineInterface, label: string, sentence: string, isTracked = false) {
+async function submitClick($: EngineInterface, label: string, sentence: string, { isTracked = false, isWork = true } = {}) {
   const note = await otherWork($, true)
   // What is tracked says by itself that it waits.
   if (!isTracked) await queueAsk($, `You pressed "${label}"`)
+  // The engine does not run a plugin's own hook on what that plugin sends, so what a typed message gets there is written into this one.
+  const told = isWork ? await toldWithPress($, sentence).catch(() => '') : ''
   return $.prompt
-    .submit({ text: `Panel click: you pressed "${label}" on the Tiny PM page.\n${sentence}${note && `\n${note}`}` })
+    .submit({ text: [`Panel click: you pressed "${label}" on the Tiny PM page.`, sentence, note, told].filter(line => line !== '').join('\n') })
     .then(() => true, () => false)
 }
 
@@ -336,7 +338,7 @@ async function sendAsk($: EngineInterface, label: string, ask: Ask, words: strin
   sentAsks.add(ask.id)
   await update($, panel, (was): PanelState => ({ ...was, asks: keepAsk(was.asks ?? [], { ...ask, chat }) }))
   await publish($)
-  if (await submitClick($, label, words)) return
+  if (await submitClick($, label, words, { isWork: false })) return
   await update($, panel, (was): PanelState => ({ ...was, asks: failAsks(was.asks ?? [], one => one.id === ask.id, 'It could not be passed to the chat.') }))
   await publish($)
 }
@@ -369,7 +371,7 @@ async function handOver($: EngineInterface, scan: Scan, one: Pick<Request, 'from
   requestsIn.set(id, scan.project)
   await update($, panel, (was): PanelState => ({ ...was, requests: keepRequest(was.requests ?? [], request) }))
   await publish($)
-  if (words !== NO_WORDS) await submitClick($, one.label, words(id), true)
+  if (words !== NO_WORDS) await submitClick($, one.label, words(id), { isTracked: true })
 }
 const NO_WORDS = () => ''
 const withReport = (sentence: string) => (id: string) => `${sentence}\nRequest ${id}. ${reportWords(id)}`
@@ -638,7 +640,7 @@ async function explainOnPage($: EngineInterface, scan: Scan, post: Post) {
   if (!(await isStillOn($, scan))) return
   await setExplain($, post, false, answer === '' ? undefined : answer)
   await publish($)
-  if (answer === '') await submitClick($, 'Explain', say.explain(post))
+  if (answer === '') await submitClick($, 'Explain', say.explain(post), { isWork: false })
 }
 
 // An explanation cut off by a session ending would stay "being written" for ever: a new session clears those marks.
@@ -690,7 +692,7 @@ async function handleClick($: EngineInterface, line: string) {
     const onShow = await now()
     if (click.shown === undefined || click.shown === onShow) return false
     await unlock()
-    await submitClick($, 'a button', `She pressed it on the page of ${click.shown}, while the page was changing to ${onShow}. Nothing was done with it. Tell her so in one line; if she still wants it, she goes back to ${click.shown} on the page and presses again.`)
+    await submitClick($, 'a button', `She pressed it on the page of ${click.shown}, while the page was changing to ${onShow}. Nothing was done with it. Tell her so in one line; if she still wants it, she goes back to ${click.shown} on the page and presses again.`, { isWork: false })
     return true
   }
   if (await isElsewhere()) return
@@ -705,7 +707,7 @@ async function handleClick($: EngineInterface, line: string) {
   const scan = state.scan
   if (!scan || (needsWords && !scan.say)) {
     await unlock()
-    return submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`)
+    return submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`, { isWork: false })
   }
   if (click.kind === 'sync') return handOver($, scan, { from: 'sync', step: 'sync', label: 'Update laptop main', about: scan.project }, withReport(say.syncMain(scan)))
   if (click.kind === 'tidy') return handOver($, scan, { from: 'tidy', step: 'tidy', label: 'Clean up old branches', about: scan.project }, withReport(say.tidy(scan)))
@@ -752,7 +754,7 @@ async function handleClick($: EngineInterface, line: string) {
     const preview = newPreview(wish, click.at ?? Date.now(), scan.live.sha, sceneOf(scan, state.explores ?? [], click.postId ?? ''))
     await update($, panel, (was): PanelState => ({ ...was, preview }))
     await publish($)
-    return submitClick($, 'Preview impact', sayPreview.ask(scan, preview))
+    return submitClick($, 'Preview impact', sayPreview.ask(scan, preview), { isWork: false })
   }
   // Her question about how one component behaves: the chat reads the code and answers with a simulation.
   if (click.kind === 'explore') {
@@ -761,7 +763,7 @@ async function handleClick($: EngineInterface, line: string) {
     const one = newExplore(part.id, ask, click.at ?? Date.now(), scan.live.sha)
     await update($, panel, (was): PanelState => ({ ...was, explores: withExplore(was.explores ?? [], one) }))
     await publish($)
-    return submitClick($, 'Explore', sayExplore(scan, one, part.name))
+    return submitClick($, 'Explore', sayExplore(scan, one, part.name), { isWork: false })
   }
   if (click.postId?.startsWith('preview-')) {
     // The page's server made this estimate itself and sent it along with the press.
@@ -909,7 +911,7 @@ async function handleClick($: EngineInterface, line: string) {
     await publish($)
     const sentence = say.pick(scan, post, option) + saved + askReason(post, option)
     // Tiny PM saves or dismisses a lesson itself: nothing is handed over.
-    if (post.lesson) return submitClick($, option, sentence)
+    if (post.lesson) return submitClick($, option, sentence, { isWork: false })
     if (waiting && isWork(option)) return submitClick($, option, withReport(sentence)(waiting.id))
     if (!isWork(option)) return submitClick($, option, sentence)
     return handOver($, scan, { from: post.id, step: 'choice', label: option, about: post.text }, withReport(sentence))
@@ -1585,7 +1587,7 @@ async function recorded($: EngineInterface) {
 }
 
 // The reminder to keep to the decisions, while there are any of the project this chat works on.
-const keepDecisions = () => (hasDecisions && (workOn === '' || workOn === decidedFor) ? KEEP_DECISIONS : '')
+const keepDecisions = (words = KEEP_DECISIONS) => (hasDecisions && (workOn === '' || workOn === decidedFor) ? words : '')
 
 // The review of each open pull request, by the same test as the page and the merge guard. A chat that did not run it said there was none.
 // Sent again only when it changed.
@@ -1606,7 +1608,7 @@ const given = new Set<string>()
 let lastAsk = ''
 
 // Past decisions that share words with what she just asked, in full, and noted for the page.
-async function related($: EngineInterface, asked: string) {
+async function related($: EngineInterface, asked: string, keep = KEEP_DECISIONS) {
   const entries = await recorded($)
   lastAsk = clip(asked.replace(/\s+/g, ' ').trim(), 80)
   const found = relatedTo(asked, entries).filter(({ entry }) => !given.has(entry.id))
@@ -1616,7 +1618,18 @@ async function related($: EngineInterface, asked: string) {
   for (const { entry } of found) given.add(entry.id)
   void publish($)
   // Without a log in the folder, the reminder below is not sent: these still are decisions.
-  return !hasDecisions && found.some(({ entry }) => entry.kind === 'decision') ? `${relatedText(found)}\n${KEEP_DECISIONS}` : relatedText(found)
+  return !hasDecisions && found.some(({ entry }) => entry.kind === 'decision') ? `${relatedText(found)}\n${keep}` : relatedText(found)
+}
+
+// What a press brings along: the same decisions and reviews as a typed message. Only what it knows, never what it may do: a press is no typed yes.
+async function toldWithPress($: EngineInterface, text: string) {
+  const state = await read($, panel)
+  const { path, project } = state.scan ?? {}
+  // The page shows another project than this chat works on, and the press is about that one.
+  if (project && workOn !== '' && workOn !== project) return `- This press is about ${project}, not ${workOn}. Before you change anything there, read docs/DECISIONS.md in ${path}: those decisions apply, not the ones you were given.\n${KEEP_PRESSED}`
+  // The names in quotes are what it is about. The rest is what every such press says.
+  const names = [...text.matchAll(/"([^"\n]+)"/g)].map(([, name]) => name).join(' · ')
+  return [await decided($), await related($, names, KEEP_PRESSED), newReviews(state), keepDecisions(KEEP_PRESSED)].filter(line => line !== '').join('\n')
 }
 
 // Her choice that may belong in the decision log, until the log is changed. Said once with her next message, so a reason is not lost.
