@@ -19,7 +19,7 @@ Every review answers, in this order:
 - A picture saved when the result was handed over is always there. "Try it live" opens the real app when it runs.
 - Now has a section "Ready for you to review". One item is one result. A changed result comes back in the same item.
 - "Being worked on" lists unfinished work, with "See it so far" when there is something to see.
-- The buttons are "Send feedback", "Looks good" and "Later". Later is never a yes. An agent cannot press them.
+- The buttons are "Send feedback", "Looks good" and "Later". Later is never a yes. No agent has a tool for them, and Tiny PM refuses the plain ways a chat could answer instead (a command, an edit of the answers, a script in a browser). It is no lock: a program on this computer that sets out to imitate the press can.
 - Feedback can point at one part of the result.
 - After a change: "You said", what changed, and "Last time / Now".
 - A known problem or an untested result is always visible. The original request, checks and earlier results are under Details.

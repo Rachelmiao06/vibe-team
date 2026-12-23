@@ -8,7 +8,7 @@ import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, repo
 import { answer, ANSWER_MAX, askFrom, asksIn, askWords, CLOSED, closingAsk, failAsks, isComing, keepAsk, QUESTION_MAX, readAnswer, secondFrom, secondWords, startAsks, whyFailed } from './asks'
 import { allPosts, backupWords, chips, clip, cut, explainAsk, isBackup, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, verdictOn, whole, LESSON_CHOICES, lessonFrom } from './cards'
 import { noteBefore } from './design.js'
-import { goOnWords, handedFrom, handedWords, noteTyped, saveResult, typedLately, waitsIn } from './look'
+import { NOT_YOURS, answersForOwner, goOnWords, handedFrom, handedWords, noteTyped, saveResult, typedLately, waitsIn } from './look'
 import { pointTo, type Moment } from './pointer'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NO_GOAL, NOT_ON_PAGE, tieSteps, verify } from './goals'
 import { isReached, openBefore, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf, withLooks } from './outcome.js'
@@ -2664,6 +2664,8 @@ export const register: Register = on => {
 
   // Every tool, by the main agent or a helper: when it was last seen and what it did. Nothing is written here.
   on('tool.call', async ($, e, next) => {
+    // Her answer to a review is hers: a chat or a helper that would give it another way is stopped, also when it is not connected.
+    if (answersForOwner(e as unknown as Record<string, unknown>)) return { deny: NOT_YOURS }
     const began = Date.now()
     const result = await next(e)
     if (await isAwake($)) {

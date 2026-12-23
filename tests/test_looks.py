@@ -140,7 +140,7 @@ class Looks(unittest.TestCase):
         self.assertEqual(self.listed(), [])
 
     def test_a_page_that_names_a_file_outside_brings_nothing_along(self):
-        self.write('today.html', '<img src="../../secret.png"><img src="/etc/hosts"><script src="https://example.com/a.js"></script><link href=".env">')
+        self.write('today.html', '<img src="../../secret.png"><img src="/etc/hosts"><script src="https://example.com/a.js"></script><link href=".env"><script src=".config/keys.js"></script>')
         self.assertEqual(self.save()['missed'], 0)
         kept = [name for _, _, names in os.walk(os.path.join(self.server.HERE, 'looks')) for name in names]
         self.assertEqual(sorted(one for one in kept if not one.startswith('.')), ['back.png', 'cup.svg', 'reviews.json', 'style.css', 'today.html', 'today.html'])
@@ -245,6 +245,28 @@ class Looks(unittest.TestCase):
         self.assertEqual(self.answer('good')['why'], 'changed')
         self.save(changes=self.listed()[0]['id'])
         self.assertEqual(self.listed()[0]['stands'], 'ready')
+
+    def test_a_yes_does_not_stand_when_nobody_can_tell(self):
+        # Made in a copy of the project that is gone, and never brought into the project itself.
+        copy = os.path.join(self.project, '.claude', 'worktrees', 'look')
+        self.git('worktree', 'add', '-q', '-b', 'look', copy)
+        with open(os.path.join(copy, 'only.html'), 'w') as out:
+            out.write('<h1>Only here</h1>')
+        self.save(cwd=copy, files=['only.html'], required=True)
+        self.assertTrue(self.answer('good')['ok'])
+        self.assertEqual(self.listed()[0]['stands'], 'approved')
+        shutil.rmtree(copy)
+        self.assertEqual(self.listed()[0]['stands'], 'lost')
+        self.assertEqual(self.answer('good')['why'], 'lost')
+
+    def test_a_hidden_file_of_an_older_version_is_not_copied(self):
+        self.write('.config/keys.js', 'let key = 1')
+        self.write('today.html', '<script src=".config/keys.js"></script>one')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'keys')
+        self.write('today.html', 'two')
+        self.save()
+        self.assertEqual([one for one, _, _ in os.walk(os.path.join(self.server.HERE, 'looks')) if '.config' in one], [])
 
     def test_an_answer_about_an_older_version_is_not_taken(self):
         id = self.save()['id']

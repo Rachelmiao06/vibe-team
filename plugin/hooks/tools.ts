@@ -613,7 +613,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         part: { type: 'integer', description: 'The number of the part of the goal it belongs to' },
         required: { type: 'boolean', description: 'true only when she asked to see it before it is used: the parts that come after this one then wait for her yes' },
         changes: { type: 'string', description: 'For a new version: the id of the review, "r-…"' },
-        said: { type: 'string', description: 'For a new version, when she asked for it in this chat and not on the page: her words, exactly as she typed them' },
+        said: { type: 'string', description: 'For a new version, when she asked for it in this chat and not on the page: her words, exactly as she typed them, in whole sentences' },
       },
       required: ['title', 'changed'],
     },

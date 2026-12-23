@@ -12,8 +12,10 @@ const reviewLink = id => `#now/review/${encodeURIComponent(id)}`
 const looksOf = state => (looksKnown.project === state?.scan.project ? looksKnown.list : [])
 const newest = one => one.versions.at(-1)
 const lastSaid = one => newest(one).answers.at(-1)
-// Not answered yet, or approved and then its files changed.
-const isToReview = one => one.stands === 'ready' || one.stands === 'changed'
+// The yes no longer covers it: its files changed, or they are gone and nobody can tell.
+const isPast = one => one.stands === 'changed' || one.stands === 'lost'
+// Not answered yet, or no longer covered by the yes.
+const isToReview = one => one.stands === 'ready' || isPast(one)
 const toReview = state => looksOf(state).filter(isToReview)
 
 async function loadLooks() {
@@ -88,7 +90,7 @@ function reviewRows(state) {
   if (!ready.length && !later.length) return ''
   const row = one => {
     const version = newest(one), before = wordsBefore(one)
-    const note = one.stands === 'changed' ? 'You said it looks good. Its files changed after that.' : one.stands === 'later' ? 'You have not said yes or no.' : before.length ? `You said: “${clip(before.at(-1).text, 140)}”` : version.changed[0] ?? ''
+    const note = one.stands === 'changed' ? 'You said it looks good. Its files changed after that.' : one.stands === 'lost' ? 'You said it looks good. Its files are gone, so later changes cannot be seen.' : one.stands === 'later' ? 'You have not said yes or no.' : before.length ? `You said: “${clip(before.at(-1).text, 140)}”` : version.changed[0] ?? ''
     return taskRow(version.title, `${one.isRequired ? 'You asked to see it before it is used. ' : ''}${note}`, lookButton(one, 'Take a look'), sign('you'))
   }
   return `<div class="group to-review">${ready.length ? `<h3>Ready for you to review<span class="count">${ready.length}</span></h3><ol class="rows list">${ready.map(row).join('')}</ol>` : ''}
@@ -179,7 +181,7 @@ function wordsToCopy(one, { text, spot }) {
 const CHECKED = { true: ['ok', 'Passed'], false: ['bad', 'Did not pass'] }
 function answersBlock(one) {
   const { checks = {} } = newest(one)
-  const design = { approved: `You said it looks good, ${when(lastSaid(one)?.at)}.`, changed: 'You said it looks good. Its files changed after that, so your yes does not cover them.', later: 'Saved for later. That is not a yes.', sent: 'You asked for a change.' }[one.stands] ?? 'You have not answered yet.'
+  const design = { approved: `You said it looks good, ${when(lastSaid(one)?.at)}.`, changed: 'You said it looks good. Its files changed after that, so your yes does not cover them.', lost: 'You said it looks good. The files it was made from are gone, so it is unknown whether your yes still covers it.', later: 'Saved for later. That is not a yes.', sent: 'You asked for a change.' }[one.stands] ?? 'You have not answered yet.'
   const line = (title, inside) => `<div><dt>${title}</dt><dd>${inside}</dd></div>`
   const by = (check, more) => (check ? `${more}<span class="soft">Reported by the agent.</span>` : 'Not checked')
   return `<dl class="about-agent">
@@ -201,13 +203,13 @@ function sayBlock(state, one) {
     <textarea id="review-words" rows="3" maxlength="4000" placeholder="Say it in your own words, in any language"></textarea>
     ${looking.note ? `<p class="look-note" role="status">${esc(looking.note)}</p>` : ''}
     <div class="look-acts"><button class="btn main" data-say="feedback" disabled>Send feedback</button>
-      ${isOpen ? '<button class="btn" data-say="good">Looks good</button>' : one.stands === 'changed' ? '<button class="btn" data-say="feedback" data-words="Show me the new version.">Ask for the new version</button>' : ''}
+      ${isOpen ? '<button class="btn" data-say="good">Looks good</button>' : isPast(one) ? '<button class="btn" data-say="feedback" data-words="Show me the new version.">Ask for the new version</button>' : ''}
       ${one.stands === 'ready' ? '<button class="btn ghost" data-say="later">Later</button>' : ''}</div>
     ${hasChat === false ? '<p class="look-fine">No chat is connected. Your words are kept with this version and copied, not sent.</p>' : isTaken ? '<p class="look-fine">The chat that made this is closed. The main agent of this project takes over.</p>' : ''}
     ${isOpen ? '<p class="look-fine">“Looks good” is your yes to the design only. It does not mean that it works or that its facts are right. Nothing is merged or published.</p>' : ''}`
 }
 
-const STANDING = { approved: ['Design approved', 'done'], changed: ['Changed after your yes', 'wait'], later: ['Saved for later', 'off'] }
+const STANDING = { approved: ['Design approved', 'done'], changed: ['Changed after your yes', 'wait'], lost: ['Unknown whether it changed', 'wait'], later: ['Saved for later', 'off'] }
 function reviewPanel(state, id) {
   const one = looksOf(state).find(other => other.id === id)
   if (!one) return looksKnown.project === state.scan.project ? { made: '', rest: '<h2 id="over-name">This result is not in the records</h2><p>Tiny PM keeps the last 30 results of a project.</p>' } : null
@@ -223,7 +225,7 @@ function reviewPanel(state, id) {
       <p class="soft">${esc(version.asked)}</p>`,
     made: stageBlock(one),
     rest: `${saidBlock(one)}
-      ${one.stands === 'changed' ? '<p class="look-warn">The project’s files changed after you said it looks good. This copy is from before.</p>' : ''}
+      ${one.stands === 'changed' ? '<p class="look-warn">The project’s files changed after you said it looks good. This copy is from before.</p>' : one.stands === 'lost' ? '<p class="look-warn">The files this was made from are gone. It is unknown whether the project still has what you said yes to.</p>' : ''}
       <h3>What changed</h3><ul class="look-changed">${version.changed.map(line => `<li>${esc(line)}</li>`).join('')}</ul>
       ${[...failed, ...version.problems].map(line => `<p class="look-warn">${esc(line)}</p>`).join('')}
       ${left ? `<p class="look-warn">Not checked: ${left}.</p>` : ''}
@@ -271,7 +273,7 @@ async function answerReview(say, given) {
   } catch {
     told = null
   }
-  looking.note = told?.ok ? '' : told?.why === 'newer' ? 'A newer version came in. Nothing was sent, and your words are still here.' : told?.why === 'changed' ? 'The files changed since this copy was saved, so your yes was not kept. Ask for the new version.' : 'Not saved. Tiny PM did not answer. Try again.'
+  looking.note = told?.ok ? '' : told?.why === 'newer' ? 'A newer version came in. Nothing was sent, and your words are still here.' : told?.why === 'changed' ? 'The files changed since this copy was saved, so your yes was not kept. Ask for the new version.' : told?.why === 'lost' ? 'The files this was made from are gone, so your yes was not kept. Ask for a new version.' : 'Not saved. Tiny PM did not answer. Try again.'
   if (told?.ok) {
     if (isFeedback && !given) {
       keepDraft(id, '')

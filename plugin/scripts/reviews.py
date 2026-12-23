@@ -101,7 +101,8 @@ def named_in(way, text):
         if not name or name.startswith('/') or re.match(r'[a-z][a-z0-9+.-]*:', name, re.I):
             continue
         beside = os.path.normpath(os.path.join(os.path.dirname(way), name))
-        if not beside.startswith('..') and made.end_of(beside) in made.BESIDE:
+        # Nothing hidden either, also not from an older version in Git.
+        if not any(part.startswith('.') for part in beside.split('/')) and made.end_of(beside) in made.BESIDE:
             yield beside
 
 
@@ -204,7 +205,7 @@ def answers_to(review, answers, number=None):
 
 
 def stand(project, review, answers):
-    """ready, later, sent (asked for a change), approved, or changed: approved, and then its files changed."""
+    """ready, later, sent (asked for a change), approved, changed: approved, and then its files changed, or lost: approved, and nobody can see any more whether they did."""
     version = review['versions'][-1]
     last = (answers_to(review, answers, version['number']) or [None])[-1]
     if last is None:
@@ -213,7 +214,8 @@ def stand(project, review, answers):
         # The yes is to exactly what was shown.
         if last.get('hash') != version['hash']:
             return 'ready'
-        return 'changed' if is_changed(project, version) else 'approved'
+        changed = is_changed(project, version)
+        return 'changed' if changed else 'lost' if changed is None and version.get('watched') else 'approved'
     return 'sent' if last.get('say') == 'feedback' else 'later'
 
 

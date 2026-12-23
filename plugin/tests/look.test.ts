@@ -1,7 +1,7 @@
 // A result handed over for review: what a chat may say, where her words go, and that no chat can say yes for her.
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { handedFrom, sentences } from '../hooks/look'
+import { NOT_YOURS, answersForOwner, handedFrom, sentences } from '../hooks/look'
 import { reviewWords } from '../hooks/handoff.js'
 import { goalLine, moveGoals } from '../hooks/goals'
 import { canStart, withLooks } from '../hooks/outcome.js'
@@ -57,6 +57,22 @@ async function press(at: any, click: Record<string, unknown>) {
   await at.clock.settle()
 }
 
+test('a chat cannot answer a review for the owner', () => {
+  const page = 'http://127.0.0.1:8770/review'
+  for (const input of [
+    { tool: 'Bash', command: `curl -H 'Origin: http://127.0.0.1:8770' -d '{"say":"good"}' ${page}` },
+    { tool: 'Bash', command: `python3 -c "c=http.client.HTTPConnection('127.0.0.1', 8770); c.request('POST', '/review', b)"` },
+    { tool: 'Bash', command: 'echo "[]" > ~/x/panel/looks/shop/answers.json' },
+    { tool: 'Write', file_path: '/a/vibe-team/panel/looks/shop/answers.json' },
+    { tool: 'mcp__Claude_Browser__javascript_tool', text: `document.querySelector('[data-say="good"]').click()` },
+  ]) expect(answersForOwner(input)).toBe(true)
+  for (const input of [{ tool: 'Bash', command: 'curl localhost:3000/review' }, { tool: 'Bash', command: 'curl localhost:8770/state.json' }, { tool: 'Write', file_path: '/a/shop/answers.json' }, { tool: 'Bash', command: 'git status' }]) expect(answersForOwner(input)).toBe(false)
+})
+test('the refusal stands also in a chat that is not connected', async ($, on) => {
+  world(on)
+  expect(await $.tool.call({ tool: 'Bash', command: `curl -d '{}' http://localhost:8770/review` } as any)).toMatchObject({ deny: NOT_YOURS })
+})
+
 describe('what a chat may hand over', () => {
   const why = (more: Record<string, unknown>, typed: string[] = []) => handedFrom({ ...RESULT, ...more }, undefined, typed).why ?? ''
   test('a result with its facts is taken as it is', () => {
@@ -81,7 +97,8 @@ describe('what a chat may hand over', () => {
   })
   test('her words count only when she typed them in this chat', () => {
     expect(why({ said: 'Make it blue' })).toContain('her own words')
-    expect(why({ said: 'make it  blue' }, ['Please make it blue, thanks'])).toBe('')
+    expect(why({ said: 'make it  blue, thanks' }, ['It is nice.\nMake it blue, thanks!'])).toBe('')
+    expect(why({ said: 'good' }, ['This is not good.'])).toContain('whole sentences')
   })
   test('the tool has no way to approve', () => {
     const tool = TOOLS.find(one => one.name === 'result')!

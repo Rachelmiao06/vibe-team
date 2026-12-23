@@ -1,5 +1,5 @@
 // A result handed over for review: what a chat may say about it, and what a chat is told about the owner's answer.
-// The copy is made by scripts/reviews.py. What the owner answers is written by the page's server alone: nothing here can say yes for them.
+// The copy is made by scripts/reviews.py. What the owner answers is written by the page's server alone: no tool here says yes for them, and the plain ways around that are refused.
 import type { EngineInterface } from 'claude-code'
 
 import type { Click, Goal, LookChecks, LookWait } from '../types'
@@ -69,7 +69,7 @@ export function handedFrom(input: Record<string, unknown>, goal: Goal | undefine
   const doing = (goal?.parts ?? []).flatMap((part, index) => (part.status === 'doing' ? [index + 1] : []))
   const at = input.part !== undefined ? number : changes === '' && doing.length === 1 ? doing[0] : undefined
   const said = typeof input.said === 'string' ? input.said.trim() : ''
-  if (said !== '' && !isTyped(said, typed)) return { why: 'said must be her own words, exactly as she typed them in this chat. Leave it out when she wrote on the page: her words are there already.' }
+  if (said !== '' && !isTyped(said, typed)) return { why: 'said must be her own words in whole sentences, exactly as she typed them in this chat. Leave it out when she wrote on the page: her words are there already.' }
   return {
     handed: {
       title, asked, changed, problems: texts(input.problems, 240).slice(0, 4), files: files.slice(0, 12), address, screen: input.screen === 'phone' ? 'phone' : '', changes, checks, said: said.slice(0, 1000),
@@ -80,7 +80,22 @@ export function handedFrom(input: Record<string, unknown>, goal: Goal | undefine
 }
 
 const plain = (value: string) => value.replace(/\s+/g, ' ').trim().toLowerCase()
-export const isTyped = (said: string, typed: string[]) => plain(said).length > 1 && typed.some(one => plain(one).includes(plain(said)))
+// Whole sentences only: "good" cut out of "this is not good" is not what she said.
+const spoken = (value: string) => value.split(/[.!?。！？\n]+/).map(plain).filter(one => one !== '')
+export const isTyped = (said: string, typed: string[]) => {
+  const words = spoken(said)
+  return words.length > 0 && typed.some(one => { const all = spoken(one); return all.some((_, at) => words.every((word, index) => all[at + index] === word)) })
+}
+
+export const NOT_YOURS = 'Blocked by Tiny PM: only the owner answers a review, with a press on the page. Show the result with mcp__vibe-team__result and wait for the answer. Do not do it another way.'
+/** A command, an edit or a script in a browser that would answer a review for the owner. It stops the plain ways, not a program made to get around it. */
+export function answersForOwner(input: Record<string, unknown>): boolean {
+  const path = String(input.file_path ?? input.notebook_path ?? '')
+  if (/(^|\/)panel\/looks\/[^/]+\/(answers|reviews)\.json$/.test(path)) return true
+  const command = typeof input.command === 'string' ? input.command : ''
+  if (/\blooks\b[^\n]*\banswers\.json/.test(command) || (/\b8770\b/.test(command) && /[/'"`]review\b/.test(command))) return true
+  return String(input.tool ?? '').endsWith('javascript_tool') && /data-say|\bsay\b['"`]?\s*:\s*['"`]good/.test(String(input.text ?? ''))
+}
 // Only what the owner typed in this chat. A press, another agent and a tool never come here.
 const typedHere: string[] = []
 export const noteTyped = (message: string) => { typedHere.splice(0, Math.max(0, typedHere.length - 11)); typedHere.push(message.slice(0, 8000)) }

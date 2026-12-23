@@ -116,8 +116,10 @@ def answer(body, send):
     # Something newer came in while this page was open: what is said is about what was seen, and never about something else.
     if version['number'] != body['version'] or version['hash'] != body['hash']:
         return 200, {'ok': False, 'why': 'newer'}
-    if body['say'] == 'good' and reviews.is_changed(body['project'], version):
-        return 200, {'ok': False, 'why': 'changed'}
+    if body['say'] == 'good':
+        changed = reviews.is_changed(body['project'], version)
+        if changed or changed is None and version.get('watched'):
+            return 200, {'ok': False, 'why': 'changed' if changed else 'lost'}
     line = {'at': int(time.time() * 1000), 'review': review['id'], 'version': version['number'], 'hash': version['hash'], 'say': body['say'], **({'text': said} if said else {}), **({'spot': spot} if spot else {})}
     note(folder, line)
     if body['say'] == 'later':
