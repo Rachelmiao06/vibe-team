@@ -420,8 +420,10 @@ class Panel(unittest.TestCase):
         def after(**chat):
             with open(server.STATE, 'w') as out:
                 json.dump(held, out)
+            # The page starts over: the copy of its own that an earlier reading left is newer than this one.
+            shutil.rmtree(os.path.join(server.HERE, 'states'), ignore_errors=True)
             self.remember(server, **chat)
-            server.last_refresh = 0
+            server.last_refresh.clear()
             server.refresh()
             with open(server.STATE) as file:
                 return json.load(file)
@@ -454,7 +456,7 @@ class Panel(unittest.TestCase):
     def test_the_open_page_has_the_server_read_again(self):
         server = self.serve()
         asked = threading.Event()
-        server.refresh = asked.set
+        server.refresh = lambda *project: asked.set()
         self.ask(server, 'GET', '/alive')
         self.assertFalse(asked.wait(0.3))
         self.ask(server, 'GET', '/alive?looking')
@@ -463,7 +465,7 @@ class Panel(unittest.TestCase):
     def test_an_awake_chat_is_asked_to_read_again_when_the_page_is_old(self):
         server = self.serve()
         scan = self.script('scan.py', '~/dev/shop')
-        server.last_refresh = 0
+        server.last_refresh.clear()
         def asked(**more):
             with open(server.STATE, 'w') as out:
                 json.dump(self.state_of({**scan, **more}), out)
@@ -482,14 +484,16 @@ class Panel(unittest.TestCase):
         pr = next(one for one in scan['prs'] if one['title'] == 'Add the cart')
         part = lambda name, status: {'name': name, 'note': '', 'status': status, 'after': [], 'steps': [], 'prs': []}
         step = lambda text, **more: {'text': text, 'status': 'in_progress', **more}
-        chats = [{'isWorking': False, 'plan': [step('Answer a question')], 'helpers': [], 'queued': []},
-                 {'isWorking': True, 'plan': [step('Part 1: Try it once', goal='shop:g1'), step('Draw the logo')], 'helpers': [], 'queued': []}]
+        chats = [{'id': 'a', 'isHere': True, 'isWorking': False, 'plan': [step('Answer a question')], 'helpers': [], 'queued': []},
+                 {'id': 'b', 'isHere': True, 'isWorking': True, 'plan': [step('Part 1: Try it once', goal='shop:g1'), step('Draw the logo')], 'helpers': [], 'queued': []}]
         goals = [{'id': 'g1', 'title': 'A solid base', 'isAgreed': True, 'parts': [part('Clean up', 'doing'), part('Checks', 'doing')]}]
         state = self.state_of(scan, goals=goals, chats=chats, isWorking=True, plan=[one for chat in chats for one in chat['plan']], verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head'], 'agent': 'a1'}})
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
-        for said in ('Clean up Main agent · working', 'Checks In progress', 'Main agent Answer a question Its steps are not finished. Idle', 'Main agent Try it once Step 1 of 2. Working', 'Draw the logo In progress', 'Ready to merge 1 Add the cart #12 Open in Git →', 'Status Reviewed by the Checker at its newest commit'):
+        for said in ('Clean up Main agent · working', 'Checks In progress', 'Main agent Answer a question Its steps are not finished. Idle', 'Main agent Try it once Step 1 of 2. Working', 'Ready to merge 1 Add the cart #12 Open in Git →', 'Status Reviewed by the Checker at its newest commit'):
             self.assertIn(said, now)
+        # Every step of its list is in its panel.
+        self.assertIn('Steps Try it once In progress Draw the logo In progress', self.over(server, state, 'main-b'))
         self.assertNotIn('nobody is on it', now)
         self.assertNotIn('Last read', self.words(self.html['now']))
         self.remember(server, owner=None)
@@ -1370,8 +1374,9 @@ class Panel(unittest.TestCase):
         # A circle in front of each row says how far it is.
         for look, name in (('now lit', 'A solid base'), ('done', 'Layer 1: clean up'), ('now lit', 'Layer 2: checks'), ('open', 'Layer 3: verify'), ('idea', 'Let friends join')):
             self.assertRegex(self.html['now'], rf'class="sign {look}"[^>]*>(?:<svg.*?</svg>)?</i>(?:<(?:span|div) class="what">)?<b>{name}')
-        # The step under way: who is on it, its place among the chat's steps, and its place in the goal.
-        self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (3, 1, 0, 0))
+        # The step under way: who is on it, and its place in the goal. The chat's own list of steps is in the agent's panel.
+        self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (2, 1, 0, 0))
+        self.assertIn('Steps Try it once In progress Answer a question', self.over(server, {**state, 'chats': [{'id': 'c', 'isHere': True, 'isWorking': True, 'plan': state['plan'], 'helpers': [], 'queued': []}]}, 'main-c'))
         # A part was started and left, by a chat that is idle or gone: she can send it on.
         for gone in (False, True):
             if gone:
