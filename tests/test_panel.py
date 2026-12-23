@@ -799,6 +799,86 @@ class Panel(unittest.TestCase):
         self.look(server, state, f'now/agent/{id}')
         return self.words(self.whole[f'now/agent/{id}'].split('<dialog id="over"', 1)[1].split('</dialog', 1)[0])
 
+    def on_project(self, server, name, at, **more):
+        """A page as a chat writes it for one project."""
+        state = self.state_of({**self.script('scan.py', '~/dev/shop'), 'project': name}, projects=['shop', 'cafe'], updatedAt=at, by='chat', **more)
+        os.makedirs(os.path.join(server.HERE, 'states'), exist_ok=True)
+        with open(os.path.join(server.HERE, 'states', f'{name}.json'), 'w') as out:
+            json.dump(state, out)
+        return state
+
+    def test_each_project_has_its_own_page_and_a_press_goes_only_to_its_chat(self):
+        server = self.serve()
+        now = int(time.time() * 1000)
+        self.on_project(server, 'shop', 5)
+        last = self.on_project(server, 'cafe', 9)
+        with open(server.STATE, 'w') as out:
+            json.dump(last, out)
+        page = lambda way: json.loads(self.ask(server, 'GET', way)[1])
+        self.assertEqual([page(way)['scan']['project'] for way in ('/state.json', '/state.json?project=shop', '/state.json?project=cafe&at=1')], ['cafe', 'shop', 'cafe'])
+        self.assertEqual([self.ask(server, 'GET', f'/state.json?project={name}')[0] for name in ('none', '../shop', '..')], [404, 400, 400])
+        # A chat with an older Tiny PM writes only the shared page: the newest of the two is shown.
+        with open(server.STATE, 'w') as out:
+            json.dump(self.state_of({**last['scan'], 'project': 'shop'}, updatedAt=12), out)
+        self.assertEqual(page('/state.json?project=shop')['updatedAt'], 12)
+
+        sent = []
+        server.hand_over = lambda line: sent.append(line) or True
+        server.show = lambda name: ''
+        press = lambda shown: json.loads(self.ask(server, 'POST', '/act', {'kind': 'choice', 'postId': 'post-1', 'choice': 0, 'shown': shown})[1])
+        chat = lambda project, **more: {'project': project, 'at': now + 600_000, 'link': 'claude://claude.ai/epitaxy/local_1', **more}
+        owner = {'id': 'a', 'at': now + 600_000}
+        self.remember(server, owner=owner, chats={'a': chat('cafe')})
+        self.assertEqual((press('shop'), press('cafe'), [one['shown'] for one in sent]), ({'ok': False, 'why': 'no chat'}, {'ok': True}, ['cafe']))
+        found = page('/alive?project=shop')
+        self.assertEqual((found['hasChat'], found['chat'], found['others'], found['isElsewhere']), (False, '', ['cafe'], False))
+        found = page('/alive?project=cafe')
+        self.assertEqual((found['hasChat'], found['chat'], found['others']), (True, 'claude://claude.ai/epitaxy/local_1', []))
+        # A chat that is on no project yet takes the press, and the page is still kept by the server until then.
+        self.remember(server, owner=owner, chats={'a': chat('cafe'), 'b': chat('cafe', isFree=True)})
+        self.assertEqual(press('shop'), {'ok': True})
+        self.assertEqual((server.has_chat('shop'), server.is_kept('shop')), (True, False))
+        # Another link than one into the app is not passed on.
+        self.remember(server, owner=owner, chats={'a': chat('cafe', link='https://example.com')})
+        self.assertEqual(page('/alive?project=cafe')['chat'], '')
+
+    def test_opening_a_project_in_a_tab_moves_no_chat(self):
+        server = self.serve()
+        now = int(time.time() * 1000)
+        self.on_project(server, 'cafe', 9)
+        shown, sent = [], []
+        server.hand_over = lambda line: sent.append(line) or True
+        server.show = lambda name: shown.append(name) or ''
+        self.remember(server, owner={'id': 'a', 'at': now + 600_000}, chats={'a': {'project': 'cafe', 'at': now + 600_000}})
+        for name in ('shop', 'cafe'):
+            self.assertEqual(json.loads(self.ask(server, 'POST', '/act', {'kind': 'watch', 'project': name})[1])['ok'], True)
+        # The page of cafe is kept by its chat already; shop is read by the server.
+        self.assertEqual((shown, sent), (['shop'], []))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_tab_stays_on_its_project_whatever_other_chats_and_tabs_do(self):
+        server = self.serve()
+        now = int(time.time() * 1000)
+        self.remember(server, owner={'id': 'a', 'at': now + 600_000}, chats={'a': {'project': 'cafe', 'at': now + 600_000}})
+        shop, cafe = self.on_project(server, 'shop', 5), self.on_project(server, 'cafe', 9)
+        server.show = lambda name: ''
+        # It opens on the last one. While it is open, a chat writes about another project: the tab does not move.
+        real = server.state_of
+        def state_of(project):
+            if not project and not hasattr(server, 'turned'):
+                server.turned = True
+                return shop
+            return real(project)
+        server.state_of = state_of
+        out = self.play(server, cafe, """
+            const name = () => $('.pill-name').textContent.trim(); out.first = [name(), location.search, document.title]
+            await new Promise(go => setTimeout(go, 1500)); out.later = name(); out.says = $('.link-state').textContent
+            await watch('cafe'); await until(() => name() === 'cafe'); out.picked = [name(), location.search, location.hash]
+            history.back(); await until(() => name() === 'shop'); out.back = [name(), location.search]""", 'git')
+        self.assertEqual((out['first'], out['later']), (['shop', '?project=shop', 'shop · Tiny PM'], 'shop'))
+        self.assertIn('No open chat works on shop. Chats are open on cafe.', out['says'])
+        self.assertEqual((out['picked'], out['back']), (['cafe', '?project=cafe', '#git'], ['shop', '?project=shop']))
+
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_every_agent_opens_also_one_that_ended_and_one_whose_chat_closed(self):
         server = self.serve()

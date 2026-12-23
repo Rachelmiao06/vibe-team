@@ -51,6 +51,9 @@ let hasChat = null
 // The chats are connected to another copy of this page. And how many Claude sessions run in this project, connected or not.
 let isPreview = false
 let sessions = 0
+// The way back to the chat on this project, and the other projects that have an open chat.
+let chatLink = ''
+let others = []
 // Whether the page's own server can read the code by itself: Claude Code is on this Mac.
 let canRead = null
 const COPIED = 'Copied. Paste it into your chat and send it.'
@@ -186,7 +189,9 @@ function tabs(counts) {
 function foot() {
   const [look, says] = hasChat === null ? ['', 'Checking the connection'] : hasChat ? [' lit', 'Connected to Claude Code'] : ['', unconnected()]
   return `<div class="link-state" role="status"><i class="dot${look}" aria-hidden="true"></i><span>${says}</span></div>
-    ${hasChat === false && !isPreview ? `<button class="link go" data-copy-text="${esc(WAKE.trim())}">Copy connection prompt</button>` : ''}
+    ${hasChat && chatLink ? `<a class="link go" href="${esc(chatLink)}" title="Opens in the Claude app on this Mac">Go to its chat</a>` : ''}
+    ${hasChat === false && !isPreview ? `<button class="link go" data-copy-text="${esc(connectWords())}">Copy connection prompt</button>` : ''}
+    <button class="link go" data-copy-text="${esc(pageAddress())}" title="Opens this project in any browser on this Mac">Copy page address</button>
     <a class="link side-about" href="#why">${icon('info')}About Tiny PM</a>`
 }
 
@@ -700,8 +705,12 @@ function endedAgents(state, rows) {
 }
 
 // Why nobody is connected, as far as it can be read. A Claude session works without Tiny PM until it is opened there.
+const connectWords = () => WAKE.trim() + (tabProject ? ` The project is ${tabProject}.` : '')
+// The address of this project's page: it works in any browser on this Mac, and stays on this project.
+const pageAddress = () => `${location.origin}/${tabProject ? `?project=${encodeURIComponent(tabProject)}` : ''}`
 const unconnected = () =>
   isPreview ? 'This is a preview. Your sessions are connected to localhost:8770.'
+  : others.length ? `No open chat works on ${esc(tabProject)}. Chats are open on ${esc(others.join(', '))}.`
   : sessions ? `${count(sessions, 'Claude session')} running, none connected`
   : 'Not connected to Claude Code'
 
@@ -4708,8 +4717,13 @@ function startPage() {
   const head = hasChat === null ? 'Checking the connection' : hasChat ? 'Tiny PM is connected' : 'No chat is connected yet'
   return `<div class="start">
     <section><h2>${head}</h2>
-      <p>This page shows what your Claude Code chats are working on and what needs your decision.</p>
-      ${hasChat === false ? '<p>To connect a chat, type <code>/tiny-pm</code> in it, or send the message below.</p>' : ''}</section>
+      <p>You work with Claude in Claude Code. This page shows what your chats are doing, what they made and what needs your decision.</p>
+      <ol class="how">
+        <li>Tell Claude what you want, in a Claude Code chat.${hasChat === false ? ' Type <code>/tiny-pm</code> in a chat to connect it, or send the message below.' : ''}</li>
+        <li>Follow the work here. Open any agent to see what it made.</li>
+        <li>Answer here or in the chat. A button here goes to the chat that works on the same project.</li>
+      </ol>
+      <p>Keep this page open in any browser on this Mac: <code>${esc(location.host)}</code> <button class="link go" data-copy-text="${esc(location.origin)}">Copy address</button><br>Each tab stays on its own project, also when you close the chat.</p></section>
     <section><h3>Start a new project</h3>
       <p>${hasChat ? 'If you already told Claude what you want to build, continue in that chat: the project appears here once its folder is created. Otherwise, send this message.' : 'Send this message in a Claude Code chat.'} Claude asks what you want to build, and creates nothing until you agree.</p>
       <blockquote>${esc(FIRST_MESSAGE)}</blockquote>
@@ -4919,11 +4933,13 @@ function unlock(refused) {
 // Says whether anyone is there to take a press, before she makes one.
 async function checkChat() {
   try {
-    const { hasChat: found, isElsewhere, running, canRead: reads, refused } = await (await fetch(`alive?project=${encodeURIComponent(tabProject)}${document.visibilityState === 'visible' ? '&looking' : ''}`)).json()
+    const { hasChat: found, isElsewhere, running, canRead: reads, refused, chat = '', others: elsewhere = [] } = await (await fetch(`alive?project=${encodeURIComponent(tabProject)}${document.visibilityState === 'visible' ? '&looking' : ''}`)).json()
     // A press that is still on its way is marked as sent only after this.
     if (refused?.length && !isHeld()) unlock(refused)
-    if (found === hasChat && Boolean(isElsewhere) === isPreview && (running ?? 0) === sessions && reads === canRead) return
+    if (found === hasChat && Boolean(isElsewhere) === isPreview && (running ?? 0) === sessions && reads === canRead && chat === chatLink && String(elsewhere) === String(others)) return
     hasChat = found
+    chatLink = chat
+    others = elsewhere
     isPreview = Boolean(isElsewhere)
     sessions = running ?? 0
     canRead = reads

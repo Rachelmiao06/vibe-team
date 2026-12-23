@@ -250,6 +250,8 @@ def owner():
     return held if isinstance(at, (int, float)) and time.time() - at / 1000 < CHAT_STALE_S else None
 
 
+# The way to a chat in the Claude app (plugin/hooks/record.ts).
+LINK = re.compile(r'claude://claude\.ai/epitaxy/local_[\w-]+')
 # An open chat renews its own mark every 10 seconds too (plugin/hooks/chats.ts).
 OPEN_S = 45
 
@@ -260,14 +262,28 @@ def chats_open():
             if isinstance(chat, dict) and isinstance(chat.get('at'), (int, float)) and time.time() - chat['at'] / 1000 < OPEN_S}
 
 
-def has_chat(project=''):
-    """Whether a chat with Tiny PM awake is there to take a press from this page. For one project: a chat on it, or one that is on none yet."""
+def is_kept(project=''):
+    """Whether a chat with Tiny PM awake is on this project, and so keeps its page up to date. Without a project: whether any chat is there."""
     held = owner()
     if held is None or not is_ours(held.get('panel')):
         return False
     there = chats_open()
     # A chat that has only just opened did not say yet where it is.
-    return not project or not there or any(chat.get('project') == project or chat.get('isFree') is True for chat in there.values())
+    return not project or not there or any(chat.get('project') == project for chat in there.values())
+
+
+def has_chat(project=''):
+    """Whether a chat is there to take a press from this page: one on its project, or one that is on none yet and takes it up."""
+    return is_kept(project) or (is_kept() and any(chat.get('isFree') is True for chat in chats_open().values()))
+
+
+def ways_back(project):
+    """(the link to the chat on this project that said something last, the other projects that have an open chat)."""
+    if not is_kept():
+        return '', []
+    there = sorted(chats_open().values(), key=lambda chat: -chat['at'])
+    links = [chat['link'] for chat in there if chat.get('project') == project and LINK.fullmatch(str(chat.get('link') or ''))]
+    return (links[0] if links else ''), sorted({chat['project'] for chat in there if is_project(chat.get('project')) and chat['project'] != project and not chat.get('isFree')})
 
 
 COUNT_S = 15
@@ -428,7 +444,7 @@ def read_again(project=''):
 
 def refresh(project=''):
     """Reads a project that is looked at again when no chat does, so the page never asks for something that was settled hours ago."""
-    if has_chat(project) or time.time() - last_refresh.get(project, 0) < REFRESH_S or not REFRESH_LOCK.acquire(blocking=False):
+    if is_kept(project) or time.time() - last_refresh.get(project, 0) < REFRESH_S or not REFRESH_LOCK.acquire(blocking=False):
         return
     try:
         last_refresh[project] = time.time()
@@ -442,7 +458,7 @@ def refresh(project=''):
         with SHOW_LOCK:
             state = state_of(before['scan']['project'])
             # A chat woke up meanwhile: what it wrote is newer.
-            if has_chat(project) or state['updatedAt'] != before['updatedAt']:
+            if is_kept(project) or state['updatedAt'] != before['updatedAt']:
                 return
             posts = [post for post in state.get('posts') or [] if still_true(post, state['scan'], scan)]
             # What a chat had worked out from the old reading goes: next to the new one it would be wrong.
@@ -505,11 +521,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if path == '/alive':
             isThere = has_chat(project)
             if 'looking' in asked:
-                threading.Thread(target=read_again if isThere else refresh, args=(project,), daemon=True).start()
+                threading.Thread(target=read_again if is_kept(project) else refresh, args=(project,), daemon=True).start()
             # A chat is connected, and to another copy of this page: a press here would land in an inbox that nobody reads.
             held = owner()
             isElsewhere = held is not None and not is_ours(held.get('panel'))
-            return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'running': None if isThere else running(project), 'canRead': bool(claude()), 'refused': refused()})
+            link, others = ways_back(project)
+            return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'chat': link, 'others': others, 'running': None if isThere else running(project), 'canRead': bool(claude()), 'refused': refused()})
         if path == '/agents.json':
             return self.reply({'project': project, 'agents': made.agents(memory(), project)})
         if self.path.startswith('/made/'):
@@ -572,8 +589,8 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         if line['kind'] == 'watch':
             # A tab opens another project for itself. No chat moves with it. One that is on that project keeps its page up to date already.
-            is_kept = state_of(line['project']) is not None and any(chat.get('project') == line['project'] for chat in chats_open().values())
-            why = '' if is_kept and has_chat(line['project']) else show(line['project'])
+            isUpToDate = bool(chats_open()) and is_kept(line['project']) and state_of(line['project']) is not None
+            why = '' if isUpToDate else show(line['project'])
             return self.reply({'ok': why == '', 'why': why})
         isTaken, line = read_here(line)
         if isTaken:

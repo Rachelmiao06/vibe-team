@@ -749,6 +749,6 @@ export type Click = {
 
 declare module 'claude-code' {
   interface PluginState {
-    'vibe-team': { panel: Shaped<PanelState>; awake: Shaped<boolean> }
+    'vibe-team': { panel: Shaped<PanelState>; awake: Shaped<boolean>; own: Shaped<string> }
   }
 }
