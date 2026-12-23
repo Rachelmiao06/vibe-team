@@ -1,6 +1,6 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
-import { canWrite, filesBy, foldersIn, linkOf, mergeRecord } from '../hooks/record'
+import { canWrite, filesBy, foldersIn, linkOf, mergeRecord, loggedFor, noteAct, ofProject } from '../hooks/record'
 
 const scan = {
   project: 'shop', path: '/Users/r/dev/shop', ok: true, problems: [], where: 'laptop', versions: 4, live: { sha: 'abc1234', date: '2026-12-19', subject: 'x', pr: null },
@@ -88,6 +88,22 @@ describe('which files a command wrote', () => {
   test('a file it does not name is only said to have changed meanwhile', () => {
     expect(filesBy('cp x a.png', ['/p/a.png', '/p/b.png'], 5).map(one => one.how)).toEqual(['command', 'during'])
   })
+  test('one it only reads or runs is not its own: another agent can be writing it at that moment', () => {
+    const how = (command: string) => filesBy(command, ['/p/src/app.js'], 5)[0]?.how
+    for (const reads of ['node app.js --check', 'cp src/app.js /tmp/b.js', 'npm test -- app.js', 'python3 make.py < src/app.js', 'node x.js && cat app.js', 'echo x > app.js.bak', 'tee log < app.js.txt', 'mv a.js my-app.js']) expect([reads, how(reads)]).toEqual([reads, 'during'])
+    for (const writes of ['cat > src/app.js <<E', 'echo x >> "/p/src/app.js"', 'build -o app.js', 'cat a | tee app.js', 'cp a.js src/app.js && ls', "sed -i '' s/a/b/ src/app.js", "python3 -c \"open('src/app.js', 'w').write('')\"", 'touch app.js']) expect([writes, how(writes)]).toEqual([writes, 'command'])
+  })
+  test('a file of another project is not part of what was made here', () => {
+    const file = (path: string) => ({ path, at: 1, how: 'edit' as const })
+    expect(ofProject([file('/Users/r/dev/shop/a'), file('/Users/r/dev/cafe/b'), file('/tmp/c')], '/Users/r/dev', 'shop').map(one => one.path)).toEqual(['/Users/r/dev/shop/a', '/tmp/c'])
+  })
+  test('a main agent that goes to another project starts a new log there', () => {
+    noteAct('m', 'Draw the shop', 1, false)
+    expect(loggedFor('m', 'shop').acts.length).toBe(1)
+    expect(loggedFor('m', 'cafe').acts).toEqual([])
+    noteAct('m', 'Paint the cafe', 2, false)
+    expect(loggedFor('m', 'cafe').acts.map(one => one.what)).toEqual(['Paint the cafe'])
+  })
 })
 
 describe('two readings of one agent', () => {
@@ -95,7 +111,7 @@ describe('two readings of one agent', () => {
   test('nothing that was saved is lost, and a repeated act is one line', () => {
     const was = record({ result: 'Done', since: 2, acts: [{ at: 3, what: 'Read a' }, { at: 4, what: 'Run tests' }], files: [{ path: '/a', at: 3, how: 'edit' }] })
     const both = mergeRecord(was, record({ acts: [{ at: 9, what: 'Run tests', times: 2 }], files: [{ path: '/a', at: 9, how: 'during' }] }))
-    expect(both).toMatchObject({ since: 2, result: 'Done', acts: [{ at: 3, what: 'Read a' }, { at: 9, what: 'Run tests', times: 2 }], files: [{ path: '/a', at: 9, how: 'edit' }] })
+    expect(both).toMatchObject({ since: 2, result: 'Done', acts: [{ at: 3, what: 'Read a' }, { at: 9, what: 'Run tests', times: 2 }], files: [{ path: '/a', at: 3, how: 'edit' }] })
   })
   test('only the app’s own name of a chat becomes a link', () => {
     expect(linkOf(` ${LINK}\n`)).toBe(`claude://claude.ai/epitaxy/${LINK}`)
