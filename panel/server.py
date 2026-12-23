@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import unicodedata
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -21,6 +22,7 @@ import reader  # noqa: E402
 
 sys.path.insert(1, os.path.join(HERE, '..', 'plugin', 'scripts'))
 from home import seed  # noqa: E402
+import made  # noqa: E402
 
 LOG = os.path.join(HERE, '..', 'library', 'advice-log.md')
 PORT = int(os.environ.get("PORT", 8770))
@@ -419,13 +421,16 @@ PROTECT = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inli
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    # Whether the answer is something an agent made, shown inside the page.
+    is_made = False
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=HERE, **kwargs)
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
-        self.send_header('Content-Security-Policy', PROTECT)
-        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Content-Security-Policy', made.ALONE if self.is_made else PROTECT)
+        self.send_header('X-Frame-Options', 'SAMEORIGIN' if self.is_made else 'DENY')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         super().end_headers()
@@ -451,6 +456,11 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             # A chat is connected, and to another copy of this page: a press here would land in an inbox that nobody reads.
             isElsewhere = not isThere and owner() is not None
             return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'running': None if isThere else running(), 'canRead': bool(claude()), 'refused': refused()})
+        if self.path.startswith('/agents.json?'):
+            project = urllib.parse.parse_qs(self.path.split('?', 1)[1]).get('project', [''])[0]
+            return self.reply({'project': project, 'agents': made.agents(memory(), project)})
+        if self.path.startswith('/made/'):
+            return self.show_made()
         if self.path == '/start.json':
             # For the first page: what she can open before any project is on show.
             try:
@@ -460,6 +470,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/lessons.json' and not os.path.exists(os.path.join(HERE, 'lessons.json')):
             return self.reply({})
         super().do_GET()
+
+    def show_made(self):
+        found = made.find(memory(), self.path)
+        try:
+            with open(found[0], 'rb') as file:
+                held = file.read()
+        except (OSError, TypeError):
+            return self.send_error(404)
+        self.is_made = True
+        self.send_response(200)
+        self.send_header('Content-Type', found[1])
+        self.send_header('Content-Length', str(len(held)))
+        self.end_headers()
+        self.wfile.write(held)
 
     def do_POST(self):
         if not self.is_own():

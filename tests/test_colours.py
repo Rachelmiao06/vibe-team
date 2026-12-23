@@ -27,7 +27,7 @@ def hand_typed(text):
 
 class Colours(unittest.TestCase):
     def test_no_colour_is_typed_by_hand(self):
-        for name in ('index.html', 'app.js'):
+        for name in ('index.html', 'app.js', 'agent.js'):
             with open(os.path.join(ROOT, 'panel', name), encoding='utf-8') as file:
                 found = hand_typed(file.read())
             self.assertEqual(found, [], f'panel/{name} has colours typed by hand (line, colour). Use a name from the :root list in '

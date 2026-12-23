@@ -14,6 +14,7 @@ import { COORDINATOR, decidedLines, HELPERS_NEXT, WHO } from './rules'
 import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, RECALL_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
 import { editGroup, editRequirements, findingPress, HER_WORD, isAsk, PATTERN_LABELS, patternPress, sayFinding, sayPattern, sayTests, takeReport } from './findings'
 import { keepChat, keepShared, openChats, sharedIn } from './chats'
+import { canWrite, chatLink, filesBy, foldersIn, keepRecords, logged, noteFiles } from './record'
 import { newExplore, sayExplore, sceneOf, scenarioFrom, withExplore } from './explore'
 import { estimate, goId, newPreview, sayCheck, sayPreview, wishFrom } from './preview'
 import { isCheckerReport, verdictIn } from './verdict'
@@ -22,7 +23,7 @@ import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import { askOf, entriesOf, entryNamed, KEEP_DECISIONS, KEEP_PRESSED, lessonsText, lineOf, olderText, relatedText, relatedTo } from './memory.js'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
 import { briefWithPanel, handedOver, ifStarted, NEW_CHAT_TOOL } from './handover'
-import type { AgentFacts, Ask, Click, Explore, Goal, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Publishes, Request, Role, Scan, Verdict } from '../types'
+import type { AgentFacts, AgentRecord, Ask, Click, Explore, Goal, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Publishes, Request, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
@@ -159,7 +160,37 @@ async function sayHere($: EngineInterface) {
   if (state.isAwake !== true) return
   const project = workOn || (state.scan?.project ?? nameOf(await watchedProject($)))
   const work = { project, planFor: planFor || project, isWorking: state.isWorking === true, onGoal, plan: state.plan ?? [], main: factsOf(MAIN), helpers: state.helpers.map(helper => ({ ...helper, ...factsOf(helper.id) })), queued: state.queued ?? [] }
-  await keepChat($, await $.session.id(), work).catch(() => null)
+  const me = await $.session.id()
+  // What an agent reported can be long, and stands in its record: the other chats need only how it stands.
+  await keepChat($, me, { ...work, link: await chatLink($), helpers: work.helpers.map(({ result, ...helper }) => helper) }).catch(() => null)
+  await keepAgents($, chatName(me), project).catch(() => null)
+}
+
+// Every agent of this chat, with what it did, for the page to open. Also after it ended, and after the chat closed.
+async function keepAgents($: EngineInterface, chat: string, project: string) {
+  const state = await read($, panel)
+  const link = await chatLink($)
+  const main = factsOf(MAIN)
+  const records: AgentRecord[] = state.helpers.map(({ isDone, forAsks, files, last, asked, ...helper }) => {
+    const { waits, stuck, since, at } = factsOf(helper.id)
+    return { ...helper, isMain: false, project: helper.project ?? project, chat, link, since: since ?? helper.since ?? helper.endedAt ?? Date.now(), ...(at === undefined ? {} : { at }), ...(waits && !isDone ? { waits } : {}), ...(stuck && !isDone ? { stuck } : {}), ...logged(helper.id) }
+  })
+  const own = logged(MAIN)
+  // The step it is on names what a main agent does; without steps, the last thing it did.
+  const step = (state.plan ?? []).find(one => one.status === 'in_progress') ?? (state.plan ?? []).findLast(one => one.status === 'completed')
+  if (own.acts.length > 0) records.push({ id: `main-${chat}`, isMain: true, name: step?.text ?? own.acts.at(-1)?.what ?? 'Main agent', type: 'main', prompt: '', project, chat, link, since: own.acts[0]?.at ?? Date.now(), ...(main.at === undefined ? {} : { at: main.at }), ...own })
+  await keepRecords($, records)
+}
+
+// A command can write files without an edit to see. Afterwards the project says which ones changed meanwhile; the command is not held up for it.
+async function seeFiles($: EngineInterface, agent: string, command: string, since: number) {
+  const until = Date.now()
+  if (!canWrite(command)) return
+  const folders = foldersIn(command, await projectsAt($), await $.session.cwd())
+  if (folders.length === 0) return
+  const ran = await $.process.run(['python3', '-B', `${$.plugin.root}/scripts/changed.py`, String(since), String(until), ...folders], { timeoutMs: 10_000 })
+  const { files } = JSON.parse(ran.stdout) as { files: string[] }
+  if (files.length > 0) noteFiles(agent, filesBy(command, files, until))
 }
 
 // A chat that closed is taken off the page, and one that came back put on it, by one that was open all along: the first by name, so only one does it.
@@ -239,7 +270,7 @@ async function publish($: EngineInterface, isFromScan = false) {
     if (!chat) return []
     // Each thing stands with the project it is for: a chat can have moved on while its helper or its list is still about another.
     const isHere = chat.project === scan.project
-    return [{ id: chatName(id), isHere, isWorking: isHere && chat.isWorking, main: isHere ? (chat.main ?? null) : null, plan: chat.planFor === scan.project ? chat.plan : [], helpers: chat.helpers.filter(helper => (helper.project ?? chat.project) === scan.project), queued: isHere ? chat.queued : [] }]
+    return [{ id: chatName(id), link: chat.link ?? '', isHere, isWorking: isHere && chat.isWorking, main: isHere ? (chat.main ?? null) : null, plan: chat.planFor === scan.project ? chat.plan : [], helpers: chat.helpers.filter(helper => (helper.project ?? chat.project) === scan.project), queued: isHere ? chat.queued : [] }]
   })
   const card = (post: Post) => ({
     id: post.id,
@@ -1839,6 +1870,14 @@ async function wake($: EngineInterface, isFirst: boolean) {
 // Work in a project that is new on the page, and nothing agreed for it.
 const needsGoal = (state: PanelState) => hasBuilt() && firstSeen !== '' && firstSeen === (workOn || state.scan?.project) && (state.goals ?? []).length === 0 && (state.goalCount ?? 0) === 0
 
+// The part of the goal this chat is on, for a helper that starts now. More than one under way: nobody can tell which.
+async function partNow($: EngineInterface): Promise<Pick<Helper, 'part'>> {
+  const own = await mine($)
+  const goal = onGoal === '' ? undefined : (own.goals ?? []).find(one => isOpen(one) && keyOf(own.scan?.project ?? '', one) === onGoal)
+  const doing = (goal?.parts ?? []).flatMap((part, index) => (part.status === 'doing' ? [index + 1] : []))
+  return goal && doing.length === 1 ? { part: { goal: goal.id, number: doing[0] ?? 1 } } : {}
+}
+
 const isAwake = async ($: EngineInterface) => (await read($, panel)).isAwake === true
 
 // A picture of the live site, taken again only when a new version is live. Never waited for.
@@ -2368,8 +2407,11 @@ export const register: Register = on => {
 
   // Every tool, by the main agent or a helper: when it was last seen and what it did. Nothing is written here.
   on('tool.call', async ($, e, next) => {
+    const began = Date.now()
     const result = await next(e)
     if (await isAwake($)) {
+      const { tool, command } = e as unknown as { tool?: unknown; command?: unknown }
+      if (tool === 'Bash' && typeof command === 'string' && result.deny === undefined) void seeFiles($, e.agentId ?? MAIN, command, began).catch(() => null)
       if (String((e as unknown as { tool?: unknown }).tool) === 'TaskStop' && result.deny === undefined && result.isError !== true) await sayStopped($, (e as unknown as { task_id?: unknown }).task_id)
       noteTool(e.agentId ?? MAIN, e as unknown as Record<string, unknown>, result)
       const publishes = noteProof(e as unknown as Record<string, unknown>, result)
@@ -2472,7 +2514,7 @@ export const register: Register = on => {
     await catchUp($)
     const id = spawned.agentId ?? e.tool_use_id
     if (atWork !== '') helperFor.set(id, atWork)
-    const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), ...(answering.length === 0 ? {} : { forAsks: answering }), isDone: false, project: workOn || nameOf(await watchedProject($)) }
+    const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), ...(answering.length === 0 ? {} : { forAsks: answering }), isDone: false, project: workOn || nameOf(await watchedProject($)), since: Date.now(), ...(await partNow($)) }
     await update($, panel, (was): PanelState => ({ ...was, helpers: [...was.helpers, helper].slice(-12) }))
 
     await publish($)
@@ -2486,7 +2528,7 @@ export const register: Register = on => {
     await dropClaims($, claim => claim.agent === e.agentId)
     await update($, panel, (was): PanelState => ({
       ...was,
-      helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true, end: e.status, endedAt: Date.now(), ...(e.status === 'stopped' && wasHalted(helper.id) ? { stoppedBy: 'main' as const } : {}) } : helper)),
+      helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true, end: e.status, endedAt: Date.now(), result: e.text.slice(0, 4000), ...(e.status === 'stopped' && wasHalted(helper.id) ? { stoppedBy: 'main' as const } : {}) } : helper)),
     }))
     const said = isCheckerReport(e) ? await keepVerdict($, e.text, e.agentId) : ''
 

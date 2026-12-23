@@ -632,22 +632,14 @@ function stateOf(facts, isAtWork, word, isWaitingFor = '') {
 
 const bareStep = text => text.replace(/^(Task|Part) #?\d+:\s*/i, '')
 
-function agentRow(role, look, name, state, facts, key, more = {}) {
+// A row says who, what and how it stands. A press opens the agent itself (agent.js); one in the cloud leaves no record here.
+function agentRow(role, look, name, state, facts, id, more = {}) {
   const [word, tone, why] = state
-  const parts = [
-    more.told && ['Instructions', `<pre class="told">${esc(more.told)}</pre>`],
-    more.steps?.length > 1 && ['Steps', stepList(more.steps, hasChat === false)],
-    facts.files?.length && ['Files', facts.files.map(file => `<span>${esc(file)}</span>`).join('')],
-    tone === 'wait' && ['Waiting for', esc(why)],
-    facts.at && ['Last activity', `${facts.last ? `${esc(facts.last)} · ` : ''}${when(facts.at)}`],
-    facts.since && ['Started', when(facts.since)],
-  ].filter(Boolean)
   const note = [more.note, why].filter(Boolean).join(' ')
   const line = `<i class="dot by-${look}${tone === 'on' ? ' lit' : ''}" aria-hidden="true"></i><span class="what"><span class="line"><span class="who">${esc(role)}</span><b>${esc(name)}</b></span>${note ? `<span class="soft">${esc(note)}</span>` : ''}</span><span class="is ${tone}">${esc(word)}</span>`
-  const html = parts.length
-    ? `<li class="agent"><details ${keep(key)}><summary class="task">${line}${chev}</summary><dl class="about-agent">${parts.map(([title, inside]) => `<div><dt>${title}</dt><dd>${inside}</dd></div>`).join('')}</dl></details></li>`
-    : `<li class="agent task">${line}</li>`
-  return { html, tone, isThing: more.isThing !== false }
+  if (id) rowOf.set(id, { role, look, name, state, facts, steps: more.steps, told: more.told })
+  const html = id ? `<li class="agent"><a class="task" href="${esc(agentLink(id))}">${line}${chev}</a></li>` : `<li class="agent task">${line}</li>`
+  return { html, tone, isThing: more.isThing !== false, id }
 }
 
 // One row for each agent on this project: the main agent of every open chat, its helpers, and those in the cloud.
@@ -666,7 +658,7 @@ function agentRows(state, work) {
     const waits = asked ? 'Your decision, under Needs you.' : running.length ? `${joined([...new Set(running.map(titleOf))])} to finish.` : ''
     const note = [task && `${task.title}.`, chat.plan.length > 1 && step && `Step ${chat.plan.indexOf(step) + 1} of ${chat.plan.length}.`].filter(Boolean).join(' ')
     return [
-      ...(isShown ? [agentRow('Main agent', 'main', name[0].toUpperCase() + name.slice(1), stateOf(facts, chat.isWorking, 'Working', waits), facts, `agent-main-${chat.id ?? index}`, { steps: chat.plan.map(one => ({ ...one, text: bareStep(one.text) })), note, isThing: !(step && inGoal(state)(step)) })] : []),
+      ...(isShown ? [agentRow('Main agent', 'main', name[0].toUpperCase() + name.slice(1), stateOf(facts, chat.isWorking, 'Working', waits), facts, `main-${chat.id ?? index}`, { steps: chat.plan.map(one => ({ ...one, text: bareStep(one.text) })), note, isThing: !(step && inGoal(state)(step)) })] : []),
       ...helpers.flatMap(helper => {
         // One that failed stands with the others for a while. One that finished or was stopped is listed under them.
         const isBad = helper.isDone && helper.end === 'failed' && Date.now() - helper.endedAt < ENDED_MS
@@ -681,22 +673,18 @@ function agentRows(state, work) {
 function helperRow(helper, stands) {
   const role = titleOf(helper)
   const what = helper.name.startsWith(`${role}:`) ? helper.name.slice(role.length + 1).trim() : helper.name.replace(new RegExp(`^(${roleOf(helper)}|helper)\\s*:?\\s*`, 'i'), '')
-  return agentRow(role, roleOf(helper).toLowerCase(), what ? what[0].toUpperCase() + what.slice(1) : helper.name, stands, helper, `helper-${helper.id ?? helper.name}`, { told: helper.prompt })
+  return agentRow(role, roleOf(helper).toLowerCase(), what ? what[0].toUpperCase() + what.slice(1) : helper.name, stands, helper, String(helper.id ?? helper.name), { told: helper.prompt })
 }
 // The agents that are done, newest first. A stop on purpose is not a failure, and who stopped it is said only when it was seen.
 const ENDS = { completed: ['Finished', 'done'], stopped: ['Stopped', 'off'], failed: ['Failed', 'bad'] }
-function endedAgents(state) {
+function endedAgents(state, rows) {
   const ended = chatsOf(state).flatMap(chat => chat.helpers ?? [])
     .filter(one => one.isDone && ENDS[one.end] && Date.now() - one.endedAt < DAY_MS && !(one.end === 'failed' && Date.now() - one.endedAt < ENDED_MS))
-    .sort((one, other) => other.endedAt - one.endedAt)
-  if (!ended.length) return ''
-  const rows = ended.map(one => {
-    const why = one.end === 'stopped' ? (one.stoppedBy === 'main' ? 'The main agent stopped it.' : 'Stopped before it finished.') : one.end === 'failed' ? 'It ended before it was finished.' : ''
-    const minutes = one.since ? Math.round((one.endedAt - one.since) / 60_000) : null
-    const ran = minutes === null ? '' : ` Ran ${minutes < 1 ? 'less than a minute' : minutes < 60 ? count(minutes, 'minute') : `${Math.floor(minutes / 60)} h ${minutes % 60} min`}.`
-    return helperRow(one, [...ENDS[one.end], `${why} Ended ${when(one.endedAt)}.${ran}`.trim()]).html
-  })
-  return `<details class="more" ${keep('agents-ended')}><summary>${chev}Ended recently<span class="count">${ended.length}</span></summary><ol class="rows list">${rows.join('')}</ol></details>`
+  const left = agentsLeft(state, rows.map(row => row.id))
+  const all = [...ended, ...left].sort((one, other) => (other.endedAt ?? other.at ?? 0) - (one.endedAt ?? one.at ?? 0))
+  if (!all.length) return ''
+  const list = all.map(one => (one.isMain ? agentRow('Main agent', 'main', nameIn(one), standsOf(state, one), one, one.id) : helperRow(one, standsOf(state, one))).html)
+  return `<details class="more" ${keep('agents-ended')}><summary>${chev}Ended recently<span class="count">${all.length}</span></summary><ol class="rows list">${list.join('')}</ol></details>`
 }
 
 // Why nobody is connected, as far as it can be read. A Claude session works without Tiny PM until it is opened there.
@@ -710,7 +698,7 @@ function doingBlock(state, work, rows) {
   const list = `<ol class="rows list">${rows.map(row => row.html).join('')}</ol>`
   // A failure in a chat that is closed is history, not something at work.
   const isActive = row => row.tone !== 'off' && !(hasChat === false && row.tone === 'bad')
-  const requests = endedAgents(state) + requestList(state, work)
+  const requests = endedAgents(state, rows) + requestList(state, work)
   if (rows.some(isActive)) return `<section class="doing"><h2>Agents<span class="count">${rows.length}</span></h2>${list}${requests}</section>`
   const seenAt = Math.max(0, ...chatsOf(state).flatMap(chat => [chat.main?.at ?? 0, ...(chat.helpers ?? []).map(one => one.endedAt ?? one.at ?? 0)]))
   // Without a chat the sidebar says so. Here is only what is left of it.
@@ -1784,7 +1772,7 @@ function nowPage(state, posts) {
   const isBusy = isAtWork(state)
   // A question about the result comes before the result.
   const top = isComplete ? [reachedBlock(state, work, isBusy), yourTurn(scan, work, !isBusy)] : []
-  if (isComplete) return `<div class="now-grid">${(work.standing.asks.length ? top.reverse() : top).join('')}${consultantBlock(state, work)}${isBusy || agents.length || endedAgents(state) || requestList(state, work) ? doingBlock(state, work, agents) : ''}${tasksBlock(state, work, agents)}${beyondBlock(state, work)}</div>`
+  if (isComplete) return `<div class="now-grid">${(work.standing.asks.length ? top.reverse() : top).join('')}${consultantBlock(state, work)}${isBusy || agents.length || endedAgents(state, agents) || requestList(state, work) ? doingBlock(state, work, agents) : ''}${tasksBlock(state, work, agents)}${beyondBlock(state, work)}</div>`
   return `<div class="now-grid">${yourTurn(scan, work)}${consultantBlock(state, work)}${doingBlock(state, work, agents)}${tasksBlock(state, work, agents)}${scan.stages?.length ? gateBlock(scan, work.goals) : ''}</div>`
 }
 
@@ -4589,6 +4577,7 @@ function draw(state) {
   if (isSheets()) document.querySelectorAll('.sheet').forEach(sheet => (sheet.hidden = sheet.dataset.sheet !== page()))
   if (isOther) asking.now.note = asking.pop.note = ''
   drawAsk(state)
+  drawAgent(state)
   if (isDrawn && slid && !isOther) document.querySelector('.map')?.scrollTo({ left: slid, behavior: 'instant' })
   const isGitNew = isGitDrawn || isGitUnsettled
   isGitUnsettled = isGitNew && page() !== 'git'

@@ -482,6 +482,45 @@ export type Helper = AgentFacts & {
   stoppedBy?: 'main'
   /** The project it was started for. */
   project?: string
+  /** The part of a goal that was under way when it started. */
+  part?: { goal: string; number: number }
+  /** What it reported when it ended. Told to the page with its record, not with every change. */
+  result?: string
+}
+
+/** One thing an agent was seen doing: how often in a row, and whether it failed. */
+export type AgentAct = { at: number; what: string; times?: number; isFailed?: boolean }
+
+/** A file an agent left, by its full path. edit: changed with an edit tool. command: named in a command that ran while it changed.
+ *  during: it changed while a command of this agent ran, and somebody else can have written it. */
+export type AgentFile = { path: string; at: number; how: 'edit' | 'command' | 'during' }
+
+/** What is kept about one agent of a project, after its run and after its chat. Kept in $.store under "agents:<project>". */
+export type AgentRecord = {
+  /** The helper's own id, or "main-<chat>" for the main agent of a chat. */
+  id: string
+  isMain: boolean
+  name: string
+  type: string
+  /** What it was asked to do. Empty for a main agent: that one works on her messages. */
+  prompt: string
+  project: string
+  /** The chat it belongs to, by its short name, and the link that opens it in Claude. */
+  chat: string
+  link: string
+  since: number
+  at?: number
+  end?: 'completed' | 'failed' | 'stopped'
+  endedAt?: number
+  stoppedBy?: 'main'
+  waits?: string
+  stuck?: { what: string; times: number }
+  /** The part of a goal that was under way when it started. */
+  part?: { goal: string; number: number }
+  acts: AgentAct[]
+  files: AgentFile[]
+  /** What it reported when it ended, in its own words. */
+  result?: string
 }
 
 /** `goal` says which goal a step that begins with "Part 2: " belongs to, with its project: "shop:g1". */
@@ -656,6 +695,8 @@ export type ChatWork = {
   main?: AgentFacts
   helpers: Helper[]
   queued: string[]
+  /** Opens this chat in Claude on this Mac; '' when the app gave none. */
+  link?: string
 }
 
 /**

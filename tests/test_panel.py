@@ -204,7 +204,7 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
+        for name in ('index.html', 'app.js', 'agent.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
         # A review a chat wrote: each owner's own, so it is not in the panel folder that Git keeps.
         shutil.copy(os.path.join(ROOT, 'tests', 'reviews.json'), folder)
@@ -220,6 +220,8 @@ class Panel(unittest.TestCase):
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
+        # The projects of this made-up home, not the ones on this computer.
+        server.made.projects = lambda: os.path.join(self.home, 'dev')
         return server
 
     def ask(self, server, method, path, body=None, **headers):
@@ -263,8 +265,11 @@ class Panel(unittest.TestCase):
 
     def test_no_two_parts_of_the_page_use_one_name(self):
         # Branches that each add a function with the same name merge without a conflict, and then the last one quietly replaces the first.
-        with open(os.path.join(ROOT, 'panel', 'app.js'), encoding='utf-8') as file:
-            names = re.findall(r'^(?:async )?(?:function\*?|const|let|class) ([\w$]+)', file.read(), re.M)
+        text = ''
+        for name in ('app.js', 'agent.js'):
+            with open(os.path.join(ROOT, 'panel', name), encoding='utf-8') as file:
+                text += file.read()
+        names = re.findall(r'^(?:async )?(?:function\*?|const|let|class) ([\w$]+)', text, re.M)
         self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [])
 
     def test_nothing_points_at_the_live_page_by_name(self):
@@ -723,11 +728,11 @@ class Panel(unittest.TestCase):
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
         for words in ('How should the cart be built?', 'Try a small piece first', 'A wrong direction costs one page.', 'Pick a name',
-                      'Add up the total', 'Which technique fits?', 'To finish Build', 'Project rules in CLAUDE.md', 'Deploy this project to Vercel'):
+                      'Add up the total', 'To finish Build', 'Project rules in CLAUDE.md', 'Deploy this project to Vercel'):
             self.assertIn(words, now)
         # Who works on what: the main agent with its step and the task it belongs to, and the helper with what it was told.
         doing = now.split(' Agents ', 1)[1].split('Project tasks', 1)[0]
-        for words in ('Main agent Add up the total', 'Consultant Cart Advising', 'Instructions Which technique fits?'):
+        for words in ('Main agent Add up the total', 'Consultant Cart Advising'):
             self.assertIn(words, doing)
         # What waits for her or is being done is not listed a second time.
         picture = now.split('Project tasks', 1)[1]
@@ -764,8 +769,8 @@ class Panel(unittest.TestCase):
         page = self.look(server, state, 'now')['now']
         doing = page.split(' Agents ', 1)[1].split('Project tasks', 1)[0]
         self.assertTrue(doing.startswith('7 '), doing[:20])
-        for said in ('Main agent Draw the logo Working', 'Files art/logo.svg', 'Prices The same step failed 4 times in a row: “Run the tests”. Stuck', 'Menu Another helper is changing menu.ts. Waiting',
-                     'Waiting for Another helper is changing menu.ts.', 'Search It ended before it was finished. Failed', 'Checker Footer Reviewing', 'Which look? Your decision, under Needs you. Waiting', 'Instructions Do Menu.'):
+        for said in ('Main agent Draw the logo Working', 'Prices The same step failed 4 times in a row: “Run the tests”. Stuck', 'Menu Another helper is changing menu.ts. Waiting',
+                     'Search It ended before it was finished. Failed', 'Checker Footer Reviewing', 'Which look? Your decision, under Needs you. Waiting'):
             self.assertIn(said, doing)
         # Silent for long is not called stuck: only when it was last seen.
         self.assertRegex(doing, r'Map Last active ([A-Z][a-z]+ \d+, )?[^ ]+ [AP]M\. Working')
@@ -779,6 +784,74 @@ class Panel(unittest.TestCase):
         self.assertRegex(gone, r'agents stopped before finishing')
         self.assertNotRegex(gone, r'Working|Reviewing|Stuck|Waiting')
         self.assertIn('Its chat is closed.', gone)
+
+    def over(self, server, state, id):
+        """The words of one agent, opened over the page."""
+        self.look(server, state, f'now/agent/{id}')
+        return self.words(self.whole[f'now/agent/{id}'].split('<dialog id="over"', 1)[1].split('</dialog', 1)[0])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_every_agent_opens_also_one_that_ended_and_one_whose_chat_closed(self):
+        server = self.serve()
+        now = int(time.time() * 1000)
+        art = os.path.join(self.project, 'art')
+        os.makedirs(art, exist_ok=True)
+        self.addCleanup(shutil.rmtree, art)
+        for name, text in {'look-1.html': '<h1>One</h1>', 'notes.md': '# Notes', 'secret.env': 'KEY=1'}.items():
+            with open(os.path.join(art, name), 'w') as file:
+                file.write(text)
+        record = lambda id, **more: {'id': id, 'isMain': False, 'name': 'Art Director: three looks', 'type': 'general-purpose', 'prompt': 'Draw three <b>looks</b>.', 'project': 'shop', 'chat': 'a', 'link': 'claude://claude.ai/epitaxy/local_1',
+                                     'since': now - 600_000, 'at': now - 60_000, 'acts': [{'at': now - 60_000, 'what': 'Draw the first look', 'times': 3}, {'at': now - 50_000, 'what': 'Take a picture', 'isFailed': True}], 'files': [], **more}
+        files = [{'path': os.path.join(art, 'look-1.html'), 'at': now, 'how': 'command'}, {'path': os.path.join(art, 'notes.md'), 'at': now, 'how': 'during'},
+                 {'path': os.path.join(art, 'gone.png'), 'at': now, 'how': 'edit'}, {'path': os.path.join(art, 'secret.env'), 'at': now, 'how': 'edit'}]
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000}, **{'agents:shop': [
+            record('h1', end='completed', endedAt=now - 60_000, result='Three looks are ready.', files=files, part={'goal': 'g1', 'number': 2}), record('h2', chat='closed'), record('main-closed', isMain=True, name='Draw the logo', chat='closed', files=files[:1])]})
+        part = lambda name, *after, **more: {'name': name, 'note': '', 'status': 'next', 'after': list(after), 'steps': [], 'prs': [], **more}
+        goal = {'id': 'g1', 'title': 'Planner', 'isAgreed': True, 'doneWhen': [], 'parts': [part('Data'), part('Look', 1), part('Main page', 2)]}
+        live = {'id': 'h3', 'name': 'Menu', 'type': 'general-purpose', 'prompt': 'Do the menu.', 'isDone': False, 'at': now, 'since': now, 'files': ['src/menu.ts'], 'waits': 'Another helper is changing menu.ts.'}
+        chat = {'id': 'a', 'isHere': True, 'isWorking': True, 'main': {'at': now}, 'plan': [{'text': 'Draw', 'status': 'in_progress'}, {'text': 'Test', 'status': 'pending'}], 'queued': [], 'helpers': [live]}
+        state = self.state_of(self.script('scan.py', '~/dev/shop'), chats=[chat], goals=[goal], isWorking=True)
+        said = self.over(server, state, 'h1')
+        for words in ('Art Director Finished', 'Three looks', 'What it made look-1.html Page', 'What it reported In its own words. Tiny PM did not check them. Three looks are ready.', 'Part of Planner Part 2, “Look”', 'Depends on “Data”', 'Holds up “Main page” cannot start',
+                      'Files changed 3', 'gone.png · no longer there', 'Changed while it ran commands 1', 'Another agent may have changed these.', 'Take a picture Failed', 'Draw the first look · 3 times', 'Open the chat that started it', 'not everything it did'):
+            self.assertIn(words, said)
+        self.assertLess(said.index('What it made'), said.index('What it reported'))
+        self.assertIn('Draw three &lt;b&gt;looks&lt;/b&gt;.', self.whole['now/agent/h1'])
+        # The chat closed before this one reported: it is not called finished or at work.
+        self.assertIn('Its chat closed before it reported.', self.over(server, state, 'h2'))
+        menu = self.over(server, state, 'h3')
+        self.assertIn('Its chat gave no link.', menu)
+        self.assertRegex(menu, r'Waiting Menu Another helper.*src/menu.ts.*older Tiny PM')
+        self.assertIn('Steps Draw In progress', self.over(server, state, 'main-a'))
+        self.assertIn('not in the records', self.over(server, state, 'nobody'))
+        self.assertRegex(self.words(self.html['now/agent/nobody']), r'Ended recently 3')
+
+    def test_only_what_an_agent_left_in_a_project_is_served_and_it_runs_alone(self):
+        server = self.serve()
+        art = os.path.join(self.project, 'art')
+        os.makedirs(os.path.join(art, '.hidden'), exist_ok=True)
+        self.addCleanup(shutil.rmtree, art)
+        outside = os.path.join(self.home, 'private.html')
+        for name in (os.path.join(art, 'a b.html'), os.path.join(art, 'a.css'), os.path.join(art, 'a.json'), os.path.join(art, 'key.pem'), os.path.join(art, '.hidden', 'x.html'), outside):
+            with open(name, 'w') as file:
+                file.write('held')
+        os.symlink(outside, os.path.join(art, 'link.html'))
+        names = [os.path.join(art, 'a b.html'), os.path.join(art, 'key.pem'), os.path.join(art, '.hidden', 'x.html'), os.path.join(art, 'link.html'), outside]
+        self.remember(server, **{'agents:shop': [{'id': 'h 1', 'files': [{'path': one, 'at': 1, 'how': 'edit'} for one in names]}]})
+        found = json.loads(self.ask(server, 'GET', '/agents.json?project=shop')[1])['agents'][0]['files']
+        self.assertEqual([bool(one.get('url')) for one in found], [True, False, False, False, False])
+        url = '/' + found[0]['url']
+        get = lambda path: self.ask(server, 'GET', path)[0]
+        self.assertEqual([get(url), get(url.replace('a%20b.html', 'a.css'))], [200, 200])
+        for wrong in ('a.json', 'key.pem', '.hidden/x.html', 'link.html', '../../../private.html', '..%2F..%2F..%2Fprivate.html', 'missing.css'):
+            self.assertEqual(get(url.replace('a%20b.html', wrong)), 404, wrong)
+        self.assertEqual([get('/made/shop/h%201/0000/art/a%20b.html'), get('/made/shop'), get(url.replace('/made/shop/', '/made/other/'))], [404, 404, 404])
+        connection = http.client.HTTPConnection('127.0.0.1', server.PORT)
+        connection.request('GET', url)
+        rules = connection.getresponse().getheader('Content-Security-Policy')
+        self.assertIn('sandbox allow-scripts;', rules)
+        self.assertIn("connect-src 'none'", rules)
+        self.assertNotIn('allow-same-origin', rules)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_what_blocks_the_most_comes_first_and_every_button_says_what_it_does(self):
