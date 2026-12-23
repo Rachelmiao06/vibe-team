@@ -300,9 +300,25 @@ const keepFirst = (key, isFirst) => (isFirst ? `data-keep="${esc(key)}" data-fir
 
 // The page a question is about, when its words hold a link to one.
 function lookLink(post) {
-  const found = /https:\/\/[^\s)"'<>]+[^\s)"'<>.,;:]/.exec(`${post.context} ${post.detail}`)?.[0]
-  return found ? `<p class="look-at"><a class="link go" href="${esc(found)}" target="_blank" rel="noopener">Open ${esc(clip(found.replace(/^https:\/\//, '').replace(/\/$/, ''), 48))} ↗</a></p>` : ''
+  return openLink(`${post.context} ${post.detail}`)
 }
+// The first address in saved words that may be opened: a secure one, or this computer's own. Nothing is asked of it, so nothing is claimed.
+function addressIn(text) {
+  for (const [found] of String(text ?? '').matchAll(/https?:\/\/[^\s)"'<>`]+[^\s)"'<>`.,;:!?]/gi)) {
+    if (!URL.canParse(found)) continue
+    const { protocol, hostname, username, password } = new URL(found)
+    const isLocal = ['localhost', '127.0.0.1'].includes(hostname)
+    if (!username && !password && (protocol === 'https:' || isLocal)) return { url: found, isLocal }
+  }
+  return null
+}
+const LOCAL_NOTE = 'Opens only while the project runs on this Mac. It may show an error while agents are changing it.'
+function openLink(text) {
+  const found = addressIn(text)
+  return found ? `<p class="look-at"><a class="link go" href="${esc(found.url)}" target="_blank" rel="noopener">Open ${esc(clip(found.url.replace(/^https?:\/\//i, '').replace(/\/$/, ''), 48))} ↗</a>${found.isLocal ? `<span class="soft">${LOCAL_NOTE}</span>` : ''}</p>` : ''
+}
+// What a part that is done left behind, as its own words say it: a file by its place. An address stands as a link instead.
+const madeOf = part => (part.status === 'done' && !addressIn(part.note) && /(^|\s)[\w~.-]*\/[\w~./-]*\.[a-z][a-z0-9]{1,4}\b/i.test(part.note ?? '') ? part.note : '')
 
 const plainWords = text => String(text ?? '').toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
 // Says nothing that the other does not say already.
@@ -321,6 +337,7 @@ function decision(post, isFirst, isAside = false) {
   const look = index => (done === index ? 'picked' : index === 0 && !isSent && !isAside ? 'main' : '')
   // Her answer can reach only the chat that asked. While others are open and that one is not, a button would reach nobody.
   const isAway = Boolean(post.chat) && (lastState?.chats ?? []).length > 0 && !lastState.chats.some(chat => chat.id === post.chat)
+  const later = !isAway ? '' : `<button class="btn"${off(isSent)} data-act="skip" data-post="${esc(post.id)}" data-skip="${esc(post.id)}">Not now</button>`
   const choices = (isAway ? [] : post.choices)
     .map((choice, index) => `<button class="btn ${look(index)}"${off(isSent)} data-act="choice" data-post="${esc(post.id)}" data-choice="${index}" data-copy="${esc(choice.copy)}" data-log="${esc(post.advice)}" data-decision="Chose: ${esc(choice.label)}">${esc(choice.label)}</button>`)
     .join('')
@@ -332,19 +349,51 @@ function decision(post, isFirst, isAside = false) {
   const about = post.about || (pr ? `PR #${pr.number}` : '')
   // For a pull request the technical line repeats its name and its checks: only its size is new.
   const technical = pr && post.isFromRules ? `${count(pr.fileCount, 'file')} changed` : post.detail
+  // What it is for, when that was written down: the part of the goal, and what comes after that part.
+  const tied = isAside ? null : outcome?.partAsked(lastState?.goals ?? [], post.tie)
+  const asker = (lastState?.requests ?? []).find(one => one.state === 'approval' && one.asks === post.id)
+  const needsFiles = !isAway && post.choices.some(choice => /\b(attach|upload|paste|drop)/i.test(choice.label))
   const more = [post.reason !== why && post.reason && `<p>${esc(post.reason)}</p>`, post.full && `<div class="full">${plain(post.full)}</div>`, technical && `<p>${esc(technical)}</p>`].filter(Boolean).join('')
   return `
     <details class="need${post.chat ? ' asked' : ''}" ${keepFirst(`need-${post.id}`, isFirst)}>
-      <summary>${sign('you')}<span class="from">${nameOf(post)}${about ? ` · ${esc(about)}` : ''}</span><b class="q">${esc(post.text)}</b>${chev}</summary>
+      <summary>${isAside ? icon('star', 'suggests') : sign('you')}${isAside ? `<span class="from">${nameOf(post)}${about ? ` · ${esc(about)}` : ''}</span>` : kindOf('Decision', tied ? outcome.heldBy(tied.goal, tied.part).length : 0, `<span class="from"> · ${nameOf(post)}${about ? ` · ${esc(about)}` : ''}</span>`)}<b class="q">${esc(post.text)}</b>${chev}</summary>
       <div class="need-in">
         ${why ? `<div class="ctx">${esc(why)}</div>` : ''}
+        ${post.covers ? `<p class="soft">Read from the project: ${esc(post.covers)}</p>` : ''}
+        ${tied ? `<p class="soft">For part ${tied.goal.parts.indexOf(tied.part) + 1}, “${esc(bareName(tied.part))}”.${afterWords(tied.goal, tied.part)}</p>` : ''}
+        ${asker ? `<p class="soft">Asked for your request “${esc(asker.label)}”${same(post.text, asker.about) ? '' : `: ${esc(asker.about)}`}.</p>` : ''}
         ${!pr ? lookLink(post) : isMerge || pr.proof ? proofBlock(pr) : tryLink(pr) && `<p class="look-at">${tryLink(pr)}</p>`}
         ${recommend}
-        ${isAway ? '<p class="soft">The chat that asked this is not open. Open it to answer.</p>' : post.choices.length || post.isFromRules ? '' : '<p class="soft">Answer this question in the chat.</p>'}
-        <div class="choices">${choices}${changes}${changes && more ? '' : explain}
+        ${isAway ? '<p class="soft">The chat that asked this is not open. Open it to answer, or choose “Not now” to put the question away.</p>' : post.choices.length || post.isFromRules ? '' : '<p class="soft">Answer this question in the chat.</p>'}
+        <div class="choices">${choices}${later}${changes}${changes && more ? '' : explain}
           ${more ? `<details class="context" ${keep(`tech-${post.id}`)}><summary>Context${chev}</summary><div>${more}${changes && explain}</div></details>` : ''}</div>
+        ${needsFiles ? '<p class="soft">Files go in the Claude chat: attach them there. This page can only send your choice.</p>' : ''}
         ${hint(post.id)}
         ${explained(post)}
+      </div>
+    </details>`
+}
+
+// What kind of thing waits, and how much waits with it.
+const kindOf = (word, held, from = '') => `<span class="kind">${word}${held ? ` · holds up ${count(held, 'part')}` : ''}${from}</span>`
+// The number is said beside it, so a name that begins with one is said without.
+const bareName = part => clip(part.name.replace(/^(part|step)\s*\d+\s*[:：.]\s*/i, ''), 60)
+const afterWords = (goal, part) => {
+  const held = outcome?.heldBy(goal, part) ?? []
+  return held.length ? ` ${esc(joined(held.map(one => `“${bareName(one)}”`)))} cannot start before it is done.` : ''
+}
+
+// A part that cannot go on without something from her: what is missing, what waits for it, and the press for when it is there.
+function blocker(scan, { goal, part, number, held }, isFirst) {
+  const waits = waitOf(part)
+  return `
+    <details class="need" ${keepFirst(`need-goal-${goal.id}:${number}`, isFirst)}>
+      <summary>${sign('you')}${kindOf('Blocked', held.length + 1)}<b class="q">Waiting for ${esc(waits)}</b>${chev}</summary>
+      <div class="need-in">
+        <div class="ctx">Part ${number}, “${esc(bareName(part))}”, cannot ${part.status === 'doing' ? 'go on' : 'start'} yet.${afterWords(goal, part)}</div>
+        <p class="soft">Send what is missing in the Claude chat, then press the button. The chat checks that it is there before it starts.</p>
+        <div class="choices">${goalButton(scan, goal, number, isFirst)}</div>
+        ${hint(`goal-${goal.id}:${number}`)}
       </div>
     </details>`
 }
@@ -361,7 +410,7 @@ function tip(post) {
         ${post.context ? `<div class="soft">${esc(post.context)}</div>` : ''}
         ${post.source ? `<div class="source">${icon('book')}${esc(post.source)}</div>` : ''}
         <div class="acts">
-          ${post.doIt ? `<button class="link go"${off(isSent)} data-act="do" data-post="${esc(post.id)}" data-copy="${esc(post.doIt)}" data-log="${post.role === 'consultant' ? esc(post.text) : ''}" data-decision="Do it">Do it</button>` : ''}
+          ${post.doIt ? `<button class="link go"${off(isSent)} data-act="do" data-post="${esc(post.id)}" data-copy="${esc(post.doIt)}" data-log="${post.role === 'consultant' ? esc(post.text) : ''}" data-decision="Get a plan">Get a plan</button>` : ''}
           <button class="link"${off(isSent)} data-act="skip" data-post="${esc(post.id)}" data-skip="${esc(post.id)}" data-log="${post.role === 'consultant' ? esc(post.text) : ''}" data-decision="Not now">Not now</button>
           <button class="link"${explainOff(post, isSent)} data-act="explain" data-post="${esc(post.id)}" data-copy="${esc(post.explain)}">Explain</button>
         </div>
@@ -372,11 +421,17 @@ function tip(post) {
 }
 
 // What to settle in this stage. A filled mark is read from the project; an empty ring is hers to answer.
-function gateBlock(gate) {
+// For a goal that stays on this computer, what only a published product needs stands apart and does not count.
+function gateBlock(scan, goals) {
+  const { gate } = scan
   if (!gate?.items?.length) return ''
-  const marks = gate.items.map(item => `<li class="${item.isDone ? 'ok' : ''}">${icon(item.isDone ? 'check' : 'ring')}<span>${esc(item.text)}</span></li>`).join('')
+  const agreed = goals.filter(goal => goal.isAgreed)
+  const isLocal = Boolean(outcome) && agreed.length > 0 && agreed.every(goal => outcome.isLocalGoal(goal, scan))
+  const { now, later } = isLocal ? outcome.splitGate(gate, agreed[0], scan) : { now: gate.items, later: [] }
+  const marks = items => items.map(item => `<li class="${item.isDone ? 'ok' : ''}">${icon(item.isDone ? 'check' : 'ring')}<span>${esc(item.text)}</span></li>`).join('')
+  const rest = later.length ? `<details class="more" ${keep('gate-later')}><summary>${chev}For later<span class="count">${later.length}</span></summary><p class="soft">“${esc(agreed[0].title)}” runs on this computer and does not need these.</p><ul class="marks">${marks(later)}</ul></details>` : ''
   const title = ['Online', 'Shared'].includes(gate.stage) ? 'Production readiness' : `To finish ${esc(gate.stage)}`
-  return `<section class="gate"><h2>${title}</h2><ul class="marks">${marks}</ul></section>`
+  return `<section class="gate"><h2>${title}</h2>${now.length ? `<ul class="marks">${marks(now)}</ul>` : ''}${rest}</section>`
 }
 
 // The live site as a visitor sees it now.
@@ -427,12 +482,12 @@ function startButton(scan, task, isMain) {
 // Starts one named improvement of a part, or puts the site online. The chat explains first and waits for her yes.
 function partButton(scan, key, name, isMain) {
   const copy = `In ${scan.path}: I want to do this next: "${name}". Tell me what you would do. Start when I say yes.`
-  return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(key))} data-act="part" data-post="${key}" data-copy="${esc(copy)}">${sent.has(key) ? 'Sent' : 'Explore'}</button>`
+  return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(key))} data-act="part" data-post="${key}" data-copy="${esc(copy)}">${sent.has(key) ? 'Sent' : 'Get a plan'}</button>`
 }
 // The circle in front of a thing says how far it is, with the same signs as the stages at the top.
 const signs = { open: 'Not started', now: 'In progress', you: 'Needs you', built: 'Reviewed', bad: 'Blocked', done: 'Done', idea: 'Proposed' }
 const sign = (look, isLive) => `<i class="sign ${look}${isLive ? ' lit' : ''}" role="img" aria-label="${signs[look]}">${look === 'done' ? icon('check') : ''}</i>`
-const taskRow = (name, note, end, mark = '') => `<li class="task">${mark}<div class="what"><b>${esc(name)}</b>${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>${end}</li>`
+const taskRow = (name, note, end, mark = '', kind = '') => `<li class="task">${mark}<div class="what">${kind ? `<span class="kind">${kind}</span>` : ''}<b>${esc(name)}</b>${note ? `<span class="soft">${esc(note)}</span>` : ''}</div>${end}</li>`
 const count = (number, word) => `${number} ${word}${number === 1 ? '' : 's'}`
 
 // Everything that waits for her, in one place: decisions, results from the night, tasks only she can do, reminders. The number
@@ -441,21 +496,29 @@ const needsCount = work => work.decisions.length + work.night.back.length + work
 function yourTurn(scan, work, isComplete = false) {
   const { decisions, turns, unverified, night, sorted: { groups } } = work
   const notes = work.notes.filter(post => !isAdvice(post))
+  // What holds up the most comes first. Of two that hold up as much, the missing thing before the decision.
+  const first = [
+    ...turns.filter(one => one.kind === 'blocked').map(one => ({ held: one.held.length + 1, html: isFirst => blocker(scan, one, isFirst) })),
+    ...decisions.map(post => {
+      const tied = outcome?.partAsked(lastState?.goals ?? [], post.tie)
+      return { held: tied ? outcome.heldBy(tied.goal, tied.part).length + 1 : 0, html: isFirst => decision(post, isFirst) }
+    }),
+  ].sort((one, other) => other.held - one.held)
   const rows = [
     ...night.back.map(one => taskRow(one.title, one.note, nightEnd(one), sign('you')) + versionRows(scan, one)),
     ...groups.you.map(task => taskRow(task.title, task.doneWhen && `Done when: ${task.doneWhen}`, startButton(scan, task, false), sign('you'))),
-    ...turns.map(({ goal, part, number }, index) => {
+    ...turns.filter(one => one.kind !== 'blocked').map(({ goal, part, number, kind }, index) => {
       const last = goal.parts.filter(one => one.status === 'done').at(-1)
-      return taskRow(part.name, `${part.status === 'doing' ? `Started, but no agent is working on it. ${part.note ? `${part.note.replace(/\.$/, '')}. ` : ''}Part of` : `${last ? `${shortName(last)} is done. ` : ''}Next part of`} “${goal.title}”.`, goalButton(scan, goal, number, index === 0 && !decisions.length), sign('you'))
+      return taskRow(part.name, `${part.status === 'doing' ? `Started, but no agent is working on it. ${part.note ? `${part.note.replace(/\.$/, '')}. ` : ''}Part of` : `${last ? `${shortName(last)} is done. ` : ''}Next part of`} “${goal.title}”.`, goalButton(scan, goal, number, index === 0 && !first.length), sign('you'), kind === 'paused' ? 'Paused' : 'Ready to start')
     }),
   ]
-  rows.push(...unverified.map(goal => taskRow(`Verify “${goal.title}”`, 'Every part is done. The result has not been checked yet.', checkButton(scan, goal, !decisions.length && !turns.length), sign('you'))))
+  rows.push(...unverified.map(goal => taskRow(`Verify “${goal.title}”`, 'Every part is done. The result has not been checked yet.', checkButton(scan, goal, !decisions.length && !turns.length), sign('you'), 'Ready to verify') + madeIn(goal)))
   const count = needsCount(work)
   // Once the goal is reached, that is said there.
   if (isComplete && !count) return ''
   return `
     <section class="yours${count || notes.length ? '' : ' calm'}">${count || notes.length ? `<h2>Needs you${count ? `<span class="count">${count}</span>` : ''}</h2>` : `<p class="quiet-line">${icon('check')}<span>No decisions needed</span></p>`}
-      ${decisions.map((post, index) => decision(post, index === 0)).join('')}
+      ${first.map((one, index) => one.html(index === 0)).join('')}
       ${rows.length ? `<ol class="rows list">${rows.join('')}</ol>` : ''}
       ${notes.map(tip).join('')}
       ${isComplete ? '' : closedCards(work)}
@@ -467,6 +530,12 @@ const CLOSED_MS = 3 * 24 * 3600_000
 function closedCards({ closed }) {
   if (!closed.length) return ''
   return `<details class="more closed-cards" ${keep('closed-cards')}><summary>${chev}${count(closed.length, 'earlier item')} closed automatically</summary><ul>${closed.map(post => `<li><b>${esc(post.text)}</b><span class="soft">${esc(post.closed.why)}</span></li>`).join('')}</ul></details>`
+}
+
+// Where the result can be seen before it was verified: the newest address its parts or results name. The row above says that nobody checked it.
+function madeIn(goal) {
+  const opens = [...(goal.doneWhen ?? []).map(one => one.how), ...goal.parts.map(part => part.note)].reverse().map(openLink).find(Boolean)
+  return opens ? `<li class="opens">${opens}</li>` : ''
 }
 
 // Asks a chat to look at the result. The page never calls a goal complete by itself.
@@ -503,7 +572,7 @@ function reachedBlock(state, work, isBusy) {
       <p class="reached-state${isAsked ? ' is-asked' : ''}">${mark}${stands}</p>
       <h2 id="reached-name">${esc(goal.title)}</h2>
       <p class="reached-sum">${esc(summary)}</p>
-      ${isLink ? `<p class="look-at">${open(waits ? 'btn' : 'btn main')}</p>` : ''}
+      ${isLink ? `<p class="look-at">${open(waits ? 'btn' : 'btn main')}${addressIn(link)?.isLocal ? `<span class="soft">${LOCAL_NOTE}</span>` : ''}</p>` : ''}
       <dl class="about-agent">
         ${see ? row('Where to find it', esc(see)) : ''}
         ${row('Verified', `<ul class="marks">${checks}</ul><span class="soft">${isHers ? 'You confirmed this' : 'Checked by the Main agent'} on ${esc(date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))} at ${clock(at)}.${isChanged ? `${scan.live?.sha && goal.verified.sha && scan.live.sha !== goal.verified.sha ? ` The project changed after this check${scan.live.subject ? `: “${esc(clip(scan.live.subject, 70))}”` : ''}.` : ' It was published again after this check.'} That version is not verified.` : ''}</span>${isChanged ? `<span class="again">${checkButton(scan, goal, false, 'Verify again')}</span>` : ''}`)}
@@ -549,6 +618,7 @@ const when = at => {
 // With no sign of an agent for this long, the page says when the last one was instead of guessing why.
 const SILENT_MS = 10 * 60_000
 const ENDED_MS = 30 * 60_000
+const DAY_MS = 24 * 3600_000
 
 // How an agent stands: a word, its colour and why. "Stuck" and "Waiting" only on something that was seen; else when it was last active.
 function stateOf(facts, isAtWork, word, isWaitingFor = '') {
@@ -594,21 +664,40 @@ function agentRows(state, work) {
     const isShown = chat.isHere !== false && (chat.isWorking || left.length || asked || facts.waits || facts.stuck)
     const task = (state.scan.tasks ?? []).find(one => one.number === Number(/^Task #?(\d+):/.exec(step?.text ?? '')?.[1]))
     const name = step ? bareStep(step.text) : asked ? asked.text : chat.isWorking ? 'Answering your message' : facts.last || 'No current step'
-    const waits = asked ? 'Your decision, under Needs you.' : running.length ? `${running.map(roleOf).join(' and ')} to finish.` : ''
+    const waits = asked ? 'Your decision, under Needs you.' : running.length ? `${joined([...new Set(running.map(titleOf))])} to finish.` : ''
     const note = [task && `${task.title}.`, chat.plan.length > 1 && step && `Step ${chat.plan.indexOf(step) + 1} of ${chat.plan.length}.`].filter(Boolean).join(' ')
     return [
       ...(isShown ? [agentRow('Main agent', 'main', name[0].toUpperCase() + name.slice(1), stateOf(facts, chat.isWorking, 'Working', waits), facts, `agent-main-${chat.id ?? index}`, { steps: chat.plan.map(one => ({ ...one, text: bareStep(one.text) })), note, isThing: !(step && inGoal(state)(step)) })] : []),
       ...helpers.flatMap(helper => {
-        const role = roleOf(helper)
-        const isBad = helper.isDone && ['failed', 'stopped'].includes(helper.end) && Date.now() - helper.endedAt < ENDED_MS
+        // One that failed stands with the others for a while. One that finished or was stopped is listed under them.
+        const isBad = helper.isDone && helper.end === 'failed' && Date.now() - helper.endedAt < ENDED_MS
         if (helper.isDone && !isBad) return []
-        const what = helper.name.replace(new RegExp(`^(${role}|helper)\\s*:?\\s*`, 'i'), '')
-        const stands = isBad ? [helper.end === 'failed' ? 'Failed' : 'Stopped', helper.end === 'failed' ? 'bad' : 'off', 'It ended before it was finished.'] : stateOf(helper, true, AT_WORK[role])
-        return [agentRow(role, role.toLowerCase(), what ? what[0].toUpperCase() + what.slice(1) : helper.name, stands, helper, `helper-${helper.id ?? helper.name}`, { told: helper.prompt })]
+        return [helperRow(helper, isBad ? ['Failed', 'bad', 'It ended before it was finished.'] : stateOf(helper, true, AT_WORK[roleOf(helper)] ?? 'Working'))]
       }),
     ]
   })
   return [...chats, ...work.night.away.map(one => agentRow('Cloud agent', 'cloud', one.title, ['Working', 'on', one.note ?? ''], {}, ''))]
+}
+
+function helperRow(helper, stands) {
+  const role = titleOf(helper)
+  const what = helper.name.startsWith(`${role}:`) ? helper.name.slice(role.length + 1).trim() : helper.name.replace(new RegExp(`^(${roleOf(helper)}|helper)\\s*:?\\s*`, 'i'), '')
+  return agentRow(role, roleOf(helper).toLowerCase(), what ? what[0].toUpperCase() + what.slice(1) : helper.name, stands, helper, `helper-${helper.id ?? helper.name}`, { told: helper.prompt })
+}
+// The agents that are done, newest first. A stop on purpose is not a failure, and who stopped it is said only when it was seen.
+const ENDS = { completed: ['Finished', 'done'], stopped: ['Stopped', 'off'], failed: ['Failed', 'bad'] }
+function endedAgents(state) {
+  const ended = chatsOf(state).flatMap(chat => chat.helpers ?? [])
+    .filter(one => one.isDone && ENDS[one.end] && Date.now() - one.endedAt < DAY_MS && !(one.end === 'failed' && Date.now() - one.endedAt < ENDED_MS))
+    .sort((one, other) => other.endedAt - one.endedAt)
+  if (!ended.length) return ''
+  const rows = ended.map(one => {
+    const why = one.end === 'stopped' ? (one.stoppedBy === 'main' ? 'The main agent stopped it.' : 'Stopped before it finished.') : one.end === 'failed' ? 'It ended before it was finished.' : ''
+    const minutes = one.since ? Math.round((one.endedAt - one.since) / 60_000) : null
+    const ran = minutes === null ? '' : ` Ran ${minutes < 1 ? 'less than a minute' : minutes < 60 ? count(minutes, 'minute') : `${Math.floor(minutes / 60)} h ${minutes % 60} min`}.`
+    return helperRow(one, [...ENDS[one.end], `${why} Ended ${when(one.endedAt)}.${ran}`.trim()]).html
+  })
+  return `<details class="more" ${keep('agents-ended')}><summary>${chev}Ended recently<span class="count">${ended.length}</span></summary><ol class="rows list">${rows.join('')}</ol></details>`
 }
 
 // Why nobody is connected, as far as it can be read. A Claude session works without Tiny PM until it is opened there.
@@ -622,7 +711,7 @@ function doingBlock(state, work, rows) {
   const list = `<ol class="rows list">${rows.map(row => row.html).join('')}</ol>`
   // A failure in a chat that is closed is history, not something at work.
   const isActive = row => row.tone !== 'off' && !(hasChat === false && row.tone === 'bad')
-  const requests = requestList(state, work)
+  const requests = endedAgents(state) + requestList(state, work)
   if (rows.some(isActive)) return `<section class="doing"><h2>Agents<span class="count">${rows.length}</span></h2>${list}${requests}</section>`
   const seenAt = Math.max(0, ...chatsOf(state).flatMap(chat => [chat.main?.at ?? 0, ...(chat.helpers ?? []).map(one => one.endedAt ?? one.at ?? 0)]))
   // Without a chat the sidebar says so. Here is only what is left of it.
@@ -684,10 +773,12 @@ function howFar(one) {
     case 'started': return isGone ? ['Interrupted', 'bad', 'The session closed before it reported a result.'] : ['Started', 'on', '']
     case 'completed': return ['Completed', 'done', one.note || 'Reported by the Main agent.']
     case 'blocked': return ['Blocked', 'bad', one.note]
-    case 'approval': return isAsked(one) ? ['Requires approval', 'wait', 'Answer the question under Needs you.'] : ['Closed', 'off', 'Its question is no longer open. You can send it again.']
+    case 'approval': return isAsked(one) ? ['Waiting for your answer', 'wait', `Its question is under ${optionalAsks.has(one.asks) ? 'Suggested' : 'Needs you'}.`] : ['Closed', 'off', 'Its question is no longer open. You can send it again.']
     default: return one.note ? ['Closed', 'off', one.note] : ['No result reported', 'wait', 'The Main agent stopped without a report. Check the session.']
   }
 }
+// The questions the goal does not wait for, by post id: they stand under Suggested.
+let optionalAsks = new Set()
 // One that nobody confirmed can be sent again: a chat that did take it acts on it once.
 const isAsked = one => Boolean(one.asks) && (lastState?.posts ?? []).some(post => post.id === one.asks && !post.answered)
 const isUnderWay = one => (one.state === 'approval' && isAsked(one)) || (one.state === 'sent' && Date.now() - one.at < SURE_MS) || (['received', 'started'].includes(one.state) && isOpenChat(one.chat))
@@ -754,10 +845,11 @@ document.addEventListener('click', event => {
   if (button) void handOver(button.dataset.from, button.dataset.step)
 })
 
+// One whose question is on the page is not listed: the question says which request it came from.
 // What became of the presses that have no card of their own any more: an answered question, a version, advice that no longer holds.
 function requestList(state, work) {
   const onShow = new Set([...tipsNow(state, work).map(one => one.id), ...(state.asks ?? []).map(one => one.id)])
-  const rows = (state.requests ?? []).filter(one => !onShow.has(one.from) && (isUnderWay(one) || Date.now() - (one.endedAt ?? one.at) < 24 * 3600_000)).toReversed().slice(0, 5)
+  const rows = (state.requests ?? []).filter(one => !onShow.has(one.from) && !(one.state === 'approval' && isAsked(one)) && (isUnderWay(one) || Date.now() - (one.endedAt ?? one.at) < 24 * 3600_000)).toReversed().slice(0, 5)
   if (!rows.length) return ''
   return `<div class="group"><h3>Requests<span class="count">${rows.length}</span></h3><ol class="rows list">${rows.map(one => {
     const [word, tone, why] = howFar(one)
@@ -1004,6 +1096,7 @@ function openWork(state, posts) {
   const { groups } = sorted
   // Only what the goal waits for needs her. What is recommended or optional is listed apart.
   const standing = outcome?.outcomeOf({ scan, goals: state.goals ?? [], posts, publishes: state.publishes ?? null }) ?? { isComplete: false, asks: [], recommended: [], optional: [], readiness: [] }
+  optionalAsks = new Set(standing.isComplete ? [] : [...standing.recommended, ...standing.optional].map(post => post.id))
   const isNeeded = post => !standing.recommended.includes(post) && !standing.optional.includes(post)
   const decisions = posts.filter(post => post.kind === 'decision' && !post.answered && isNeeded(post))
   const turns = goalTurns(state, decisions)
@@ -1022,7 +1115,7 @@ function openWork(state, posts) {
   const better = improvements(state)
   const named = (list, name) => list.map(one => ({ name: name(one) }))
   const next = [
-    ...named(decisions, post => post.text), ...named(night.back, one => one.title), ...named(groups.you, task => task.title), ...named(turns, one => one.part.name), ...named(unverified, goal => `Verify “${goal.title}”`), ...named(notes.filter(post => post.doIt && !isAdvice(post)), post => post.text),
+    ...named(turns.filter(one => one.kind === 'blocked'), one => `Waiting for ${waitOf(one.part)}`), ...named(decisions, post => post.text), ...named(night.back, one => one.title), ...named(groups.you, task => task.title), ...named(turns.filter(one => one.kind !== 'blocked'), one => one.part.name), ...named(unverified, goal => `Verify “${goal.title}”`), ...named(notes.filter(post => post.doIt && !isAdvice(post)), post => post.text),
     ...named((scan.gate?.items ?? []).filter(item => scan.stages?.length && scan.gate.stage === 'Plan' && item.isDone === false), item => item.text),
     ...named([...groups.working, ...partsNow.map(part => ({ title: part.name }))], task => task.title).map(one => ({ ...one, isDoing: hasChat !== false })),
     ...named(prs.filter(pr => !pr.isDraft), pr => workName(pr.title)), ...named([...groups.ready, ...groups.later], task => task.title),
@@ -1041,7 +1134,9 @@ const inGoal = state => step => {
   return Boolean(goal) && ['next', 'doing'].includes(goal.parts[number - 1]?.status)
 }
 const openBefore = (goal, part) => (part.after ?? []).map(number => goal.parts[number - 1]).filter(one => one && one.status !== 'done')
-const canStartPart = (goal, part) => goal.isAgreed && part.status === 'next' && !openBefore(goal, part).length
+// What it waits for besides other parts: the same words as in the chats.
+const waitOf = part => outcome?.waitOf(part) ?? ''
+const canStartPart = (goal, part) => goal.isAgreed && part.status === 'next' && !openBefore(goal, part).length && !waitOf(part)
 const isPartLive = (state, goal, part) => part.status === 'doing' && isOnStep(state, step => step.status === 'in_progress' && step.goal === `${state.scan.project}:${goal.id}` && Number(/^Part #?(\d+):/i.exec(step.text)?.[1]) === goal.parts.indexOf(part) + 1)
 const shortName = part => part.name.split(/[:：]/)[0]
 const stepList = (steps, isGone) => {
@@ -1052,38 +1147,53 @@ const stepList = (steps, isGone) => {
 function goalButton(scan, goal, number, isMain) {
   const id = `goal-${goal.id}:${number}`
   const isLeft = goal.parts[number - 1]?.status === 'doing'
+  const waits = number ? waitOf(goal.parts[number - 1]) : ''
+  const label = !number ? 'Plan this goal' : waits ? (outcome.isHers(waits) ? 'It’s ready, continue' : 'Check if it’s ready') : isLeft ? 'Continue' : goal.isAgreed ? 'Start' : 'Approve and start'
   const copy = number
-    ? `In ${scan.path}: ${isLeft ? 'go on with' : 'start'} part ${number}, "${goal.parts[number - 1].name}", of "${goal.title}". ${isLeft ? 'It was started and left: first look at what is there. ' : ''}${goal.isAgreed ? '' : 'This is my yes to it. '}Take it up with mcp__vibe-team__goal (goal "${goal.id}", ${goal.isAgreed ? '' : 'agreed true, '}part ${number} "doing"). Begin each of its steps in your own task list with "Part ${number}: ". When it is done, go on with the next part by yourself.`
+    ? `In ${scan.path}: ${isLeft ? 'go on with' : 'start'} part ${number}, "${goal.parts[number - 1].name}", of "${goal.title}". ${isLeft ? 'It was started and left: first look at what is there. ' : ''}${goal.isAgreed ? '' : 'This is my yes to it. '}Take it up with mcp__vibe-team__goal (goal "${goal.id}", ${goal.isAgreed ? '' : 'agreed true, '}part ${number} "doing"). Begin each of its steps in your own task list with "Part ${number}: ". When it is done, go on with the next part by yourself.${waits ? ` The page says it waits for this: "${waits}". Check first that it is there now. If it is not, tell me what is missing and start nothing.` : ''}`
     : `In ${scan.path}: I want to do this idea: "${goal.title}". Say it back in one or two sentences with the parts you would do it in. Start when I say yes.`
-  return `<button class="btn small${isMain ? ' main' : ''}"${off(isTaken(id))} data-act="part" data-post="${id}" data-copy="${esc(copy)}">${isTaken(id) ? 'Sent' : isLeft ? 'Continue' : 'Start'}</button>`
+  return `<button class="btn small${isMain ? ' main' : ''}"${off(isTaken(id))} data-act="part" data-post="${id}" data-copy="${esc(copy)}">${isTaken(id) ? 'Sent' : label}</button>`
 }
 // Is a cloud agent on this, under the same name? Then it gets no button: one press would start the work twice.
 const isAway = (state, title) => (Array.isArray(overnight[state.scan.project]) ? overnight[state.scan.project] : []).some(one => one.title === title && one.status !== 'ready' && one.status !== 'stuck')
 // Nobody is on a goal: the part that was started and left, else the next one, waits for her and stands under "Needs you".
 // Not while a helper works, and not when the part only waits for a merge that stands there already.
 const isAtWork = state => hasChat !== false && (state.isWorking || state.helpers.some(helper => !helper.isDone))
+// A part that waits for something only she can give stands there also while others work: they cannot get past it.
+const isMergeAsked = (part, decisions) => (part.prs ?? []).some(number => decisions.some(post => new RegExp(`^rule-pr-${number}(\\D|$)`).test(post.id)))
 function goalTurns(state, decisions) {
-  if (isAtWork(state)) return []
-  return openGoals(state).filter(goal => goal.isAgreed).flatMap(goal => {
-    const part = goal.parts.find(one => one.status === 'doing') ?? goal.parts.find(one => canStartPart(goal, one))
-    if (!part || isAway(state, part.name) || isAway(state, goal.title) || (part.prs ?? []).some(number => decisions.some(post => new RegExp(`^rule-pr-${number}(\\D|$)`).test(post.id)))) return []
-    return [{ goal, part, number: goal.parts.indexOf(part) + 1 }]
-  })
+  const agreed = openGoals(state).filter(goal => goal.isAgreed)
+  const asks = decisions.map(post => outcome?.partAsked(agreed, post.tie)?.part)
+  const blocked = agreed.flatMap(goal => goal.parts
+    // Not when its question says the same, or when it only waits for a merge that stands there already.
+    .filter(part => waitOf(part) && outcome.isHers(waitOf(part)) && !openBefore(goal, part).length && !isMergeAsked(part, decisions) && !decisions.some(post => outcome.partAsked([goal], post.tie)?.part === part && same(`${post.text} ${post.context}`, waitOf(part))))
+    .map(part => ({ goal, part, number: goal.parts.indexOf(part) + 1, kind: 'blocked', held: outcome.heldBy(goal, part) })))
+  if (isAtWork(state)) return blocked
+  return [...blocked, ...agreed.flatMap(goal => {
+    const part = goal.parts.find(one => one.status === 'doing' && !waitOf(one)) ?? goal.parts.find(one => canStartPart(goal, one))
+    if (!part || isAway(state, part.name) || isAway(state, goal.title) || isMergeAsked(part, decisions)) return []
+    // Its question is on the page: the answer moves it, not a second start.
+    if (asks.includes(part)) return []
+    return [{ goal, part, number: goal.parts.indexOf(part) + 1, kind: part.status === 'doing' ? 'paused' : 'ready' }]
+  })]
 }
 
 const foldRow = (title, note, end, inside, key, lead = '') => `<li><details ${keep(key)}><summary class="task">${lead}<span class="what"><b>${esc(title)}</b>${note ? `<span class="soft">${esc(note)}</span>` : ''}</span>${end}${chev}</summary><div class="inside">${inside}</div></details></li>`
 
-function goalRows(state, goal, turns, prRow) {
+function goalRows(state, goal, { turns, decisions }, prRow) {
   const { scan } = state
+  const asked = decisions.map(post => outcome?.partAsked([goal], post.tie)?.part)
   const parts = goal.parts.map((part, index) => {
     const before = openBefore(goal, part)
-    const isTurn = turns.some(one => one.part === part)
+    const isTurn = turns.some(one => one.part === part) || asked.includes(part)
+    const waits = waitOf(part)
     const lead = sign(part.status === 'done' ? 'done' : isTurn ? 'you' : part.status === 'doing' ? 'now' : 'open', isPartLive(state, goal, part))
-    const end = part.status === 'done' ? aside('Done') : isTurn ? mark('Needs you', 'needs') : part.status === 'doing' ? (isPartLive(state, goal, part) ? mark('Main agent · working', 'working') : mark('In progress', 'found')) : before.length ? aside('Waiting') : isAway(state, part.name) || isAway(state, goal.title) ? aside('Cloud agent · working') : goalButton(scan, goal, index + 1, false)
-    const note = part.status === 'done' ? '' : [part.note, before.length && part.status === 'next' ? `Waiting for ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
+    const end = part.status === 'done' ? aside('Done') : isTurn ? mark('Needs you', 'needs') : waits && !before.length ? aside('Waiting') + goalButton(scan, goal, index + 1, false) : part.status === 'doing' ? (isPartLive(state, goal, part) ? mark('Main agent · working', 'working') : mark('In progress', 'found')) : before.length ? aside('Waiting') : isAway(state, part.name) || isAway(state, goal.title) ? aside('Cloud agent · working') : goalButton(scan, goal, index + 1, false)
+    const note = part.status === 'done' ? madeOf(part) : [part.note, waits && !same(part.note, waits) ? `Waiting for ${waits.replace(/\.$/, '')}.` : '', before.length && part.status === 'next' ? `Waiting for ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
     const made = part.status === 'done' ? [] : scan.prs.filter(pr => (part.prs ?? []).includes(pr.number))
     const inside = (part.status === 'doing' && part.steps?.length ? stepList(part.steps, hasChat === false) : '') + (made.length ? `<ol class="rows jobs">${made.map(pr => prRow({ pr, ...placeOf(state, pr) })).join('')}</ol>` : '')
-    return inside ? foldRow(part.name, note, end, inside, `part-${goal.id}-${index + 1}`, lead) : taskRow(part.name, note, end, lead)
+    const opens = openLink(part.note)
+    return (inside ? foldRow(part.name, note, end, inside, `part-${goal.id}-${index + 1}`, lead) : taskRow(part.name, note, end, lead)) + (opens ? `<li class="opens">${opens}</li>` : '')
   })
   const done = goal.parts.filter(part => part.status === 'done').length
   // Closed, the goal is one row like any other task, and still says where it is.
@@ -1125,7 +1235,7 @@ function findingRows(state) {
 
 function tasksBlock(state, work, agents) {
   const { scan } = state
-  const { turns, standing, sorted: { groups } } = work
+  const { standing, sorted: { groups } } = work
   // With the goal reached, suggestions stand apart from the tasks.
   const { wantsVercel, better } = standing.isComplete ? { wantsVercel: false, better: [] } : work
   const extra = standing.isComplete ? [] : [...standing.recommended, ...standing.optional].filter(post => !isAdvice(post))
@@ -1165,8 +1275,10 @@ function tasksBlock(state, work, agents) {
     ['waiting', 'Waiting', [...at('waiting'), ...groups.later.map(task => jobRow({ key: `task-${task.number}`, look: 'open', name: task.title, note: task.why, about: taskAbout(task) }))]],
     ['unknown', 'Unknown', at('unknown')],
     ['ideas', 'Proposed goals', ideas.map(goal => jobRow({ key: `idea-${goal.id}`, look: 'idea', name: goal.title, note: 'Not approved', end: goalButton(scan, goal, goal.parts.length ? 1 : 0, false), about: [['Parts', goal.parts.map(part => `<span>${esc(part.name)}</span>`).join('')]] }))],
-    ['suggested', 'Suggested', [...vercel, ...better.map((one, index) => jobRow({ key: one.key, look: 'suggested', name: one.name, note: isSite(scan) ? 'Production readiness' : 'Project setup', end: partButton(scan, one.key, one.name, index === 0 && canStart && work.next?.name === one.name), about: [['Why', esc(one.why)]] }))]],
   ].filter(([, , rows]) => rows.length)
+  // All that is optional, in one place: questions and advice the goal does not wait for, and improvements read from the project.
+  const ideasFor = [...vercel, ...better.map((one, index) => jobRow({ key: one.key, look: 'suggested', name: one.name, note: isSite(scan) ? 'Production readiness' : 'Project setup', end: partButton(scan, one.key, one.name, index === 0 && canStart && work.next?.name === one.name), about: [['Why', esc(one.why)]] }))]
+  const suggested = extra.length + ideasFor.length
   // What stops progress comes first, before the goals.
   const blocked = at('blocked')
   // What waits for a review or is blocked is never cut; of a longer list the first three show.
@@ -1176,23 +1288,21 @@ function tasksBlock(state, work, agents) {
     return `<ol class="rows jobs">${rows.slice(0, shown).join('')}</ol>${rows.length > shown ? `<details class="more" ${keep(`more-${key}`)}><summary>${chev}${rows.length - shown} more</summary><ol class="rows jobs">${rows.slice(shown).join('')}</ol></details>` : ''}`
   }
   // Suggestions stand folded, unless there is nothing else to do.
-  const isAlone = canStart && !agents.length && !agreed.length && !blocked.length && list.length === 1
+  const isAlone = canStart && !agents.length && !agreed.length && !blocked.length && !list.length && !extra.length
   const group = ([key, title, rows]) => {
     const name = `${title}<span class="count">${rows.length}</span>`
-    return key === 'suggested'
-      ? `<details class="group" ${keepFirst('group-suggested', isAlone)}><summary><h3>${name}</h3>${chev}</summary>${few(key, rows)}</details>`
-      : `<div class="group"><h3>${name}</h3>${few(key, rows)}</div>`
+    return `<div class="group"><h3>${name}</h3>${few(key, rows)}</div>`
   }
   // The number beside the title is what is listed here.
-  const total = extra.length + blocked.length + agreed.length + list.reduce((sum, [, , rows]) => sum + rows.length, 0)
+  const total = suggested + blocked.length + agreed.length + list.reduce((sum, [, , rows]) => sum + rows.length, 0)
   if (standing.isComplete && !total) return ''
   return `
     <section class="who-does"><h2>Project tasks${total ? `<span class="count">${total}</span>` : ''}${standing.isComplete ? '' : stageSays(scan)}</h2>
       ${total ? '' : `<p class="empty">${(scan.tasks ?? []).length ? 'No other open tasks.' : 'No other open tasks, and this project has no task list yet.'}</p>`}
       ${blocked.length ? group(['blocked', 'Blocked', blocked]) : ''}
-      ${agreed.length ? `<div class="group"><h3>Goals<span class="count">${agreed.length}</span></h3><ol class="rows list">${agreed.map(goal => goalRows(state, goal, turns, prRow)).join('')}</ol></div>` : ''}
+      ${agreed.length ? `<div class="group"><h3>Goals<span class="count">${agreed.length}</span></h3><ol class="rows list">${agreed.map(goal => goalRows(state, goal, work, prRow)).join('')}</ol></div>` : ''}
       ${list.map(group).join('')}
-      ${extra.length ? `<details class="group" ${keep('group-later')}><summary><h3>Not needed for the goal<span class="count">${extra.length}</span></h3>${chev}</summary>${extra.map(post => (post.kind === 'decision' ? decision(post, false, true) : tip(post))).join('')}</details>` : ''}
+      ${suggested ? `<details class="group" ${keepFirst('group-suggested', isAlone)}><summary><h3>Suggested<span class="count">${suggested}</span></h3>${chev}</summary><p class="soft">Optional.${agreed.length ? ' The goal does not need these.' : ''}</p>${extra.map(post => (post.kind === 'decision' ? decision(post, false, true) : tip(post))).join('')}${ideasFor.length ? few('suggested', ideasFor) : ''}</details>` : ''}
     </section>`
 }
 
@@ -1207,16 +1317,23 @@ function decisionLog(log) {
 
 // What was learned when a big goal ended, from her own record of trying it. The chat writes it on her yes; the page only shows it.
 let lessons = {}
+let isLessonsUnread = false
 const lessonsOf = project => (Array.isArray(lessons[project]) ? lessons[project] : []).filter(one => one && typeof one.goal === 'string')
 async function loadLessons() {
   try {
     const reply = await fetch('lessons.json')
-    const found = (reply.ok && await reply.json()) || {}
-    if (JSON.stringify(found) === JSON.stringify(lessons) || isHeld()) return
+    if (!reply.ok) throw new Error('not read')
+    const found = await reply.json()
+    if (found === null || typeof found !== 'object' || Array.isArray(found)) throw new Error('another form')
+    if ((JSON.stringify(found) === JSON.stringify(lessons) && !isLessonsUnread) || isHeld()) return
     lessons = found
+    isLessonsUnread = false
     if (lastState) draw(lastState)
   } catch {
-    // Being written right now: the next look finds it.
+    // Read before, it keeps what it had. Never read, "no lessons" would be wrong.
+    if (isLessonsUnread || Object.keys(lessons).length || isHeld()) return
+    isLessonsUnread = true
+    if (lastState) draw(lastState)
   }
 }
 
@@ -1228,6 +1345,7 @@ import('./memory.js').then(found => {
   if (lastState && !isHeld()) draw(lastState)
 }, () => null)
 const VIEWS = ['decisions', 'lessons', 'completed', 'history']
+const LESSONS_UNREAD = 'Lessons could not be read, so none are shown. Nothing was deleted. Ask Claude to check panel/lessons.json.'
 const askedView = location.hash.split('/')[1]
 const memory = { project: null, view: VIEWS.includes(askedView) ? askedView : 'decisions', typed: '', words: '', scope: '', status: '', isFiltered: false, chat: 0, id: '', isLong: false, note: null }
 const KIND_WORD = { decision: 'Decision', answer: 'Answer', lesson: 'Lesson', done: 'Completed' }
@@ -1382,7 +1500,7 @@ function memoryBlock(state, posts) {
   const open = [...shared, ...listed].find(entry => entry.id === memory.id) ?? (isWideMemory.matches ? (shared[0] ?? listed[0]) : undefined)
   const detail = open ? memoryDetail(open, entries, scan, views.chat) : ''
   const label = { decisions: 'Decisions', lessons: 'Lessons', completed: 'Completed', history: 'History' }
-  const totals = { decisions: views.active.length, lessons: views.lessons.length, completed: views.completed.length, history: '' }
+  const totals = { decisions: views.active.length, lessons: isLessonsUnread ? '' : views.lessons.length, completed: views.completed.length, history: '' }
   const marks = { decisions: 'layers', lessons: 'bulb', completed: 'done', history: 'clock' }
   const tabList = VIEWS.map(name => `<button class="mem-view${view === name ? ' on' : ''}" data-mem-view="${name}" aria-pressed="${view === name}">${icon(marks[name])}${label[name]}${totals[name] === '' ? '' : `<span>${totals[name]}</span>`}</button>`).join('')
 
@@ -1439,11 +1557,12 @@ function memoryBlock(state, posts) {
     ? `<div class="empty"><p>No matching entries.</p>${elsewhere ? `<button class="link go" data-mem-view="history">Show ${elsewhere === 1 ? '1 match' : `${elsewhere} matches`} in History</button>` : ''}</div>`
     : `<div class="empty"><p>${{
       decisions: views.decided.length ? 'No decisions for this filter.' : (scan.decisions?.count ? 'The decision log has no entries with a date, so none can be listed.' : 'No decisions recorded. The chat adds one, with its reason, when you choose a direction.'),
-      lessons: 'No lessons recorded. Claude suggests one on Now when a goal is finished, a test failure repeats or you correct a mistake. You save, edit or dismiss it.',
+      lessons: isLessonsUnread ? LESSONS_UNREAD : 'No lessons recorded. Claude suggests one on Now when a goal is finished, a test failure repeats or you correct a mistake. You save, edit or dismiss it.',
       completed: 'No completed goals or tasks.',
       history: 'No entries. Decisions, lessons and completed tasks appear here.',
     }[view]}</p>${view === 'lessons' ? review : ''}</div>`
-  const foot = !isDecisions || words || isLong ? '' : [
+  const missing = isLessonsUnread && view === 'history' ? `<p class="soft" role="status">${LESSONS_UNREAD}</p>` : ''
+  const foot = !isDecisions || words || isLong ? missing : [
     untitled ? `<div class="mem-hint"><p class="soft">${untitled} of ${views.decided.length} entries ${untitled === 1 ? 'has' : 'have'} no short version. The page shows the start of the original text.</p>${memoryButton('titles', 'Suggest short versions', 'small')}</div>` : '',
     unread > 0 && views.decided.length ? `<p class="soft">${unread} more ${unread === 1 ? 'is' : 'are'} only in the log: no date, or older than the newest 200.</p>` : '',
     scan.decisions ? decisionLog(scan.decisions).join('') : '',
@@ -1675,8 +1794,21 @@ function nowPage(state, posts) {
   const isBusy = isAtWork(state)
   // A question about the result comes before the result.
   const top = isComplete ? [reachedBlock(state, work, isBusy), yourTurn(scan, work, !isBusy)] : []
-  if (isComplete) return `<div class="now-grid">${(work.standing.asks.length ? top.reverse() : top).join('')}${consultantBlock(state, work)}${isBusy || agents.length || requestList(state, work) ? doingBlock(state, work, agents) : ''}${tasksBlock(state, work, agents)}${beyondBlock(state, work)}</div>`
-  return `<div class="now-grid">${yourTurn(scan, work)}${consultantBlock(state, work)}${doingBlock(state, work, agents)}${tasksBlock(state, work, agents)}${scan.stages?.length ? gateBlock(scan.gate) : ''}</div>`
+  if (isComplete) return `<div class="now-grid">${(work.standing.asks.length ? top.reverse() : top).join('')}${consultantBlock(state, work)}${isBusy || agents.length || endedAgents(state) || requestList(state, work) ? doingBlock(state, work, agents) : ''}${tasksBlock(state, work, agents)}${beyondBlock(state, work)}</div>`
+  return `<div class="now-grid">${yourTurn(scan, work)}${consultantBlock(state, work)}${doingBlock(state, work, agents)}${tasksBlock(state, work, agents)}${scan.stages?.length ? gateBlock(scan, work.goals) : ''}</div>`
+}
+
+// What an agent is called: the role it was given when it was started ("Art Director: …"), else its kind. "Agent" when nothing says more.
+const NO_ROLE = /^(part|task|step|pr|fix|add|build|check|review|test|update|find|write|make|create|read|research|note|helper)\b/i
+function titleOf(helper) {
+  const given = /^(\p{Lu}[\p{L}\d&/ -]{1,38}):\s+\S/u.exec(helper.name)?.[1].trim()
+  if (given && given.split(/\s+/).length <= 4 && !NO_ROLE.test(given)) return given
+  const kind = roleOf(helper)
+  if (kind !== 'Builder' || /build/i.test(`${helper.type} ${helper.name}`)) return kind
+  const type = String(helper.type ?? '').split(':').at(-1).replace(/[-_]+/g, ' ').trim()
+  if (/^explore$/i.test(type)) return 'Researcher'
+  if (/^plan$/i.test(type)) return 'Planner'
+  return !type || /^(general purpose|claude|fork|agent)$/i.test(type) ? 'Agent' : type[0].toUpperCase() + type.slice(1)
 }
 
 // Each kind of helper has its own colour and mark, while it works and after.
@@ -2901,7 +3033,7 @@ function proposalHead(state) {
   const kept = state.preview
   if (preview.isEditing || isWaitingWish(state) || kept?.status !== 'ready') return wishBox(state)
   return `<div class="idea"><h3>${esc(kept.title || kept.wish)}</h3><button class="link go" data-wish-edit>${icon('edit')}Edit</button></div>
-    <p class="soft your-words">${esc(state.scan.project)}<i></i>Preview only<i></i>No changes made</p>${kept.summary ? `<p class="gist">${esc(kept.summary)}</p>` : ''}`
+    <p class="soft your-words">${esc(state.scan.project)}<i></i>Preview only<i></i>No changes made<i></i>Nothing was run</p>${kept.summary ? `<p class="gist">${esc(kept.summary)}</p>` : ''}`
 }
 
 function wishBox(state) {
@@ -2956,8 +3088,28 @@ function effectBlock(state, real, map) {
   return `${notes.map(one => `<p class="caution">${icon('warn')}<span>${esc(one)}</span></p>`).join('')}
     <div class="trial">${momentBlock(kept, trial)}${adviceBlock(scan, kept, trial)}</div>
     ${flowBlock(kept)}
-    ${needs.length ? `<section class="weigh"><h3>Things to consider</h3><ul>${needs.map(one => `<li><b>${esc(one.name)}</b><span>${esc(one.why)}</span></li>`).join('')}</ul></section>` : ''}
+    ${needs.length ? `<section class="weigh"><h3>Things to consider</h3>${restsOn('estimate')}<ul>${needs.map(one => `<li><b>${esc(one.name)}</b><span>${esc(one.why)}</span></li>`).join('')}</ul></section>` : ''}
     ${sourcesBlock(state, real, map, again)}`
+}
+
+// What a sentence of a preview rests on. Nothing was run, so one that says how the product behaves, such as "Save still works", is never a fact here.
+const CLAIMS = /\b(?:works|working|still|unaffected|unchanged|untouched|intact|safe)\b|\b(?:will|would|should|can|to|not|does|do)(?:n['’]t)?\s+work\b|\b(?:not|never|isn['’]t|aren['’]t|won['’]t be)\s+(?:be\s+)?(?:affected|broken|touched)\b|\b(?:does|do|will|would)(?:\s+not|n['’]t)\s+(?:break|affect|change)\b|\b(?:stays?|remains?|keeps?)\s+(?:the same|as (?:it is|before)|working)\b|\b(?:as before|nothing else changes)\b/i
+const restsOn = (kind, where = '') => `<small class="rests ${kind}">${kind === 'seen' ? `Seen in the code · ${esc(where)}` : kind === 'unverified' ? 'Not verified' : 'Estimated impact'}</small>`
+function statement(title, text, where, extra = '') {
+  const kind = where === undefined ? 'estimate' : where ? 'seen' : 'unverified'
+  const isClaim = CLAIMS.test(title)
+  const said = String(text ?? '').match(/[^.!?。！？]+(?:[.!?。！？]+(?=\s|$)|[.!?。！？](?=\S)|$)/g)?.reduce((all, piece) => {
+    // "route.ts" and "$1.50" hold a dot that ends no sentence.
+    if (all.length && !/^\s/.test(piece)) all[all.length - 1] += piece
+    else all.push(piece)
+    return all
+  }, []) ?? []
+  const is = piece => isClaim || CLAIMS.test(piece)
+  const [plainly, claimed] = [said.filter(piece => !is(piece)), said.filter(is)].map(all => all.join('').trim())
+  const line = words => (words ? `<span>${esc(words)}</span>` : '')
+  const head = title ? `<b>${esc(title)}</b>${extra}` : ''
+  if (isClaim || kind === 'unverified') return `${head}${line(isClaim ? claimed : String(text ?? ''))}${restsOn('unverified')}`
+  return `${title || plainly ? `${head}${line(plainly)}${restsOn(kind, where)}` : ''}${claimed ? `${line(claimed)}${restsOn('unverified')}` : ''}`
 }
 
 function momentBlock(kept, trial) {
@@ -2971,9 +3123,9 @@ function momentBlock(kept, trial) {
   const want = !one.want?.answers ? '' : `<div class="want" role="group" aria-label="${esc(one.want.ask)}"><b>${esc(one.want.ask)}</b><div>${one.want.answers.map((answer, index) => `<button class="btn small" data-want="${index}" aria-pressed="${wanted === index}">${esc(answer.text)}</button>`).join('')}</div></div>`
   return `<section class="part-card moment" id="part-card"><div class="ex-head"><h4>Try a scenario</h4><span class="tag">Simulation</span></div>
     <div class="moments" role="group" aria-label="Scenarios">${chips}</div><p class="story">${esc(one.story)}</p>
-    <div class="sides" aria-live="polite"><div><h5>Today</h5><div class="side">${pic(one.today.icon)}<p><b>${esc(one.today.title)}</b><span>${esc(one.today.text)}</span></p></div></div>
-      <div class="after"><h5>${esc(kept.after || 'With this change')}</h5><div class="side${result.acts ? ' acts' : ''}">${pic(result.icon)}<p><b>${esc(result.title)}</b>${result.acts && result.icon === 'bell' ? '<i>Just now</i>' : ''}<span>${esc(result.text)}</span></p></div></div></div>
-    ${one.note ? `<p class="stays">${icon('info')}<span>${esc(one.note)}</span></p>` : ''}${want}</section>`
+    <div class="sides" aria-live="polite"><div><h5>Today</h5><div class="side">${pic(one.today.icon)}<p>${statement(one.today.title, one.today.text, one.where ?? '')}</p></div></div>
+      <div class="after"><h5>${esc(kept.after || 'With this change')}</h5><div class="side${result.acts ? ' acts' : ''}">${pic(result.icon)}<p>${statement(result.title, result.text, undefined, result.acts && result.icon === 'bell' ? '<i>Just now</i>' : '')}</p></div></div></div>
+    ${one.note ? `<p class="stays">${icon('info')}<span>${statement('', one.note)}</span></p>` : ''}${want}</section>`
 }
 
 // The main agent's question about a preview. Picking an option changes the scenario beside it at once, and goes along when a plan is asked for.
@@ -2999,7 +3151,7 @@ function adviceBlock(scan, kept, trial) {
 function flowBlock(kept) {
   const steps = kept.flow ?? []
   if (!steps.length) return ''
-  return `<section class="flow"><h3>What would change</h3><ol>${steps.map(one => `<li class="${one.kind}">${pic(one.icon)}<b>${esc(one.name)}</b>${one.kind === 'same' ? '' : `<span class="tag ${one.kind}">${KIND_OF[one.kind] ?? ''}</span>`}</li>`).join(`<li class="to" aria-hidden="true">${icon('arrow')}</li>`)}</ol></section>`
+  return `<section class="flow"><h3>What would change</h3>${restsOn('estimate')}<ol>${steps.map(one => `<li class="${one.kind}">${pic(one.icon)}<b>${esc(one.name)}</b>${one.kind === 'same' ? '' : `<span class="tag ${one.kind}">${KIND_OF[one.kind] ?? ''}</span>`}</li>`).join(`<li class="to" aria-hidden="true">${icon('arrow')}</li>`)}</ol></section>`
 }
 
 // What can wait, and one click further what the preview rests on.
@@ -3010,9 +3162,9 @@ function sourcesBlock(state, real, map, again) {
   const rows = kept.affected ?? [...changed.map(one => ({ name: partName(real, one.part), part: one.part, kind: one.isGone ? 'removed' : 'changed', what: one.why, where: one.where })),
     ...added.map(one => ({ name: one.name, part: '', kind: 'new', what: `${one.why}${one.place ? ` Where it would run: ${one.place}.` : ''}`, where: '' })),
     ...(kept.unknown ?? []).filter(one => !changed.some(other => other.part === one.part)).map(one => ({ name: partName(real, one.part), part: one.part, kind: 'unknown', what: one.why, where: '' }))]
-  const row = one => `<li>${icon(one.part && real.has(one.part) ? markOf(scan, one.part, standOf(scan, real.get(one.part))) : 'layers')}<div><b>${esc(one.name)}</b><span class="tag ${one.kind}">${KIND_OF[one.kind] ?? ''}</span><span class="why">${esc(one.what)}</span>${one.where ? `<span class="soft basis">Based on ${esc(one.where)}</span>` : ''}</div></li>`
+  const row = one => `<li>${icon(one.part && real.has(one.part) ? markOf(scan, one.part, standOf(scan, real.get(one.part))) : 'layers')}<div><b>${esc(one.name)}</b><span class="tag ${one.kind}">${KIND_OF[one.kind] ?? ''}</span><span class="why">${statement('', one.what)}</span>${one.where ? `<span class="soft basis">Based on ${esc(one.where)}</span>` : ''}</div></li>`
   const files = [...new Set((kept.scenarios ?? []).map(one => one.where).filter(Boolean))]
-  const basis = [files.length && `The scenarios are based on ${joined(files)}.`, kept.assumes, 'Anything without a file is inferred. This is an estimate from reading the code. Nothing was run.'].filter(Boolean).join(' ')
+  const basis = [files.length && `The scenarios are based on ${joined(files)}.`, kept.assumes, 'Nothing was run.'].filter(Boolean).join(' ')
   const still = kept.undecided ?? []
   return `<div class="ends">${still.length ? `<p class="still"><b>Still to decide</b>${still.map(one => `<span>${esc(one)}</span>`).join('')}</p>` : ''}
     <details class="sources" ${keep('preview-sources')}><summary>Technical details and sources${chev}</summary>
@@ -4406,6 +4558,9 @@ function heldInStructure() {
   return held ? [...held.attributes].filter(one => one.name.startsWith('data-') && one.name !== 'data-copy').map(one => `[${one.name}="${CSS.escape(one.value)}"]`).join('') : ''
 }
 
+// What was saved could not be read: empty lists below would otherwise look like nothing was ever saved.
+const unreadLine = state => (state.unread ? `<p class="caution unread" role="status">${icon('warn')}<span>Saved goals, questions and test results could not be read, so this page may look empty. Nothing was deleted. Do not delete the file: ask Claude to check ${esc(state.unread)}.</span></p>` : '')
+
 function draw(state) {
   const { scan } = state
   scopeTo(scan.project)
@@ -4423,10 +4578,10 @@ function draw(state) {
   // While she types a wish, Structure stays as it is: a redraw would break off the word she is writing.
   const isTyping = document.activeElement?.matches?.('[data-wish], [data-ask]') && drawnFor === scan.project
   const views = {
-    now: () => nowPage(state, posts),
+    now: () => unreadLine(state) + nowPage(state, posts),
     structure: () => (isTyping && filled[isSheets() ? 'sheet-structure' : 'body']) || structurePage(state),
     git: () => project(state) + checksBlock(state.checks),
-    tests: () => testsPage(state.tests ?? null, scan),
+    tests: () => unreadLine(state) + testsPage(state.tests ?? null, scan),
     review: () => memoryBlock(state, posts),
     why: () => whyPage(reviews['vibe-team']),
   }

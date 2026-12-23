@@ -3,6 +3,7 @@
 Nothing real is touched: each run has its own home folder, its own port and a stand-in for GitHub.
 """
 import base64
+import html
 import http.client
 import http.server
 import importlib.util
@@ -236,6 +237,11 @@ class Panel(unittest.TestCase):
             held['owner'] = {'panel': server.HERE, **held['owner']}
         with open(server.STORE.replace('*', '1'), 'w') as out:
             json.dump(held, out)
+
+    def test_a_press_given_back_late_still_reaches_the_page(self):
+        server, now = self.serve(), time.time() * 1000
+        self.remember(server, refused=[{'at': now - 700_000, 'saidAt': now, 'project': 'shop', 'id': 'late'}, {'at': now - 700_000, 'project': 'shop', 'id': 'old'}])
+        self.assertEqual([one['id'] for one in server.refused()], ['late'])
 
     def test_a_press_is_never_claimed_as_sent_when_nobody_took_it(self):
         server = self.serve()
@@ -698,6 +704,9 @@ class Panel(unittest.TestCase):
         # Its chat is closed: a button would reach nobody.
         self.assertIn('The chat that asked this is not open.', cards[2])
         self.assertNotIn('Yes', cards[2])
+        # It can still be put away, and only there: an open chat gets a real answer.
+        self.assertRegex(self.html['now'], r'data-act="skip" data-post="ask-three"')
+        self.assertNotRegex(self.html['now'], r'data-act="skip" data-post="ask-(one|two)"')
 
     def test_the_page_says_who_does_what_what_waits_and_why(self):
         server = self.serve()
@@ -769,7 +778,8 @@ class Panel(unittest.TestCase):
             self.assertIn(said, doing)
         # Silent for long is not called stuck: only when it was last seen.
         self.assertRegex(doing, r'Map Last active ([A-Z][a-z]+ \d+, )?[^ ]+ [AP]M\. Working')
-        self.assertNotIn('Old one', doing)
+        # One that finished is not counted as at work: it stands folded, with how it ended.
+        self.assertRegex(doing, r'Ended recently 1 Agent Old one Ended [^F]+Finished')
         # What keeps failing is the first advice.
         self.assertRegex(page.split('Advice', 1)[1], r'Find the cause before trying again .*From your library · No fake fixes')
         # The chat is gone: nobody is called at work.
@@ -778,6 +788,92 @@ class Panel(unittest.TestCase):
         self.assertRegex(gone, r'agents stopped before finishing')
         self.assertNotRegex(gone, r'Working|Reviewing|Stuck|Waiting')
         self.assertIn('Its chat is closed.', gone)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_what_blocks_the_most_comes_first_and_every_button_says_what_it_does(self):
+        """A local prototype with one part waiting for her, one decision, an optional backup and a helper that was stopped."""
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
+        now = int(time.time() * 1000)
+        part = lambda name, status, *after, **more: {'name': name, 'note': '', 'status': status, 'after': list(after), 'steps': [], 'prs': [], **more}
+        card = lambda id, text, choices, **more: {'id': id, 'role': 'coordinator', 'kind': 'decision', 'text': text, 'advice': '', 'reason': '', 'context': '', 'source': '', 'detail': '', 'full': '', 'answered': '', 'explanation': '',
+                                                  'explainPending': False, 'isFromRules': False, 'choices': [{'label': one, 'copy': 'x'} for one in choices], 'doIt': '', 'explain': 'x', **more}
+        parts = [part('Part 1: Data', 'doing'), part('Part 2: Visual direction', 'next', waits='your two reference images'), part('Part 3: Main page', 'next', 2), part('Part 4: Test it', 'next', 1, 3), part('Part 5: Words', 'next')]
+        goals = [{'id': 'g1', 'title': 'Build an interactive prototype of the garden planner', 'isAgreed': True, 'parts': parts, 'doneWhen': [{'text': 'The planner opens on this Mac', 'result': '', 'by': '', 'how': ''}]},
+                 {'id': 'g2', 'title': 'Share a garden', 'isAgreed': False, 'parts': [part('Invite', 'next')]}]
+        gate = {'stage': 'Build', 'items': [{'text': 'Project rules in CLAUDE.md', 'isDone': True}, {'text': 'Vercel connected', 'isDone': False}]}
+        scan = {**self.script('scan.py', '~/dev/shop'), 'project': 'garden', 'where': 'laptop', 'tasks': [], 'prs': [], 'collisions': [], 'gate': gate, 'stages': [{'name': 'Plan', 'isDone': True}, {'name': 'Build', 'isDone': False}]}
+        posts = [card('post-words', 'Which name for the plant list?', ['Beds', 'Upload my own'], tie={'goal': 'g1', 'part': 5}),
+                 card('post-backup', 'Back up main to a private repository?', ['Create it', 'Not now'], weight='optional', covers='Branches only on this Mac: main and iteration-1.')]
+        helper = {'id': 'h1', 'name': 'Art Director: Three looks', 'type': 'general-purpose', 'prompt': 'x', 'isDone': True, 'end': 'stopped', 'stoppedBy': 'main', 'since': now - 600_000, 'endedAt': now - 60_000}
+        chat = {'id': 'a', 'isHere': True, 'isWorking': True, 'main': {'at': now}, 'plan': [], 'queued': [], 'helpers': [helper, {**helper, 'id': 'h2', 'name': 'Data Engineer: Plants', 'isDone': False, 'end': None}]}
+        request = {'id': 'h-1', 'at': now, 'from': 'gone', 'step': 'do', 'label': 'Get a plan', 'about': 'Keep a copy', 'chat': 'a', 'state': 'approval', 'asks': 'post-backup'}
+        page = self.look(server, self.state_of(scan, project='garden', goals=goals, posts=posts, chats=[chat], isWorking=True, requests=[request]), 'now')['now']
+        needs, rest = page.split('Needs you', 1)[1].split(' Agents ', 1)
+        # Also while others work: they cannot get past it. It holds up more than the decision does.
+        self.assertRegex(needs, r'^ 2 .*Blocked · holds up 3 parts Waiting for your two reference images .*Decision .*Which name for the plant list\?')
+        for said in ('Part 2, “Visual direction”, cannot start yet. “Main page” and “Test it” cannot start before it is done.', 'It’s ready, continue', 'For part 5, “Words”.', 'attach them there'):
+            self.assertIn(said, needs)
+        # Once on the page, not also as a request that "requires approval".
+        self.assertNotIn('Requests', rest)
+        self.assertIn('Asked for your request “Get a plan”: Keep a copy.', rest)
+        agents, tasks = rest.split('Project tasks', 1)
+        for said in ('Data Engineer Plants', 'Ended recently 1 Art Director Three looks The main agent stopped it.', 'Ran 9 minutes. Stopped'):
+            self.assertIn(said, agents)
+        self.assertNotIn('stopped before finishing', agents)
+        self.assertNotRegex(tasks.split('Proposed goals', 1)[0], r' Start ')
+        for said in ('Approve and start', 'Suggested 1 Optional. The goal does not need these.', 'Read from the project: Branches only on this Mac: main and iteration-1.', 'To finish Build Project rules in CLAUDE.md For later 1'):
+            self.assertIn(said, tasks)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_saved_address_opens_and_a_hostile_one_does_not(self):
+        server = self.serve()
+        self.remember(server, owner=None)
+        scan = {**self.script('scan.py', '~/dev/shop'), 'project': 'garden', 'where': 'laptop', 'tasks': [], 'prs': [], 'collisions': []}
+        part = lambda name, status, note, **more: {'name': name, 'note': note, 'status': status, 'after': [], 'steps': [], 'prs': [], **more}
+        question = lambda context: {'id': 'post-1', 'role': 'coordinator', 'kind': 'decision', 'text': 'Which look?', 'advice': '', 'reason': '', 'context': context, 'source': '', 'detail': '', 'full': '', 'answered': '',
+                                    'explanation': '', 'explainPending': False, 'isFromRules': False, 'choices': [{'label': 'Warm', 'copy': 'x'}], 'doIt': '', 'explain': 'x'}
+
+        def page(context, *parts):
+            goals = [{'id': 'g1', 'title': 'Plan a garden', 'isAgreed': True, 'parts': list(parts), 'doneWhen': [{'text': 'It opens', 'result': '', 'by': '', 'how': ''}]}] if parts else []
+            words = self.look(server, self.state_of(scan, project='garden', goals=goals, posts=[question(context)] if context else []), 'now')['now']
+            return words, re.findall(r'<p class="look-at"><a class="link go" href="([^"]*)"', self.html['now'])
+        note = 'Opens only while the project runs on this Mac. It may show an error while agents are changing it.'
+        words, links = page('See http://localhost:5173/looks.', part('Looks', 'doing', 'Three looks at http://127.0.0.1:4000/a?b=1&c=2.'))
+        self.assertEqual(links, ['http://localhost:5173/looks', 'http://127.0.0.1:4000/a?b=1&amp;c=2'])
+        self.assertEqual(words.count(note), 2)
+        # A secure address needs no such line; no address, no link.
+        words, links = page('See https://example.com/looks.')
+        self.assertEqual((links, note in words), (['https://example.com/looks'], False))
+        self.assertEqual(page('Three looks are ready.', part('Looks', 'doing', 'Drawn.'))[1], [])
+        # Only this Mac or a secure page, and nothing that breaks out of the link.
+        for hostile in ('http://localhost@evil.example/x', 'http://localhost.evil.example/x', 'http://evil.example/x', 'javascript:alert(1)//http:', 'https://user:pass@evil.example/', 'http://127.0.0.1.evil.example'):
+            self.assertEqual(page(f'Open {hostile} now', part('Looks', 'doing', hostile))[1], [], hostile)
+        page('See https://example.com/"onmouseover="alert(1) <img src=x onerror=alert(1)>')
+        self.assertNotRegex(self.html['now'], r'<img src=x|<a[^>]*onmouseover')
+        # Built and not verified: it opens, and still says that nobody checked it. A file is named where it is.
+        words, links = page('', part('Looks', 'done', 'Saved in docs/looks.html'), part('Page', 'done', 'Runs at http://localhost:5173'))
+        self.assertIn('http://localhost:5173', links)
+        for said in ('The result has not been checked yet.', 'Not verified', 'Saved in docs/looks.html', note):
+            self.assertIn(said, words)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_missing_thing_stays_beside_a_question_and_a_merge_stands_once(self):
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
+        scan = {**self.script('scan.py', '~/dev/shop'), 'project': 'garden', 'tasks': [], 'collisions': []}
+        number = scan['prs'][0]['number']
+        part = lambda **more: {'name': 'Looks', 'note': '', 'status': 'doing', 'after': [], 'steps': [], 'prs': [], **more}
+        card = lambda id, text, **more: {'id': id, 'role': 'coordinator', 'kind': 'decision', 'text': text, 'advice': '', 'reason': '', 'context': '', 'source': '', 'detail': '', 'full': '', 'answered': '', 'explanation': '',
+                                         'explainPending': False, 'isFromRules': False, 'choices': [{'label': 'Yes', 'copy': 'x'}], 'doIt': '', 'explain': 'x', **more}
+
+        def needs(one, post):
+            goals = [{'id': 'g1', 'title': 'Plan a garden', 'isAgreed': True, 'parts': [one]}]
+            return self.look(server, self.state_of(scan, project='garden', goals=goals, posts=[post]), 'now')['now'].split('Needs you', 1)[1].split('Project tasks', 1)[0]
+        tie = {'goal': 'g1', 'part': 1}
+        self.assertIn('Waiting for your three images', needs(part(waits='your three images'), card('post-1', 'Which font?', tie=tie)))
+        self.assertNotIn('Blocked', needs(part(waits='your three images'), card('post-1', 'Can you send your three images?', tie=tie)))
+        self.assertNotIn('Blocked', needs(part(note='Waiting for your merge', prs=[number]), card(f'rule-pr-{number}', 'Merge the looks?', isFromRules=True)))
 
     def test_advice_from_rules_names_a_technique_that_exists(self):
         read = lambda *path: open(os.path.join(ROOT, *path)).read()
@@ -1116,7 +1212,7 @@ class Panel(unittest.TestCase):
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
         left = now.split('Project tasks', 1)[1]
-        for said in ('A solid base Now: Layer 2: checks · 1 open pull request 1 of 4 parts done Main agent · working', 'Layer 1: clean up Done', 'Layer 2: checks Main agent · working', 'Ask the Checker Not started', 'Layer 3: verify Waiting for Layer 2. Waiting', 'Layer 4: rules Start', 'Proposed goals 1 Let friends join Not approved Start'):
+        for said in ('A solid base Now: Layer 2: checks · 1 open pull request 1 of 4 parts done Main agent · working', 'Layer 1: clean up Done', 'Layer 2: checks Main agent · working', 'Ask the Checker Not started', 'Layer 3: verify Waiting for Layer 2. Waiting', 'Layer 4: rules Start', 'Proposed goals 1 Let friends join Not approved Plan this goal'):
             self.assertIn(said, left)
         # A circle in front of each row says how far it is.
         for look, name in (('now lit', 'A solid base'), ('done', 'Layer 1: clean up'), ('now lit', 'Layer 2: checks'), ('open', 'Layer 3: verify'), ('idea', 'Let friends join')):
@@ -1485,11 +1581,14 @@ class Panel(unittest.TestCase):
         for words in ('Another project', 'What worked', 'Make it a project rule'):
             self.assertNotIn(words, page.split('Review completed work', 1)[-1])
         self.assertNotIn('<b>two</b>', self.html['review/lessons'])
-        # A file that holds nothing usable leaves the page able to draw again, after it was read.
+        # A file that holds nothing usable leaves the page able to draw again, and it says so instead of "none".
         with open(os.path.join(server.HERE, 'lessons.json'), 'w') as out:
             out.write('null')
         self.play(server, state, "await new Promise(go => setTimeout(go, 1000)); draw(lastState)")
-        self.assertIn('Lessons 0', self.words(self.html['review']))
+        words = self.words(self.html['review'])
+        # No number is given for what could not be read: the name is followed by the next word, never by a count.
+        self.assertRegex(words, r'Lessons (?!\d)')
+        self.assertNotRegex(words, r'Lessons \d')
 
     def online(self):
         """The made-up shop after it went online: no components.json, and some parts are not ready."""
@@ -1816,9 +1915,9 @@ print({json.dumps(answer)!r})
         made = {'id': 'p5', 'wish': 'Alert me', 'at': 5, 'sha': scan['live']['sha'], 'status': 'ready', 'by': 'page', 'answers': [], **reader.estimate(self.FILLED, scan)}
         state, turn = self.state_of(scan, preview=made), "setView('preview')"
         words, html = self.structure(state, turn)
-        for one in ('Get alerts when the app breaks Edit shop Preview only No changes made Today, errors go into a log.', 'Try a scenario Simulation Report &lt;b&gt;fails&lt;/b&gt; Data is late A visitor submits a report, but it fails.',
-                    'Today No alert It is in a log. With alerts Report failed Just now AI check failed. The visitor still sees an error.', 'Main agent When should you get an alert? Start with tasks that fail. When a task fails For every error Copy the plan request',
-                    'What would change Website and server Your alerts New', 'Things to consider Too many alerts You may ignore them.', 'Still to decide Email or chat? Technical details and sources Error &lt;i&gt;monitoring&lt;/i&gt; New Collect errors.', 'The scenarios are based on route.ts. Other routes log the same way.', 'Nothing was run.'):
+        for one in ('Get alerts when the app breaks Edit shop Preview only No changes made Nothing was run Today, errors go into a log.', 'Try a scenario Simulation Report &lt;b&gt;fails&lt;/b&gt; Data is late A visitor submits a report, but it fails.',
+                    'Today No alert It is in a log. Seen in the code · route.ts With alerts Report failed Just now AI check failed. Estimated impact The visitor still sees an error. Not verified', 'Main agent When should you get an alert? Start with tasks that fail. When a task fails For every error Copy the plan request',
+                    'What would change Estimated impact Website and server Your alerts New', 'Things to consider Estimated impact Too many alerts You may ignore them.', 'Still to decide Email or chat? Technical details and sources Error &lt;i&gt;monitoring&lt;/i&gt; New Collect errors. Estimated impact', 'The scenarios are based on route.ts. Other routes log the same way.', 'Nothing was run.'):
             self.assertIn(one, words)
         # Nothing to ask where both options alert. The technical part and the map are one click further.
         self.assertNotIn('Here too?', words)
@@ -1826,7 +1925,7 @@ print({json.dumps(answer)!r})
         self.assertNotIn('Inferred.', words)
         second = f"{turn}; document.querySelector('[data-moment=\"1\"]').click()"
         words, html = self.structure(state, second)
-        self.assertIn('With alerts Still no alert The app recovers. Is it fine as it is? Yes, it recovered No, tell me', words)
+        self.assertIn('With alerts Still no alert The app recovers. Not verified Is it fine as it is? Yes, it recovered No, tell me', words)
         # Each answer names the options it fits, so a yes may well mean no change. Result, choice and plan follow it.
         words, html = self.structure(state, f"{second}; document.querySelector('[data-want=\"1\"]').click()")
         self.assertIn('With alerts Subway data late Just now', words)
@@ -1835,6 +1934,56 @@ print({json.dumps(answer)!r})
         words, html = self.structure(state, f"{second}; document.querySelector('[data-want=\"1\"]').click(); document.querySelector('[data-option=\"0\"]').click()")
         self.assertIn('Still no alert', words)
         self.assertIn('Does not match your answers in the scenarios.', words)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_preview_never_says_as_a_fact_that_something_works(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        said = {'plain': ['Sold out', 'The Sea cup shows a Sold out label. Save still works.', None], 'title': ['Save still works', 'Nothing else is needed.', None], 'seen': ['No label', 'route.ts holds no stock count. The cart works.', 'src/route.ts'],
+                'inferred': ['No label', 'Nobody is told.', ''], 'not': ['Two labels', "The cart isn't affected.", None], 'price': ['New price', 'The cup costs $1.50 now.', None]}
+        script = f"document.body.dataset.said = JSON.stringify(Object.fromEntries(Object.entries({json.dumps(said)}).map(([name, [title, text, where]]) => [name, statement(title, text, where ?? undefined)])))"
+        self.structure(self.state_of(scan), script)
+        out = json.loads(html.unescape(re.search(r'data-said="([^"]*)"', self.html['structure']).group(1)))
+        words = {name: ' '.join(re.sub(r'<[^>]+>', ' ', one).split()) for name, one in out.items()}
+        self.assertEqual(words, {
+            'plain': 'Sold out The Sea cup shows a Sold out label. Estimated impact Save still works. Not verified',
+            'title': 'Save still works Nothing else is needed. Not verified',
+            'seen': 'No label route.ts holds no stock count. Seen in the code · src/route.ts The cart works. Not verified',
+            'inferred': 'No label Nobody is told. Not verified',
+            'not': "Two labels Estimated impact The cart isn't affected. Not verified",
+            'price': 'New price The cup costs $1.50 now. Estimated impact'})
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_what_could_not_be_read_is_never_shown_as_nothing_saved(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        server = self.serve()
+        page = self.look(server, self.state_of(scan), 'now')
+        self.assertNotIn('could not be read, so', page['now'])
+        with open(os.path.join(server.HERE, 'lessons.json'), 'w') as file:
+            file.write('{"shop": [')
+        page = self.look(server, self.state_of(scan, unread='/x/store-1.json'), 'now', 'tests')
+        for one in page.values():
+            self.assertIn('Saved goals, questions and test results could not be read', one)
+        with open(os.path.join(server.HERE, 'app.js'), 'a', encoding='utf-8') as out:
+            out.write("\n;const ready = setInterval(() => { if (!lastState || !recall || !isLessonsUnread) return; clearInterval(ready); memory.view = 'lessons'; draw(lastState) }, 50)\n")
+        words = self.look(server, self.state_of(scan), 'review')['review']
+        self.assertIn('Lessons could not be read, so none are shown. Nothing was deleted.', words)
+        self.assertNotIn('No lessons recorded', words)
+
+    def test_a_store_that_cannot_be_read_is_named_unless_another_holds_this_pages_chats(self):
+        scan = self.script('scan.py', '~/dev/shop')
+        server = self.serve()
+        self.assertEqual(server.read_memory(), ({}, ''))
+        server.ask = lambda script, *args: scan if script == 'scan.py' else {'ok': True, 'path': scan['path']} if args else ['shop']
+        broken = server.STORE.replace('*', '2')
+        with open(broken, 'w') as out:
+            out.write('{"bundle:shop": ')
+        self.assertEqual(server.read_memory(), ({}, broken))
+        self.assertEqual(server.show('shop'), '')
+        with open(server.STATE) as file:
+            self.assertEqual(json.load(file)['unread'], broken)
+        with open(server.STORE.replace('*', '1'), 'w') as out:
+            json.dump({'panel': server.HERE, 'kept': 1}, out)
+        self.assertEqual((server.read_memory()[0]['kept'], server.read_memory()[1]), (1, ''))
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_preview_is_shown_only_when_one_was_made(self):
@@ -1854,7 +2003,7 @@ print({json.dumps(answer)!r})
         ready = {**kept, 'status': 'ready', 'sha': 'older', 'unsure': 'Which phones they use.', 'changed': [{'part': 'screens', 'note': 'x', 'why': 'They need a page.', 'isGone': False}, {'part': 'safety', 'where': 'middleware.ts', 'note': '', 'why': 'Not needed.', 'isGone': True}],
                  'added': [{'name': 'Accounts', 'note': 'x', 'why': 'To tell them apart.', 'from': 'screens', 'place': 'Cloud'}]}
         words, html = self.structure(self.state_of(scan, preview=ready), turn)
-        for one in ('Let &lt;b&gt;people&lt;/b&gt; sign in', 'Preview only No changes made', 'The project has changed since this preview.', 'Which phones they use.', 'Is this what you want?', 'User interface Changes They need a page.', 'Security Removed Not needed. Based on middleware.ts', 'Accounts New To tell them apart. Where it would run: Cloud.'):
+        for one in ('Let &lt;b&gt;people&lt;/b&gt; sign in', 'Preview only No changes made Nothing was run', 'The project has changed since this preview.', 'Which phones they use.', 'Is this what you want?', 'User interface Changes They need a page. Estimated impact', 'Security Removed Not needed. Estimated impact Based on middleware.ts', 'Accounts New To tell them apart. Where it would run: Cloud. Estimated impact'):
             self.assertIn(one, words)
         self.assertNotIn('Try a scenario', words)
         self.assertIn('data-post="preview-p1:go"', html)
@@ -1885,7 +2034,7 @@ print({json.dumps(answer)!r})
         for one in ('Dependencies', 'Impact of removal'):
             self.assertIn(one, words)
         words, _ = self.structure(self.state_of(scan, preview=ready), f"{start}; document.querySelector('[data-wish-now]').click()")
-        self.assertIn('Things to consider Accounts To keep others out.', words)
+        self.assertIn('Things to consider Estimated impact Accounts To keep others out.', words)
         # Only what the change brings: the project's own list stays on Current.
         self.assertNotIn('Project readiness', words)
 

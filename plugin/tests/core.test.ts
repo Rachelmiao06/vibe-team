@@ -22,11 +22,13 @@ const pull = (more: Record<string, unknown> = {}) => ({
 })
 
 // Everything around the plugin. `files` are the paths that exist; `page` is every state the web page was given.
-function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as Record<string, unknown> } = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[], claims: null as any }
+function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as Record<string, unknown>, beforeStore = (_: any) => {} } = {}) {
+  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', isDeaf: false, scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[], claims: null as any }
   const clock = mock.clock(on)
   // What another chat wrote there since.
   on('store.get', { key: 'claims' }, (_: any, e: any, next: any) => (seen.claims ? { value: seen.claims } : next(e)))
+  // A test's own hooks on the store, such as another chat writing at the same moment, come before it.
+  beforeStore(on)
   mock.store(on, { project: `~/dev/${WATCHED}`, inboxOffset: 0, ...store })
   on('session.id', () => ({ value: 'chat-1' }))
   on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
@@ -38,6 +40,7 @@ function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('prompt.compose', () => ({ sections: [{ id: 'base', text: 'base', scope: 'session' }] }))
   on('prompt.submit', (_: any, e: any) => {
+    if (e.origin.kind === 'plugin' && seen.isDeaf) throw new Error('closed')
     if (e.origin.kind === 'plugin') seen.prompts.push(e.text)
     return { text: e.text, context: e.context }
   })
@@ -68,6 +71,11 @@ function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as
   return Object.assign(seen, { clock, shown: () => seen.page[seen.page.length - 1] })
 }
 
+// Requests for a plan that once opened a plan stop as a go-ahead.
+const ASKS_FOR_PLAN = ['go ahead with the plan', 'Ok, go ahead with the plan', 'build it after we have a plan', 'do it once we have a plan', 'build it when the plan is ready', 'go ahead and plan it first', 'go ahead, make me a plan', 'start building after I approve the plan']
+// A change of more than a few lines: a small fix needs no plan.
+const BIG = 'one\ntwo\nthree\nfour'
+const BIGGER = 'one\ntwo\nthree\nfour\nfive'
 const says = ($: any, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } })
 const compose = ($: any) => $.prompt.compose({ model: 'm', promptModel: 'm', surfaces: [], tools: [], outputStyle: null, traits: [] })
 const open = ($: any) => says($, 'vibe coding, open the panel')
@@ -239,7 +247,7 @@ describe('better structured: the chat knows how to work', () => {
   test('no plan: code waits until she has spoken, and the plan itself may be written', async ($, on) => {
     world(on)
     await open($)
-    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: BIG, new_string: BIGGER }) as any
     expect((await edit()).deny).toContain('no plan yet')
     expect(((await $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/docs/SPEC.md`, content: 'plan' })) as any).deny).toBeUndefined()
     // Asking again without her does not get past it.
@@ -262,7 +270,7 @@ describe('better structured: the chat knows how to work', () => {
   test('only a yes to skipping the plan opens it, not whatever she says next', async ($, on) => {
     const at = world(on)
     await open($)
-    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: BIG, new_string: BIGGER }) as any
     for (const text of ['no, write the plan first', 'continue', 'yes, add the line to notes.md', 'skip it?']) {
       expect((await edit()).deny).toContain('no plan yet')
       await says($, text)
@@ -278,7 +286,7 @@ describe('better structured: the chat knows how to work', () => {
   test('a refusal holds: the edit waits until she says to go on', async ($, on) => {
     world(on)
     await open($)
-    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: BIG, new_string: BIGGER }) as any
     expect((await edit()).deny).toContain('no plan yet')
     for (const no of ['no, write the plan first', 'thanks', 'No.', '先别写代码', "don't skip it"]) {
       await says($, no)
@@ -291,7 +299,7 @@ describe('better structured: the chat knows how to work', () => {
   test('an answer that says wait holds, also when it begins with ok or yes', async ($, on) => {
     world(on)
     await open($)
-    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: BIG, new_string: BIGGER }) as any
     await edit()
     for (const no of ['Ok, wait, write the plan first', "okay so don't build it yet", 'yes, but wait until I send the dates', '好的，先等一下']) {
       await says($, no)
@@ -302,7 +310,7 @@ describe('better structured: the chat knows how to work', () => {
   test('a yes with a condition is still a yes', async ($, on) => {
     world(on)
     await open($)
-    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: BIG, new_string: BIGGER }) as any
     for (const yes of ["ok build it, but don't change the footer", "I can't wait to see it, go ahead", '可以，开始吧，别动页脚', '好的，做吧，但不要改页脚']) {
       expect((await edit()).deny).toContain('no plan yet')
       await says($, 'no, the plan first')
@@ -323,10 +331,276 @@ describe('better structured: the chat knows how to work', () => {
     expect(isShown()).toBe(false)
   })
 
+  // Her answer to "no plan yet" belongs to the goal she is on: every chat and helper on it follows it, another goal is asked again.
+  const goalOf = (id: string, title: string) => ({ id, title, isAgreed: true, parts: [{ name: 'Build the pages', status: 'doing', after: [] }, { name: 'Go live', status: 'next', after: [] }] })
+  const onGoal = (answers: Record<string, unknown> = {}, goals = [goalOf('g1', 'Build the shop')]) =>
+    ({ store: { [`bundle:${WATCHED}`]: { posts: [], goals, goalCount: goals.length }, planAnswers: answers } })
+  const code = ($: any, path = 'src/cart.ts', agentId?: string) =>
+    $.tool.call({ tool: 'Write', file_path: `${HOME}/${WATCHED}/${path}`, content: 'x', ...(agentId ? { agentId } : {}) } as any) as any
+
+  test('a clear yes for a goal lets every chat, helper and worktree on it go on', async ($, on) => {
+    world(on, onGoal())
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    await says($, 'skip the plan')
+    expect((await code($)).deny).toBeUndefined()
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+    expect((await code($, '.claude/worktrees/first/src/about.ts')).deny).toBeUndefined()
+  })
+
+  test('an unclear answer or another subject opens it for nobody', async ($, on) => {
+    world(on, onGoal())
+    await open($)
+    for (const text of ['continue', 'thanks', 'yes, add the line to notes.md', 'skip it?']) {
+      expect((await code($)).deny).toContain('no plan yet')
+      await says($, text)
+      expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('no plan yet')
+    }
+  })
+
+  test('a helper stopped by the plan is let through by her clear yes', async ($, on) => {
+    world(on, onGoal())
+    await open($)
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('no plan yet')
+    await says($, 'skip it')
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+    expect((await code($)).deny).toBeUndefined()
+  })
+
+  test('a pressed "Skip the plan" is kept for the goal too', async ($, on) => {
+    const at = world(on, onGoal())
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    await $.tool.call({ tool: 'mcp__vibe-team__post', role: 'coordinator', kind: 'decision', text: 'Write a plan first?', options: ['Write the plan', 'Skip the plan'] } as any)
+    const post = at.shown().posts.find((one: any) => one.kind === 'decision')
+    await press(at, { kind: 'choice', postId: post.id, choice: 1 })
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+  })
+
+  test('a skip kept by another chat counts here, but only for its own goal', async ($, on) => {
+    const skip = { answer: 'skip', at: 1, said: 'skip the plan' }
+    world(on, onGoal({ [`plan:${WATCHED}:g1`]: skip }, [goalOf('g2', 'Add the blog')]))
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    expect((await code($, 'src/blog.ts', 'helper-1')).deny).toContain('no plan yet')
+  })
+
+  test('a skip kept by another chat on the same goal counts here', async ($, on) => {
+    world(on, onGoal({ [`plan:${WATCHED}:g1`]: { answer: 'skip', at: 1, said: 'skip the plan' } }))
+    await open($)
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+    expect((await code($)).deny).toBeUndefined()
+  })
+
+  test('her wait holds every agent on the goal, until her clear yes', async ($, on) => {
+    world(on, onGoal())
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    await says($, 'no, write the plan first')
+    expect((await code($)).deny).toContain('her answer was to wait')
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('her answer was to wait')
+    await says($, 'thanks')
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('her answer was to wait')
+    await says($, 'ok, skip the plan')
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+    expect((await code($)).deny).toBeUndefined()
+  })
+
+  test('a wait kept by another chat holds here too, also after a yes this chat heard', async ($, on) => {
+    world(on, onGoal({ [`plan:${WATCHED}:g1`]: { answer: 'wait', at: 1, said: 'plan first' } }))
+    await open($)
+    expect((await code($)).deny).toContain('her answer was to wait')
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('her answer was to wait')
+  })
+
+  test('"the plan first" later takes back a skip she gave for the goal', async ($, on) => {
+    world(on, onGoal({ [`plan:${WATCHED}:g1`]: { answer: 'skip', at: 1, said: 'skip the plan' } }))
+    await open($)
+    expect((await code($)).deny).toBeUndefined()
+    await says($, 'no wait, the plan first')
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('her answer was to wait')
+  })
+
+  test('a request for the plan opens it for no chat or helper on the goal; a clear yes still does', async ($, on) => {
+    world(on, onGoal())
+    await open($)
+    for (const text of ASKS_FOR_PLAN) {
+      expect([text, (await code($)).deny ?? '']).toEqual([text, expect.stringContaining('no plan yet')])
+      await says($, text)
+      expect([text, (await code($)).deny ?? '']).toEqual([text, expect.stringContaining('no plan yet')])
+      expect([text, (await code($, 'src/shop.ts', 'helper-1')).deny ?? '']).toEqual([text, expect.stringContaining('no plan yet')])
+    }
+    await says($, 'skip the plan')
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+  })
+
+  // Approving a plan, asking for one, an unclear answer and skipping it, in English and in Chinese: only the last is kept for every agent.
+  const APPROVES_PLAN = ['go ahead with the plan', 'the plan looks good, build it', '按这个计划做吧', '计划没问题，开始吧']
+  const REQUESTS_PLAN = ['build it after we have a plan', 'make me a plan first', '先写个计划', '有了计划再做', '做个计划吧']
+  const UNCLEAR = ['ok', 'continue', 'sure, sounds good', '好的', '继续', '嗯']
+  const SKIPS_PLAN = ['skip the plan', 'go ahead without a plan', 'ok, skip the plan for now', '跳过计划', '不用计划了，直接写代码']
+
+  for (const [kind, texts] of [['approves the plan', APPROVES_PLAN], ['asks for a plan', REQUESTS_PLAN], ['is unclear', UNCLEAR]] as const)
+    for (const text of texts)
+      test(`"${text}" ${kind}: it opens the plan stop for nobody on the goal`, async ($, on) => {
+        world(on, onGoal())
+        await open($)
+        expect((await code($)).deny).toContain('no plan yet')
+        await says($, text)
+        expect((await code($)).deny).toContain('no plan yet')
+        expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('no plan yet')
+      })
+
+  for (const text of SKIPS_PLAN)
+    test(`"${text}" skips the plan: every agent on the goal goes on`, async ($, on) => {
+      world(on, onGoal())
+      await open($)
+      expect((await code($)).deny).toContain('no plan yet')
+      await says($, text)
+      expect((await code($)).deny).toBeUndefined()
+      expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+    })
+
+  for (const text of ['build it', 'go ahead', '可以，开始吧'])
+    test(`"${text}" is a plain go-ahead: it opens the stop in this chat only, not for the other agents`, async ($, on) => {
+      world(on, onGoal())
+      await open($)
+      expect((await code($)).deny).toContain('no plan yet')
+      await says($, text)
+      expect((await code($)).deny).toBeUndefined()
+      expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('no plan yet')
+    })
+
+  test('two goals in one project keep their own answers, and a dropped goal passes none on', async ($, on) => {
+    const two = [goalOf('g1', 'Build the shop'), { ...goalOf('g2', 'Add the blog'), parts: [{ name: 'Write the posts', status: 'next', after: [] }] }]
+    world(on, onGoal({ [`plan:${WATCHED}:g1`]: { answer: 'wait', at: 1, said: 'plan first' }, [`plan:${WATCHED}:g2`]: { answer: 'skip', at: 1, said: 'skip the plan' } }, two))
+    await open($)
+    expect((await code($)).deny).toContain('her answer was to wait')
+    await $.tool.call({ tool: 'mcp__vibe-team__goal', goal: 'g2', drop: true } as any)
+    await $.tool.call({ tool: 'mcp__vibe-team__goal', title: 'Add a newsletter', agreed: true, parts: [{ name: 'Sign-up form' }] } as any)
+    await $.tool.call({ tool: 'mcp__vibe-team__goal', goal: 'g1', drop: true } as any)
+    expect((await code($)).deny).toContain('no plan yet')
+    expect((await code($)).deny).not.toContain('her answer was to wait')
+  })
+
+  test('a yes given on a goal does not carry over to the goal after it', async ($, on) => {
+    world(on, onGoal())
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    await says($, 'skip the plan')
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+    await $.tool.call({ tool: 'mcp__vibe-team__goal', title: 'Add the blog', agreed: true, parts: [{ name: 'Write the posts' }] } as any)
+    await $.tool.call({ tool: 'mcp__vibe-team__goal', goal: 'g1', drop: true } as any)
+    expect((await code($)).deny).toContain('no plan yet')
+    expect((await code($, 'src/blog.ts', 'helper-1')).deny).toContain('no plan yet')
+  })
+
+  test('a finished goal passes its skip to nobody', async ($, on) => {
+    const done = { ...goalOf('g1', 'Build the shop'), parts: [{ name: 'Build the pages', status: 'done', after: [] }] }
+    world(on, onGoal({ [`plan:${WATCHED}:g1`]: { answer: 'skip', at: 1, said: 'skip the plan' } }, [done, goalOf('g2', 'Add the blog')]))
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    expect((await code($, 'src/blog.ts', 'helper-1')).deny).toContain('no plan yet')
+  })
+
+  test('a wait takes back her skip for every agent on the goal', async ($, on) => {
+    world(on, onGoal({ [`plan:${WATCHED}:g1`]: { answer: 'skip', at: 1, said: 'skip the plan' } }))
+    await open($)
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+    await says($, 'wait')
+    expect((await code($)).deny).toContain('her answer was to wait')
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('her answer was to wait')
+    expect((await code($, '.claude/worktrees/first/src/about.ts', 'helper-2')).deny).toContain('her answer was to wait')
+  })
+
+  test('English and Chinese yes and wait act the same for every agent on the goal', async ($, on) => {
+    world(on, onGoal())
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    const pairs = [['skip the plan', 'no, the plan first'], ['跳过计划', '先别写代码'], ['ok, skip the plan for now', "don't build it yet"], ['不用计划了，直接写代码', '等一下，先写计划']]
+    for (const [yes, no] of pairs) {
+      await says($, yes)
+      expect([yes, (await code($)).deny]).toEqual([yes, undefined])
+      expect([yes, (await code($, 'src/shop.ts', 'helper-1')).deny]).toEqual([yes, undefined])
+      await says($, no)
+      expect([no, (await code($)).deny ?? '']).toEqual([no, expect.stringContaining('her answer was to wait')])
+      expect([no, (await code($, 'src/shop.ts', 'helper-1')).deny ?? '']).toEqual([no, expect.stringContaining('her answer was to wait')])
+    }
+  })
+
+  test('the few-lines rule opens only the plan stop: a file in use still waits', async ($, on) => {
+    world(on, { store: { claims: { [`${WATCHED}/src/app/page.tsx`]: { session: 'chat-2', agent: 'main', at: Date.now() } } } })
+    await open($)
+    const done = (await $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'Welcom', new_string: 'Welcome' })) as any
+    expect(done.deny).toContain('Another chat is changing src/app/page.tsx')
+  })
+
+  test('two chats answering at the same moment both keep their answer', async ($, on) => {
+    const wrote: any[] = []
+    let isFirst = true
+    world(on, {
+      ...onGoal(),
+      beforeStore: (on: any) =>
+        on('store.set', { key: 'planAnswers' }, async (_: any, e: any, next: any) => {
+          wrote.push(e.value)
+          if (!isFirst) return next(e)
+          isFirst = false
+          // Another chat keeps its wait for another goal between this chat's read and its write.
+          await next({ ...e, value: { [`plan:${WATCHED}:g2`]: { answer: 'wait', at: 1, said: 'plan first' } }, ifVersion: undefined })
+          return { value: { isSet: false } }
+        }),
+    })
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    await says($, 'skip the plan')
+    expect(Object.keys(wrote.at(-1) ?? {}).sort()).toEqual([`plan:${WATCHED}:g1`, `plan:${WATCHED}:g2`])
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toBeUndefined()
+  })
+
+  test('a skip lets nobody into a file another chat is changing', async ($, on) => {
+    const at = onGoal({ [`plan:${WATCHED}:g1`]: { answer: 'skip', at: 1, said: 'skip the plan' } })
+    world(on, { store: { ...at.store, claims: { [`${WATCHED}/src/cart.ts`]: { session: 'chat-2', agent: 'main', at: Date.now() } } } })
+    await open($)
+    expect((await code($)).deny).toContain('Another chat is changing src/cart.ts')
+  })
+
+  test('a fix of a few lines needs no plan; a new file and a larger change still do', async ($, on) => {
+    world(on, onGoal())
+    await open($)
+    const edit = (old_string: string, new_string: string) =>
+      $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string, new_string }) as any
+    expect((await edit('Welcom', 'Welcome')).deny).toBeUndefined()
+    expect((await edit('a\nb\nc\nd', 'a\nb\nc\nd\ne')).deny).toContain('no plan yet')
+    expect((await code($)).deny).toContain('no plan yet')
+  })
+
+  test('her wait holds a fix of a few lines too, in every chat and helper on the goal', async ($, on) => {
+    world(on, onGoal())
+    await open($)
+    const small = (agentId?: string) => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b', ...(agentId ? { agentId } : {}) } as any) as any
+    expect((await code($)).deny).toContain('no plan yet')
+    await says($, 'no, write the plan first')
+    expect((await small()).deny).toContain('her answer was to wait')
+    expect((await small('helper-1')).deny).toContain('her answer was to wait')
+    await says($, 'skip the plan')
+    expect((await small()).deny).toBeUndefined()
+  })
+
+  test('a "Skip the plan" that did not reach the chat opens nothing', async ($, on) => {
+    const at = world(on, onGoal())
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    await $.tool.call({ tool: 'mcp__vibe-team__post', role: 'coordinator', kind: 'decision', text: 'Write a plan first?', options: ['Write the plan', 'Skip the plan'] } as any)
+    const post = at.shown().posts.find((one: any) => one.kind === 'decision')
+    at.isDeaf = true
+    await press(at, { kind: 'choice', postId: post.id, choice: 1 })
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('no plan yet')
+  })
+
   test('a small goal that was agreed is its own plan', async ($, on) => {
     world(on)
     await open($)
-    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b' }) as any
+    const edit = () => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: BIG, new_string: BIGGER }) as any
     const goal = (more: object) => $.tool.call({ tool: 'mcp__vibe-team__goal', title: 'Publish the class page', agreed: true, done_when: ['The page shows the three dates'], ...more } as any)
     await goal({ parts: [{ name: 'Build the page' }, { name: 'Add the booking form' }] })
     expect((await edit()).deny).toContain('no plan yet')
@@ -408,6 +682,9 @@ describe('the words that let a stopped edit through', () => {
       expect(letThrough(text, [plan], 1)).toEqual(['plan'])
     for (const text of ['go ahead and write the spec', 'Should we go ahead without a plan?', 'why did you proceed?', 'I am not sure we should go ahead', 'do it after the plan is written', "I'll do it myself", 'ok build it but write the plan first', '不要这个', '不要它', '直接写吧'])
       expect(letThrough(text, [plan], 1)).toEqual([])
+    // A request for the plan, however it is said, is not a skip.
+    for (const text of ASKS_FOR_PLAN) expect([text, letThrough(text, [plan], 1)]).toEqual([text, []])
+    for (const text of ['skip the plan', 'go ahead without a plan', 'build it', "ok, don't wait for the plan, go ahead"]) expect([text, letThrough(text, [plan], 1)]).toEqual([text, ['plan']])
     expect(letThrough('go ahead', [plan], 2)).toEqual([])
     expect(letThrough('go ahead', [file('src/cart.ts')], 1)).toEqual([])
     expect(letThrough('直接写吧', [file('src/cart.ts')], 1)).toEqual(['src/cart.ts'])

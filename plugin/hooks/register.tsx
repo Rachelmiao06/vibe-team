@@ -2,13 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { adviceFor } from './advice.js'
-import { authorOf, factsOf, inProjects, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
+import { authorOf, factsOf, inProjects, MAIN, noteAsked, noteStop, noteTool, noteTurn, noteWait, reportOf, wasHalted } from './agents'
 import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from './handoff.js'
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
 import { answer, ANSWER_MAX, askFrom, asksIn, askWords, CLOSED, closingAsk, failAsks, isComing, keepAsk, QUESTION_MAX, readAnswer, secondFrom, secondWords, startAsks, whyFailed } from './asks'
-import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, verdictOn, whole, LESSON_CHOICES, lessonFrom } from './cards'
+import { allPosts, backupWords, chips, clip, cut, explainAsk, isBackup, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, verdictOn, whole, LESSON_CHOICES, lessonFrom } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NO_GOAL, NOT_ON_PAGE, tieSteps, verify } from './goals'
-import { isReached, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
+import { isReached, openBefore, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
 import { hasBuilt, hasChangedSince, missingLook, noteProof } from './proof'
 import { COORDINATOR, decidedLines, HELPERS_NEXT, WHO } from './rules'
 import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, RECALL_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
@@ -17,7 +17,7 @@ import { keepChat, keepShared, openChats, sharedIn } from './chats'
 import { newExplore, sayExplore, sceneOf, scenarioFrom, withExplore } from './explore'
 import { estimate, goId, newPreview, sayCheck, sayPreview, wishFrom } from './preview'
 import { isCheckerReport, verdictIn } from './verdict'
-import { letThrough, type Stopped } from './edits'
+import { letThrough, saysSkip, type Stopped } from './edits'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import { askOf, entriesOf, entryNamed, KEEP_DECISIONS, KEEP_PRESSED, lessonsText, lineOf, olderText, relatedText, relatedTo } from './memory.js'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
@@ -257,6 +257,9 @@ async function publish($: EngineInterface, isFromScan = false) {
     next: post.next ?? '',
     about: post.about ?? '',
     chat: post.id.startsWith(ASK) ? (post.chat ?? '') : '',
+    tie: post.tie ?? null,
+    // What a backup would hold, as read from the project. A rule's own card says it in its words already.
+    covers: post.kind === 'decision' && !post.isFromRules && isBackup(post, scan) ? backupWords(scan) : '',
     isFromRules: post.isFromRules,
     weight: post.weight ?? '',
     closed: post.closed ?? null,
@@ -334,6 +337,7 @@ async function submitClick($: EngineInterface, label: string, sentence: string, 
     .then(() => true, () => false)
 }
 
+const NOT_PASSED = 'It could not be passed to the chat.'
 // The questions this copy of the plugin sent to its chat. One that carries this chat's name and is not here was sent before the chat closed.
 const sentAsks = new Set<string>()
 async function sendAsk($: EngineInterface, label: string, ask: Ask, words: string) {
@@ -342,7 +346,7 @@ async function sendAsk($: EngineInterface, label: string, ask: Ask, words: strin
   await update($, panel, (was): PanelState => ({ ...was, asks: keepAsk(was.asks ?? [], { ...ask, chat }) }))
   await publish($)
   if (await submitClick($, label, words, { isWork: false })) return
-  await update($, panel, (was): PanelState => ({ ...was, asks: failAsks(was.asks ?? [], one => one.id === ask.id, 'It could not be passed to the chat.') }))
+  await update($, panel, (was): PanelState => ({ ...was, asks: failAsks(was.asks ?? [], one => one.id === ask.id, NOT_PASSED) }))
   await publish($)
 }
 
@@ -358,6 +362,14 @@ const helperFor = new Map<string, string>()
 // The questions from the page this turn answers: a helper started now works for them.
 let answering: string[] = []
 
+// The main agent stopped a helper itself. Its end can be reported before this is known, or after.
+async function sayStopped($: EngineInterface, id: unknown) {
+  noteStop(id)
+  if (!(await read($, panel)).helpers.some(one => one.id === id && one.end === 'stopped' && !one.stoppedBy)) return
+  await update($, panel, (was): PanelState => ({ ...was, helpers: was.helpers.map(one => (one.id === id && one.end === 'stopped' ? { ...one, stoppedBy: 'main' as const } : one)) }))
+  await publish($)
+}
+
 async function changeRequests($: EngineInterface, change: (state: PanelState) => Request[]) {
   const state = await read($, panel)
   const shown = state.scan?.project ?? nameOf(await watchedProject($))
@@ -369,12 +381,15 @@ async function changeRequests($: EngineInterface, change: (state: PanelState) =>
 }
 
 // Writes down that this chat took it, and hands it to the Main agent with the id to report on. The page shows the rest of its way.
-async function handOver($: EngineInterface, scan: Scan, one: Pick<Request, 'from' | 'step' | 'label' | 'about'>, words: (id: string) => string, id = `h-${Date.now()}`) {
+async function handOver($: EngineInterface, scan: Scan, one: Pick<Request, 'from' | 'step' | 'label' | 'about'>, words: (id: string) => string, id = `h-${Date.now()}`): Promise<boolean> {
   const request: Request = { ...one, id, at: Number(id.slice(2)), about: clip(one.about, 160), state: 'received', chat: chatName(await $.session.id()) }
   requestsIn.set(id, scan.project)
   await update($, panel, (was): PanelState => ({ ...was, requests: keepRequest(was.requests ?? [], request) }))
   await publish($)
-  if (words !== NO_WORDS) await submitClick($, one.label, words(id), { isTracked: true })
+  if (words === NO_WORDS || (await submitClick($, one.label, words(id), { isTracked: true }))) return true
+  await changeRequests($, was => changeRequest(was.requests ?? [], id, { state: 'blocked', note: NOT_PASSED, endedAt: Date.now() }))
+  await publish($)
+  return false
 }
 const NO_WORDS = () => ''
 const withReport = (sentence: string) => (id: string) => `${sentence}\nRequest ${id}. ${reportWords(id)}`
@@ -585,7 +600,8 @@ async function closeAsk($: EngineInterface, text: string) {
 // $.store key: presses on the way from the chat that reads the inbox to the chat whose question they answer.
 const PASSED = 'passed'
 type Passed = { to: string; line: string; at: number }
-const passedIn = (held: unknown) => (Array.isArray(held) ? (held as Passed[]) : []).filter(one => Date.now() - one.at < CLICK_MAX_AGE_MS)
+const passedIn = (held: unknown) => (Array.isArray(held) ? (held as Passed[]) : [])
+const isExpired = (one: Passed) => Date.now() - one.at >= CLICK_MAX_AGE_MS
 async function passOn($: EngineInterface, to: string, click: Click) {
   for (let turn = 0; turn < 5; turn += 1) {
     const held = await $.store.get(PASSED, { isVersioned: true })
@@ -597,9 +613,53 @@ async function takePassed($: EngineInterface) {
   const me = await $.session.id()
   const held = await $.store.get(PASSED, { isVersioned: true })
   const all = passedIn(held.value)
-  const own = all.filter(one => one.to === me)
-  if (own.length === 0 || !(await $.store.set(PASSED, all.filter(one => one.to !== me), { ifVersion: held.version })).isSet) return
-  for (const one of own) await handleClick($, one.line)
+  const isLeft = (one: Passed) => one.to !== me && !isExpired(one)
+  if (all.every(isLeft) || !(await $.store.set(PASSED, all.filter(isLeft), { ifVersion: held.version })).isSet) return
+  for (const one of all) {
+    // The chat it was for never took it. Whichever chat sees that says so, or its button stays "Sent" for good.
+    if (isExpired(one)) await giveBack($, JSON.parse(one.line) as Click)
+    else if (one.to === me) await handleClick($, one.line)
+  }
+}
+
+// Tells the page that nothing was done with a press, so its button works again.
+async function giveBack($: EngineInterface, click: Click) {
+  const held = await $.store.get(REFUSED).catch(() => null)
+  const one = { at: click.at ?? Date.now(), saidAt: Date.now(), project: click.shown ?? nameOf(await watchedProject($)), id: click.postId ?? click.kind ?? '' }
+  await $.store.set(REFUSED, [...(Array.isArray(held) ? held : []), one].slice(-20)).catch(() => null)
+}
+
+// Her answer did not reach the chat: the question is open again, and what waited for it waits again.
+async function reopen($: EngineInterface, post: Post, waiting?: Request) {
+  await update($, panel, (was): PanelState => {
+    const { [post.id]: _, ...answered } = was.answered ?? {}
+    return { ...was, answered, posts: was.posts.map(one => (one.id === post.id ? { ...one, answered: post.answered } : one)) }
+  })
+  if (waiting) await changeRequests($, was => changeRequest(was.requests ?? [], waiting.id, waiting))
+  await publish($)
+  return false
+}
+
+// Presses that ask for work or an answer, so it matters which chat gets them. Her own word on something is written down by any chat.
+const FOR_CHAT = ['part', 'task', 'do', 'handoff', 'choice', 'sync', 'tidy', 'version', 'shots', 'compare', 'undo', 'test', 'trial', 'pattern', 'memory', 'preview', 'explore', 'ask']
+// The other open chat a press belongs to, by session id: the one on this goal, else one on this project when this chat works on
+// something else. '' when this chat may take it itself.
+async function ownerOf($: EngineInterface, state: PanelState, scan: Scan, click: Click) {
+  if (click.isPassed || !FOR_CHAT.includes(click.kind ?? '')) return ''
+  const post = state.posts.find(one => one.id === click.postId)
+  // An answer goes straight to the chat that asked, further down, while that one is open.
+  if (post?.id.startsWith(ASK)) return ''
+  if (click.kind === 'choice' && post?.chat && [await $.session.id(), ...Object.keys(await openChats($))].some(id => chatName(id) === post.chat)) return ''
+  const goal = (state.goals ?? []).find(one => one.id === (/^goal-(g\d+):/.exec(click.postId ?? '')?.[1] ?? post?.tie?.goal))
+  const key = goal ? keyOf(scan.project, goal) : ''
+  if (key !== '' && onGoal === key) return ''
+  const me = await $.session.id()
+  const others = Object.entries(await openChats($)).filter(([id]) => id !== me)
+  const onIt = key === '' ? [] : others.filter(([, chat]) => chat.onGoal === key)
+  const found = onIt.find(([, chat]) => chat.isWorking) ?? onIt[0]
+  if (found) return found[0]
+  if (workOn === '' || workOn === scan.project) return ''
+  return others.find(([, chat]) => chat.project === scan.project)?.[0] ?? ''
 }
 
 // Writes what Explain shows on a post. A rule post is rebuilt on every scan, so its explanation lives in the state's maps.
@@ -662,6 +722,9 @@ async function lessonsOf($: EngineInterface, project: string): Promise<unknown[]
   return Array.isArray(found) ? found : []
 }
 
+// What the button on advice says: the chat answers with a plan and waits for her yes.
+const PLAN_FIRST = 'Get a plan'
+
 // One line of the inbox. Malformed lines, unknown posts and stale or repeated clicks are dropped.
 async function handleClick($: EngineInterface, line: string) {
   if (line.trim() === '') return
@@ -672,7 +735,14 @@ async function handleClick($: EngineInterface, line: string) {
     return
   }
   if (click === null || typeof click !== 'object') return
-  if (typeof click.at === 'number' && Date.now() - click.at > CLICK_MAX_AGE_MS) return
+  const isOld = typeof click.at === 'number' && Date.now() - click.at > CLICK_MAX_AGE_MS
+  if (isOld && (click.kind === 'watch' || click.kind === 'read')) return
+  // The page called it sent. When it was too old, or the chat did not get it, the page hears that too.
+  if (isOld || (await takeClick($, click)) === false) await giveBack($, click)
+}
+
+// Acts on one press. False when it had to reach the chat and did not.
+async function takeClick($: EngineInterface, click: Click): Promise<boolean | void> {
   // Picking a project on the page is done here, with the same checks as the watch tool; the Coordinator is not asked.
   // Awaited, so a press that follows it in the inbox is about the new project.
   if (click.kind === 'watch') {
@@ -686,11 +756,7 @@ async function handleClick($: EngineInterface, line: string) {
   if (click.kind === 'read') return scanSoon($)
   // "Goal 1, part 1" is in every project: a press counts only for the one her page showed. Another chat can have switched since.
   const now = async () => nameOf(await watchedProject($))
-  const unlock = async () => {
-    const held = await $.store.get(REFUSED).catch(() => null)
-    const one = { at: click.at ?? Date.now(), project: click.shown ?? (await now()), id: click.postId ?? click.kind ?? '' }
-    await $.store.set(REFUSED, [...(Array.isArray(held) ? held : []), one].slice(-20)).catch(() => null)
-  }
+  const unlock = () => giveBack($, click)
   const isElsewhere = async () => {
     const onShow = await now()
     if (click.shown === undefined || click.shown === onShow) return false
@@ -710,8 +776,11 @@ async function handleClick($: EngineInterface, line: string) {
   const scan = state.scan
   if (!scan || (needsWords && !scan.say)) {
     await unlock()
-    return submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`, { isWork: false })
+    await submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`, { isWork: false })
+    return
   }
+  const owner = await ownerOf($, state, scan, click)
+  if (owner !== '' && (await passOn($, owner, { ...click, isPassed: true }))) return
   if (click.kind === 'sync') return handOver($, scan, { from: 'sync', step: 'sync', label: 'Update laptop main', about: scan.project }, withReport(say.syncMain(scan)))
   if (click.kind === 'tidy') return handOver($, scan, { from: 'tidy', step: 'tidy', label: 'Clean up old branches', about: scan.project }, withReport(say.tidy(scan)))
   if (click.kind === 'task') {
@@ -732,6 +801,11 @@ async function handleClick($: EngineInterface, line: string) {
       if (!goal) return
       const part = goal.parts[Number(asked[2]) - 1]
       const from = click.postId ?? ''
+      // Her page can be older than the plan: a part that waits for another one is not started.
+      if (part?.status === 'next' && openBefore(goal, part).length) {
+        await unlock()
+        return publish($)
+      }
       if (await isAlreadyStarted($, state, scan, from)) return
       // Starting an idea that has its parts is her yes to it.
       if (part && !goal.isAgreed) await update($, panel, (was): PanelState => ({ ...was, goals: (was.goals ?? []).map(one => (one.id === goal.id ? { ...one, isAgreed: true } : one)) }))
@@ -746,8 +820,8 @@ async function handleClick($: EngineInterface, line: string) {
     if (!part) return
     if (index === undefined) return id === 'hosting' ? submitClick($, 'Put it online with Vercel', say.part(scan, part.name, null)) : undefined
     const fact = part.facts?.[Number(index)]
-    if (fact?.is === false) await submitClick($, `${part.name}: ${fact.text}`, say.part(scan, part.name, fact.text))
-    if (fact?.is === null) await submitClick($, 'Run check', sayCheck(scan, part.name, fact.text))
+    if (fact?.is === false) return submitClick($, `${part.name}: ${fact.text}`, say.part(scan, part.name, fact.text))
+    if (fact?.is === null) return submitClick($, 'Run check', sayCheck(scan, part.name, fact.text))
     return
   }
   // She typed a change on the Structure page: it is on the page as asked at once, and the chat estimates it.
@@ -757,7 +831,9 @@ async function handleClick($: EngineInterface, line: string) {
     const preview = newPreview(wish, click.at ?? Date.now(), scan.live.sha, sceneOf(scan, state.explores ?? [], click.postId ?? ''))
     await update($, panel, (was): PanelState => ({ ...was, preview }))
     await publish($)
-    return submitClick($, 'Preview impact', sayPreview.ask(scan, preview), { isWork: false })
+    if (await submitClick($, 'Preview impact', sayPreview.ask(scan, preview), { isWork: false })) return
+    await update($, panel, (was): PanelState => (was.preview?.id === preview.id ? { ...was, preview: { ...was.preview, status: 'failed', why: NOT_PASSED } } : was))
+    return publish($)
   }
   // Her question about how one component behaves: the chat reads the code and answers with a simulation.
   if (click.kind === 'explore') {
@@ -766,19 +842,21 @@ async function handleClick($: EngineInterface, line: string) {
     const one = newExplore(part.id, ask, click.at ?? Date.now(), scan.live.sha)
     await update($, panel, (was): PanelState => ({ ...was, explores: withExplore(was.explores ?? [], one) }))
     await publish($)
-    return submitClick($, 'Explore', sayExplore(scan, one, part.name), { isWork: false })
+    if (await submitClick($, 'Explore', sayExplore(scan, one, part.name), { isWork: false })) return
+    await update($, panel, (was): PanelState => ({ ...was, explores: (was.explores ?? []).map(held => (held.id === one.id ? { ...held, status: 'failed', why: NOT_PASSED } : held)) }))
+    return publish($)
   }
   if (click.postId?.startsWith('preview-')) {
     // The page's server made this estimate itself and sent it along with the press.
     const preview = click.preview && click.postId === goId(click.preview) ? click.preview : state.preview
     if (!preview || preview.status !== 'ready') return
-    if (click.kind === 'do' && click.postId === goId(preview)) await submitClick($, 'Draft a plan', sayPreview.go(scan, preview))
+    if (click.kind === 'do' && click.postId === goId(preview)) return submitClick($, 'Draft a plan', sayPreview.go(scan, preview))
     return
   }
   if (click.kind === 'version') {
     // "version-51:2" is the second version of pull request 51.
     const [, pr, version] = /^version-(\d{1,6}):(\d{1,2})$/.exec(click.postId ?? '') ?? []
-    if (pr && version) await handOver($, scan, { from: click.postId ?? '', step: 'version', label: `Go back to version ${version}`, about: `Pull request #${pr}` }, withReport(say.version(scan, Number(pr), Number(version))))
+    if (pr && version) return handOver($, scan, { from: click.postId ?? '', step: 'version', label: `Go back to version ${version}`, about: `Pull request #${pr}` }, withReport(say.version(scan, Number(pr), Number(version))))
     return
   }
   if (click.kind === 'ask') {
@@ -816,8 +894,7 @@ async function handleClick($: EngineInterface, line: string) {
     const pressed = patternPress(click.postId, state.tests)
     // Renamed or settled since the page showed it: the button works again, instead of saying "sent" about nothing.
     if (!pressed) return unlock()
-    await submitClick($, `${PATTERN_LABELS[pressed.verb]}: ${pressed.name}`, sayPattern(scan, pressed))
-    return
+    return submitClick($, `${PATTERN_LABELS[pressed.verb]}: ${pressed.name}`, sayPattern(scan, pressed))
   }
   if (click.kind === 'regroup') {
     await update($, panel, (was): PanelState => ({ ...was, tests: editGroup(was.tests, click.postId ?? '', typeof click.text === 'string' ? click.text : '', click.moves ?? {}) }))
@@ -831,7 +908,7 @@ async function handleClick($: EngineInterface, line: string) {
   }
   if (click.kind === 'test' || click.kind === 'trial') {
     const asked = sayTests(scan, click.postId ?? '', state.tests, click.kind === 'trial' && typeof click.text === 'string' ? click.text : '')
-    if (asked !== '') await submitClick($, 'Run a test', asked)
+    if (asked !== '') return submitClick($, 'Run a test', asked)
     return
   }
   if (click.kind === 'memory') {
@@ -904,8 +981,6 @@ async function handleClick($: EngineInterface, line: string) {
         return publish($)
       }
     }
-    // What was stopped in the chat that asked is not what was stopped here: taking over its decision lets nothing through.
-    if (!post.chat || post.chat === chatName(await $.session.id())) hearYes(option, true)
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     // The answer to a question that something waited for belongs to that, and is not a second request.
     const waiting = (state.requests ?? []).find(one => waitsOn(one, post.id))
@@ -914,16 +989,24 @@ async function handleClick($: EngineInterface, line: string) {
     await publish($)
     const sentence = say.pick(scan, post, option) + saved + askReason(post, option)
     // Tiny PM saves or dismisses a lesson itself: nothing is handed over.
-    if (post.lesson) return submitClick($, option, sentence, { isWork: false })
-    if (waiting && isWork(option)) return submitClick($, option, withReport(sentence)(waiting.id))
-    if (!isWork(option)) return submitClick($, option, sentence)
-    return handOver($, scan, { from: post.id, step: 'choice', label: option, about: post.text }, withReport(sentence))
+    if (post.lesson) {
+      await submitClick($, option, sentence, { isWork: false })
+      return
+    }
+    const isTaken = waiting && isWork(option) ? await submitClick($, option, withReport(sentence)(waiting.id))
+      : !isWork(option) ? await submitClick($, option, sentence)
+      : await handOver($, scan, { from: post.id, step: 'choice', label: option, about: post.text }, withReport(sentence))
+    if (!isTaken) return reopen($, post, waiting)
+    // Only an answer that arrived opens or holds anything: the page says of any other that nothing was done with it.
+    // What was stopped in the chat that asked is not what was stopped here: taking over its decision lets nothing through.
+    if (!post.chat || post.chat === chatName(await $.session.id())) await keepPlanAnswers($, hearYes(option, true), option)
+    return true
   }
   if (click.kind === 'do') {
-    if (post.role === 'consultant') await logAdvice($, post.text, 'Do it')
-    await markAnswered($, post, 'Do it')
+    if (post.role === 'consultant') await logAdvice($, post.text, PLAN_FIRST)
+    await markAnswered($, post, PLAN_FIRST)
     await publish($)
-    return handOver($, scan, { from: post.id, step: 'do', label: 'Do it', about: post.text }, withReport(say.doNote(scan, post) + askReason(post, 'Do it')))
+    return (await handOver($, scan, { from: post.id, step: 'do', label: PLAN_FIRST, about: post.text }, withReport(say.doNote(scan, post) + askReason(post, PLAN_FIRST)))) || reopen($, post)
   }
 }
 
@@ -1314,15 +1397,64 @@ const letGo = new Set<string>()
 // The message after which each edit was first stopped: a wait she said since then holds it.
 const since = new Map<string, number>()
 
+// The owner's answer to "no plan yet" for one goal ("plan:shop:g1"), where all their chats and helpers read it.
+// Skip lets every agent on that goal go on, wait holds every one of them; another goal is asked again.
+const PLAN_ANSWERS = 'planAnswers'
+// A fix of at most this many lines in a file that exists is small enough to need no plan.
+const SMALL_EDIT = 3
+type PlanAnswer = { answer: 'skip' | 'wait'; at: number; said: string }
+type Heard = { skip: string[]; wait: string[]; isWait: boolean }
+// Plan stops kept for a goal: those the answer is kept for, in every chat.
+const goalPlans = new Set<string>()
+
 // Only a clear yes to the stopped thing itself opens it: any next message once did, also a yes to another file.
-function hearYes(text: string, isPressed = false) {
+function hearYes(text: string, isPressed = false): Heard {
   // A button has to name what it lets through: which stop "it" was is not on the button.
   const isWait = isHold(text)
-  for (const id of letThrough(text, [...stopped.values()], isPressed ? -1 : asks, isWait)) letGo.add(id)
+  const opened = letThrough(text, [...stopped.values()], isPressed ? -1 : asks, isWait)
+  for (const id of opened) letGo.add(id)
+  // What is kept for the goal: the plan stops the yes opened, or those the wait answered (stopped since her last message, or any if pressed).
+  const isGoalPlan = (id: string) => goalPlans.has(id)
+  const heard: Heard = {
+    // A plain go-ahead ("build it", "go ahead") opens the stop in this chat only: only words that say to skip the plan are kept for every agent.
+    skip: isWait || !saysSkip(text) ? [] : opened.filter(isGoalPlan),
+    wait: isWait ? [...stopped.values()].filter(one => isGoalPlan(one.id) && (isPressed || one.turn === asks)).map(one => one.id) : [],
+    isWait,
+  }
   // "No, the plan first" keeps the same stop the subject: her next answer is about it too.
   if (isWait && !isPressed) for (const one of stopped.values()) if (one.turn === asks) one.turn = asks + 1
   // A later "no, the plan first", typed or pressed, takes back her yes to skipping the plan or Vercel. A yes to a file is about who holds it, and stays.
   if (isWait) for (const one of stopped.values()) if (one.kind !== 'file') letGo.delete(one.id)
+  return heard
+}
+
+const answersIn = (held: unknown) => (held !== null && typeof held === 'object' ? (held as Record<string, PlanAnswer>) : {})
+const readPlanAnswers = async ($: EngineInterface) => answersIn(await $.store.get(PLAN_ANSWERS).catch(() => null))
+// Keeps for the goal what the owner answered: a clear yes as skip, a wait as wait. Anything else is no answer, and nothing is kept.
+// Read and written with a version, as passOn does: two chats answering at the same moment both keep theirs.
+async function keepPlanAnswers($: EngineInterface, heard: Heard, text: string) {
+  const ids = new Map<string, PlanAnswer['answer']>()
+  for (const id of heard.skip) ids.set(id, 'skip')
+  for (const id of heard.wait) ids.set(id, 'wait')
+  // A later wait takes back a skip given for the goal the chat is on, for every agent on it, as it takes back a yes in this chat.
+  let onGoalNow = ''
+  if (heard.isWait) {
+    const state = await read($, panel)
+    const goal = state.scan ? goalNow(state) : undefined
+    onGoalNow = goal && state.scan ? `plan:${keyOf(state.scan.project, goal)}` : ''
+  }
+  if (ids.size === 0 && onGoalNow === '') return
+  const said = clip(text.replace(/\s+/g, ' ').trim(), 200)
+  for (let turn = 0; turn < 5; turn += 1) {
+    const held = await $.store.get(PLAN_ANSWERS, { isVersioned: true }).catch(() => null)
+    if (held === null) return
+    const all = answersIn(held.value)
+    const now = new Map(ids)
+    if (onGoalNow !== '' && all[onGoalNow]?.answer === 'skip') now.set(onGoalNow, 'wait')
+    if (now.size === 0) return
+    const kept = Object.fromEntries([...now].map(([id, answer]) => [id, { answer, at: Date.now(), said }]))
+    if ((await $.store.set(PLAN_ANSWERS, { ...all, ...kept }, { ifVersion: held.version }).catch(() => ({ isSet: false }))).isSet) return
+  }
 }
 
 // "No, write the plan first" is an answer too, and it means wait: edits that were held back stay so until she says to go on.
@@ -1401,19 +1533,20 @@ const projectOf = async ($: EngineInterface, folder: string) => new RegExp(`^${a
 const exists = ($: EngineInterface, path: string) => $.fs.stat(path).then(() => true, () => false)
 
 // Why this edit must wait, or nothing. Two kinds: somebody else is in the same file, or a stage was skipped.
-async function whyWait($: EngineInterface, file: string, agent: string) {
+async function whyWait($: EngineInterface, file: string, agent: string, isSmall = false) {
   const at = new RegExp(`^(${await projectsAt($)}/([^/]+))/(\\.claude/worktrees/[^/]+/)?(.+)$`).exec(file)
   if (!at) return ''
   const [, root = '', project = '', tree = '', rest = ''] = at
   const state = await read($, panel)
   const session = await $.session.id()
   const key = `${project}/${rest}`
-  const refuse = (kind: Stopped['kind'], id: string, why: string, said: string) => {
+  const refuse = (kind: Stopped['kind'], id: string, why: string, said: string, isHeldForGoal = false) => {
     if (agent === 'main' && letGo.has(id)) return ''
     const first = since.get(id)
     // She answered after this edit was first stopped, and her answer was to wait.
-    const isHeld = first !== undefined && heldAt > first
-    if (agent === 'main') {
+    const isHeld = isHeldForGoal || (first !== undefined && heldAt > first)
+    // A plan stop for a goal is answered for every agent on it, so a helper's stop can be answered too.
+    if (agent === 'main' || goalPlans.has(id)) {
       if (first === undefined) since.set(id, asks)
       stopped.set(id, { id, kind, file: rest, turn: asks })
     }
@@ -1451,8 +1584,20 @@ async function whyWait($: EngineInterface, file: string, agent: string) {
     // A small project has its plan on the page: one part, with the results that were agreed. It needs no document as well.
     const isAgreedAndSmall = ((await mine($)).goals ?? []).some(goal => goal.isAgreed && isOpen(goal) && (goal.doneWhen?.length ?? 0) > 0 && goal.parts.length <= 1)
     if (!isAgreedAndSmall && !(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
-      const why = refuse('plan', `plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask the owner what is open, and write docs/SPEC.md. Only her words "skip the plan", typed or as the button of a decision, let the edit through; then run the same edit again. Do not write it another way.`, 'A written plan, or your approval to continue without one.')
-      if (why !== '') return why
+      // With a goal on the page the owner's answer is kept for that goal, for every chat and helper on it; without one it counts in this chat.
+      const goal = goalNow(state)
+      const id = goal ? `plan:${keyOf(project, goal)}` : `plan:${project}`
+      if (goal) goalPlans.add(id)
+      const answer = goal ? (await readPlanAnswers($))[id]?.answer : undefined
+      // A wait kept later, in any chat, takes back a yes this chat heard.
+      if (answer === 'wait') letGo.delete(id)
+      const first = since.get(id)
+      const isWaiting = answer === 'wait' || (first !== undefined && heldAt > first)
+      // A small fix in a file that exists (a few lines) needs no plan either, until she said to wait: her word holds every edit.
+      if (answer !== 'skip' && (!isSmall || isWaiting)) {
+        const why = refuse('plan', id, `This project has no plan yet, so no code. Read ${guide}, ask the owner what is open, and write docs/SPEC.md. Only the owner's words "skip the plan", typed or as the button of a decision, let the edit through for this goal; then run the same edit again. Do not write it another way.`, 'A written plan, or your approval to continue without one.', answer === 'wait')
+        if (why !== '') return why
+      }
     }
   }
   await $.store.set(CLAIMS, { ...claims, [key]: { session, agent, at: Date.now() } }).catch(() => null)
@@ -1841,11 +1986,12 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     const isHers = e.origin.kind === 'composer' || e.origin.kind === 'bridge' || e.origin.kind === 'sdk'
     if (!isHers) return next(e)
-    hearYes(e.text)
+    const heard = hearYes(e.text)
     asks += 1
     hearAnyway(e.text)
     hearHold(e.text)
     if (await isAwake($)) {
+      await keepPlanAnswers($, heard, e.text)
       await takePresses($)
       await catchUp($)
       const stillAsked = await closeAsk($, e.text)
@@ -2327,6 +2473,7 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
     if (await isAwake($)) {
+      if (String((e as unknown as { tool?: unknown }).tool) === 'TaskStop' && result.deny === undefined && result.isError !== true) await sayStopped($, (e as unknown as { task_id?: unknown }).task_id)
       noteTool(e.agentId ?? MAIN, e as unknown as Record<string, unknown>, result)
       const publishes = noteProof(e as unknown as Record<string, unknown>, result)
       // A push publishes only what is published from GitHub.
@@ -2411,7 +2558,10 @@ export const register: Register = on => {
       const file = String((e as unknown as { file_path?: unknown }).file_path ?? '')
       if (!(await isAwake($))) return next(e)
       noteLogged(file)
-      const why = await whyWait($, file, e.agentId ?? 'main')
+      const input = e as unknown as { old_string?: unknown; new_string?: unknown; replace_all?: unknown }
+      const lines = (text: unknown) => String(text ?? '').split('\n').length
+      const isSmall = tool === 'Edit' && input.replace_all !== true && lines(input.old_string) <= SMALL_EDIT && lines(input.new_string) <= SMALL_EDIT
+      const why = await whyWait($, file, e.agentId ?? 'main', isSmall)
       if (why !== '') return { deny: why }
       const result = await next(e)
       const path = (await read($, panel)).scan?.path
@@ -2442,7 +2592,7 @@ export const register: Register = on => {
     await dropClaims($, claim => claim.agent === e.agentId)
     await update($, panel, (was): PanelState => ({
       ...was,
-      helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true, end: e.status, endedAt: Date.now() } : helper)),
+      helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true, end: e.status, endedAt: Date.now(), ...(e.status === 'stopped' && wasHalted(helper.id) ? { stoppedBy: 'main' as const } : {}) } : helper)),
     }))
     const said = isCheckerReport(e) ? await keepVerdict($, e.text, e.agentId) : ''
 

@@ -353,7 +353,8 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
             properties: {
               part: { type: 'number', description: 'Its number, counted from 1' },
               status: { type: 'string', enum: ['next', 'doing', 'done'] },
-              note: { type: 'string', description: 'Where it stands, e.g. "Waiting for your merge"' },
+              note: { type: 'string', description: 'Where it stands, in one sentence' },
+              waits: { type: 'string', description: 'What it cannot go on without, when that is not another part: "your three reference images". From her, say "your": it then stands under Needs you, first when it holds up the most. "" when it is there' },
               name: { type: 'string', description: 'A clearer name; what was done stays' },
             },
             required: ['part'],

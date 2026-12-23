@@ -1,6 +1,6 @@
 // Big goals: what she wants in the end, in parts (layers, rounds, phases). Small tasks are steps inside a part.
 // Pure: nothing here asks or runs anything. The chat's own task list only covers one request and is replaced by the next one.
-import { areAllDone, isOver, isReached, isUnverified } from './outcome.js'
+import { areAllDone, canStart, isOver, isReached, isUnverified, openBefore, takeUp, waitOf } from './outcome.js'
 import type { Goal, GoalPart, GoalResult, PlanStep } from '../types'
 
 const STATUS = ['next', 'doing', 'done'] as const
@@ -11,8 +11,6 @@ const objects = (value: unknown) => (Array.isArray(value) ? value : []).filter(o
 
 // Built is not reached: a goal stays open until its results were seen.
 export const isOpen = (goal: Goal) => !isOver(goal)
-const isWaitedFor = (goal: Goal, part: GoalPart) => part.after.some(number => goal.parts[number - 1] !== undefined && goal.parts[number - 1]?.status !== 'done')
-export const canStart = (goal: Goal, part: GoalPart) => part.status === 'next' && !isWaitedFor(goal, part)
 
 /** A goal's name across projects: ids start again at g1 in each. */
 export const keyOf = (project: string, goal: Goal) => `${project}:${goal.id}`
@@ -31,7 +29,7 @@ const partsFrom = (rows: Record<string, unknown>[], from: number[], was?: Goal) 
     const old = was?.parts[from[index] ?? -1]
     // Left out, a part waits for the one before it: that is how people say a plan.
     const after = Array.isArray(row.after) ? row.after.map(Number).filter(number => Number.isInteger(number) && number > 0 && number <= rows.length && number !== index + 1) : index > 0 ? [index] : []
-    return { name: text(row.name, 80), note: row.note === undefined ? (old?.note ?? '') : text(row.note, 200), status: statusOf(row.status) ?? old?.status ?? 'next', after, steps: old?.steps ?? [], prs: old?.prs ?? [] }
+    return { name: text(row.name, 80), note: row.note === undefined ? (old?.note ?? '') : text(row.note, 200), ...(old?.waits ? { waits: old.waits } : {}), status: statusOf(row.status) ?? old?.status ?? 'next', after, steps: old?.steps ?? [], prs: old?.prs ?? [] }
   })
 
 // A part that waits, through the parts before it, for itself.
@@ -126,7 +124,11 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
     if (!part) continue
     part.status = statusOf(row.status) ?? part.status
     part.name = text(row.name, 80) || part.name
+    // Taken up or done, it waits for nothing any more, unless the same call says what.
+    if ((statusOf(row.status) ?? 'next') !== 'next') takeUp(part)
     if (row.note !== undefined) part.note = text(row.note, 200)
+    if (row.waits !== undefined) part.waits = text(row.waits, 160)
+    if (!part.waits) delete part.waits
   }
   // Reopened, or asked for more: what was seen before no longer covers it.
   if (!isReached(goal)) delete goal.verified
@@ -171,7 +173,8 @@ export const keepSteps = (goals: Goal[], steps: PlanStep[], project: string): Go
       if (own.length === 0) return part
       // What an earlier request finished for this part stays; its open steps are replaced by the new list.
       const earlier = part.steps.filter(step => step.status === 'completed' && !own.some(one => one.text === step.text))
-      return { ...part, status: part.status === 'next' && own.some(step => step.status === 'in_progress') ? ('doing' as const) : part.status, steps: [...earlier, ...own].slice(-20) }
+      const isTaken = part.status === 'next' && own.some(step => step.status === 'in_progress')
+      return { ...(isTaken ? takeUp({ ...part }) : part), status: isTaken ? ('doing' as const) : part.status, steps: [...earlier, ...own].slice(-20) }
     })
     return { ...goal, parts }
   })
@@ -202,6 +205,7 @@ export function goalLine(goal: Goal) {
       return `Being done: ${name(part)}${left ? `, at "${left.text}"` : part.steps.length ? ', every step done: mark the part done, or give it a note that says what is left' : ''}.`
     }),
     free.length ? `Can start: ${free.map(name).join(', ')}.` : '',
+    ...goal.parts.filter(part => waitOf(part) !== '' && !openBefore(goal, part).length).map(part => `Waiting: ${name(part)}, for ${waitOf(part)}.`),
     goal.doneWhen?.length === 0 && goal.isAgreed ? 'Its results are not written down: send done_when, what she asked to have, as results a person can see.' : '',
     isUnverified(goal) && goal.doneWhen?.length ? VERIFY(goal) : '',
   ].filter(line => line !== '').join(' ')
