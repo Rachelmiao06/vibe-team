@@ -19,8 +19,9 @@ sys.dont_write_bytecode = True
 import command  # noqa: E402
 import proof  # noqa: E402
 from home import here, project_path, seed  # noqa: E402
-from kinds import Saved, kind_of, parts_of, starts_as_website  # noqa: E402
+from kinds import kind_of, parts_of, starts_as_website  # noqa: E402
 from structure import structure  # noqa: E402
+from versions import emptiness, pick  # noqa: E402
 
 
 # What GitHub said last time, per project.
@@ -680,11 +681,19 @@ def main():
     base = 'origin/main' if on_github else 'main' if exists('main') else 'HEAD'
     # What kind of project this is. One that is on Vercel is a website, unless it is clearly a game or an app.
     is_linked = os.path.exists(os.path.join(project, '.vercel'))
-    saved = Saved(project, base)
-    kind = kind_of(saved)
-    if (kind['kind'] in ('tool', 'library', 'unknown') and is_linked) or (kind['kind'] == 'unknown' and starts_as_website(project)):
-        kind = {**kind, 'kind': 'website', 'name': 'a website'}
-    result['kind'] = {name: kind[name] for name in ('kind', 'name', 'madeWith')}
+    # The version the Structure page shows. Everything else on the pages stays about main, unless main has no app code yet.
+    shown, others, why, is_unsure = pick(project, base)
+    main_map = next((one for one in others if one.place == 'main'), shown)
+
+    def kind_in(version):
+        kind = kind_of(version.saved)
+        if (kind['kind'] in ('tool', 'library', 'unknown') and is_linked) or (kind['kind'] == 'unknown' and starts_as_website(project)):
+            kind = {**kind, 'kind': 'website', 'name': 'a website'}
+        return kind
+    kinds = {one.ref: kind_in(one) for one in (shown, *others)}
+    kind = kinds[main_map.ref]
+    public_kind = lambda version: {name: kinds[version.ref][name] for name in ('kind', 'name', 'madeWith')}
+    result['kind'] = public_kind(shown)
     is_website = kind['kind'] == 'website'
     is_site = is_website and any(os.path.exists(os.path.join(project, n)) for n in ('package.json', '.vercel'))
     result['where'] = 'laptop' if not on_github else 'live' if is_site else 'github'
@@ -831,11 +840,34 @@ def main():
     result['ai'] = find_ai(project)
 
     # The parts of the app and how they connect, for the Structure page. A failure here must not take the rest down.
-    try:
-        result['structure'] = (structure(project, base, with_files, result['ai']['has'], is_linked, has_judged_answers(name)) if is_website
-                               else parts_of(saved, kind, result['ai']['has'], with_files, is_linked, has_judged_answers(name)))
-    except Exception:
+    is_judged = has_judged_answers(name)
+
+    def map_of(version):
+        found = kinds[version.ref]
+        if found['kind'] == 'website':
+            return structure(project, version.ref, with_files, result['ai']['has'], is_linked, is_judged, version.saved, on_github)
+        return parts_of(version.saved, found, result['ai']['has'], with_files, is_linked, is_judged)
+
+    def tried(version):
+        try:
+            return True, map_of(version)
+        except Exception:
+            return False, None
+
+    # The one on show first: it asks GitHub, and the others use the same answers.
+    is_read, found = tried(shown)
+    if is_read:
+        result['structure'] = found
+    else:
         result['problems'].append('could not read the structure')
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        maps = dict(zip([one.ref for one in others], pool.map(tried, others)))
+    result['otherVersions'] = [{**one.said(), 'kind': public_kind(one), 'structure': maps[one.ref][1]} for one in others if maps[one.ref][1]]
+    waiting = result['current']['uncommitted'] if shown.place != 'worktree' else 0
+    result['mapVersion'] = {**shown.said(), 'why': why, **({'isUnsure': True} if is_unsure else {}), **({'uncommitted': waiting} if shown.place == 'folder' and waiting else {}),
+                            **({} if found else {'empty': emptiness(shown, result['otherVersions'], waiting, kinds[shown.ref]['kind'] == 'website', not is_read)})}
+    # Where the project stands is read from main, or from the version on show while main is empty.
+    is_main_read, of_main = (is_read, found) if main_map is shown else maps[main_map.ref]
 
     # Where the project is on the course path: each step is a fact read from the folder.
     def has(*names):
@@ -884,19 +916,19 @@ def main():
     # Scripts and menu bar tools have no website path: for them `steps` stays empty, which is how a chat tells them apart.
     other_code = ('.py', '.js', '.mjs', '.swift', '.html', '.sh', '.ts', '.tsx', '.go', '.rs')
     is_other = not is_site and (kind['kind'] not in ('website', 'unknown') or any(f.endswith(other_code) for f in lines(['git', 'ls-files'], project)))
-    found = result.get('structure')
+    found = of_main
     # A small script needs no plan. Everything else does: a website, what is made for others, and anything with a package list.
     is_small = is_other and not (found or {}).get('isForOthers') and not (has('package.json', '.vercel') and not is_website)
     stages = stages_of(found, is_site, is_small or has(*PLANS), len(issues), closed)
     # When nobody knows whether the site is online: no path, rather than a wrong one.
-    is_unclear = 'structure' not in result or (is_site and found and is_online(found) is None)
+    is_unclear = not is_main_read or (is_site and found and is_online(found) is None)
     result['stages'] = [] if is_unclear else stages
     # The same path under its old name: chats opened before 20 December still read it.
     result['steps'] = [] if is_small else stages
     due = next((stage['name'] for stage in result['stages'] if not stage['isDone']), None)
     # A command-line tool has a package.json too, and needs no Vercel and no look.
     is_tool = is_other or (has('package.json') and not found and not has('.vercel') and not uses_web(project))
-    items = [] if is_tool and due != 'Plan' and not (found or {}).get('isForOthers') else gate_items(due, has, result, colours)
+    items = [] if is_tool and due != 'Plan' and not (found or {}).get('isForOthers') else gate_items(due, has, {**result, 'kind': kind, 'structure': of_main}, colours)
     result['gate'] = {'stage': due, 'items': [{'text': text, 'isDone': done} for text, done in items]} if items else None
 
     # The newest picture of the live site, when shot.py has taken one.

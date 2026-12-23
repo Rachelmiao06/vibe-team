@@ -508,6 +508,7 @@
 
   /* Structure: the parts of the app and how they connect */
   .st-head { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 14px 24px; margin-bottom: 26px; } .st-head p { margin: 4px 0 0; color: var(--ink-soft); }
+  .st-head > div:first-child { flex: 1 1 340px; min-width: 0; } .version { overflow-wrap: anywhere; } .version b { font-weight: 600; color: var(--ink); } .version .also { display: flex; flex-wrap: wrap; gap: 2px 24px; margin-top: 2px; } .structure .version .go { white-space: normal; text-align: left; } .part-card dl.holds { margin-top: 14px; padding-top: 0; border-top: 0; }
   .st-head p i, .ready-head p i, .effect p i { display: inline-block; width: 3px; height: 3px; margin: 0 10px; border-radius: 50%; background: var(--ink-faint); vertical-align: middle; }
   .switch { display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-full); background: var(--quiet-fill); } .switch button { border: 0; background: none; padding: 7px 16px; border-radius: var(--radius-full); font-size: 13px; line-height: 18px; color: var(--ink-soft); transition: background .25s var(--ease), color .25s var(--ease); }
   .switch button:hover { color: var(--ink); } .switch button[aria-pressed="true"] { background: var(--white); color: var(--accent); font-weight: 600; box-shadow: var(--shadow-pill); }

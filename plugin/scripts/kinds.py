@@ -13,7 +13,8 @@ import re
 import sys
 
 sys.dont_write_bytecode = True
-from command import run  # noqa: E402
+from command import once, run  # noqa: E402
+import functions  # noqa: E402
 from scenes import add_scenes  # noqa: E402
 from structure import RELEASED, found_in, web_address, with_checks  # noqa: E402
 
@@ -22,6 +23,8 @@ CODE = re.compile(r'\.(py|js|mjs|cjs|ts|tsx|jsx|swift|m|mm|kt|java|dart|go|rs|c|
 # Kept out of the search: made by others, or only an example of something else.
 ASIDE = re.compile(r'(^|/)(node_modules|vendor|dist|build|examples?|mockups?|docs?|archive|third_party)/')
 WEB = ('next', 'react-dom', 'astro', 'svelte', 'vue', 'nuxt', 'gatsby', '@angular/core', '@remix-run/react', 'solid-js', 'express', 'hono', 'fastify')
+# These only answer requests: without a page there is no website to show.
+SERVERS = {'express', 'hono', 'fastify'}
 GAME_NPM = {'phaser': 'Phaser', 'kaboom': 'Kaboom', 'kaplay': 'Kaplay', 'excalibur': 'Excalibur', 'melonjs': 'melonJS', 'littlejsengine': 'LittleJS'}
 PHONE_NPM = {'expo': 'Expo', 'react-native': 'React Native', '@capacitor/core': 'Capacitor'}
 # An extension is often built with web packages, so its own signs are read before a website's: a tool that only builds extensions, or its own file near the top.
@@ -81,9 +84,9 @@ class Saved:
         return held if isinstance(held, dict) else {}
 
     def grep(self, pattern, *where):
-        """The project's own files with this in them. The two readers hold the very words they look for, so they are left out."""
+        """The project's own files with this in them. The readers hold the very words they look for, so they are left out."""
         _, out = run(['git', '-c', 'core.quotePath=false', 'grep', '-lIE', pattern, self.base, '--', *(where or ['.']), ':(exclude,glob)**/.env*',
-                      ':(exclude)plugin/scripts/structure.py', ':(exclude)plugin/scripts/kinds.py'], self.project)
+                      *(f':(exclude){name}' for name in functions.READERS)], self.project)
         found = [line.split(':', 1)[1] for line in out.splitlines() if ':' in line]
         return [f for f in found if not ASIDE.search(f) and not TEST.search(f)]
 
@@ -120,7 +123,7 @@ def kind_of(saved):
             return said('phone', f'uses {made}', made)
     if sign := next((name for name in EXTENSION_NPM if name in deps), None) or next((f for f in EXTENSION_FILES if 'manifest_version' in saved.json(f)), None):
         return said('extension', sign)
-    if deps & set(WEB) or 'index.html' in saved.files or 'public/index.html' in saved.files or 'CNAME' in saved.files:
+    if deps & set(WEB) - (set() if saved.has(r'\.html?$|(^|/)(views|templates)/') else SERVERS) or 'index.html' in saved.files or 'public/index.html' in saved.files or 'CNAME' in saved.files:
         return said('website', 'a web page at the front')
 
     if sign := (saved.grep(GAME_PY, '*.py') or [None])[0]:
@@ -154,6 +157,12 @@ def kind_of(saved):
         return said('library', 'src/lib.rs')
     if '.library(' in (package_swift := saved.show('Package.swift')) and '.executable' not in package_swift:
         return said('library', 'Package.swift')
+
+    # One page with a program in it is an app, whatever the page is called. Scripts beside the page belong to it.
+    prose = [f for f in saved.own if re.search(r'\.(md|txt|pdf|docx?|csv)$', f, re.I)]
+    page = next(iter(sorted((f for f in saved.grep(r'<script', '*.html', '*.htm') if f.count('/') < 3), key=lambda f: f.count('/'))), None)
+    if page and len(prose) <= 4 * (len(saved.code) + 1) and all(re.search(r'\.(m?js|ts)$', f) and f.startswith(os.path.dirname(page)) for f in starts) and not saved.grep(r'if __name__ == .__main__.', '*.py'):
+        return said('website', page)
 
     # A folder of mostly writing that holds a few scripts is not a tool.
     writing = [f for f in saved.own if re.search(r'\.(md|txt|pdf|docx?|csv|jsonl?|html)$', f, re.I)]
@@ -189,10 +198,15 @@ def is_released(saved, readme, kind, is_live):
     if kind == 'game' and is_live:
         return True
     # Her laptop is asked first, so GitHub is only asked when there is a version to find.
-    if VERSION.search(run(['git', 'show-ref', '--tags'], saved.project)[1]) and VERSION.search(run(['git', 'ls-remote', '--tags', '--refs', 'origin'], saved.project)[1]):
+    if VERSION.search(run(['git', 'show-ref', '--tags'], saved.project)[1]) and VERSION.search(once(['git', 'ls-remote', '--tags', '--refs', 'origin'], saved.project)[1]):
         return True
-    counted = lambda argv: (lambda code, number: code == 0 and number not in ('', '0'))(*run(argv, saved.project))
+    counted = lambda argv: (lambda code, number: code == 0 and number not in ('', '0'))(*once(argv, saved.project))
     return (kind == 'game' and counted(RELEASED)) or counted(['gh', 'api', 'repos/{owner}/{repo}/releases?per_page=1', '--jq', 'length'])
+
+
+def joined(names):
+    names = list(dict.fromkeys(names))
+    return ', '.join(names[:2]) + (f' and {len(names) - 2} more' if len(names) > 2 else '')
 
 
 def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
@@ -207,9 +221,22 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
     def add(key, name, about, facts=None, level=1, paths=(), where=None):
         parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': level, 'paths': list(paths), 'where': found_in(saved.files, paths if where is None else where), **({'why': WHY[key]} if key in WHY else {})})
 
+    code = functions.Code(saved)
+    screens, pages, works = functions.extension(saved, code) if kind == 'extension' else ([], [], code.works())
+    commands = functions.command_names(saved) + code.commands() if kind in ('tool', 'unknown') else []
+    views = code.screens() if kind in ('phone', 'game', 'unknown') else []
+    notices, saves = code.notices(), code.saves()
+    works += [functions.item('Scheduled start on this Mac', f) for f in saved.grep(r'<key>(StartInterval|StartCalendarInterval)</key>', '*.plist')]
+
     readme = next((f for f in saved.files if re.fullmatch(r'readme(\.\w+)?', f, re.I)), None)
     tells = bool(readme) and bool(re.search(r'^#+ .*(start|install|setup|set up|use|usage|run|play|how to)\b|```', saved.show(readme), re.M | re.I))
-    add('screens', *words['in'], [fact('Setup instructions are written', tells)], where=[found.get('sign', '')])
+    add('screens', *words['in'], [fact('Setup instructions are written', tells)], where=functions.where_of(screens) or [f for f in [found.get('sign', '')] if f in saved.files] or functions.where_of(commands))
+    if kind == 'unknown' and not commands and not parts[0]['where']:
+        parts[0].update(about='The file that starts the project was not recognized.', label='Unknown')
+    holds = functions.holds(functions.group('Pages', screens), functions.group('Screens', views), functions.group('Commands', commands))
+    if holds:
+        parts[0]['holds'] = holds
+        parts[0]['label'] = joined([one['name'] for one in screens]) if screens else count(len({one['name'] for one in commands}), 'command') if commands else count(len({one['name'].lower() for one in views}), 'screen')
     # What is typed to start a plugin: a command it registers itself, or its first command file.
     if kind == 'plugin':
         named = next((name for f in saved.grep(r'command[.]register[(]', *saved.code[:400]) for name in re.findall(r"command\.register\(\{ *name: *['\"]([\w-]+)", saved.show(f))), None)
@@ -218,16 +245,27 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
             parts[0]['label'] = f'/{named}'
     folders = sorted({f.split('/')[0] for f in saved.code if '/' in f})
     add('server', words['work'][0], f'{words["work"][1]} {count(len(saved.code), "code file")}.', None, 1, folders or saved.code[:20])
+    logic = functions.holds(functions.group('Scripts on web pages', pages), functions.group('Modules', code.modules(functions.where_of(works + screens + pages))))
+    if logic:
+        parts[-1]['holds'] = logic
 
     arts = [f for f in saved.own if ARTS.search(f)]
     if arts and 'arts' in words:
         add('arts', words['arts'][0], f'{words["arts"][1]} {count(len(arts), "file")}.', None, 1, sorted({f.split('/')[0] for f in arts if '/' in f}))
-    if keeps := saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|localStorage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|love\.filesystem\.write|FileAccess\.open|writeFile(Sync)?\(',
+    if keeps := saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|localStorage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|love\.filesystem\.write|FileAccess\.open|writeFile(Sync)?\(|indexedDB\.open',
                   *(saved.code[:400] or ['.'])):
         # What only the browser remembers comes last: files and databases say more about where the data is.
         lasting = set(saved.grep(r'UserDefaults|SharedPreferences|AsyncStorage|chrome\.storage|sqlite3|CoreData|SwiftData|json\.dump\(|pickle\.dump|PlayerPrefs|writeFile(Sync)?\(', *keeps))
         keeps = sorted(keeps, key=lambda path: path not in lasting)
         add('data', 'Saved progress' if kind == 'game' else 'Saved data', 'Data stored on this device and kept between uses.', [fact('Saved data is preserved after updates', None, 'Needs a test with data from an older version.')], where=keeps)
+        if saves:
+            parts[-1]['holds'] = functions.holds(functions.group('Kept in', saves))
+    if works:
+        add('jobs', 'Background work', 'Code that runs without anyone opening the project.', where=functions.where_of(works))
+        parts[-1].update(label='Found in the code', holds=functions.holds(functions.group('Runs', works)))
+    if notices:
+        add('notices', 'Notifications', 'Messages the project shows outside its own window.', where=notices)
+        parts[-1]['label'] = 'Found in the code'
     if ai:
         add('ai', 'AI', 'The AI model it calls. AI evaluation shows how good its answers are.')
 
@@ -236,7 +274,7 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
     add('hosting', *(words['out'] if is_for_others else ('Your Mac', 'Where the project runs.')),
         [fact('A public version is available', True if released else None if kind == 'phone' else False, 'A link to the store in the README would show it.' if kind == 'phone' and not released else '')], 0)
 
-    address = web_address(saved.project)
+    address = web_address(saved.project, saved.base)
     tests = [f for f in saved.files if TEST.search(f)]
     on_change = {f: saved.show(f) for f in saved.files if re.match(r'\.github/workflows/.+\.ya?ml$', f)}
     runs = next((f for f, text in on_change.items() if re.search(r'\b(push|pull_request)\b', text) and re.search(r'\b(test|unittest|pytest|vitest|jest|xcodebuild)\b', text)), None)
@@ -252,10 +290,10 @@ def parts_of(saved, found, ai=False, prs=(), is_live=False, is_read=False):
         ], 1, ['evals'])
 
     have = {one['id'] for one in parts}
-    links = [[a, b, verb] for a, b, verb in [('checks', 'hosting', 'before merge'), ('screens', 'server', 'starts'), ('server', 'arts', 'shows'), ('server', 'data', 'saves'),
+    links = [[a, b, verb] for a, b, verb in [('checks', 'hosting', 'before merge'), ('screens', 'server', 'starts'), ('server', 'arts', 'shows'), ('server', 'data', 'saves'), ('server', 'jobs', 'starts'), ('server', 'notices', 'sends'),
                                              ('server', 'ai', 'asks'), ('ai', 'quality', 'answers')] if a in have and b in have]
     syncs = bool(saved.grep(r'storage\.sync|CloudKit|NSUbiquitous|supabase|firebase|firestore', *(saved.code[:400] or ['.'])))
-    return {'parts': add_scenes(with_checks(parts, saved.project, saved.base), kind, is_for_others, syncs), 'links': links, 'source': address, 'isForOthers': is_for_others, 'isWriting': found.get('isWriting', False)}
+    return {'parts': add_scenes(with_checks(parts, saved.project, saved.base), kind, is_for_others, syncs), 'links': links, 'source': address, 'isForOthers': is_for_others, 'isWriting': found.get('isWriting', False), **({'unread': code.said()} if code.unread else {})}
 
 
 if __name__ == '__main__':

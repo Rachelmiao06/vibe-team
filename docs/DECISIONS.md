@@ -217,3 +217,17 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Memory
   - Source: conversation
   - Details: `KEEP_DECISIONS` and `KEEP_PRESSED` in `plugin/hooks/memory.js`. A press on the page that starts work or answers a question brings the same decisions, written in its message (`toldWithPress` in `plugin/hooks/register.tsx`, issue #49), because the engine skips a plugin's own hook for what that plugin sends; the title of a task is never the yes.
+- 2026-12-23 · Structure shows the version being worked on
+  - Decision: Structure shows the branch checked out in the project folder when it holds the product and main does not, or when it is ahead of main and not older. Otherwise it shows main. One line always says which version is shown and why.
+  - Why: An app was built on a branch, and Structure read only main, so the page showed nothing useful.
+  - Not: Always main; the branch with the newest commit (an old experiment could take the page over)
+  - Scope: Structure
+  - Source: conversation
+  - Details: `plugin/scripts/versions.py`. When Git does not show which branch is current, the page says so, shows main and offers the branches. The stages and Now still read main once it has app code.
+- 2026-12-23 · Another version of the map is for looking only
+  - Decision: Explore, Preview change and the readiness actions work on the version Structure shows by default. Another version shows its map and its components.
+  - Why: The three actions read files in one folder and name a component of one map. On another version they could answer about the wrong code.
+  - Not: Actions on every version
+  - Scope: Structure
+  - Source: conversation
+  - Details: `atVersion` in `panel/app.js`; `mapFolder` in `plugin/hooks/preview.ts`
