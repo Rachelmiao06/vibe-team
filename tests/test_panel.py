@@ -869,10 +869,10 @@ class Panel(unittest.TestCase):
         # It opens on the last one. While it is open, a chat writes about another project: the tab does not move.
         real = server.state_of
         def state_of(project):
-            if not project and not hasattr(server, 'turned'):
+            # The last one is shop until the tab has asked for it by name, whichever request of the page comes first.
+            if project == 'shop':
                 server.turned = True
-                return shop
-            return real(project)
+            return real(project) if project or hasattr(server, 'turned') else shop
         server.state_of = state_of
         out = self.play(server, cafe, """
             const name = () => $('.pill-name').textContent.trim(); out.first = [name(), location.search, document.title]
