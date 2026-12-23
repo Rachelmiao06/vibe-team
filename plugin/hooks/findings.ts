@@ -1,6 +1,7 @@
 // The test report: how what a chat sends is read, how it joins what is already there, and what a press on the Tests page says.
 // Nothing here runs or asks anything.
-import type { Advice, Cause, Criterion, FindingStatus, Impact, Retest, Scan, TestFailure, TestKind, TestRun, Tests, TestTester, TestTrace } from '../types'
+import { testPlan } from './verify.js'
+import type { Advice, Cause, Criterion, FindingStatus, Goal, Impact, Retest, Scan, TestFailure, TestKind, TestRun, Tests, TestTester, TestTrace } from '../types'
 
 const KINDS = ['browser', 'accessibility', 'ai', 'manual', 'agreed'] as const
 const STATUSES = ['found', 'fixing', 'retesting', 'fixed', 'verified', 'needs-you', 'later', 'dismissed'] as const
@@ -77,7 +78,7 @@ const extras = (row: Record<string, unknown>, who: Who): Partial<TestFailure> =>
 }
 
 /** One call of the report tool: a whole run, moves of single findings, or both. */
-export function takeReport(was: Tests | undefined, input: Record<string, unknown>, scan: Pick<Scan, 'prs' | 'live'> | null, at = new Date().toISOString(), hasConsulted = false) {
+export function takeReport(was: Tests | undefined, input: Record<string, unknown>, scan: Pick<Scan, 'prs' | 'live'> | null, at = new Date().toISOString(), hasConsulted = false, goal?: Pick<Goal, 'id' | 'parts'>) {
   const notes: string[] = []
   const who: Who = { at, hasConsulted }
   let tests: Tests = was
@@ -283,6 +284,7 @@ export function takeReport(was: Tests | undefined, input: Record<string, unknown
       ...(picture !== '' ? { picture } : {}),
       ...(result === 'failed' && brief(row.next, 200) !== '' ? { next: brief(row.next, 200) } : {}),
       ...(held?.isHers ? { isHers: true } : {}),
+      ...tiesFrom(row, held, goal),
     }]
   })
   if (criteria.length > 0) tests = { ...tests, criteria: [...(tests.criteria ?? []).map(one => criteria.find(now => now.id === one.id) ?? one), ...criteria.filter(one => !known.has(one.id))].slice(-100) }
@@ -434,6 +436,16 @@ const ASK: Record<string, string> = {
   fixes: 'Retest the findings that are fixed but were not tried again: do their steps again, then send update with retest for each.',
 }
 // A task with a "Done when" is a requirement before anybody has tried it.
+const names = (value: unknown, max: number) => lines(value, max, 8)
+// What a requirement hangs on: the goal and its parts, the planned components, and the files. What is left out stays as it was.
+function tiesFrom(row: Record<string, unknown>, held: Criterion | undefined, goal: Pick<Goal, 'id' | 'parts'> | undefined): Partial<Criterion> {
+  const needs = Array.isArray(row.needs) && goal ? [...new Set(row.needs.map(Number))].filter(number => goal.parts[number - 1] !== undefined) : held?.needs
+  const owner = Array.isArray(row.needs) ? goal?.id : held?.goal ?? goal?.id
+  const about = row.about === undefined ? held?.about : names(row.about, 40)
+  const paths = row.paths === undefined ? held?.paths : names(row.paths, 160).map(path => path.replace(/^\.\//, '')).filter(path => !path.startsWith('/') && !path.split('/').includes('..'))
+  return { ...(owner ? { goal: owner } : {}), ...(needs?.length ? { needs } : {}), ...(about?.length ? { about } : {}), ...(paths?.length ? { paths } : {}) }
+}
+
 function requirement(scan: Pick<Scan, 'tasks'>, tests: Tests | undefined, id: string): Pick<Criterion, 'id' | 'title' | 'expected' | 'observed' | 'steps' | 'task'> | null {
   const held = tests?.criteria?.find(one => one.id === id)
   const task = scan.tasks?.find(one => `task-${one.number}` === id)
@@ -442,7 +454,7 @@ function requirement(scan: Pick<Scan, 'tasks'>, tests: Tests | undefined, id: st
 }
 
 /** "test" names one requirement ("agreed:task-12"), one kind, or several with a dot between them, as the recommended ones are. */
-export function sayTests(scan: Pick<Scan, 'path' | 'prs' | 'tasks' | 'planFiles'>, postId: string, tests: Tests | undefined, text = '') {
+export function sayTests(scan: Pick<Scan, 'path' | 'prs' | 'tasks' | 'planFiles' | 'evidence'>, postId: string, tests: Tests | undefined, text = '', goals: Goal[] = []) {
   const one = postId.startsWith('agreed:') ? requirement(scan, tests, postId.slice(7)) : null
   if (one) {
     return [
@@ -464,7 +476,9 @@ export function sayTests(scan: Pick<Scan, 'path' | 'prs' | 'tasks' | 'planFiles'
   const asked = cast.length > 0 ? [`- Browser journeys with ${cast.join(', ')}, and nobody else. Kind "browser".${text === '' ? '' : ` What she wants tested, in her words: "${text}"`}`] : [...new Set(kinds)].flatMap(kind => (ASK[kind] ? [`- ${ASK[kind]}`] : []))
   if (asked.length === 0) return ''
   const waiting = (tests?.failures ?? []).filter(one => one.status === 'fixed').map(one => one.id)
-  const listed = kinds.includes('agreed') || kinds.includes('extract') ? (tests?.criteria ?? []).map(one => `${one.title || `Task ${one.task}`} (${one.task ? `task ${one.task}` : `id ${one.id}`})${one.expected ? `, expected: ${one.expected}` : ''}`) : []
+  // Only what a test can still tell something about: a result that holds is not tried again, and what is not built yet cannot be tried.
+  const plan = testPlan(tests?.criteria, goals, scan.evidence)
+  const listed = kinds.includes('agreed') || kinds.includes('extract') ? (kinds.includes('extract') ? (tests?.criteria ?? []) : plan.now.map(({ one }) => one)).map(one => `${one.title || `Task ${one.task}`} (${one.task ? `task ${one.task}` : `id ${one.id}`})${one.expected ? `, expected: ${one.expected}` : ''}`) : []
   const known = (tests?.failures ?? []).filter(one => !isClosed(one))
   const isTest = !kinds.every(kind => ['extract', 'checks', 'review', 'shots', 'causes'].includes(kind))
   const open = scan.prs.filter(pr => !pr.isDraft && !pr.inMain).map(pr => `#${pr.number} ${pr.title}`)
@@ -473,6 +487,8 @@ export function sayTests(scan: Pick<Scan, 'path' | 'prs' | 'tasks' | 'planFiles'
     ...asked,
     sources?.length ? `Read only: ${sources.join(', ')}.` : '',
     listed.length > 0 ? `${kinds.includes('extract') ? 'On the list already, keep their ids' : 'Requirements'}: ${listed.join('; ')}.` : '',
+    kinds.includes('agreed') && plan.holds.length > 0 ? `Do not test these again, what they are about has not changed since they passed: ${plan.holds.map(({ one }) => one.id).join(', ')}.` : '',
+    kinds.includes('agreed') && plan.waits.length > 0 ? `Leave these out, they wait for a part that is not built: ${plan.waits.map(({ one, missing }) => `${one.id} (${missing.map(part => `"${part.name}"`).join(', ')})`).join(', ')}.` : '',
     kinds.includes('again') && lastCrew.length > 0 ? `Last time: ${lastCrew.join(', ')}${last ? `, on ${last.target}${last.did ? ` (${last.did})` : ''}` : ''}.` : '',
     kinds.includes('causes') && (tests?.failures ?? []).some(one => one.isGroupHers) ? `She grouped these herself, keep them as they are: ${tests!.failures.filter(one => one.isGroupHers).map(one => `${one.id} (${one.pattern ? `"${one.pattern}"` : 'no group'})`).join(', ')}.` : '',
     kinds.includes('causes') && (tests?.causes ?? []).some(one => one.status === 'ruled-out') ? `Already ruled out: ${tests!.causes!.filter(one => one.status === 'ruled-out').map(one => `"${one.name}" (${one.proof})`).join('; ')}.` : '',

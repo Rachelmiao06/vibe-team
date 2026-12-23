@@ -7,6 +7,7 @@ import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from 
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
 import { answer, ANSWER_MAX, askFrom, asksIn, askWords, CLOSED, closingAsk, failAsks, isComing, keepAsk, QUESTION_MAX, readAnswer, secondFrom, secondWords, startAsks, whyFailed } from './asks'
 import { allPosts, backupWords, chips, clip, cut, explainAsk, isBackup, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, verdictOn, whole, LESSON_CHOICES, lessonFrom } from './cards'
+import { noteBefore } from './design.js'
 import { pointTo, type Moment } from './pointer'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NO_GOAL, NOT_ON_PAGE, tieSteps, verify } from './goals'
 import { isReached, openBefore, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
@@ -24,7 +25,7 @@ import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import { askOf, entriesOf, entryNamed, KEEP_DECISIONS, KEEP_PRESSED, lessonsText, lineOf, olderText, relatedText, relatedTo } from './memory.js'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
 import { briefWithPanel, handedOver, ifStarted, NEW_CHAT_TOOL } from './handover'
-import type { AgentFacts, AgentRecord, Ask, Click, Explore, Goal, Helper, PanelState, PlanStep, Post, Preview, ProjectMemory, Publishes, Request, Role, Scan, Verdict } from '../types'
+import type { AgentFacts, AgentRecord, Ask, Click, Criterion, Explore, Goal, Helper, Mark, PanelState, PlanStep, Post, Preview, ProjectMemory, Publishes, Request, Role, Scan, Verdict } from '../types'
 
 const PANE = 'vibe-team'
 // Where her projects live. The panel watches one of them at a time.
@@ -961,7 +962,7 @@ async function takeClick($: EngineInterface, click: Click): Promise<boolean | vo
     return
   }
   if (click.kind === 'test' || click.kind === 'trial') {
-    const asked = sayTests(scan, click.postId ?? '', state.tests, click.kind === 'trial' && typeof click.text === 'string' ? click.text : '')
+    const asked = sayTests(scan, click.postId ?? '', state.tests, click.kind === 'trial' && typeof click.text === 'string' ? click.text : '', state.goals)
     if (asked !== '') return submitClick($, 'Run a test', asked)
     return
   }
@@ -1343,6 +1344,22 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
   }
 }
 
+type Standing = { marks: Record<string, Mark>; evidence: NonNullable<Scan['evidence']>; there: string[]; since: Record<string, number> }
+// What Git shows of the evidence and of the plan: whether what was tested is still the same, and which planned files are there. Null when it could not be read.
+async function standingOf($: EngineInterface, scan: Pick<Scan, 'path' | 'mapVersion'>, asked: { criteria?: Criterion[]; goals?: Goal[]; paths?: string[]; take?: Criterion[]; place?: string }): Promise<Standing | null> {
+  const check = (asked.criteria ?? []).flatMap(one => (one.mark ? [{ id: one.id, mark: one.mark }] : []))
+  const plan = [...(asked.paths ?? []), ...(asked.goals ?? []).flatMap(goal => goal.design?.parts.flatMap(part => part.paths) ?? [])]
+  if (check.length + plan.length + (asked.take ?? []).length === 0) return { marks: {}, evidence: {}, there: [], since: {} }
+  const { place, name, folder } = scan.mapVersion ?? {}
+  const words = JSON.stringify({ check, plan, take: (asked.take ?? []).map(one => ({ id: one.id, paths: one.paths ?? [] })), folder: await $.session.cwd(), place: asked.place ?? '', shown: { place, name, folder } })
+  const ran = await $.process.run(['python3', '-B', `${$.plugin.root}/scripts/standing.py`, scan.path, words], { timeoutMs: 30_000 }).catch(() => null)
+  try {
+    return ran ? (JSON.parse(ran.stdout) as Standing) : null
+  } catch {
+    return null
+  }
+}
+
 async function scanNow($: EngineInterface): Promise<void> {
   await catchUp($, true)
   await update($, panel, (was): PanelState => ({ ...was, status: 'loading', note: '' }))
@@ -1361,6 +1378,9 @@ async function scanNow($: EngineInterface): Promise<void> {
     // She switched while this was being read: it is about the wrong project now.
     if ((await watchedProject($)) !== project) return isSwitching ? undefined : scanNow($)
     const scan = JSON.parse(ran.stdout) as Scan
+    const kept = await read($, panel)
+    const standing = scan.ok ? await standingOf($, scan, { criteria: kept.tests?.criteria, goals: kept.goals }) : null
+    if (standing) Object.assign(scan, { evidence: standing.evidence, plannedThere: standing.there, plannedSince: standing.since })
     // Reading takes a while: another chat can have saved something meanwhile, and that must not be written over.
     await catchUp($, true)
     const projects = listed.includes(name) ? listed : [name, ...listed]
@@ -2314,9 +2334,18 @@ export const register: Register = on => {
     await catchUp($)
     // Which version was tried is known only for the project on show.
     const shownScan = async () => ((await otherWork($, true)) === '' ? (await read($, panel)).scan : null)
-    const { tests, notes, isRun, isEmpty } = takeReport((await mine($)).tests, e as unknown as Record<string, unknown>, await shownScan(), undefined, (await read($, panel)).helpers.some(one => one.type === 'vibe-team:consultant' && one.isDone))
+    const held = await mine($)
+    const goal = goalNow(held) ?? held.goals?.find(one => one.isAgreed)
+    const report = takeReport(held.tests, e as unknown as Record<string, unknown>, await shownScan(), undefined, (await read($, panel)).helpers.some(one => one.type === 'vibe-team:consultant' && one.isDone), goal)
+    const { notes, isRun, isEmpty } = report
+    let { tests } = report
     if (isEmpty) return { result: 'Nothing was changed: send a run (target, testers, failures), or update with the id of a finding.' }
-    await changeMine($, was => ({ ...was, tests }))
+    // What each result is about is kept as it was when it was tried, so a later look can tell whether the result still counts.
+    const tried = (tests.criteria ?? []).filter(one => one.result !== 'not-tested' && !held.tests?.criteria?.includes(one))
+    const scan = tried.length > 0 ? await shownScan() : null
+    const standing = scan ? await standingOf($, scan, { take: tried, place: (e as unknown as { place?: string }).place }) : null
+    if (standing) tests = { ...tests, criteria: tests.criteria?.map(one => (tried.includes(one) && standing.marks[one.id] ? { ...one, mark: standing.marks[one.id] } : one)) }
+    await changeMine($, was => ({ ...was, tests, ...(was.scan && standing ? { scan: { ...was.scan, evidence: { ...was.scan.evidence, ...standing.evidence } } } : {}) }))
 
     await publish($)
 
@@ -2336,6 +2365,11 @@ export const register: Register = on => {
     const moved = moveGoals(state.goals ?? [], input, was, state.goalCount)
     const { goal: written, why, from } = moved
     if (!moved.goals) return { result: why ?? 'Nothing changed.' }
+    // What the code holds already when it is planned is not later called built by this goal.
+    const isPlanned = input.structure !== undefined && written?.design !== undefined
+    const isShown = (await otherWork($, true)) === '' && state.scan !== null
+    const standing = isPlanned && isShown && state.scan ? await standingOf($, state.scan, { goals: moved.goals }) : null
+    if (isPlanned && written?.design) written.design = noteBefore(written.design, isShown ? state.scan : null)
     // The parts of the call are kept also when the result does not count yet: they are true by themselves.
     const proof = input.verified !== undefined && written ? verify(written, input.verified, { sha: state.scan?.live?.sha ?? '', missingLook }) : {}
     const goal = proof.goal ?? written
@@ -2354,7 +2388,8 @@ export const register: Register = on => {
     const goalCount = Math.max(state.goalCount ?? 0, ...[...(state.goals ?? []), ...goals].map(one => Number(one.id.slice(1)) || 0))
     await changeMine($, now => {
       const plan = from && key !== '' ? followParts(now.plan ?? [], key, from) : (now.plan ?? [])
-      return from || isNew ? withPlan({ ...now, goals, goalCount, plan }, plan) : { ...now, goals, goalCount }
+      const seen = standing && now.scan ? { ...now, scan: { ...now.scan, plannedThere: standing.there, plannedSince: standing.since } } : now
+      return from || isNew ? withPlan({ ...seen, goals, goalCount, plan }, plan) : { ...seen, goals, goalCount }
     })
     await publish($)
     const before = state.goals?.find(one => one.id === goal?.id)

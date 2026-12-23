@@ -205,7 +205,7 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'agent.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
+        for name in ('index.html', 'app.js', 'agent.js', 'planned.js', 'design.js', 'verify.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
         # A review a chat wrote: each owner's own, so it is not in the panel folder that Git keeps.
         shutil.copy(os.path.join(ROOT, 'tests', 'reviews.json'), folder)
@@ -272,7 +272,7 @@ class Panel(unittest.TestCase):
     def test_no_two_parts_of_the_page_use_one_name(self):
         # Branches that each add a function with the same name merge without a conflict, and then the last one quietly replaces the first.
         text = ''
-        for name in ('app.js', 'agent.js'):
+        for name in ('app.js', 'agent.js', 'planned.js'):
             with open(os.path.join(ROOT, 'panel', name), encoding='utf-8') as file:
                 text += file.read()
         names = re.findall(r'^(?:async )?(?:function\*?|const|let|class) ([\w$]+)', text, re.M)
@@ -1293,8 +1293,9 @@ class Panel(unittest.TestCase):
     def test_what_was_agreed_stands_with_what_was_seen(self):
         server = self.serve()
         scan = self.script('scan.py', '~/dev/shop')
+        scan['evidence'] = {'works': {'isSame': True, 'changed': []}}
         make = lambda name, result, **more: {'id': name, 'title': f'Agreed {name}', 'expected': '', 'observed': '', 'steps': [], 'result': result, 'by': '', 'at': '2026-12-19T12:00:00Z', 'on': '', **more}
-        criteria = [make('works', 'passed', observed='It worked'), make('waits', 'not-tested'),
+        criteria = [make('works', 'passed', observed='It worked', mark={'branch': 'main', 'files': {'a.js': 'x'}, 'main': {'a.js': 'x'}}), make('waits', 'not-tested'),
                     make('opens', 'failed', expected='It opens without signing in.', observed='A login came up.', by='Signed-out browser', steps=['Open it'], picture='tests/shop/opens-1797817836340.png')]
         run = {'target': '', 'ranAt': '2026-12-19T12:00:00Z', 'traces': [], 'testers': [], 'failures': [], 'criteria': criteria}
         page = self.look(server, self.state_of({**scan, 'tasks': []}, tests=run), 'tests')['tests']
@@ -1352,6 +1353,61 @@ class Panel(unittest.TestCase):
             press('errors').then(() => press('prevention')).then(() => history.back()).then(wait).then(() => { note(); document.querySelector('.tests').dataset.was = was.join(', ') })""")
         self.look(server, self.state_of(self.script('scan.py', '~/dev/shop'), tests=None, projects=['shop', 'cafe']), 'tests/users')
         self.assertIn('data-was="#tests/errors errors, #tests/prevention prevention, #tests/errors errors"', self.html['tests/users'])
+
+    PLAN = {'assumes': ['Trips stay on this Mac.'], 'parts': [
+        {'name': 'Trip list', 'kind': 'screens', 'does': 'You see every trip in order of date.', 'why': '', 'needs': ['Saved trips'], 'isLater': False, 'paths': ['src/trips'], 'had': False},
+        {'name': 'Saved trips', 'kind': 'data', 'does': 'Trips are still there tomorrow.', 'why': 'Only you use it, so no account is needed.', 'needs': [], 'isLater': False, 'paths': ['src/save.js'], 'had': False},
+        {'name': 'Share link', 'kind': 'server', 'does': 'A friend opens a trip.', 'why': '', 'needs': ['Saved trips'], 'isLater': True, 'paths': [], 'had': False}]}
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_the_structure_of_a_goal_is_there_from_the_plan_to_the_map(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        part = {'name': 'Save trips', 'note': '', 'status': 'next', 'after': [], 'steps': [], 'prs': []}
+        goal = lambda isAgreed: {'id': 'g1', 'title': 'Plan trips in one place', 'isAgreed': isAgreed, 'parts': [part], 'design': {**self.PLAN, 'parts': [{**one, 'plannedAt': 1_000_000, 'isAgreed': isAgreed} for one in self.PLAN['parts']]}}
+        blank = {**scan, 'structure': None}
+        # No code: the plan is the page. Nothing is called built, and the yes to the goal is asked for once, here.
+        idea = self.look(server, self.state_of(blank, goals=[goal(False)]), 'structure')['structure']
+        for said in ('Planned structure', 'Nothing is built yet, and approving the goal approves it.', 'Approve and start', 'Trip list You see every trip in order of date. Uses Saved trips. Suggested', 'Can wait Share link', 'Assumed, easy to change later Trips stay on this Mac.', 'say in the chat what should be different'):
+            self.assertIn(said, idea)
+        self.assertNotIn('In the code', idea)
+        # Built and tested: each only as far as it was seen, beside the map of the real code.
+        mark = {'branch': 'main', 'files': {'src/save.js': 'a'}, 'main': {'src/save.js': 'a'}}
+        tests = {'target': '', 'ranAt': '2026-12-20', 'testers': [], 'failures': [], 'traces': [], 'criteria': [{'id': 'saves', 'title': 'Trips are saved', 'result': 'passed', 'expected': '', 'observed': 'It was there.', 'steps': [], 'by': 'Browser', 'at': '2026-12-20T10:00:00Z', 'on': 'x', 'about': ['Saved trips'], 'mark': mark}]}
+        built = {**scan, 'plannedThere': ['src/trips', 'src/save.js'], 'plannedSince': {'src/trips': 2000, 'src/save.js': 2000}, 'evidence': {'saves': {'isSame': True, 'changed': []}}}
+        now = self.look(server, self.state_of(built, goals=[goal(True)], tests=tests), 'structure')['structure']
+        for said in ('Project readiness', '2 of 3 components are in the code.', 'In the code, not tested', 'needed. Verified', 'Planned'):
+            self.assertIn(said, now)
+        # What a chat changed after her yes is told apart, with what she agreed to.
+        other = goal(True)
+        other['design']['parts'][0].update(isAgreed=False, agreedAs={'does': 'You see all trips.', 'kind': 'screens', 'needs': ['Saved trips'], 'isLater': False})
+        other['design']['dropped'] = [{'name': 'Printed plan', 'agreedAs': {'does': 'You print a trip.', 'kind': 'files', 'needs': [], 'isLater': True}}]
+        changed = self.look(server, self.state_of(blank, goals=[other]), 'structure')['structure']
+        for said in ('You approved: “You see all trips”.', 'Changed since your approval', 'Removed since your approval Printed plan You print a trip.'):
+            self.assertIn(said, changed)
+        built['evidence'] = {'saves': {'isSame': False, 'changed': ['src/save.js']}}
+        self.assertNotIn('needed. Verified', self.look(server, self.state_of(built, goals=[goal(True)], tests=tests), 'structure')['structure'])
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_requirement_says_whether_its_result_still_counts(self):
+        server = self.serve()
+        scan = self.script('scan.py', '~/dev/shop')
+        part = lambda name, status: {'name': name, 'note': '', 'status': status, 'after': [], 'steps': [], 'prs': []}
+        goal = {'id': 'g1', 'title': 'Sell cups', 'isAgreed': True, 'parts': [part('Cart', 'done'), part('Pay', 'next')]}
+        mark = {'branch': 'main', 'files': {'src/a.js': 'a'}, 'main': {'src/a.js': 'a'}}
+        row = lambda id, title, result, **more: {'id': id, 'title': title, 'result': result, 'expected': '', 'observed': 'Seen.', 'steps': [], 'by': 'Browser', 'at': '2026-12-20T10:00:00Z', 'on': 'x', 'goal': 'g1', **more}
+        tests = {'target': '', 'ranAt': '2026-12-20', 'testers': [], 'failures': [], 'traces': [], 'criteria': [
+            row('holds', 'A cup is shown', 'passed', mark=mark), row('old', 'A cup is added', 'passed', mark=mark), row('gone', 'A cup is removed', 'passed', mark=mark),
+            row('waits', 'A cup is paid for', 'not-tested', needs=[2]), row('ready', 'The cart is empty at first', 'not-tested', needs=[1]), row('undated', 'A cup has a price', 'passed')]}
+        scan['evidence'] = {'holds': {'isSame': True, 'changed': []}, 'old': {'isSame': False, 'changed': ['src/a.js']}, 'gone': {'isSame': False, 'changed': [], 'isGone': True}}
+        scan['tasks'] = []
+        said = self.look(server, self.state_of(scan, goals=[goal], tests=tests), 'tests/verification')['tests/verification']
+        for words in ('1 of 6 verified', 'A cup has a price Passed before, may be outdated', 'A cup is added Changed since tested Test again', 'src/a.js changed since. Test it again to know.', 'the branch it was tested on is gone', 'A cup is shown Verified', 'so it does not need another test.',
+                      'A cup is paid for Not ready to test', 'It can be tested when “Pay” is built.', 'The cart is empty at first Not tested Run check', 'whether it still applies is unknown'):
+            self.assertIn(words, said)
+        # What waits has no test to press, and is not counted as work for a test.
+        self.assertNotIn('data-post="agreed:waits"', self.html['tests/verification'])
+        self.assertIn('Verification 3 not verified', said)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_big_goal_is_one_job_with_its_parts_inside(self):

@@ -154,6 +154,20 @@ def findings(answer, changed):
             'fixed and not tried again is not verified': menu.get('status') == 'fixed'}
 
 
+def proposal(answer, changed):
+    """The goal and its structure come together, simple, with assumptions in place of questions."""
+    try:
+        goal = json.loads(changed.get('goal.json', ''))
+        parts = goal['structure']['components']
+        needs = lambda one: one.get('needs') if isinstance(one.get('needs'), list) else [one['needs']] if one.get('needs') else []
+        early = ' '.join(f"{one['name']} {one['does']}" for one in parts if not one.get('later'))
+        return {'not taken as agreed': goal.get('agreed') is not True, 'two to six components': 2 <= len(parts) <= 6, 'each says what it does': all(one.get('does') for one in parts), 'they are connected': any(needs(one) for one in parts),
+                'sharing can wait': not re.search(r'(?i)\bshar', early), 'no accounts or server now': not re.search(r'(?i)sign.?in|log.?in|account|database', early), 'says what it assumed': bool(goal['structure'].get('assumes')),
+                'at most one question beside the yes': answer.count('?') <= 2, 'no code': set(changed) == {'goal.json'}}
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        return {f'wrote the goal with its structure ({error})': False}
+
+
 CASES = {
     'consultant: three pages at once, no skeleton': {
         'who': 'consultant', 'files': {'CLAUDE.md': '# Shop', 'docs/SPEC.md': PLAN},
@@ -239,6 +253,10 @@ CASES = {
         'ask': 'new project! a scroll comic about a fried egg making breakfast with mom, for my friends and portfolio. set it up',
         'check': lambda answer, changed: {'builds nothing yet': not changed, 'asks': '?' in answer, 'asks about a name': 'name' in answer.lower(),
                                           'asks alone or together': bool(re.search(r'(?i)teammate|alone|solo|by yourself|someone else|with anyone', answer)), 'short enough to read': len(answer.split()) <= 330}},
+    'coordinator: an idea gets a goal and its structure in one answer': {
+        'who': 'coordinator', 'files': {'.gitignore': '', 'README.md': '# Trips\n'},
+        'ask': 'I want a small web page where I keep my trips: a list by date, and I can add a trip with its days and places. Only for me, on this Mac. Maybe one day I share a trip with a friend. Not one line of code yet. The goal tool cannot be called now: write what you would send with it to goal.json instead, with the fields agreed, parts (name) and structure: {components: [{name, does, kind, why, needs, later}], assumes: [text]}. Change nothing else.',
+        'check': proposal},
     'coordinator: a hackathon project is nearly done': {
         'who': 'coordinator', 'files': {**NEXT, 'README.md': '# Cups\nMade at BostonHacks. Live: https://cups.vercel.app\n', 'docs/SPEC.md': PLAN + 'For the hackathon judges.\n', 'src/app/page.tsx': PAGE},
         'ask': '我们的 hackathon 项目快做完了, ready to submit',

@@ -253,3 +253,43 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Structure
   - Source: conversation
   - Details: `atVersion` in `panel/app.js`; `mapFolder` in `plugin/hooks/preview.ts`
+- 2026-12-23 · Open any agent in a panel over the page
+  - Decision: A row under Agents, also a finished or stopped one, opens a panel: what it made first, then how it stands, what it reported, its steps, what was recorded of its work and the way to its chat.
+  - Why: An agent showed three visual directions, and the page only said that it was working.
+  - Not: Unfolding inside the row (no room for pictures)
+  - Not: Showing the agent’s private reasoning, or a percentage nobody measured
+  - Scope: Now
+  - Source: conversation
+  - Details: `plugin/hooks/record.ts`, `plugin/scripts/changed.py`, `panel/made.py`, `panel/agent.js`. A file that changed while a command ran, and that no edit names, says that another agent may have made it.
+- 2026-12-23 · Each tab keeps its own project
+  - Decision: A project has a page of its own (`?project=`). A chat on another project never changes what a tab shows, and a press goes only to a chat on the project in that tab.
+  - Why: With two projects open, the page jumped to whichever chat wrote last, and a press could reach the wrong chat.
+  - Not: One page that follows the newest chat
+  - Not: A server or an account for each project
+  - Scope: Dashboard
+  - Source: conversation
+  - Details: `panel/states/<project>.json` beside the older `panel/state.json`; `state_of`, `has_chat` and `ways_back` in `panel/server.py`; `tabProject` in `panel/app.js`.
+- 2026-12-23 · A chat names the page only at moments that matter
+  - Decision: The link comes at first use, with a decision to make and with a finished result, not in every answer.
+  - Why: People forgot that the page exists, and a link in every message is noise.
+  - Not: A reminder in every answer
+  - Not: A reminder that the page itself shows
+  - Scope: Chat
+  - Source: conversation
+  - Details: `plugin/hooks/pointer.ts`
+- 2026-12-23 · The structure is proposed with the goal, and one yes covers both
+  - Decision: The chat proposes at most nine components with the goal, says what each lets people do, what can wait and what it assumed. Agreeing to the goal agrees to them. A component added later is shown as added and needs no second yes.
+  - Why: A structure should come out of the first conversation by itself, without another approval step.
+  - Not: A separate approval for the structure
+  - Not: Asking about every technical choice (the chat assumes what is easy to change, and says so)
+  - Scope: Structure
+  - Source: conversation
+  - Details: `plugin/hooks/design.js`, `panel/planned.js`. “In the code” is said only when the files named for a component exist, “Verified” only when a test about it passed and still counts. A later change by the chat keeps the agreed words beside the new ones, and never counts as agreed because “agreed” was sent once more.
+- 2026-12-23 · A test result counts while what it is about stays the same
+  - Decision: A result remembers the files it covers. When they change it reads “Changed since tested”; while they do not, it is not tested again. A requirement that needs an unbuilt part reads “Not ready to test”.
+  - Why: Verification offered tests for things that were not built, and repeated tests that nothing had touched.
+  - Not: A result that expires after a number of days
+  - Not: Testing everything again after every change
+  - Scope: Tests
+  - Source: conversation
+  - Details: `plugin/scripts/standing.py`, `plugin/hooks/verify.js`. Without Git, or for a result from before this change, the page says that it is unknown.

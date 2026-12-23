@@ -1,6 +1,7 @@
 // The tools and helpers a chat gets. Words only: nothing here runs or asks anything.
 import type { EngineInterface } from 'claude-code'
 
+import { KINDS } from './design.js'
 import { STEPS } from './handoff.js'
 import { ICONS } from './preview'
 export const POST_TOOL = 'mcp__vibe-team__post'
@@ -292,6 +293,9 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
               steps: { type: 'array', items: { type: 'string' }, description: 'The exact steps that were done' },
               by: { type: 'string', description: 'Who or what tried it, not the one who built it: "Signed-out browser", "Ivy, by keyboard"' },
               next: { type: 'string', description: 'For one that failed: the first thing to check or do, one short sentence: "Check the public link on GitHub first."' },
+              needs: { type: 'array', items: { type: 'number' }, description: 'The numbers of the parts of the goal that have to be done before it can be tried. The page then says it waits, and nobody tests it too early' },
+              about: { type: 'array', items: { type: 'string' }, description: 'The names of the planned components it shows to work' },
+              paths: { type: 'array', items: { type: 'string' }, description: 'The files or folders that decide whether it works, from the project folder, shared ones too: "src/trips", "src/lib/save.ts". While they stay the same its result counts and it is not tested again. Left out: any change to the code makes the result old' },
               picture: PICTURE,
             },
             required: ['result'],
@@ -364,6 +368,31 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           type: 'array',
           items: { type: 'string' },
           description: 'One to five results that make the goal reached, from what she asked, each something a person can see: "The page lists three class dates, each with its price". Include how she gets to it, such as a link that opens for other people. Not tasks, not "deployed", and nothing she did not ask for: that is a suggestion. They stay as agreed; changing one needs her yes, with agreed: true',
+        },
+        structure: {
+          type: 'object',
+          description: 'The simplest structure that gives her these results, sent in the same call as the plan. Her yes to the goal covers it, so never ask for it apart. In an existing project: what the goal adds or changes, after reading what is there. Send the whole list again when the conversation changes it, and add paths once a component is built. Only name what stays as it was: the page shows each other change, and each component left out, as made since her yes',
+          properties: {
+            components: {
+              type: 'array',
+              description: 'One to nine, in the order they are built',
+              items: {
+                type: 'object',
+                properties: {
+                  name: { type: 'string', description: 'In her words, the same in every call: "Trip list", "Saved trips", not "TripRepository"' },
+                  does: { type: 'string', description: 'What people can do because of it, one sentence: "You add a trip and see all of them in order of date."' },
+                  kind: { type: 'string', enum: KINDS, description: 'screens: what is seen. logic: what works on the device. server: what works elsewhere. data: what is saved. outside: a service of someone else' },
+                  why: { type: 'string', description: 'Why this and not something bigger, one sentence: "Only you use it, so no accounts are needed."' },
+                  needs: { type: 'array', items: { type: 'string' }, description: 'The names of the components it uses' },
+                  later: { type: 'boolean', description: 'true: the first version works without it' },
+                  paths: { type: 'array', items: { type: 'string' }, description: 'The files or folders that hold it, from the project folder, when known: "src/trips". The page calls it built only when they are there' },
+                },
+                required: ['name', 'does', 'kind'],
+              },
+            },
+            assumes: { type: 'array', items: { type: 'string' }, description: 'What you took for granted instead of asking, each easy to change later: "Trips stay on this Mac."' },
+          },
+          required: ['components'],
         },
         verified: {
           type: 'object',

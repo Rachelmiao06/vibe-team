@@ -3,10 +3,11 @@
 For an idea that is not a project yet, one with more than two pages or scenes, or when the owner wants to explore a look or see a drawing. Whether an idea is worth building at all is the idea-lab skill's question, not this one's.
 
 ## Talk it through
-1. Let her describe it. Ask at most three short questions in one message: who is it for and what is the one thing they come to do; the 3 to 6 pages or moments it must have; does it save anything, need accounts or use AI.
-2. Say it back in one or two sentences, with what it is NOT. Wait for her yes.
+1. Let her describe it. Ask only what would change what is built and she has not said, at most three short questions in one message: who it is for, what they come to do, what it saves. Everything else you assume, choosing what is easy to change later.
+2. Say it back in one or two sentences, with what it is NOT.
 3. Lay it on the phases in TINY_PM/library/course-path.md: which it needs, which it skips and why. A scroll comic needs a look and motion, no database. Show one line per phase that is needed, not all twelve.
-4. On her yes, put it on the page as a goal with its parts. No folder yet: read setup.md beside this file.
+4. In the same message, propose the structure: the few components it needs, what people can do with each, and how they connect, with your assumptions. The simplest that works: no accounts, server or database unless something she said needs one, and what can wait is marked as later. It takes the place of a list of phases or steps, and the whole message stays under 250 words. Send it with the goal (agreed: false, parts, structure).
+5. One yes covers the goal and its structure: then send agreed: true. Never ask for the structure apart. When she says what should be different, now or later, change it, send the whole structure again and go on. No folder yet: read setup.md beside this file. Until there is one, the page cannot show the structure, so show it in the chat.
 
 ## A big idea: write these into docs/SPEC.md
 One section at a time, only those the idea needs. A project that already has docs/BLUEPRINT.md keeps using that file.

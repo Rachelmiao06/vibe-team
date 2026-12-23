@@ -1,0 +1,1 @@
+../plugin/hooks/verify.js

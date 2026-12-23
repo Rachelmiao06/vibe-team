@@ -159,6 +159,12 @@ export type Scan = {
   }
   /** Up to three other versions with app code, each with its own map. */
   otherVersions?: (MapVersion & { kind: { kind: string; name: string; madeWith: string }; structure: Structure })[]
+  /** For each requirement that was tried: whether what it is about is still the same. One that cannot be told is absent. */
+  evidence?: Record<string, { isSame: boolean; changed: string[]; isGone?: boolean }>
+  /** The planned files and folders that exist in the version the map shows. */
+  plannedThere?: string[]
+  /** When each of those first came into the project, in seconds. One that cannot be told is absent. */
+  plannedSince?: Record<string, number>
   scannedAt: string
   /** Set only when GitHub could not be reached: when its part was last read, 0 when never. */
   lastSeen?: number
@@ -272,6 +278,9 @@ export type TestTester = {
   kind?: TestKind
 }
 
+/** Git's fingerprint of each file a result is about: in the version that was tried, and in main at that moment. */
+export type Mark = { branch: string; files: Record<string, string>; main: Record<string, string> }
+
 /** The kinds of test a chat can run and write down. */
 export type TestKind = 'browser' | 'accessibility' | 'ai' | 'manual' | 'agreed'
 
@@ -298,6 +307,14 @@ export type Criterion = {
   at: string
   /** The version of main at that moment; empty when that is not known. */
   on: string
+  /** The goal it belongs to, and the numbers of the parts that have to be built before it can be tried. */
+  goal?: string
+  needs?: number[]
+  /** The planned components it is about, and the files and folders. */
+  about?: string[]
+  paths?: string[]
+  /** What those files were when it was tried (plugin/scripts/standing.py). */
+  mark?: Mark
   task?: number
   picture?: string
   /** For one that failed: what to look at or do first. */
@@ -575,7 +592,34 @@ export type Goal = {
   doneWhen?: GoalResult[]
   /** What was accomplished and seen. Present only while every result is still the one that was seen. */
   verified?: GoalProof
+  /** The components it needs and how they connect, as the chat proposed them. */
+  design?: Design
 }
+
+/** One planned component. `kind` is what the map would call it. */
+export type DesignPart = {
+  name: string
+  kind: string
+  /** What people can do with it. */
+  does: string
+  why: string
+  needs: string[]
+  /** Not needed for the first version. */
+  isLater: boolean
+  /** Where it is, or will be, in the code. */
+  paths: string[]
+  /** Its kind was on the map already when it was planned; asked only when it names no files. Absent: unknown. */
+  had?: boolean
+  /** When it was first planned, in milliseconds. */
+  plannedAt?: number
+  /** It is what the owner said yes to. */
+  isAgreed?: boolean
+  /** What the owner said yes to under this name, when a chat changed it since. */
+  agreedAs?: AgreedPart
+}
+export type AgreedPart = Pick<DesignPart, 'does' | 'kind' | 'needs' | 'isLater'>
+/** dropped: what the owner said yes to and a chat left out since. */
+export type Design = { parts: DesignPart[]; assumes: string[]; dropped?: { name: string; agreedAs: AgreedPart }[] }
 
 /** One agreed result, and what was seen when somebody looked. */
 export type GoalResult = { text: string; result: '' | 'passed' | 'failed'; how: string; by: '' | 'agent' | 'you'; at: number }
