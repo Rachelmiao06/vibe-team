@@ -6,15 +6,17 @@ The full list. For an overview and how to start, see the [README](../README.md).
 
 - 🏗️ **Project scaffold** — a folder structure, rules and automated checks, so your project can grow without a rewrite.
 - 🧭 **Stages** — shows where your project stands and what's missing before it's ready for real users.
-- 💡 **Technique library** — the Consultant's advice names the technique behind it, and you can add your own.
+- 💡 **Technique library** — advice names the technique behind it, and you can add your own.
 
 ## Dashboard
 
-- ⚡ **Now** — decisions waiting for you, what each agent is doing and which tasks can start together.
-- 🗺️ **Structure** — a map of your app, with simulations and previews of proposed changes.
+- ⚡ **Now** — decisions waiting for you, the one that holds up the most first, what each agent is doing and which tasks can start.
+- 🔎 **Agents** — open any agent, also a finished or stopped one: what it made, its steps, what was recorded of its work, and the way to its chat.
+- 🗺️ **Structure** — a map of your app in the version you are working on, with simulations and previews of proposed changes. Before there is code, it shows the structure Claude proposed with your goal.
 - 🌿 **Git** — what changed, what conflicts and what you'd undo by reverting.
-- 🧪 **Tests** — your requirements as a checklist, test findings, their likely causes and checks that stop them from coming back.
+- 🧪 **Tests** — your requirements as a checklist, test findings, their likely causes and checks that stop them from coming back. A requirement says when it is not ready to test, and when the code changed since its last test.
 - 📖 **Memory** — decisions, lessons and completed work.
+- 🗂️ **One tab for each project** — a tab stays on its project, and what you press there reaches only a chat on that project.
 
 The screenshots show an invented project: an app a photographer uses to run a studio.
 
@@ -49,7 +51,7 @@ The screenshots show an invented project: an app a photographer uses to run a st
 | Agent | What it does |
 |---|---|
 | **Main agent** | Plans the work, coordinates the agents and asks for your decisions. It builds small changes itself. |
-| **Consultant** | Recommends an approach, explains the trade-offs and flags unnecessary complexity. |
+| **Consultant** | Gives a second opinion when you ask for one: a recommendation, its trade-offs and what is more complex than it needs to be. |
 | **Builder** | Implements features and fixes problems. |
 | **Checker** | Reviews the code before a merge, without having seen it being built. |
 | **AI testers** | Use your site in a real browser and report where they get stuck. |
@@ -61,5 +63,7 @@ The screenshots show an invented project: an app a photographer uses to run a st
 - **It uses your Claude plan.** Reviews, AI testers and previews count toward your usage.
 - **Copied doesn't mean sent.** If the dashboard copies a request, paste it into Claude Code and send it.
 - **Previews are estimates.** Trying a change in Structure leaves your project untouched.
+- **An agent's record is not complete.** It holds the latest actions Tiny PM saw, never the agent's private reasoning. A file changed by a typed command may belong to another agent, and the page says so.
+- **The map is read from code.** Unusual setups can be missed; what could not be read is shown as unknown.
 - **The guards have limits.** They cover chats where you opened Tiny PM. The file guard can't see edits made by a typed command. The merge guard can't stop a merge made on GitHub's own page, and you can overrule it.
 - **"Safe" means the code was read.** The Checker doesn't open your app, so look at the preview before you merge.
