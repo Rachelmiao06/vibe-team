@@ -2301,7 +2301,7 @@ export const register: Register = on => {
       }
       const away = await otherWork($, true)
       if (away !== '') said.push(`Kept with ${workOn}, so she does not see it on the page now${post.kind === 'decision' ? `: ask her in the chat too. This decision's id is ${post.id}` : ''}. ${away}`)
-      else said.push(post.kind === 'decision' ? `Shown in the Tiny PM panel. This decision's id is ${post.id}. ${pointToPage('decision', chatProject || workOn)}`.trim() : 'Shown in the Tiny PM panel.')
+      else said.push(post.kind === 'decision' ? `Shown in the Tiny PM panel. This decision's id is ${post.id}. ${pointToPage('decision', nameOf(await watchedProject($)))}`.trim() : 'Shown in the Tiny PM panel.')
     }
 
     await publish($)
@@ -2367,7 +2367,7 @@ export const register: Register = on => {
     const proven = proof.why ? ` ${proof.why}` : goal && proof.goal && isReached(goal) ? ` ${endWords(goal, await mine($))}` : ''
     const away = await otherWork($, true)
     if (goal && (await watchedProject($)) === '') return { result: `${NOT_YET} ${goalLine(goal)}` }
-    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Tiny PM page. ${isFinished ? '' : `${pointToPage('goal', chatProject || workOn)} `}${proven === '' || proof.why ? goalLine(goal) : ''}${proven}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Tiny PM page as an idea (${goal.id}). Start only when she says yes.` }
+    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Tiny PM page. ${isFinished ? '' : `${pointToPage('goal', nameOf(await watchedProject($)))} `}${proven === '' || proof.why ? goalLine(goal) : ''}${proven}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Tiny PM page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // The chat reads past decisions in full, and says why they matter now.
