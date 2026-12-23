@@ -8,7 +8,7 @@ import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Text people read, and the instructions agents write it from.
-SHOWN = ('panel/app.js', 'panel/agent.js', 'panel/index.html', 'panel/server.py', 'plugin/hooks/cards.ts', 'plugin/hooks/memory.js', 'plugin/scripts/scan.py', 'plugin/scripts/structure.py', 'plugin/scripts/kinds.py')
+SHOWN = ('panel/app.js', 'panel/agent.js', 'panel/index.html', 'panel/server.py', 'plugin/hooks/cards.ts', 'plugin/hooks/memory.js', 'plugin/scripts/scan.py', 'plugin/scripts/structure.py', 'plugin/scripts/kinds.py', 'plugin/scripts/functions.py', 'plugin/scripts/versions.py', 'plugin/scripts/scenes.py')
 TOLD = ('plugin/hooks/rules.ts', 'plugin/hooks/tools.ts', 'plugin/hooks/cards.ts', 'panel/server.py', 'panel/app.js', 'plugin/helpers/checker.md', 'plugin/helpers/consultant.md',
         'plugin/helpers/tester.md', *(f'plugin/guides/{name}.md' for name in ('testing', 'review', 'finish', 'stages', 'setup', 'sleep', 'decisions')))
 OLD = {

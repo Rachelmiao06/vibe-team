@@ -239,3 +239,17 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Edit guard
   - Source: conversation
   - Details: `planAnswers` in the shared store, keyed by project and goal, in `plugin/hooks/register.tsx`. A sentence that names the plan or spec opens it only in an explicit skip shape ("go ahead with the plan" is a request for it, not a skip), in `plugin/hooks/edits.ts`. Only words that say to skip the plan (`saysSkip` in `plugin/hooks/edits.ts`) are kept as a skip, and a plain go-ahead opens the stop in that chat only; only a wait is kept as a wait; a pressed button counts too; a later wait turns a kept skip back into a wait. Goal ids are never given out again, so a finished or dropped goal passes no answer on. A fix of at most three lines in a file that exists needs no plan: a convenience, not a measure of risk, and it opens only the plan stop. With no goal on the page the answer stays in the chat. File conflicts, approvals and the merge guard are not affected. Vercel is not part of this.
+- 2026-12-23 · Structure shows the version being worked on
+  - Decision: Structure shows the branch checked out in the project folder when it holds the product and main does not, or when it is ahead of main and not older. Otherwise it shows main. One line always says which version is shown and why.
+  - Why: An app was built on a branch, and Structure read only main, so the page showed nothing useful.
+  - Not: Always main; the branch with the newest commit (an old experiment could take the page over)
+  - Scope: Structure
+  - Source: conversation
+  - Details: `plugin/scripts/versions.py`. When Git does not show which branch is current, the page says so, shows main and offers the branches. The stages, the kind of project and Now still read main; while main is empty, nothing on a branch counts as built or online.
+- 2026-12-23 · Another version of the map is for looking only
+  - Decision: Explore, Preview change and the readiness actions work on the version Structure shows by default. Another version shows its map and its components.
+  - Why: The three actions read files in one folder and name a component of one map. On another version they could answer about the wrong code.
+  - Not: Actions on every version
+  - Scope: Structure
+  - Source: conversation
+  - Details: `atVersion` in `panel/app.js`; `mapFolder` in `plugin/hooks/preview.ts`

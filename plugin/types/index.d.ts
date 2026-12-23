@@ -67,6 +67,25 @@ export type Point = {
   laterSame?: string[]
 }
 
+/** One version of the project. place: main; the branch checked out in the project folder; one in a worktree; or a branch checked out nowhere on this Mac. */
+export type MapVersion = { name: string; place: 'main' | 'folder' | 'worktree' | 'branch'; folder?: string }
+
+export type Structure = {
+  /** holds: what was recognized inside a component, each with the files it was read from. more: how many are not listed. */
+  parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string; url?: string; verified?: string }[] | null; label?: string; why?: string; where?: string[]; scenes?: Scenario[]
+    holds?: { title: string; items: { name: string; where: string[]; note?: string }[]; more?: number }[]; holdsNote?: string }[]
+  /** Where this version is read on GitHub, '' when it is not there. */
+  source?: string
+  links: [string, string, string][]
+  /** Set only when it is not a website: whether others are meant to have it. */
+  isForOthers?: boolean
+  isWriting?: boolean
+  /** A website without a backend: the component "server" is the code that runs in the browser. */
+  isInBrowser?: boolean
+  /** One sentence when not every code file was read. */
+  unread?: string
+}
+
 export type Scan = {
   project: string
   path: string
@@ -123,15 +142,23 @@ export type Scan = {
   decisions?: { count: number; path: string; url: string; entries?: LoggedDecision[] } | null
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
-  /** The parts of the project and how they connect; null for a website with no pages. isForOthers is set only when it is not a website: whether others are meant to have it. Absent in a scan kept from before this field. */
-  structure?: {
-    parts: { id: string; name: string; about: string; from: number; paths: string[]; facts: { text: string; is: boolean | null; note: string; url?: string; verified?: string }[] | null; label?: string; why?: string; where?: string[]; scenes?: Scenario[] }[]
-    /** Where main is read on GitHub, '' when it is not there. */
-    source?: string
-    links: [string, string, string][]
-    isForOthers?: boolean
-    isWriting?: boolean
-  } | null
+  /** The parts of the project and how they connect, in the version that `mapVersion` names; null when it has none to show. Absent in a scan kept from before this field. */
+  structure?: Structure | null
+  /** The version `structure` was read from, and why that one. Absent, like otherVersions, in a scan kept from before this field: it was main then. */
+  mapVersion?: MapVersion & {
+    /** Set only when it is another kind of project than main. */
+    kind?: Scan['kind']
+    /** One sentence, for the page. */
+    why: string
+    /** Several branches could be the current one, and Git does not show which. */
+    isUnsure?: boolean
+    /** Files in the project folder that are not committed, so not on the map. */
+    uncommitted?: number
+    /** Why there is no map, and one step that helps. */
+    empty?: { why: string; next: string }
+  }
+  /** Up to three other versions with app code, each with its own map. */
+  otherVersions?: (MapVersion & { kind: { kind: string; name: string; madeWith: string }; structure: Structure })[]
   scannedAt: string
   /** Set only when GitHub could not be reached: when its part was last read, 0 when never. */
   lastSeen?: number

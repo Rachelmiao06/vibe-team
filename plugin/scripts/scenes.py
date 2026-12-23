@@ -13,8 +13,8 @@ def scene(question, name, options, outcomes, change=None, assumes=''):
             'assumes': assumes, 'change': {'label': change[0], 'wish': change[1]} if change else None}
 
 
-def add_scenes(parts, kind, is_for_others=False, syncs=False):
-    """Puts its scenes with each part. syncs: something in the code sends the saved data elsewhere."""
+def add_scenes(parts, kind, is_for_others=False, syncs=False, is_local=False):
+    """Puts its scenes with each part. syncs: something in the code sends the saved data elsewhere. is_local: a website that keeps its data in the browser only."""
     found = {part['id']: part for part in parts}
     facts = {fact['text']: fact for part in parts for fact in part['facts'] or []}
     of = lambda text: facts.get(text, {}).get('is')
@@ -24,14 +24,14 @@ def add_scenes(parts, kind, is_for_others=False, syncs=False):
     says = lambda text, yes, no, unknown, at='': (('works', *yes, at) if of(text) else ('fails', *no, at) if of(text) is False else ('unknown', *unknown, at))
     scenes = {}
 
-    if 'data' in found and not is_site and not syncs:
-        here, there = {'phone': ('This phone', 'Another phone'), 'extension': ('This browser', 'Another browser')}.get(kind, ('This Mac', 'Another Mac'))
+    if 'data' in found and (not is_site or is_local) and not syncs:
+        here, there = {'website': ('This browser', 'Another browser'), 'phone': ('This phone', 'Another phone'), 'extension': ('This browser', 'Another browser')}.get(kind, ('This Mac', 'Another Mac'))
         device = here.split()[-1]
         scenes['data'] = [scene('Where can I open my saved data?', 'Device', (here, there), [
             ('works', 'Data available', f'It is read from storage on this {device}.', where('data')),
             ('fails', 'Data unavailable', f'It is stored only on the original {device}.', where('data')),
-        ], ('Preview cloud sync', f'Sync my saved data, so I can open it on another {device}.'), 'No other service, such as iCloud Drive, copies the files.')]
-    if 'data' in found and is_site:
+        ], ('Preview cloud sync', f'Sync my saved data, so I can open it {"in" if device == "browser" else "on"} another {device}.'), 'Nothing else copies the data to another browser.' if is_site else 'No other service, such as iCloud Drive, copies the files.')]
+    if 'data' in found and is_site and 'A database backup has been restored as a test' in facts:
         scenes['data'] = [scene('What happens if saved data is deleted by mistake?', 'Backup', ('With a backup', 'Without a backup'), [
             ('works', 'Data recovered', 'You restore the database from the backup. Changes made after the backup are lost.', ''),
             ('fails', 'Data lost', 'The database holds the only copy.', ''),
@@ -59,7 +59,7 @@ def add_scenes(parts, kind, is_for_others=False, syncs=False):
             ('works', 'Mistake reported', 'The tests run on every pull request, and the one that covers it fails.', where('checks')) if runs['is'] else ('fails', 'Found only by hand', 'The tests exist, but do not run on pull requests.', where('checks')),
             ('fails', 'Mistake not reported', 'The tests pass, because none of them covers it.', ''),
         ], None if runs['is'] else ('Preview automated test runs', 'Run the tests on every pull request.'), 'The test checks the right result.')]
-    if 'jobs' in found:
+    if 'jobs' in found and 'Failed background jobs are reported' in facts:
         scenes['jobs'] = [scene('What happens if a background job fails?', 'Job', ('Succeeds', 'Fails'), [
             ('works', 'Data updated', 'The app shows the new data.', where('jobs')),
             says('Failed background jobs are reported', ('Failure reported', 'The run is marked as failed.'), ('Failure hidden', 'The run is marked as successful, and the app keeps the old data.'), ('Unknown', 'The code does not show whether a failure is reported.'), where('jobs')),

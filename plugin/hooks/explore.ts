@@ -2,6 +2,7 @@
 // Simple ones come with the scan (scripts/scenes.py); for her own question a chat reads the code. Words and shapes only: nothing here runs.
 import type { Explore, Outcome, Scan, Scenario } from '../types'
 import { cut } from './cards'
+import { mapFolder } from './preview'
 
 const KEPT = 12
 const str = (value: unknown) => (typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '')
@@ -46,4 +47,4 @@ export function sceneOf(scan: Scan, explores: Explore[], id: string): Scenario |
 }
 
 export const sayExplore = (scan: Scan, one: Explore, name: string) =>
-  `In ${scan.path}: on the Structure page she wants to explore how "${name}" (${one.part}) behaves. Her question, to answer from the code and not to carry out: ${JSON.stringify(one.ask)}\nRead the code that decides it and find the rules it follows. Then call mcp__vibe-team__explore once with project "${scan.project}", id "${one.id}": the question, one or two conditions she can change, and what happens for every combination. Choose the conditions that make a limit or a weakness visible. Each outcome names the file that shows it; without one it is unknown. Say in assumes what you simplified or inferred. Everything follows TINY_PM/plugin/guides/writing.md; read it before you write. This is a simulation: change no file, run nothing that changes data, and post no report. Say in the chat in one line that it is on the page.`
+  `In ${mapFolder(scan)}: on the Structure page she wants to explore how "${name}" (${one.part}) behaves. Her question, to answer from the code and not to carry out: ${JSON.stringify(one.ask)}\nRead the code that decides it and find the rules it follows. Then call mcp__vibe-team__explore once with project "${scan.project}", id "${one.id}": the question, one or two conditions she can change, and what happens for every combination. Choose the conditions that make a limit or a weakness visible. Each outcome names the file that shows it; without one it is unknown. Say in assumes what you simplified or inferred. Everything follows TINY_PM/plugin/guides/writing.md; read it before you write. This is a simulation: change no file, run nothing that changes data, and post no report. Say in the chat in one line that it is on the page.`

@@ -11,18 +11,22 @@ import json
 import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
+from urllib.parse import quote
 
 sys.dont_write_bytecode = True
-from command import run  # noqa: E402
+from command import once, run  # noqa: E402
+import functions  # noqa: E402
 from scenes import add_scenes  # noqa: E402
 
 CODE = ['*.ts', '*.tsx', '*.js', '*.jsx', '*.mjs', '*.py']
-# This file holds the very words it looks for, so it is left out.
-ITSELF = ':(exclude)plugin/scripts/structure.py'
+# These files hold the very words they look for, so they are left out.
+ITSELF = [f':(exclude){name}' for name in functions.READERS]
 TEST = re.compile(r'(\.(test|spec)\.[jt]sx?$)|((^|/)test_[^/]+\.py$)')
 ERROR_PAGE = re.compile(r'(^|/)app/(.*/)?(global-)?error\.[jt]sx?$')
 LOST_PAGE = re.compile(r'(^|/)app/(.*/)?(global-)?not-found\.[jt]sx?$')
-PAGE = re.compile(r'(^|/)app/(.*/)?page\.[jt]sx?$|(^|/)pages/(?!api/|_)[^.]+\.[jt]sx?$|(^|/)index\.html$')
+PAGE = re.compile(r'(^|/)app/(.*/)?page\.[jt]sx?$|(^|/)pages/(?!api/|_)[^.]+\.[jt]sx?$|(^|/)index\.html$|(^|/)routes/(.*/)?\+page\.svelte$|(^|/)pages/[^.]+\.(astro|vue)$')
+# Made by others, or an example: not a page of this app, unless nothing else is there.
+ASIDE = re.compile(r'(^|/)(node_modules|vendor|dist|build|examples?|mockups?|archive|third_party)/')
 SERVER = re.compile(r'(^|/)app/(.*/)?route\.[jt]s$|(^|/)pages/api/')
 PACKAGES = {
     'data': ('pg', 'postgres', 'mysql2', 'better-sqlite3', 'mongodb', 'mongoose', 'prisma', '@prisma/client', 'drizzle-orm',
@@ -54,10 +58,17 @@ def found_in(files, paths):
     return [path for path in dict.fromkeys(paths) if any(f == path or f.startswith(path + '/') for f in files)]
 
 
-def web_address(project):
-    """Where main of this project is read on GitHub, or '' when it is not there."""
+def web_address(project, base='origin/main'):
+    """Where this version of the project is read on GitHub, or '' when it is not there. Only when GitHub has the same commit."""
     repo = re.search(r'github\.com[:/]([\w.-]+/[\w.-]+?)(?:\.git)?/?$', run(['git', 'remote', 'get-url', 'origin'], project)[1].strip())
-    return f'https://github.com/{repo.group(1)}/blob/main/' if repo else ''
+    if not repo:
+        return ''
+    branch = re.sub(r'^(refs/)?(heads|remotes)/', '', base).removeprefix('origin/')
+    branch = 'main' if branch == 'HEAD' else branch
+    at = lambda ref: run(['git', 'rev-parse', '-q', '--verify', ref], project)[1]
+    if not at(base) or at(base) != at(f'refs/remotes/origin/{branch}'):
+        return ''
+    return f'https://github.com/{repo.group(1)}/blob/{quote(branch)}/'
 
 
 def with_checks(parts, project, base):
@@ -74,10 +85,16 @@ def with_checks(parts, project, base):
     return parts
 
 
-def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
-    """The parts and their links, or None when this is not a web app. prs: open pull requests with their files. is_read: the AI's answers were judged on the Tests page."""
+def structure(project, base, prs=(), ai=False, is_live=False, is_read=False, saved=None, on_github=None):
+    """The parts and their links, or None when this is not a web app. prs: open pull requests with their files. is_read: the AI's answers were judged on the Tests page.
+    saved: the same version, for what goes beyond pages. on_github: whether main is there; else it is told from base."""
     files = run(['git', 'ls-tree', '-r', '--name-only', base], project)[1].splitlines()
-    pages = [f for f in files if PAGE.search(f)]
+    pages = [f for f in files if PAGE.search(f) and not ASIDE.search(f)] or [f for f in files if PAGE.search(f)]
+    # A site without a framework: each of its pages is a file of its own.
+    if saved and all(f.endswith('.html') for f in pages):
+        pages += [f for f in saved.own if re.search(r'\.html?$', f, re.I) and f not in pages and (f.count('/') == 0 or f.startswith('public/'))]
+    if saved and not pages:
+        pages = sorted((f for f in saved.own if re.search(r'\.html?$', f, re.I) and f.count('/') < 3), key=lambda f: (f.count('/'), f))[:8]
     if not pages:
         return None
 
@@ -85,7 +102,7 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
         return run(['git', 'show', f'{base}:{path}'], project)[1]
 
     def grep(pattern, *where):
-        found = run(['git', 'grep', '-lIE', pattern, base, '--', *(where or CODE), ITSELF], project)[1]
+        found = run(['git', 'grep', '-lIE', pattern, base, '--', *(where or CODE), *ITSELF], project)[1]
         return [line.split(':', 1)[1] for line in found.splitlines() if ':' in line and not TEST.search(line)]
 
     try:
@@ -106,10 +123,10 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
             'uploads': pool.submit(grep, r'\.storage\s*\.?from\(|\.storage\.from\('),
             'signin': pool.submit(grep, r'signInWith|auth\.getUser\('),
             'webhook': pool.submit(grep, r'constructEvent|unmarshal\(|verifyWebhook'),
-            'released': pool.submit(run, RELEASED, project),
-            'repo': pool.submit(run, ['gh', 'api', 'repos/{owner}/{repo}'], project),
-            'main': pool.submit(run, ['gh', 'api', 'repos/{owner}/{repo}/branches/main', '--jq', '.protected'], project),
-            'rules': pool.submit(run, ['gh', 'api', 'repos/{owner}/{repo}/rulesets', '--jq', '[.[]|select(.enforcement=="active")]|length'], project),
+            'released': pool.submit(once, RELEASED, project),
+            'repo': pool.submit(once, ['gh', 'api', 'repos/{owner}/{repo}'], project),
+            'main': pool.submit(once, ['gh', 'api', 'repos/{owner}/{repo}/branches/main', '--jq', '.protected'], project),
+            'rules': pool.submit(once, ['gh', 'api', 'repos/{owner}/{repo}/rulesets', '--jq', '[.[]|select(.enforcement=="active")]|length'], project),
         }
         got = {name: job.result() for name, job in asked.items()}
 
@@ -126,8 +143,13 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
     def fact(text, isTrue, note=''):
         return {'text': text, 'is': isTrue, 'note': note.strip()}
 
+    # What runs in the browser. With a backend, that keeps the middle of the map, and this is told in the other components.
+    seen = functions.Code(saved) if saved else None
+    views, saves, offline, notices, works, workers = ([], [], [], [], [], ([], [])) if not seen else (seen.screens(), seen.saves(), seen.offline(), seen.notices(), seen.works(), seen.workers())
+    if workers[0] and not (offline or works):
+        works = [functions.item('Service worker', *workers[0])]
     parts, links = [], []
-    address = web_address(project)
+    address = web_address(project, base)
 
     def add(key, name, about, facts=None, base_level=1, paths=(), where=None):
         parts.append({'id': key, 'name': name, 'about': about, 'facts': facts, 'from': base_level, 'paths': list(paths), 'where': found_in(files, paths if where is None else where)})
@@ -138,10 +160,27 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
         return grep(rf'''['"]({names})(/[^'"]*)?['"]''') if names else []
 
     count = lambda number, word: f'{number} {word}{"" if number == 1 else "s"}'
-    add('screens', 'User interface', f'Pages and controls people use. {count(len(pages), "page")}.', [
+    add('screens', 'User interface', f'Pages and controls people use. {count(len(pages), "page")}{"" if not views else " with " + count(len({one["name"].lower() for one in views}), "screen")}.', [
         fact('Crashes show an error page', any(ERROR_PAGE.search(f) for f in files), waiting(ERROR_PAGE)),
         fact('Unknown addresses show a not-found page', any(LOST_PAGE.search(f) for f in files), waiting(LOST_PAGE)),
-    ], 1, ['src/app', 'src/features', 'src/components', 'app', 'components', 'public'])
+    ], 1, ['src/app', 'src/features', 'src/components', 'app', 'components', 'public'], ['src/app', 'src/features', 'src/components', 'app', 'components', *([] if any(re.match(r'(src/)?(app|pages|features|components)/', f) for f in files) else pages[:3])])
+    if views or len(pages) == 1 or all(f.endswith('.html') for f in pages):
+        parts[-1]['holds'] = functions.holds(functions.group('Pages', [functions.item(f, f) for f in pages]), functions.group('Screens', views))
+        if seen and seen.having(re.compile(r'<script', re.I)) and len(pages) == 1 and not views:
+            parts[-1]['holdsNote'] = 'Unknown: whether this page has several screens. No names for them were found in the code.'
+
+    hosts = {} if server or not seen else {host: found for host, found in seen.hosts().items() if KNOWN.get(host, host)}
+    asides = functions.where_of(works) + workers[0]
+    modules = [] if server or not seen else seen.modules(asides)
+    uses_more = functions.where_of([*saves, *offline, *works], [*notices, *workers[1], *(f for found in hosts.values() for f in found)])
+    in_browser = [] if server or not seen else list(dict.fromkeys([f for f in functions.where_of(modules) + seen.inline() + uses_more if f not in asides and not re.search(r'manifest|\.config\.', f)]))
+    if in_browser:
+        inside = [f for f in in_browser if f.endswith('.html')]
+        add('server', 'App logic', 'Code that runs in the browser and decides what happens after a click. ' + ('It is written inside the page.' if inside and len(inside) == len(in_browser) else f'{count(len(in_browser), "file")}.'), None, 1,
+            sorted({f.split('/')[0] for f in in_browser if '/' in f}), in_browser)
+        parts[-1].update(label='Runs in the browser', why='It does the main job of the app. There is no backend, so everything happens on the visitor’s device.')
+        if modules:
+            parts[-1]['holds'] = functions.holds(functions.group('Modules', modules))
 
     if server:
         add('server', 'Backend', f'Server code that handles requests from the user interface. {count(len(set(server)), "file")}.', None, 1, ['src/app/api', 'app/api', 'src/lib', 'lib'], sorted(set(server)))
@@ -166,6 +205,13 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
         add('data', 'Saved data', 'The database: records that are kept between visits.',
             [fact('A database backup has been restored as a test', None, 'Only the database account can show this.')], 1,
             [f for f in files if re.search(r'schema|migrations|(^|/)db\.[jt]s$', f)][:6], users('data'))
+    elif in_browser and uses['data']:
+        add('data', 'Saved data', 'An online database that the browser calls directly.',
+            [fact('A database backup has been restored as a test', None, 'Only the database account can show this.')], 1, [], users('data'))
+    elif saves:
+        add('data', 'Saved data', 'Data stored in this browser and kept between visits.', [fact('Saved data is preserved after updates', None, 'Needs a test with data from an older version.')], 1, [], functions.where_of(saves))
+    if saves:
+        parts[-1]['holds'] = functions.holds(functions.group('Kept in', saves))
     if ai and server:
         add('ai', 'AI', 'The AI model that the backend calls. AI evaluation shows how good its answers are.', None,
             where=grep(r'''['"](openai|@anthropic-ai/sdk|@google/genai|@google/generative-ai|ai|@ai-sdk/[a-z-]+)['"]|^(import|from) (openai|anthropic)'''))
@@ -182,14 +228,14 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
         add('files', 'File storage', 'Uploaded photos, videos and documents. Saved data only records where each one is.',
             [fact('Private files open only for their owner', None, 'Needs a test with two accounts.')], where=users('files') + got['uploads'])
 
-    hosts = set()
     if server:
         where = sorted(set(server))[:60] + [f for f in files if re.match(r'(src/)?lib/.*\.[jt]s$', f)][:60]
         _, raw = run(['git', 'grep', '-hoIE', r'https://[a-z0-9.-]*(api|googleapis)[a-z0-9.-]*\.[a-z]+', base, '--', *where], project)
         hosts = {line.replace('https://', '') for line in raw.splitlines()}
     names = sorted({KNOWN.get(host, host) for host in hosts} - {None})
     if names:
-        add('outside', 'External services', f'APIs run by others: {", ".join(names[:5])}. The app should keep working if one of them stops.', None)
+        add('outside', 'External services', f'APIs run by others: {", ".join(names[:5])}. The app should keep working if one of them stops.', None,
+            where=[] if server else list(dict.fromkeys(f for found in hosts.values() for f in found)))
 
     timed = {f: text for f, text in workflows.items() if re.search(r'^\s*(-\s*)?cron:', text, re.M)}
     crons = '"crons"' in show('vercel.json') if 'vercel.json' in files else False
@@ -198,10 +244,23 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
         hides = any(re.search(r'\|\|\s*(echo|true)\b', text) for text in timed.values())
         add('jobs', 'Background jobs', 'Tasks that run on a schedule, without anyone using the app.',
             [fact('Failed background jobs are reported', False if hides else None, 'It reports success even when the site is down.' if hides else 'The code does not show it.')], 1, list(timed))
+        if works:
+            parts[-1]['holds'] = functions.holds(functions.group('Also runs', works))
+    elif works:
+        add('jobs', 'Background work', 'Code in the browser that runs apart from the page.', where=functions.where_of(works))
+        parts[-1].update(label='Found in the code', holds=functions.holds(functions.group('Runs', works)), why='It works while the page is busy or closed.')
+    if notices:
+        add('notices', 'Notifications', 'Messages the app shows outside its own page, after the person allows them.', where=notices)
+        parts[-1]['label'] = 'Found in the code'
+    if offline:
+        can = [one['name'] for one in offline]
+        add('offline', 'Offline and install' if len(can) > 1 else 'Installation' if can == ['App manifest'] else 'Offline use',
+            {2: 'Files that let people install the app and open it without a connection.'}.get(len(can), 'A file that lets people install the app like any other.' if can == ['App manifest'] else 'A file that lets the app open without a connection.'), where=functions.where_of(offline))
+        parts[-1].update(label='Found in the code', holds=functions.holds(functions.group('Made of', offline)))
 
     # Vercel marks each version of main that it put live. When GitHub cannot be asked, nobody knows.
     released = got['released'][0] == 0 and got['released'][1] not in ('', '0')
-    is_unknown = got['released'][0] != 0 and base == 'origin/main'
+    is_unknown = got['released'][0] != 0 and (base == 'origin/main' if on_github is None else on_github)
     if is_live or released:
         add('hosting', 'Hosting', 'Serves the app at a public address. If it stops, the whole app is offline.',
             [fact('It is publicly accessible', True), fact('Merged changes are deployed automatically', released or None, '' if released else 'GitHub does not show this.')], 1, ['vercel.json'])
@@ -242,7 +301,13 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False):
             links.append([start, end, verb])
     if 'jobs' in have and 'data' not in have and 'server' in have:
         links.append(['jobs', 'server', 'starts'])
-    return {'parts': add_scenes(with_checks(parts, project, base), 'website'), 'links': links, 'source': address}
+    if in_browser:
+        links = [one for one in links if one[:2] not in (['screens', 'safety'], ['safety', 'server'], ['jobs', 'data'], ['jobs', 'server'])] + [['safety', 'screens', 'protects'], ['screens', 'server', 'runs']]
+        links += [['server', 'jobs', 'starts']] if 'jobs' in have and works and not timed and not crons else []
+    links += [['server', key, verb] for key, verb in (('notices', 'sends'), ('offline', 'uses')) if key in have and 'server' in have]
+    is_local = 'data' in have and not uses['data']
+    return {'parts': add_scenes(with_checks(parts, project, base), 'website', is_local=is_local), 'links': links, 'source': address,
+            **({'isInBrowser': True} if in_browser else {}), **({'unread': seen.said()} if seen and seen.unread else {})}
 
 
 if __name__ == '__main__':
