@@ -1,6 +1,7 @@
 // What this chat has really looked at, and what it published. A goal counts as reached only when somebody saw the result after the last
 // change: a deployment that ended well, or a page that answers "200", shows neither the right words nor the right price.
 import type { Publishes } from '../types'
+import { ranResult } from './runs'
 
 let editedAt = 0
 let publishedAt = 0
@@ -26,7 +27,6 @@ export const wayOf = (command: string) => WAYS.find(([is]) => is.test(command))?
 // A request that reads no content shows only that something answers.
 const HEAD_ONLY = /\bcurl\b(?=[^|;&\n]*(?:\s-[a-zA-Z]*I\b|\s--head\b|\/dev\/null))/
 const READS = /\b(curl|wget|lynx|playwright|puppeteer|chrome|chromium|shot|screenshot)\b/i
-const NO_LOOK = /^\s*(?:cd\s+\S+\s*(?:&&|;)\s*)?(?:git|ls|cat|mkdir|rm|mv|cp|echo|pwd|npm\s+(?:i|install|ci)|gh|vercel|netlify)\b/
 
 /** Any tool, by the main agent or a helper. Answers how it published, when it did. */
 export function noteProof(input: Record<string, unknown>, result: { deny?: string | undefined; isError?: boolean | undefined }, now = Date.now()): Publishes | null {
@@ -52,9 +52,9 @@ export function noteProof(input: Record<string, unknown>, result: { deny?: strin
     const links = (JSON.stringify(result).match(URLS) ?? []).filter(url => !/github\.com|vercel\.com|\.netlify\.com\/|localhost|127\.0\.0\.1/.test(url))
     return { how, link: links.sort((a, b) => hostOf(a).length - hostOf(b).length)[0] ?? '', at: now }
   }
+  if (input.run_in_background !== true && ranResult(command)) seen.set(ANY, now)
   if (HEAD_ONLY.test(command)) return null
   if (READS.test(command)) for (const url of command.match(URLS) ?? []) seen.set(hostOf(url), now)
-  if (!NO_LOOK.test(command)) seen.set(ANY, now)
   return null
 }
 
@@ -63,8 +63,9 @@ export function missingLook(link: string) {
   const host = hostOf(link)
   const at = seen.get(host === '' ? ANY : host)
   if (at !== undefined && at >= Math.max(editedAt, publishedAt)) return ''
-  const what = host === '' ? 'Use the result once' : `Open ${link}`
-  return at === undefined ? `${what} and read what it shows. No tool in this chat has done that; a deployment, or a page that only answers "200", does not show it.` : `${what} again: something changed after you last looked.`
+  if (host === '') return `No command since the last change was recognised as running the result. Run it in the foreground and read what it prints, such as "python3 report.py", "./report.sh" or "npm start", or look at it with a browser or screen tool. A build, a test run, a search, "--help" and "open" do not show it. If that is not possible here, ask the owner to look, and send by: "you" only for what they then say they saw.`
+  if (at !== undefined) return `Open ${link} again: something changed after you last looked.`
+  return `Open ${link} and read what it shows. No tool in this chat has done that; a deployment, or a page that only answers "200", does not show it.`
 }
 export const hasChangedSince = (at: number) => editedAt > at
 /** Has this chat changed any file of a project? */
