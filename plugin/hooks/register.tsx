@@ -1384,12 +1384,12 @@ async function switchProject($: EngineInterface, asked: unknown): Promise<{ isDo
   }
 }
 
-type Standing = { marks: Record<string, Mark>; evidence: NonNullable<Scan['evidence']>; there: string[] }
+type Standing = { marks: Record<string, Mark>; evidence: NonNullable<Scan['evidence']>; there: string[]; since: Record<string, number> }
 // What Git shows of the evidence and of the plan: whether what was tested is still the same, and which planned files are there. Null when it could not be read.
 async function standingOf($: EngineInterface, scan: Pick<Scan, 'path' | 'mapVersion'>, asked: { criteria?: Criterion[]; goals?: Goal[]; paths?: string[]; take?: Criterion[]; place?: string }): Promise<Standing | null> {
   const check = (asked.criteria ?? []).flatMap(one => (one.mark ? [{ id: one.id, mark: one.mark }] : []))
   const plan = [...(asked.paths ?? []), ...(asked.goals ?? []).flatMap(goal => goal.design?.parts.flatMap(part => part.paths) ?? [])]
-  if (check.length + plan.length + (asked.take ?? []).length === 0) return { marks: {}, evidence: {}, there: [] }
+  if (check.length + plan.length + (asked.take ?? []).length === 0) return { marks: {}, evidence: {}, there: [], since: {} }
   const { place, name, folder } = scan.mapVersion ?? {}
   const words = JSON.stringify({ check, plan, take: (asked.take ?? []).map(one => ({ id: one.id, paths: one.paths ?? [] })), folder: await $.session.cwd(), place: asked.place ?? '', shown: { place, name, folder } })
   const ran = await $.process.run(['python3', '-B', `${$.plugin.root}/scripts/standing.py`, scan.path, words], { timeoutMs: 30_000 }).catch(() => null)
@@ -1420,7 +1420,7 @@ async function scanNow($: EngineInterface): Promise<void> {
     const scan = JSON.parse(ran.stdout) as Scan
     const kept = await read($, panel)
     const standing = scan.ok ? await standingOf($, scan, { criteria: kept.tests?.criteria, goals: kept.goals }) : null
-    if (standing) Object.assign(scan, { evidence: standing.evidence, plannedThere: standing.there })
+    if (standing) Object.assign(scan, { evidence: standing.evidence, plannedThere: standing.there, plannedSince: standing.since })
     // Reading takes a while: another chat can have saved something meanwhile, and that must not be written over.
     await catchUp($, true)
     const projects = listed.includes(name) ? listed : [name, ...listed]
@@ -2413,7 +2413,7 @@ export const register: Register = on => {
     const isPlanned = input.structure !== undefined && written?.design !== undefined
     const isShown = (await otherWork($, true)) === '' && state.scan !== null
     const standing = isPlanned && isShown && state.scan ? await standingOf($, state.scan, { goals: moved.goals }) : null
-    if (isPlanned && written?.design) written.design = noteBefore(written.design, isShown ? state.scan : null, standing?.there)
+    if (isPlanned && written?.design) written.design = noteBefore(written.design, isShown ? state.scan : null)
     // The parts of the call are kept also when the result does not count yet: they are true by themselves.
     const proof = input.verified !== undefined && written ? verify(written, input.verified, { sha: state.scan?.live?.sha ?? '', missingLook }) : {}
     const goal = proof.goal ?? written
@@ -2432,7 +2432,7 @@ export const register: Register = on => {
     const goalCount = Math.max(state.goalCount ?? 0, ...[...(state.goals ?? []), ...goals].map(one => Number(one.id.slice(1)) || 0))
     await changeMine($, now => {
       const plan = from && key !== '' ? followParts(now.plan ?? [], key, from) : (now.plan ?? [])
-      const seen = standing && now.scan ? { ...now, scan: { ...now.scan, plannedThere: standing.there } } : now
+      const seen = standing && now.scan ? { ...now, scan: { ...now.scan, plannedThere: standing.there, plannedSince: standing.since } } : now
       return from || isNew ? withPlan({ ...seen, goals, goalCount, plan }, plan) : { ...seen, goals, goalCount }
     })
     await publish($)

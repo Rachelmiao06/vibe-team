@@ -245,7 +245,7 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Not: Always main; the branch with the newest commit (an old experiment could take the page over)
   - Scope: Structure
   - Source: conversation
-  - Details: `plugin/scripts/versions.py`. When Git does not show which branch is current, the page says so, shows main and offers the branches. The stages and Now still read main once it has app code.
+  - Details: `plugin/scripts/versions.py`. When Git does not show which branch is current, the page says so, shows main and offers the branches. The stages, the kind of project and Now still read main; while main is empty, nothing on a branch counts as built or online.
 - 2026-12-23 · Another version of the map is for looking only
   - Decision: Explore, Preview change and the readiness actions work on the version Structure shows by default. Another version shows its map and its components.
   - Why: The three actions read files in one folder and name a component of one map. On another version they could answer about the wrong code.
@@ -284,7 +284,7 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Not: Asking about every technical choice (the chat assumes what is easy to change, and says so)
   - Scope: Structure
   - Source: conversation
-  - Details: `plugin/hooks/design.js`, `panel/planned.js`. “In the code” is said only when the files named for a component exist, “Verified” only when a test about it passed and still counts.
+  - Details: `plugin/hooks/design.js`, `panel/planned.js`. “In the code” is said only when the files named for a component exist, “Verified” only when a test about it passed and still counts. A later change by the chat keeps the agreed words beside the new ones, and never counts as agreed because “agreed” was sent once more.
 - 2026-12-23 · A test result counts while what it is about stays the same
   - Decision: A result remembers the files it covers. When they change it reads “Changed since tested”; while they do not, it is not tested again. A requirement that needs an unbuilt part reads “Not ready to test”.
   - Why: Verification offered tests for things that were not built, and repeated tests that nothing had touched.

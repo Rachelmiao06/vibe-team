@@ -22,6 +22,16 @@ describe('the structure a goal plans', () => {
     const more = moveGoals(yes.goals!, { goal: 'g1', structure: { components: [list, saved, { ...share, name: 'Printed plan' }] } })
     expect(more.why).toBeUndefined()
     expect(stands(more.goal, null)).toEqual(['approved', 'approved', 'suggested'])
+    // The same name with another meaning is not what she agreed to, "agreed" sent again is no yes to it, and what is left out does not vanish.
+    const other = moveGoals(yes.goals!, { goal: 'g1', agreed: true, done_when: ['Trips are listed'], structure: { components: [{ ...list, does: 'You see the trips of everybody.' }, { name: 'Saved trips', paths: ['src/save.ts'] }] } }).goal!
+    expect(stands(other, null)).toEqual(['reworded', 'approved'])
+    expect(other.design!.parts[0]!.agreedAs!.does).toBe('You see every trip.')
+    expect(other.design!.parts[1]).toMatchObject({ does: saved.does, kind: 'data', isAgreed: true, paths: ['src/save.ts'] })
+    expect(other.design!.dropped!.map(one => one.name)).toEqual(['Share link'])
+    // Put back as it was, it is what she agreed to again.
+    const back = moveGoals([other], { goal: 'g1', structure: { components: [list, saved, share] } }).goal!
+    expect(stands(back, null)).toEqual(['approved', 'approved', 'approved'])
+    expect(back.design!.dropped).toBeUndefined()
     // An update of a part leaves the structure alone.
     expect(moveGoals(more.goals!, { update: [{ part: 1, status: 'done' }] }).goal!.design).toEqual(more.goal!.design)
   })
@@ -36,16 +46,20 @@ describe('the structure a goal plans', () => {
   })
 
   test('built is said only when the code shows something that was not there when it was planned', () => {
-    const empty = { structure: null, plannedThere: [] }
     const { goal } = moveGoals([], plan)
-    goal!.design = noteBefore(goal!.design!, empty as any, [])
-    const code = (plannedThere: string[], ...ids: string[]) => ({ plannedThere, structure: { parts: ids.map(id => ({ id, where: ['a.ts'] })) } })
+    goal!.design = noteBefore(goal!.design!, { structure: null } as any)
+    const [before, after] = [Date.now() / 1000 - 9000, Date.now() / 1000 + 9000]
+    const code = (plannedThere: string[], ...ids: string[]) => ({ plannedThere, plannedSince: Object.fromEntries(plannedThere.map(path => [path, after])), structure: { parts: ids.map(id => ({ id, where: ['a.ts'] })) } })
     expect(stands(goal, code([], 'screens', 'data'))).toEqual(['approved', 'built', 'approved'])
     expect(stands(goal, code(['src/trips']))).toEqual(['built', 'approved', 'approved'])
     expect(stands(goal, code(['src/trips'], 'data'), (part: any) => (part.name === 'Trip list' ? true : false))).toEqual(['verified', 'failed', 'approved'])
     // Saved data was there before this goal: finding it proves nothing.
-    const later = noteBefore(designFrom(structure).design!, code([], 'data') as any, [])
+    const later = noteBefore(designFrom(structure).design!, code([], 'data') as any)
     expect(stands({ ...goal, design: later }, code(['src/trips'], 'data'))).toEqual(['built', 'before', 'suggested'])
+    // A file named later that is older than the plan was not built by this goal, and what cannot be told is not called built either.
+    expect(stands(goal, { ...code(['src/trips']), plannedSince: { 'src/trips': before } })[0]).toBe('before')
+    expect(stands(goal, { ...code(['src/trips']), plannedSince: {} })[0]).toBe('found')
+    expect(stands(moveGoals([], plan).goal, code([], 'data'))[1]).toBe('found')
   })
 
   test('the page shows the structure of the goal under way', () => {
