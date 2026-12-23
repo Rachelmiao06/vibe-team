@@ -2,13 +2,13 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import { adviceFor } from './advice.js'
-import { authorOf, factsOf, inProjects, MAIN, noteAsked, noteTool, noteTurn, noteWait, reportOf } from './agents'
+import { authorOf, factsOf, inProjects, MAIN, noteAsked, noteStop, noteTool, noteTurn, noteWait, reportOf, wasHalted } from './agents'
 import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from './handoff.js'
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
 import { answer, ANSWER_MAX, askFrom, asksIn, askWords, CLOSED, closingAsk, failAsks, isComing, keepAsk, QUESTION_MAX, readAnswer, secondFrom, secondWords, startAsks, whyFailed } from './asks'
-import { allPosts, chips, clip, cut, explainAsk, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, verdictOn, whole, LESSON_CHOICES, lessonFrom } from './cards'
+import { allPosts, backupWords, chips, clip, cut, explainAsk, isBackup, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, verdictOn, whole, LESSON_CHOICES, lessonFrom } from './cards'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NO_GOAL, NOT_ON_PAGE, tieSteps, verify } from './goals'
-import { isReached, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
+import { isReached, openBefore, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
 import { hasBuilt, hasChangedSince, missingLook, noteProof } from './proof'
 import { COORDINATOR, decidedLines, HELPERS_NEXT, WHO } from './rules'
 import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, RECALL_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
@@ -257,6 +257,9 @@ async function publish($: EngineInterface, isFromScan = false) {
     next: post.next ?? '',
     about: post.about ?? '',
     chat: post.id.startsWith(ASK) ? (post.chat ?? '') : '',
+    tie: post.tie ?? null,
+    // What a backup would hold, as read from the project. A rule's own card says it in its words already.
+    covers: post.kind === 'decision' && !post.isFromRules && isBackup(post, scan) ? backupWords(scan) : '',
     isFromRules: post.isFromRules,
     weight: post.weight ?? '',
     closed: post.closed ?? null,
@@ -357,6 +360,14 @@ let goesOn = ''
 const helperFor = new Map<string, string>()
 // The questions from the page this turn answers: a helper started now works for them.
 let answering: string[] = []
+
+// The main agent stopped a helper itself. Its end can be reported before this is known, or after.
+async function sayStopped($: EngineInterface, id: unknown) {
+  noteStop(id)
+  if (!(await read($, panel)).helpers.some(one => one.id === id && one.end === 'stopped' && !one.stoppedBy)) return
+  await update($, panel, (was): PanelState => ({ ...was, helpers: was.helpers.map(one => (one.id === id && one.end === 'stopped' ? { ...one, stoppedBy: 'main' as const } : one)) }))
+  await publish($)
+}
 
 async function changeRequests($: EngineInterface, change: (state: PanelState) => Request[]) {
   const state = await read($, panel)
@@ -602,6 +613,27 @@ async function takePassed($: EngineInterface) {
   for (const one of own) await handleClick($, one.line)
 }
 
+// Presses that ask for work or an answer, so it matters which chat gets them. Her own word on something is written down by any chat.
+const FOR_CHAT = ['part', 'task', 'do', 'handoff', 'choice', 'sync', 'tidy', 'version', 'shots', 'compare', 'undo', 'test', 'trial', 'pattern', 'memory', 'preview', 'explore', 'ask']
+// The other open chat a press belongs to, by session id: the one on this goal, else one on this project when this chat works on
+// something else. '' when this chat may take it itself.
+async function ownerOf($: EngineInterface, state: PanelState, scan: Scan, click: Click) {
+  if (click.isPassed || !FOR_CHAT.includes(click.kind ?? '')) return ''
+  const post = state.posts.find(one => one.id === click.postId)
+  // A question that ended a reply goes back to the chat that asked, further down.
+  if (post?.id.startsWith(ASK)) return ''
+  const goal = (state.goals ?? []).find(one => one.id === (/^goal-(g\d+):/.exec(click.postId ?? '')?.[1] ?? post?.tie?.goal))
+  const key = goal ? keyOf(scan.project, goal) : ''
+  if (key !== '' && onGoal === key) return ''
+  const me = await $.session.id()
+  const others = Object.entries(await openChats($)).filter(([id]) => id !== me)
+  const onIt = key === '' ? [] : others.filter(([, chat]) => chat.onGoal === key)
+  const found = onIt.find(([, chat]) => chat.isWorking) ?? onIt[0]
+  if (found) return found[0]
+  if (workOn === '' || workOn === scan.project) return ''
+  return others.find(([, chat]) => chat.project === scan.project)?.[0] ?? ''
+}
+
 // Writes what Explain shows on a post. A rule post is rebuilt on every scan, so its explanation lives in the state's maps.
 async function setExplain($: EngineInterface, post: Post, isPending: boolean, explanation?: string) {
   await update($, panel, (was): PanelState => {
@@ -662,6 +694,9 @@ async function lessonsOf($: EngineInterface, project: string): Promise<unknown[]
   return Array.isArray(found) ? found : []
 }
 
+// What the button on advice says: the chat answers with a plan and waits for her yes.
+const PLAN_FIRST = 'Get a plan'
+
 // One line of the inbox. Malformed lines, unknown posts and stale or repeated clicks are dropped.
 async function handleClick($: EngineInterface, line: string) {
   if (line.trim() === '') return
@@ -712,6 +747,8 @@ async function handleClick($: EngineInterface, line: string) {
     await unlock()
     return submitClick($, 'a button', `The project on show (${await now()}) could not be read, so nothing was done with it. Tell her, and ask her to press it again.`, { isWork: false })
   }
+  const owner = await ownerOf($, state, scan, click)
+  if (owner !== '' && (await passOn($, owner, { ...click, isPassed: true }))) return
   if (click.kind === 'sync') return handOver($, scan, { from: 'sync', step: 'sync', label: 'Update laptop main', about: scan.project }, withReport(say.syncMain(scan)))
   if (click.kind === 'tidy') return handOver($, scan, { from: 'tidy', step: 'tidy', label: 'Clean up old branches', about: scan.project }, withReport(say.tidy(scan)))
   if (click.kind === 'task') {
@@ -732,6 +769,11 @@ async function handleClick($: EngineInterface, line: string) {
       if (!goal) return
       const part = goal.parts[Number(asked[2]) - 1]
       const from = click.postId ?? ''
+      // Her page can be older than the plan: a part that waits for another one is not started.
+      if (part?.status === 'next' && openBefore(goal, part).length) {
+        await unlock()
+        return publish($)
+      }
       if (await isAlreadyStarted($, state, scan, from)) return
       // Starting an idea that has its parts is her yes to it.
       if (part && !goal.isAgreed) await update($, panel, (was): PanelState => ({ ...was, goals: (was.goals ?? []).map(one => (one.id === goal.id ? { ...one, isAgreed: true } : one)) }))
@@ -920,10 +962,10 @@ async function handleClick($: EngineInterface, line: string) {
     return handOver($, scan, { from: post.id, step: 'choice', label: option, about: post.text }, withReport(sentence))
   }
   if (click.kind === 'do') {
-    if (post.role === 'consultant') await logAdvice($, post.text, 'Do it')
-    await markAnswered($, post, 'Do it')
+    if (post.role === 'consultant') await logAdvice($, post.text, PLAN_FIRST)
+    await markAnswered($, post, PLAN_FIRST)
     await publish($)
-    return handOver($, scan, { from: post.id, step: 'do', label: 'Do it', about: post.text }, withReport(say.doNote(scan, post) + askReason(post, 'Do it')))
+    return handOver($, scan, { from: post.id, step: 'do', label: PLAN_FIRST, about: post.text }, withReport(say.doNote(scan, post) + askReason(post, PLAN_FIRST)))
   }
 }
 
@@ -2327,6 +2369,7 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     const result = await next(e)
     if (await isAwake($)) {
+      if (String((e as unknown as { tool?: unknown }).tool) === 'TaskStop' && result.deny === undefined && result.isError !== true) await sayStopped($, (e as unknown as { task_id?: unknown }).task_id)
       noteTool(e.agentId ?? MAIN, e as unknown as Record<string, unknown>, result)
       const publishes = noteProof(e as unknown as Record<string, unknown>, result)
       // A push publishes only what is published from GitHub.
@@ -2442,7 +2485,7 @@ export const register: Register = on => {
     await dropClaims($, claim => claim.agent === e.agentId)
     await update($, panel, (was): PanelState => ({
       ...was,
-      helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true, end: e.status, endedAt: Date.now() } : helper)),
+      helpers: was.helpers.map(helper => (helper.id === e.agentId ? { ...helper, isDone: true, end: e.status, endedAt: Date.now(), ...(e.status === 'stopped' && wasHalted(helper.id) ? { stoppedBy: 'main' as const } : {}) } : helper)),
     }))
     const said = isCheckerReport(e) ? await keepVerdict($, e.text, e.agentId) : ''
 

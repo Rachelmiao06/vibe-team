@@ -217,3 +217,17 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Memory
   - Source: conversation
   - Details: `KEEP_DECISIONS` and `KEEP_PRESSED` in `plugin/hooks/memory.js`. A press on the page that starts work or answers a question brings the same decisions, written in its message (`toldWithPress` in `plugin/hooks/register.tsx`, issue #49), because the engine skips a plugin's own hook for what that plugin sends; the title of a task is never the yes.
+- 2026-12-22 · Needs you is ordered by how much work is blocked
+  - Decision: Under Needs you, missing things and decisions come first, in the order of how many parts of the goal cannot go on without them, and each says what kind of thing it is.
+  - Why: "Clearly distinguish decisions, blockers, active work, upcoming tasks and optional suggestions." "Prioritize by how much work is blocked."
+  - Not: Showing a part that waits for her only when no agent works (it hid the thing that held up the most)
+  - Scope: Now
+  - Source: conversation
+  - Details: `waitOf`, `heldBy` in `plugin/hooks/outcome.js`; `goalTurns`, `yourTurn` in `panel/app.js`. A decision that was not tied to a part when it was asked claims no impact.
+- 2026-12-22 · The stage checklist follows the goal
+  - Decision: For a goal that is a local prototype by its own words, what only a published product needs is folded under "For later" and does not count as unfinished.
+  - Why: A local prototype looked incomplete because it had no production deployment and no GitHub issues.
+  - Not: Removing those items, or asking which kind of goal it is
+  - Scope: Now
+  - Source: conversation
+  - Details: `isLocalGoal`, `splitGate` in `plugin/hooks/outcome.js`. It reads the goal's title, results and part names. When they say nothing about it, the whole list stays.

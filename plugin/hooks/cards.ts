@@ -1,8 +1,9 @@
 // What the page shows and what a press says, worked out from the project's state. Words only: nothing here runs or asks anything.
 import { inMainWords, isGone, placeOf, type Tip } from './advice.js'
-import { isOver } from './outcome.js'
+import { isOver, waitOf } from './outcome.js'
+import { isWork } from './requests'
 import { verdictFor } from './ready.js'
-import type { Goal, LaptopBranch, Lesson, PanelState, PlanStep, Point, Post, PullRequest, Scan, Verdict } from '../types'
+import type { Goal, GoalPart, LaptopBranch, Lesson, PanelState, PlanStep, Point, Post, PullRequest, Scan, Verdict } from '../types'
 
 export const clip = (text: string, max: number) => (text.length > max ? text.slice(0, max - 1).trimEnd() + '…' : text)
 // Cut at a word, never inside one, and show that it was cut. Text without spaces is cut where it must be.
@@ -44,6 +45,42 @@ const MERGE = 'Merge pull request'
 
 // The end of the id of a post that only tells her something: it has no "Do it".
 export const RUNNING = '-running'
+
+// --- What a backup would hold ---
+
+const listed = (names: string[]) => (names.length < 2 ? names.join('') : `${names.slice(0, -1).join(', ')} and ${names.at(-1)}`)
+/** The branches that are only on this Mac, and the files in no commit yet. A backup of branches leaves those files out. */
+function onlyHere(scan: Scan) {
+  const branches = [...(scan.where === 'laptop' ? ['main'] : []), ...scan.laptopOnly.filter(item => !item.isOnGitHub).map(item => item.branch)]
+  const files = scan.unsaved ? scan.unsaved.reduce((sum, one) => sum + one.files, 0) : scan.current.uncommitted
+  return { branches, more: scan.laptopOnlyMore ?? 0, files, unread: scan.unread?.length ?? 0 }
+}
+const branchWords = ({ branches, more }: ReturnType<typeof onlyHere>) => {
+  const shown = branches.slice(0, 5)
+  const rest = branches.length - shown.length + more
+  return listed([...shown, ...(rest > 0 ? [`${rest} more`] : [])])
+}
+export function backupWords(scan: Scan) {
+  const held = onlyHere(scan)
+  const files = held.files === 0 ? '' : `${held.files} uncommitted file${held.files === 1 ? ' is' : 's are'} not in ${held.branches.length + held.more === 1 ? 'it' : 'them'} and must be committed first.`
+  return [
+    held.branches.length ? `${held.branches.length + held.more === 1 ? 'Branch' : 'Branches'} only on this Mac: ${branchWords(held)}.` : '',
+    files,
+    held.unread > 0 ? 'Some folders could not be read, so there may be more.' : '',
+  ].filter(line => line !== '').join(' ')
+}
+/** Whether a card offers to make a copy of a project that is not safe yet. */
+export const isBackup = (post: Pick<Post, 'id' | 'text' | 'context'>, scan: Scan) =>
+  /^rule-(backup|unsaved)$/.test(post.id) || (scan.where === 'laptop' && /\bback(ing|ed|s)?[ -]?up\b|\bprivate (github )?repo(sitory)?\b/i.test(`${post.text} ${post.context ?? ''}`))
+/** Added to her yes, so that the copy holds what the card said. */
+const backupOrder = (scan: Scan, post: Post) => {
+  if (!isBackup(post, scan)) return ''
+  const held = onlyHere(scan)
+  return [
+    held.branches.length ? ` Include every branch that is only on this Mac: ${branchWords(held)}.` : '',
+    held.files > 0 ? ` ${held.files} file${held.files === 1 ? ' is' : 's are'} not committed: tell me what they are, and whether they are in the backup.` : '',
+  ].join('')
+}
 
 // What the rules can say from the project's real state, in the roles' voices.
 // A session adds its own messages with the post tool; these are the floor.
@@ -176,13 +213,13 @@ export const derive = (scan: Scan, verdicts: Record<string, Verdict> = {}, asked
   } else if (scan.where === 'laptop') {
     posts.push(
       rule('backup', 'checker', 'note', 'Back up this project', {
-        context: 'It exists only on your laptop. A private repository on GitHub protects it if the laptop is lost.',
+        context: `It exists only on your laptop. A private repository on GitHub protects it if the laptop is lost. ${backupWords(scan)}`,
       }),
     )
   } else if (unsaved.length > 0) {
     posts.push(
       rule('unsaved', 'checker', 'note', `Back up ${unsaved.length} local branch${unsaved.length === 1 ? '' : 'es'}`, {
-        context: `${unsaved.length === 1 ? 'It exists' : 'They exist'} only on your laptop.`,
+        context: backupWords(scan),
       }),
     )
   }
@@ -258,11 +295,14 @@ export const openDecisions = (state: PanelState): Post[] =>
 
 export const whole = (post: Post) => [post.text, post.context ?? ''].filter(part => part !== '').join(' ')
 
+// She pressed it although it waits for something: the chat looks first whether that is there.
+const waitWords = (part: GoalPart | undefined) => (part && waitOf(part) !== '' ? ` The page says it waits for this: "${waitOf(part)}". Check first that it is there now. If it is not, tell me what is missing and start nothing.` : '')
+
 export const say = {
   pick: (scan: Scan, post: Post, option: string) =>
-    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === MERGE ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}${post.lesson ? ` The lesson: ${JSON.stringify(post.lesson)}.` : ''}`,
+    `In ${scan.path}. About "${whole(post)}"${post.detail ? ` (${post.detail})` : ''}: I choose "${option}".${post.isFromRules && option === MERGE ? ' Right before merging, check on GitHub that its checks still pass. If they do not, do not merge and tell me.' : ''}${isWork(option) ? backupOrder(scan, post) : ''}${post.lesson ? ` The lesson: ${JSON.stringify(post.lesson)}.` : ''}`,
   // These three are written once, in scripts/scan.py: the page's server says the same with no chat open.
-  doNote: (scan: Scan, post: Post) => (scan.say?.doNote ?? '').replace('{advice}', () => whole(post)),
+  doNote: (scan: Scan, post: Post) => (scan.say?.doNote ?? '').replace('{advice}', () => whole(post)) + backupOrder(scan, post),
   explain: (post: Post) =>
     `Explain: ${post.advice !== '' ? `${post.advice}. ${post.reason ?? ''}` : whole(post)} Explain the reason and the trade-off clearly, with one example from my project.`,
   branch: (scan: Scan, item: LaptopBranch) =>
@@ -275,7 +315,7 @@ export const say = {
   goal: (scan: Scan, goal: Goal, part: number) =>
     part === 0
       ? `In ${scan.path}: I want to do this idea: "${goal.title}". Say it back in one or two sentences with the parts you would do it in. When I say yes, keep the parts with mcp__vibe-team__goal and start.`
-      : `In ${scan.path}: ${goal.parts[part - 1]?.status === 'doing' ? 'go on with' : 'start'} part ${part}, "${goal.parts[part - 1]?.name}", of "${goal.title}". ${goal.parts[part - 1]?.status === 'doing' ? 'It was started and left: first look at what is there. ' : ''}Take it up with mcp__vibe-team__goal (goal "${goal.id}", part ${part} "doing"). Begin each of its steps in your own task list with "Part ${part}: ". When it is done, go on with the next part by yourself.`,
+      : `In ${scan.path}: ${goal.parts[part - 1]?.status === 'doing' ? 'go on with' : 'start'} part ${part}, "${goal.parts[part - 1]?.name}", of "${goal.title}". ${goal.parts[part - 1]?.status === 'doing' ? 'It was started and left: first look at what is there. ' : ''}Take it up with mcp__vibe-team__goal (goal "${goal.id}", part ${part} "doing"). Begin each of its steps in your own task list with "Part ${part}: ". When it is done, go on with the next part by yourself.${waitWords(goal.parts[part - 1])}`,
   check: (scan: Scan, goal: Goal) =>
     `In ${scan.path}: every part of "${goal.title}" is done, and its newest version is not verified. Open it as a visitor or user would, check each agreed result (${(goal.doneWhen ?? []).map((one, index) => `${index + 1} "${one.text}"`).join(', ') || 'none is written down: ask me what must be true'}), fix what does not pass, and send verified with mcp__vibe-team__goal (goal "${goal.id}").`,
   part: (scan: Scan, name: string, missing: string | null) =>

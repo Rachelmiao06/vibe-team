@@ -478,6 +478,8 @@ export type Helper = AgentFacts & {
   /** How its run ended, and when. Absent while it runs. */
   end?: 'completed' | 'failed' | 'stopped'
   endedAt?: number
+  /** The main agent stopped it itself. Absent when nobody saw who did. */
+  stoppedBy?: 'main'
   /** The project it was started for. */
   project?: string
 }
@@ -486,7 +488,16 @@ export type Helper = AgentFacts & {
 export type PlanStep = { text: string; status: 'pending' | 'in_progress' | 'completed'; goal?: string }
 
 /** One part of a goal. `after` holds the numbers, counted from 1, of the parts it waits for; `prs` the pull requests made for it. */
-export type GoalPart = { name: string; note: string; status: 'next' | 'doing' | 'done'; after: number[]; steps: PlanStep[]; prs: number[] }
+export type GoalPart = {
+  name: string
+  note: string
+  status: 'next' | 'doing' | 'done'
+  after: number[]
+  /** What it waits for besides other parts, such as "your three reference images". Absent when nothing was written down. */
+  waits?: string
+  steps: PlanStep[]
+  prs: number[]
+}
 
 /** Something big she wants, in parts. Not agreed yet, it is an idea. It belongs to the project and outlives the chat that wrote it down. */
 export type Goal = {
@@ -683,6 +694,8 @@ export type Click = {
   tab?: string
   /** For kind "handoff": which step she asked for. */
   step?: string
+  /** Another chat took it from the inbox and gave it to the one it is for: it is not passed on a second time. */
+  isPassed?: boolean
   /** The project her page showed at the press. Absent from a page opened by an older version. */
   shown?: string
   /** With "Draft a plan": the estimate, when the page's server made it and no chat has seen it. */

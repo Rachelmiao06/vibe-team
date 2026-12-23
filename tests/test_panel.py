@@ -769,7 +769,8 @@ class Panel(unittest.TestCase):
             self.assertIn(said, doing)
         # Silent for long is not called stuck: only when it was last seen.
         self.assertRegex(doing, r'Map Last active ([A-Z][a-z]+ \d+, )?[^ ]+ [AP]M\. Working')
-        self.assertNotIn('Old one', doing)
+        # One that finished is not counted as at work: it stands folded, with how it ended.
+        self.assertRegex(doing, r'Ended recently 1 Agent Old one Ended [^F]+Finished')
         # What keeps failing is the first advice.
         self.assertRegex(page.split('Advice', 1)[1], r'Find the cause before trying again .*From your library · No fake fixes')
         # The chat is gone: nobody is called at work.
@@ -778,6 +779,42 @@ class Panel(unittest.TestCase):
         self.assertRegex(gone, r'agents stopped before finishing')
         self.assertNotRegex(gone, r'Working|Reviewing|Stuck|Waiting')
         self.assertIn('Its chat is closed.', gone)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_what_blocks_the_most_comes_first_and_every_button_says_what_it_does(self):
+        """A local prototype with one part waiting for her, one decision, an optional backup and a helper that was stopped."""
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
+        now = int(time.time() * 1000)
+        part = lambda name, status, *after, **more: {'name': name, 'note': '', 'status': status, 'after': list(after), 'steps': [], 'prs': [], **more}
+        card = lambda id, text, choices, **more: {'id': id, 'role': 'coordinator', 'kind': 'decision', 'text': text, 'advice': '', 'reason': '', 'context': '', 'source': '', 'detail': '', 'full': '', 'answered': '', 'explanation': '',
+                                                  'explainPending': False, 'isFromRules': False, 'choices': [{'label': one, 'copy': 'x'} for one in choices], 'doIt': '', 'explain': 'x', **more}
+        parts = [part('Part 1: Data', 'doing'), part('Part 2: Visual direction', 'next', waits='your two reference images'), part('Part 3: Main page', 'next', 2), part('Part 4: Test it', 'next', 1, 3), part('Part 5: Words', 'next')]
+        goals = [{'id': 'g1', 'title': 'Build an interactive prototype of the garden planner', 'isAgreed': True, 'parts': parts, 'doneWhen': [{'text': 'The planner opens on this Mac', 'result': '', 'by': '', 'how': ''}]},
+                 {'id': 'g2', 'title': 'Share a garden', 'isAgreed': False, 'parts': [part('Invite', 'next')]}]
+        gate = {'stage': 'Build', 'items': [{'text': 'Project rules in CLAUDE.md', 'isDone': True}, {'text': 'Vercel connected', 'isDone': False}]}
+        scan = {**self.script('scan.py', '~/dev/shop'), 'project': 'garden', 'where': 'laptop', 'tasks': [], 'prs': [], 'collisions': [], 'gate': gate, 'stages': [{'name': 'Plan', 'isDone': True}, {'name': 'Build', 'isDone': False}]}
+        posts = [card('post-words', 'Which name for the plant list?', ['Beds', 'Upload my own'], tie={'goal': 'g1', 'part': 5}),
+                 card('post-backup', 'Back up main to a private repository?', ['Create it', 'Not now'], weight='optional', covers='Branches only on this Mac: main and iteration-1.')]
+        helper = {'id': 'h1', 'name': 'Art Director: Three looks', 'type': 'general-purpose', 'prompt': 'x', 'isDone': True, 'end': 'stopped', 'stoppedBy': 'main', 'since': now - 600_000, 'endedAt': now - 60_000}
+        chat = {'id': 'a', 'isHere': True, 'isWorking': True, 'main': {'at': now}, 'plan': [], 'queued': [], 'helpers': [helper, {**helper, 'id': 'h2', 'name': 'Data Engineer: Plants', 'isDone': False, 'end': None}]}
+        request = {'id': 'h-1', 'at': now, 'from': 'gone', 'step': 'do', 'label': 'Get a plan', 'about': 'Keep a copy', 'chat': 'a', 'state': 'approval', 'asks': 'post-backup'}
+        page = self.look(server, self.state_of(scan, project='garden', goals=goals, posts=posts, chats=[chat], isWorking=True, requests=[request]), 'now')['now']
+        needs, rest = page.split('Needs you', 1)[1].split(' Agents ', 1)
+        # Also while others work: they cannot get past it. It holds up more than the decision does.
+        self.assertRegex(needs, r'^ 2 .*Blocked · holds up 3 parts Waiting for your two reference images .*Decision .*Which name for the plant list\?')
+        for said in ('Part 2, “Visual direction”, cannot start without it. “Main page” and “Test it” cannot start before it is done.', 'It’s ready, continue', 'For part 5, “Words”.', 'attach them there'):
+            self.assertIn(said, needs)
+        # Once on the page, not also as a request that "requires approval".
+        self.assertNotIn('Requests', rest)
+        self.assertIn('Asked for your request “Get a plan”: Keep a copy.', rest)
+        agents, tasks = rest.split('Project tasks', 1)
+        for said in ('Data Engineer Plants', 'Ended recently 1 Art Director Three looks The main agent stopped it.', 'Ran 9 minutes. Stopped'):
+            self.assertIn(said, agents)
+        self.assertNotIn('stopped before finishing', agents)
+        self.assertNotRegex(tasks.split('Proposed goals', 1)[0], r' Start ')
+        for said in ('Approve and start', 'Suggested 1 Optional. The goal does not need these.', 'Read from the project: Branches only on this Mac: main and iteration-1.', 'To finish Build Project rules in CLAUDE.md For later 1'):
+            self.assertIn(said, tasks)
 
     def test_advice_from_rules_names_a_technique_that_exists(self):
         read = lambda *path: open(os.path.join(ROOT, *path)).read()
@@ -1116,7 +1153,7 @@ class Panel(unittest.TestCase):
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
         left = now.split('Project tasks', 1)[1]
-        for said in ('A solid base Now: Layer 2: checks · 1 open pull request 1 of 4 parts done Main agent · working', 'Layer 1: clean up Done', 'Layer 2: checks Main agent · working', 'Ask the Checker Not started', 'Layer 3: verify Waiting for Layer 2. Waiting', 'Layer 4: rules Start', 'Proposed goals 1 Let friends join Not approved Start'):
+        for said in ('A solid base Now: Layer 2: checks · 1 open pull request 1 of 4 parts done Main agent · working', 'Layer 1: clean up Done', 'Layer 2: checks Main agent · working', 'Ask the Checker Not started', 'Layer 3: verify Waiting for Layer 2. Waiting', 'Layer 4: rules Start', 'Proposed goals 1 Let friends join Not approved Plan this goal'):
             self.assertIn(said, left)
         # A circle in front of each row says how far it is.
         for look, name in (('now lit', 'A solid base'), ('done', 'Layer 1: clean up'), ('now lit', 'Layer 2: checks'), ('open', 'Layer 3: verify'), ('idea', 'Let friends join')):

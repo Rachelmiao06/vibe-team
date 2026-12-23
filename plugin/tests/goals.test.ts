@@ -412,6 +412,10 @@ describe('one press starts it', () => {
     const at = world(on)
     await open($)
     await goal($, LAYERS)
+    // Her page can be older than the plan: a part that waits for another one is not started.
+    await press(at, 'goal-g1:2')
+    expect(at.seen.prompts.join()).toBe('')
+    await goal($, { update: [{ part: 1, status: 'done' }] })
     await press(at, 'goal-g1:2')
     expect(at.seen.prompts.join()).toContain('start part 2, "Layer 2: checks", of "A solid base"')
   })

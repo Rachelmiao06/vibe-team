@@ -1,4 +1,4 @@
-import type { Goal, Post, Publishes, Request, Scan } from '../types'
+import type { Goal, GoalPart, Post, Publishes, Request, Scan } from '../types'
 
 export type Weight = 'required' | 'recommended' | 'optional'
 export type Outcome = {
@@ -20,6 +20,15 @@ export const areAllDone: (goal: Goal) => boolean
 export const isReached: (goal: Goal) => boolean
 export const isOver: (goal: Goal) => boolean
 export const isUnverified: (goal: Goal) => boolean
+export const openBefore: (goal: Goal, part: GoalPart) => GoalPart[]
+export function waitOf(part: GoalPart): string
+export const isHers: (waits: string) => boolean
+export const canStart: (goal: Goal, part: GoalPart) => boolean
+export function heldBy(goal: Goal, part: GoalPart): GoalPart[]
+export function partAsked(goals: Goal[], tie: Post['tie']): { goal: Goal; part: GoalPart } | null
+type GateItem = { text: string; isDone: boolean | null }
+export function isLocalGoal(goal: Goal | null | undefined, scan: Scan | null | undefined): boolean
+export function splitGate(gate: Scan['gate'], goal: Goal | null | undefined, scan: Scan | null | undefined): { now: GateItem[]; later: GateItem[] }
 export function weightOf(post: Post, isComplete?: boolean): Weight
 export const isNewer: (publishes: Publishes | null | undefined, verified: Goal['verified'] | null) => boolean
 export function outcomeOf(known: { scan?: Scan | null; goals?: Goal[]; posts?: Post[]; publishes?: Publishes | null }): Outcome

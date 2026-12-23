@@ -58,6 +58,11 @@ export function noteTool(agent: string, input: Record<string, unknown>, result: 
   } else held.failed = { command, what: line(input.description, 90) || line(command, 90), times: held.failed?.command === command ? held.failed.times + 1 : 1 }
 }
 
+// The helpers the main agent stopped itself, by id: a run that ends that way did not fail.
+const halted = new Set<string>()
+export const noteStop = (helper: unknown) => { if (typeof helper === 'string' && helper !== '') halted.add(helper) }
+export const wasHalted = (helper: string) => halted.has(helper)
+
 /** An edit or a merge was refused: this is what it waits for, in her words, until it does something else. */
 export const noteWait = (agent: string, why: string) => {
   of(agent).waits = why

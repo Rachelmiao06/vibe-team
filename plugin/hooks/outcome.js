@@ -16,6 +16,64 @@ export const isOver = goal => (isTracked(goal) ? isReached(goal) : areAllDone(go
 /** Built, and nobody has looked whether it does what was agreed. */
 export const isUnverified = goal => goal.isAgreed && isTracked(goal) && areAllDone(goal) && !isReached(goal)
 
+// --- What a part waits for ---
+
+const numberOf = (goal, part) => goal.parts.indexOf(part) + 1
+/** The parts it waits for that are not done. */
+export const openBefore = (goal, part) => (part.after ?? []).map(number => goal.parts[number - 1]).filter(one => one && one.status !== 'done')
+/** What it waits for besides other parts, in the words that were written down: its own field, else a note that begins with it. '' when nothing says so. */
+export function waitOf(part) {
+  if (part.status === 'done') return ''
+  if (text(part.waits)) return text(part.waits)
+  const found = /^(?:waiting|waits) (?:for|on)\s+([^.!?]+)/i.exec(text(part.note))
+  return found ? found[1].trim() : ''
+}
+/** Only she can give it: it says "you" or "your". */
+export const isHers = waits => /\byou(r|rs)?\b/i.test(waits)
+export const canStart = (goal, part) => part.status === 'next' && !openBefore(goal, part).length && waitOf(part) === ''
+/** Every open part that cannot go on before this one is done, also through other parts. */
+export function heldBy(goal, part) {
+  const held = new Set()
+  const todo = [part]
+  for (let one = todo.pop(); one; one = todo.pop()) {
+    for (const next of goal.parts) {
+      if (next === part || held.has(next) || next.status === 'done' || !(next.after ?? []).includes(numberOf(goal, one))) continue
+      held.add(next)
+      todo.push(next)
+    }
+  }
+  return goal.parts.filter(one => held.has(one))
+}
+/** The part a question was asked for, when that was written down and it is still open. */
+export function partAsked(goals, tie) {
+  const goal = goals.find(one => one.id === tie?.goal && one.isAgreed)
+  const part = goal?.parts[(tie?.part ?? 0) - 1]
+  return part && part.status !== 'done' ? { goal, part } : null
+}
+
+// --- What the stage asks, for this goal ---
+
+const LOCAL = /\b(prototype|mock-?up|wireframes?|proof of concept|locally|localhost|on (this|my|your|her|the) (mac|laptop|computer))\b/i
+const PUBLIC = /\b(deploy(s|ed|ment)?|production|publish(es|ed)?|vercel|online|launch(es|ed)?|app store|public(ly)?|live (site|link|url|page)|shar(ed|eable|able) link)\b/i
+/** Agreed as something that runs on this computer. Only when its own words say so and none speaks of putting it online: otherwise nobody knows. */
+export function isLocalGoal(goal, scan) {
+  if (!goal?.isAgreed || scan?.where === 'live') return false
+  const words = [goal.title, ...(goal.doneWhen ?? []).map(one => one.text), ...goal.parts.map(part => part.name)].map(text).join('\n')
+  return LOCAL.test(words) && !PUBLIC.test(words)
+}
+const LATER = /\bvercel\b|\bproduction\b|\bpull request\b|\bgithub issues\b/i
+const TOGETHER = /\brun in parallel\b/i
+/** The list of the stage in two: what this goal needs, and what can wait. The goal's own parts already say what can run together. */
+export function splitGate(gate, goal, scan) {
+  const items = gate?.items ?? []
+  if (!isLocalGoal(goal, scan)) return { now: items, later: [] }
+  const isLater = item => item.isDone !== true && (LATER.test(item.text) || (TOGETHER.test(item.text) && goal.parts.length > 1))
+  // Agreed as a result of the goal as well: then what was seen there counts here.
+  const look = (goal.doneWhen ?? []).find(one => /\bvisual direction\b/i.test(one.text))
+  const seen = item => (look?.result === 'passed' && /^visual direction\b/i.test(item.text) ? { ...item, isDone: true } : item)
+  return { now: items.filter(item => !isLater(item)).map(seen), later: items.filter(isLater) }
+}
+
 // --- What each card is about ---
 
 const RULES = [[/^rule-(backup|unsaved|main)$/, 'recommended'], [/^rule-(tokens|issues)$/, 'optional']]
