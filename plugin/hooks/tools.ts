@@ -94,7 +94,7 @@ const ACTION = {
   type: 'object',
   description: 'The next step. Needed with status "needs-you"',
   properties: {
-    who: { type: 'string', enum: ['you', 'agent'], description: 'you: only Rachel can do it (an account, a setting, a fact). agent: a chat can' },
+    who: { type: 'string', enum: ['you', 'agent'], description: 'you: only the owner can do it (an account, a setting, a fact). agent: a chat can' },
     title: { type: 'string', description: 'The step as an action: "Check your deployment settings"' },
     why: { type: 'string', description: 'What is wrong and what to find out first, one or two sentences' },
     steps: { type: 'array', items: { type: 'string' }, description: 'For who "you": where to go and what to press, one action a step. Only what you looked up' },
@@ -107,7 +107,7 @@ const RETEST = {
   description: 'After the fix, the same steps done again on the fixed version',
   properties: {
     result: { type: 'string', enum: ['passed', 'failed'] },
-    by: { type: 'string', description: 'Who did them: a tester\'s name, "Main agent", "Rachel"' },
+    by: { type: 'string', description: 'Who did them: a tester\'s name, "Main agent", "You"' },
     how: { type: 'string', description: 'What was done and seen, one plain sentence' },
   },
   required: ['result', 'by', 'how'],
@@ -118,7 +118,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'post',
     description:
-      'Post one message to the Tiny PM page, which Rachel reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (what the vibe-team:consultant helper advised), checker (what the vibe-team:checker helper found): only after that helper answered in this chat, otherwise it is shown as yours; left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. When she asked a question on the page, send the answer with replyTo. Write for the reader as "you", never by name, in the language they write in, and follow ~/dev/vibe-team/plugin/guides/writing.md: precise terms from its glossary, no logs.',
+      'Post one message to the Tiny PM page, which the owner reads instead of logs. Use it while you coordinate work for her. kind "report": one sentence on what just happened. kind "decision": she must choose; give 2 or 3 short options, and put the recommended one with its reason in advice. kind "note": something she should notice. role says who is speaking: coordinator (you), consultant (what the vibe-team:consultant helper advised), checker (what the vibe-team:checker helper found): only after that helper answered in this chat, otherwise it is shown as yours; left out, role is coordinator and kind is report. A decision post answers with its id: keep it for answers. When she asked a question on the page, send the answer with replyTo. Write for the reader as "you", never by name, in the language they write in, and follow TINY_PM/plugin/guides/writing.md: precise terms from its glossary, no logs.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -161,7 +161,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         answers: {
           type: 'object',
           description:
-            'Marks an earlier decision as answered, for when Rachel answered it in the chat instead of pressing its button. Give postId (the id the decision post returned), or match (words its headline contains, any case; it must fit exactly one open decision). The call may carry only this and a short report text',
+            'Marks an earlier decision as answered, for when the owner answered it in the chat instead of pressing its button. Give postId (the id the decision post returned), or match (words its headline contains, any case; it must fit exactly one open decision). The call may carry only this and a short report text',
           properties: {
             postId: { type: 'string', description: 'The exact id of the decision, e.g. post-… or rule-pr-12' },
             match: { type: 'string', description: 'Used when there is no postId: words the headline of exactly one open decision contains' },
@@ -177,11 +177,11 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'test_report',
     description:
-      'Write what a test found on the Tests page, which Rachel reads. After a run: target, kind, did, testers, failures (the findings; the same problem from several testers is one). Findings from before stay until you drop them, so send only this run\'s. When one finding moves on, send only update with its id. status: "found", "fixing" (you are fixing it now), "retesting" (its steps are being done again now), "verified" (they were done again after the fix and passed: only together with retest), "fixed" (the fix is made, nobody tried it again yet), "needs-you" (her decision). impact is how bad it is for one person who meets it, never how many did: one person locked out comes before four who saw an overlap. traces only for a project that uses AI. Follow ~/dev/vibe-team/plugin/guides/writing.md; no file names in title.',
+      'Write what a test found on the Tests page, which the owner reads. After a run: target, kind, did, testers, failures (the findings; the same problem from several testers is one). Findings from before stay until you drop them, so send only this run\'s. When one finding moves on, send only update with its id. status: "found", "fixing" (you are fixing it now), "retesting" (its steps are being done again now), "verified" (they were done again after the fix and passed: only together with retest), "fixed" (the fix is made, nobody tried it again yet), "needs-you" (her decision). impact is how bad it is for one person who meets it, never how many did: one person locked out comes before four who saw an overlap. traces only for a project that uses AI. Follow TINY_PM/plugin/guides/writing.md; no file names in title.',
     inputSchema: {
       type: 'object',
       properties: {
-        kind: { type: 'string', enum: ['browser', 'accessibility', 'ai', 'manual', 'agreed'], description: 'The kind of test. agreed: what was agreed was tried, one thing at a time. browser: test users walked the pages. accessibility: keyboard, screen reader and contrast on purpose. ai: questions to the site\'s AI. manual: Rachel tried it herself and told you what she saw. Left out: browser' },
+        kind: { type: 'string', enum: ['browser', 'accessibility', 'ai', 'manual', 'agreed'], description: 'The kind of test. agreed: what was agreed was tried, one thing at a time. browser: test users walked the pages. accessibility: keyboard, screen reader and contrast on purpose. ai: questions to the site\'s AI. manual: The owner tried it herself and told you what she saw. Left out: browser' },
         target: { type: 'string', description: 'What was tested, in a few words: "a local copy with pull request 48", "the preview"' },
         place: { type: 'string', enum: ['local', 'preview', 'live'], description: 'Where the tested version ran: a local copy, the preview of a pull request, or the live site' },
         did: { type: 'string', description: 'What was really done, one short line, e.g. "Keyboard only, on three pages"' },
@@ -325,7 +325,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'goal',
     description:
-      'Keep a goal on the Tiny PM page: what Rachel wants in the end, from a one-page site with one part up to work in several (layers, rounds, phases). Without it the page cannot say what is finished. It stays there until the results she agreed to were seen, so it is not lost among small tasks. Call it in the turn she agrees to it: title, parts and done_when. When every part is done, open the result as she will, check each result, and send verified: only then does the page call it complete. Deployed is not verified. When she only mentions something big, or the consultant suggests it, write it down with agreed: false: it is listed as an idea she can start with one press. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Without goal, the one being worked on is meant; to take up a part of another goal, send that goal with the part set to "doing" first. Not for the steps of one request: those are your task list.',
+      'Keep a goal on the Tiny PM page: what the owner wants in the end, from a one-page site with one part up to work in several (layers, rounds, phases). Without it the page cannot say what is finished. It stays there until the results she agreed to were seen, so it is not lost among small tasks. Call it in the turn she agrees to it: title, parts and done_when. When every part is done, open the result as she will, check each result, and send verified: only then does the page call it complete. Deployed is not verified. When she only mentions something big, or the consultant suggests it, write it down with agreed: false: it is listed as an idea she can start with one press. Later send only update, when a part is done or its note changes; a part is marked as being done by itself once a step of your task list that begins with "Part 2: " is under way. Without goal, the one being worked on is meant; to take up a part of another goal, send that goal with the part set to "doing" first. Not for the steps of one request: those are your task list.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -421,11 +421,11 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'watch',
     description:
-      'Switch the Tiny PM panel to another of Rachel\'s projects. Call it when she says "switch to <project>" or "watch <project>". project is the name of a folder directly inside ~/dev that is a git project, e.g. "bostonhacks-2026": a name, never a path. Each project keeps its own posts, answers, verdicts and test report; the panel puts the current project\'s away and shows the other\'s. The result says which project the panel is on now and what its scan found: tell her which project the panel is on.',
+      'Switch the Tiny PM panel to another of the owner\'s projects. Call it when she says "switch to <project>" or "watch <project>". project is the name of a folder directly inside the owner\'s projects folder (~/dev unless they chose another) that is a git project, e.g. "bostonhacks-2026": a name, never a path. Each project keeps its own posts, answers, verdicts and test report; the panel puts the current project\'s away and shows the other\'s. The result says which project the panel is on now and what its scan found: tell her which project the panel is on.',
     inputSchema: {
       type: 'object',
       properties: {
-        project: { type: 'string', description: 'The folder name inside ~/dev, e.g. "personal-site". Letters, digits, dot, dash and underscore; no "/" and no ".."' },
+        project: { type: 'string', description: 'The folder name inside the projects folder, e.g. "personal-site". Letters, digits, dot, dash and underscore; no "/" and no ".."' },
       },
       required: ['project'],
     },
@@ -434,7 +434,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'impact',
     description:
-      'Show on the map of the Structure page what a change would touch, before anybody builds it. Call it when a press on the page asks for it (give its id), or when she asks in the chat what a change would affect (give wish, her words). It is your estimate from reading the code, and the page says so: name only what the code gives you a reason for. English, by ~/dev/vibe-team/plugin/guides/writing.md: read it first, use the names in its glossary, and address the reader as "you". It replaces the estimate that is there.',
+      'Show on the map of the Structure page what a change would touch, before anybody builds it. Call it when a press on the page asks for it (give its id), or when she asks in the chat what a change would affect (give wish, her words). It is your estimate from reading the code, and the page says so: name only what the code gives you a reason for. English, by TINY_PM/plugin/guides/writing.md: read it first, use the names in its glossary, and address the reader as "you". It replaces the estimate that is there.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -522,7 +522,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
           properties: {
             text: { type: 'string', description: 'e.g. "Which projects should sync?"' },
             advice: { type: 'string', description: 'The action, then a brief reason that fits this project, one or two short sentences: "Start with one project. It tests sync without risking the rest."' },
-            source: { type: 'string', description: 'The technique the advice comes from, by its name in ~/dev/vibe-team/library/techniques.md: "Your library · Try a small piece first". Add " (draft)" when its status there is draft. Leave it out when you did not read it there or none fits' },
+            source: { type: 'string', description: 'The technique the advice comes from, by its name in TINY_PM/library/techniques.md: "Your library · Try a small piece first". Add " (draft)" when its status there is draft. Leave it out when you did not read it there or none fits' },
             options: { type: 'array', items: { type: 'string' }, description: '2 or 3 answers of one to three words, the one you recommend first' },
           },
           required: ['text', 'advice', 'options'],
@@ -534,7 +534,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'explore',
     description:
-      'Show on the Structure page a small simulation of how something in the project behaves: she changes a condition and sees what happens. Call it when a press on the page asks for it (give its id), or when she asks in the chat what happens when something changes. It is about the project as it is; for a change use impact. Every outcome comes from code you read. English, by ~/dev/vibe-team/plugin/guides/writing.md, addressed to "you".',
+      'Show on the Structure page a small simulation of how something in the project behaves: she changes a condition and sees what happens. Call it when a press on the page asks for it (give its id), or when she asks in the chat what happens when something changes. It is about the project as it is; for a change use impact. Every outcome comes from code you read. English, by TINY_PM/plugin/guides/writing.md, addressed to "you".',
     inputSchema: {
       type: 'object',
       properties: {
@@ -558,19 +558,19 @@ export const HELPERS: Omit<Parameters<EngineInterface['agent']['register']>[0], 
   {
     name: 'consultant',
     description:
-      "Rachel's consultant, for an independent second opinion. Call it only when she asks for the Consultant or a second opinion, with her question and the project path, not your own answer. It reads her techniques library and the project, and says which technique to use and why. It never edits anything.",
+      "The project owner's consultant, for an independent second opinion. Call it only when she asks for the Consultant or a second opinion, with her question and the project path, not your own answer. It reads her techniques library and the project, and says which technique to use and why. It never edits anything.",
     tools: ['Read', 'Grep', 'Glob'],
   },
   {
     name: 'checker',
     description:
-      "Rachel's checker. Call it before telling her a change is ready to merge, and whenever she asks for a check. Give it the project path and one change: a PR number, a branch, or the working tree. It reviews with fresh eyes, assumes the change may be wrong, and answers with at most 5 findings and a one-line verdict. It never edits, commits, pushes or merges.",
+      "The project owner's checker. Call it before telling her a change is ready to merge, and whenever she asks for a check. Give it the project path and one change: a PR number, a branch, or the working tree. It reviews with fresh eyes, assumes the change may be wrong, and answers with at most 5 findings and a one-line verdict. It never edits, commits, pushes or merges.",
     tools: ['Read', 'Grep', 'Glob', 'Bash'],
   },
   {
     name: 'tester',
     description:
-      "Rachel's tester. Call it once per persona, in parallel, when she asks for a test. Give it the project path, the URL to test (a local run or a preview) and ONE persona: name, personality, method. It uses the site in a browser as that person and reports at most 8 findings (what happened, what was expected, where, steps, impact, kind), plus traces of AI answers when the project uses AI. It never edits, commits, signs in, submits real forms or sends anything.",
+      "The project owner's tester. Call it once per persona, in parallel, when she asks for a test. Give it the project path, the URL to test (a local run or a preview) and ONE persona: name, personality, method. It uses the site in a browser as that person and reports at most 8 findings (what happened, what was expected, where, steps, impact, kind), plus traces of AI answers when the project uses AI. It never edits, commits, signs in, submits real forms or sends anything.",
     tools: TESTER_TOOLS,
   },
 ]

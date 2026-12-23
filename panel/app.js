@@ -1,5 +1,5 @@
 // The Tiny PM page. It only reads state.json (written by the panel mod) and draws it.
-// Buttons send Rachel's choice to the Coordinator (POST act); if the server is down they copy a sentence
+// Buttons send the owner's choice to the Coordinator (POST act); if the server is down they copy a sentence
 // for her to paste into the chat instead. Nothing here changes a project.
 
 const seen = new Set(JSON.parse(sessionStorage.getItem('seen') ?? '[]'))
@@ -62,7 +62,7 @@ const day = date => {
   return parts.length === 3 ? `${MONTHS[Number(parts[1]) - 1] ?? ''} ${Number(parts[2])}` : date
 }
 const clock = stamp => new Date(stamp).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' })
-const shortBranch = branch => branch.replace(/^(claude|rachel)\//, '').replace(/-[0-9a-f]{6}$/, '')
+const shortBranch = branch => branch.replace(/^[a-z][a-z0-9_-]+\//, '').replace(/-[0-9a-f]{6}$/, '')
 const headline = title => title.split(/[,:(]/)[0].trim() || title
 // The name of a task says what is done. One word before a colon ("Now: …") does not, so then the words after it stand too.
 const workName = title => {
@@ -319,7 +319,9 @@ function decision(post, isFirst, isAside = false) {
   const done = sent.get(post.id)
   const isSent = sent.has(post.id)
   const look = index => (done === index ? 'picked' : index === 0 && !isSent && !isAside ? 'main' : '')
-  const choices = post.choices
+  // Her answer can reach only the chat that asked. While others are open and that one is not, a button would reach nobody.
+  const isAway = Boolean(post.chat) && (lastState?.chats ?? []).length > 0 && !lastState.chats.some(chat => chat.id === post.chat)
+  const choices = (isAway ? [] : post.choices)
     .map((choice, index) => `<button class="btn ${look(index)}"${off(isSent)} data-act="choice" data-post="${esc(post.id)}" data-choice="${index}" data-copy="${esc(choice.copy)}" data-log="${esc(post.advice)}" data-decision="Chose: ${esc(choice.label)}">${esc(choice.label)}</button>`)
     .join('')
   const pr = prOf(post)
@@ -332,12 +334,13 @@ function decision(post, isFirst, isAside = false) {
   const technical = pr && post.isFromRules ? `${count(pr.fileCount, 'file')} changed` : post.detail
   const more = [post.reason !== why && post.reason && `<p>${esc(post.reason)}</p>`, post.full && `<div class="full">${plain(post.full)}</div>`, technical && `<p>${esc(technical)}</p>`].filter(Boolean).join('')
   return `
-    <details class="need" ${keepFirst(`need-${post.id}`, isFirst)}>
+    <details class="need${post.chat ? ' asked' : ''}" ${keepFirst(`need-${post.id}`, isFirst)}>
       <summary>${sign('you')}<span class="from">${nameOf(post)}${about ? ` · ${esc(about)}` : ''}</span><b class="q">${esc(post.text)}</b>${chev}</summary>
       <div class="need-in">
         ${why ? `<div class="ctx">${esc(why)}</div>` : ''}
         ${!pr ? lookLink(post) : isMerge || pr.proof ? proofBlock(pr) : tryLink(pr) && `<p class="look-at">${tryLink(pr)}</p>`}
         ${recommend}
+        ${isAway ? '<p class="soft">The chat that asked this is not open. Open it to answer.</p>' : post.choices.length || post.isFromRules ? '' : '<p class="soft">Answer this question in the chat.</p>'}
         <div class="choices">${choices}${changes}${changes && more ? '' : explain}
           ${more ? `<details class="context" ${keep(`tech-${post.id}`)}><summary>Context${chev}</summary><div>${more}${changes && explain}</div></details>` : ''}</div>
         ${hint(post.id)}
@@ -2064,7 +2067,7 @@ function besideOf(state, pr, now, relation) {
   return { words, tone: now.isBad || relation === 'clash' || (!relation && bad) ? 'warn' : isWaiting ? 'wait' : 'ready' }
 }
 
-// The drawing Rachel chose (20 December): every open change at once, square turns, solid up to today and dashed after it, the rest
+// The drawing the owner chose (20 December): every open change at once, square turns, solid up to today and dashed after it, the rest
 // faint beside the picked one. What is new in it: a conflict with the picked change is amber, and a revert can be previewed.
 function graph(state) {
   const { scan } = state
@@ -4265,7 +4268,8 @@ async function loadReadings() {
 
 async function loadReviews() {
   try {
-    const [found, text] = await Promise.all([fetch('reviews.json').then(one => one.json()), fetch('why.md').then(one => (one.ok ? one.text() : ''))])
+    // Each by itself: a copy with no review yet still shows why the tool was built.
+    const [found, text] = await Promise.all([fetch('reviews.json').then(one => (one.ok ? one.json() : {})).catch(() => ({})), fetch('why.md').then(one => (one.ok ? one.text() : ''))])
     if ((JSON.stringify(found) === JSON.stringify(reviews) && text === why) || isHeld()) return
     reviews = found
     why = text
@@ -4524,12 +4528,15 @@ document.addEventListener('compositionend', () => {
 const FIRST_MESSAGE = 'I want to start a new project. Open Tiny PM and ask me what you need to know first.'
 const NEWEST = 5
 let startList = null
+let startFolder = '~/dev'
 let startAt = 0
 async function loadStart() {
   if (Date.now() - startAt < 5000) return
   startAt = Date.now()
   try {
-    startList = (await (await fetch('start.json')).json()).projects
+    const start = await (await fetch('start.json')).json()
+    startList = start.projects
+    startFolder = start.folder || '~/dev'
   } catch {
     // The server is restarting: the next round asks again.
   }
@@ -4548,9 +4555,9 @@ function startPage() {
       <blockquote>${esc(FIRST_MESSAGE)}</blockquote>
       <button class="btn main" data-copy-text="${esc(FIRST_MESSAGE)}">Copy message</button></section>
     ${startList === null ? '' : `<section><h3>Open an existing project</h3>
-      ${startList.length ? `<p>Git projects in your <code>~/dev</code> folder, newest work first.</p>${rows(startList.slice(0, NEWEST))}
+      ${startList.length ? `<p>Git projects in <code>${esc(startFolder)}</code>, newest work first.</p>${rows(startList.slice(0, NEWEST))}
       ${startList.length > NEWEST ? `<details ${keep('start-all')}><summary class="link">Show ${startList.length - NEWEST} more</summary>${rows(startList.slice(NEWEST))}</details>` : ''}`
-      : '<p>None found. Tiny PM looks for Git projects in your <code>~/dev</code> folder.</p>'}
+      : `<p>None found. Tiny PM looks for Git projects in <code>${esc(startFolder)}</code>.</p>`}
       <p class="meta" role="status">${says}</p></section>`}
   </div>`
 }

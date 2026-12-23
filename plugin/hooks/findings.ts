@@ -93,7 +93,7 @@ export function takeReport(was: Tests | undefined, input: Record<string, unknown
   // A group she corrected herself stays as she made it.
   const grouped = (next: TestFailure, before: TestFailure | undefined): TestFailure => {
     if (!before?.isGroupHers || next.pattern === before.pattern) return next
-    notes.push(`"${next.title}" stays ${before.pattern ? `in "${before.pattern}"` : 'without a group'}: Rachel grouped it herself.`)
+    notes.push(`"${next.title}" stays ${before.pattern ? `in "${before.pattern}"` : 'without a group'}: you grouped it yourself.`)
     const { pattern: _, ...rest } = next
     return { ...rest, ...(before.pattern ? { pattern: before.pattern } : {}) }
   }
@@ -395,7 +395,7 @@ export const sayPattern = (scan: Pick<Scan, 'path'>, { verb, by, name, list, cau
 
 const CAST = ['maya', 'sam', 'lin', 'omar', 'ivy']
 const REPORT = 'mcp__vibe-team__test_report'
-const GUIDE = '~/dev/vibe-team/plugin/guides/testing.md'
+const GUIDE = 'TINY_PM/plugin/guides/testing.md'
 const told = (one: TestFailure) =>
   [
     `"${one.title}" (${one.id})`,
@@ -423,13 +423,13 @@ const ASK: Record<string, string> = {
   browser: 'Browser journeys: test users walk the pages in a browser. One or two of them for a small change; all five (Maya, Sam, Lin, Omar, Ivy) when nothing was tested yet.',
   accessibility: 'Accessibility: Ivy goes through the main pages with the keyboard only and as a screen reader reads them, and you measure the contrast of the text in the browser. Kind "accessibility".',
   ai: 'AI evaluation: Noor asks the AI the same thing many ways, with traces. Kind "ai".',
-  manual: 'Manual review: tell Rachel in at most three short lines what to try herself, wait for what she saw, then write it down in her words. Kind "manual".',
+  manual: 'Manual review: tell the owner in at most three short lines what to try herself, wait for what she saw, then write it down in her words. Kind "manual".',
   agreed: `Requirements: test the ones listed below, and every closed task with a "Done when". Add none. One helper that did not build it tries each on the running product, not by reading the code, and takes a picture of what it saw with evidence.py. Send criteria with kind "agreed", also those nobody could try, as "not-tested". A finding is one thing that fails for a person in one place, not a requirement: a Save button that fails three requirements is one finding, a Save button and a Copy button are two, also when you suspect one cause.`,
   again: 'The last browser test once more: the same test users and the same scope, on the newest version. Kind "browser".',
   extract: `List the requirements, and test nothing yet. Read the project's plan (docs, README, the "Done when" of its tasks) and send criteria: what the product must do for the people who use it, at most ten, each something anyone could try, with expected, all "not-tested". Leave out what the plan does not say, and tasks that have a "Done when": those are listed already. She reviews, edits and confirms the list before anything is tested.`,
   checks: 'Advise how to stop the fixed and retested findings from coming back. Build nothing. Look at all of them together, then send update with proposal for each: kind, verifies (exactly what the check would do and expect) and why.',
   review: 'Have vibe-team:checker review each open pull request whose newest version it has not reviewed. Its verdict is kept by itself.',
-  shots: 'Take before and after pictures of the open pull requests that change something visible and have none of their newest version, with ~/dev/vibe-team/plugin/scripts/proof.py (its first lines say how).',
+  shots: 'Take before and after pictures of the open pull requests that change something visible and have none of their newest version, with TINY_PM/plugin/scripts/proof.py (its first lines say how).',
   causes: 'Error analysis, no new test: read all findings again with their evidence, and the code behind them. Look across pages: put findings that one mistake explains into one group, named after what goes wrong, without code words, ("Buttons aren\'t connected to their actions"), never after a page, and specific enough to act on. What does not fit stays out. An open finding with a cause of its own gets a group of its own; do not force two together. For each group, name the cheapest way to find out whether the suspected cause is right; it is tried later. Send patterns, each with name, why (the suspected cause, in words without code), technical (what in the code points to it), fix and check; update with the same words in pattern for each finding; and analyzed. A cause is only suspected until somebody pressed Investigate.',
   fixes: 'Retest the findings that are fixed but were not tried again: do their steps again, then send update with retest for each.',
 }

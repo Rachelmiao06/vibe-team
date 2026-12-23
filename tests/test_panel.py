@@ -36,7 +36,7 @@ ISSUES = [
     {'state': 'OPEN', 'number': 3, 'title': 'Search page', 'body': 'Done when: results show\nTouches: src/features/search'},
     {'state': 'OPEN', 'number': 4, 'title': 'Cart colours', 'body': 'Touches: src/features/cart/cart.css'},
     {'state': 'OPEN', 'number': 5, 'title': 'Checkout', 'body': 'Touches: src/features/checkout\nAfter: #2'},
-    {'state': 'OPEN', 'number': 6, 'title': 'Pick a name', 'body': 'Needs: Rachel'},
+    {'state': 'OPEN', 'number': 6, 'title': 'Pick a name', 'body': 'Needs: you'},
 ]
 
 
@@ -122,7 +122,7 @@ class Panel(unittest.TestCase):
         self.assertEqual([one['branch'] for one in scan['laptopOnly']], ['only-here'])
         self.assertFalse(scan['laptopOnly'][0]['isOnGitHub'])
         self.assertTrue(scan['ai']['has'])
-        with open(os.path.join(ROOT, 'library', 'techniques.md'), encoding='utf-8') as library:
+        with open(os.path.join(ROOT, 'library', 'starter', 'techniques.md'), encoding='utf-8') as library:
             self.assertEqual(scan['library']['total'], library.read().count('\n- Status: '))
         self.assertNotIn('could not read the structure', scan['problems'])
 
@@ -204,8 +204,10 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'reviews.json', 'why.md'):
+        for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
+        # A review a chat wrote: each owner's own, so it is not in the panel folder that Git keeps.
+        shutil.copy(os.path.join(ROOT, 'tests', 'reviews.json'), folder)
         spec = importlib.util.spec_from_file_location('panel_server', os.path.join(ROOT, 'panel', 'server.py'))
         server = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(server)
@@ -677,6 +679,26 @@ class Panel(unittest.TestCase):
                 'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}, **more}
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_question_says_whose_it_is_and_where_to_answer_it(self):
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
+        scan = self.script('scan.py', '~/dev/shop')
+        ask = lambda name, chat, about, choices: {
+            'id': f'ask-{name}', 'chat': chat, 'about': about, 'role': 'coordinator', 'kind': 'decision', 'text': f'Do you want {name}?', 'advice': '', 'reason': '', 'context': '', 'source': '', 'detail': '',
+            'full': '', 'answered': '', 'explanation': '', 'explainPending': False, 'isFromRules': False, 'choices': [{'label': one, 'copy': 'x'} for one in choices], 'doIt': '', 'explain': 'x'}
+        chat = lambda name: {'id': name, 'isHere': True, 'isWorking': False, 'main': None, 'plan': [], 'helpers': [], 'queued': []}
+        state = {'updatedAt': 1, 'scan': scan, 'posts': [ask('one', 'chat-a', 'Add a cart page', ['Yes', 'Not now']), ask('two', 'chat-b', 'Fix the footer', []), ask('three', 'chat-c', 'Rename the shop', ['Yes', 'Not now'])],
+                 'chats': [chat('chat-a'), chat('chat-b')], 'projects': ['shop'], 'isWorking': False, 'queued': [], 'helpers': [], 'plan': [], 'checks': [], 'stepNote': '', 'copy': {'syncMain': 'x', 'tidy': 'x'}}
+        now = self.look(server, state, 'now')['now']
+        cards = [now.split(f'Do you want {name}?', 1)[1].split('Do you want', 1)[0].split('Explain', 1)[0] for name in ('one', 'two', 'three')]
+        for about in ('Add a cart page', 'Fix the footer', 'Rename the shop'):
+            self.assertIn(about, now)
+        self.assertIn('Yes', cards[0])
+        self.assertIn('Answer this question in the chat.', cards[1])
+        # Its chat is closed: a button would reach nobody.
+        self.assertIn('The chat that asked this is not open.', cards[2])
+        self.assertNotIn('Yes', cards[2])
+
     def test_the_page_says_who_does_what_what_waits_and_why(self):
         server = self.serve()
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
@@ -759,7 +781,7 @@ class Panel(unittest.TestCase):
 
     def test_advice_from_rules_names_a_technique_that_exists(self):
         read = lambda *path: open(os.path.join(ROOT, *path)).read()
-        library = {title.strip(): 'Status: draft' in body for title, body in re.findall(r'^## ([^\n]+)\n(.*?)(?=^## |\Z)', read('library', 'techniques.md'), re.M | re.S)}
+        library = {title.strip(): 'Status: draft' in body for title, body in re.findall(r'^## ([^\n]+)\n(.*?)(?=^## |\Z)', read('library', 'starter', 'techniques.md'), re.M | re.S)}
         course = re.findall(r'^## Phase \w+ · (.+)$', read('library', 'course-path.md'), re.M)
         found = [source for path in ('advice.js', 'cards.ts') for source in re.findall(r"source: '([^']+)'", read('plugin', 'hooks', path))]
         self.assertGreater(len(found), 5)
@@ -2044,7 +2066,7 @@ print({json.dumps(answer)!r})
         self.assertIn('Done when the total is right', words)
         self.assertEqual((words.count('Files also changed in'), words.count('1 file also changed in')), (0, 2))
         # Advice names only techniques she really has and has agreed to.
-        with open(os.path.join(ROOT, 'library', 'techniques.md'), encoding='utf-8') as library:
+        with open(os.path.join(ROOT, 'library', 'starter', 'techniques.md'), encoding='utf-8') as library:
             agreed = set(re.findall(r'^## (.+)\n- Status: approved', library.read(), re.M))
         # The rule for "ready" can come after the first drawing. The Consultant still speaks about the change that is ready, and what it shares with another.
         self.assertIn('#40 and #41 share 1 file Merge #40, then check #41.', words)

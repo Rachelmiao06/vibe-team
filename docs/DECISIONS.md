@@ -182,6 +182,20 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Going live
   - Source: evaluation
   - Details: The check in `whyWait`, `plugin/hooks/register.tsx`.
+- 2026-12-21 · Show a question that ends a reply under Needs you
+  - Decision: When a chat has no question box, as in a terminal, Tiny PM reads the closing question from the reply and adds it to Needs you.
+  - Why: In a test as a new user, a chat waited for an answer three times while the page said nothing was needed.
+  - Not: A stricter instruction to the chat
+  - Scope: Now
+  - Source: conversation
+  - Details: `closingAsk` in `plugin/hooks/asks.ts`, `mirrorEnd` in `plugin/hooks/register.tsx`. The app's own question box, or a decision the chat posted, counts first. Questions asked before a project has a folder are a known limitation, written down in `docs/SPEC.md`.
+- 2026-12-22 · An answer goes only to the chat that asked, and only a clear answer closes a question
+  - Decision: A question under Needs you belongs to one chat: the answer goes there and nowhere else, and a message about something else leaves the question open.
+  - Why: "Each card must identify the correct task and route the answer only to the intended chat." Until then a second chat's question took the first one's place, and any message closed it.
+  - Not: Sending a press to the chat used last, or closing a question at the next message
+  - Scope: Now, chats
+  - Source: conversation
+  - Details: `passOn`, `closeAsk` in `plugin/hooks/register.tsx`, `readAnswer` in `plugin/hooks/asks.ts`. When the chat that asked is closed, its card stays, without buttons while other chats are open. An answer that starts with a no and may mean yes ("不用再改了，直接提交") closes nothing: the chat judges it.
 - 2026-12-22 · Remind a chat of the decisions with every message
   - Decision: While a project has active decisions, every message tells the chat to compare the request with them, and to ask before it goes against one.
   - Why: In the acceptance test, a chat was given a decision when it opened and then worked without following or naming it.

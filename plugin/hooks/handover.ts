@@ -1,4 +1,4 @@
-// A new chat that a Tiny PM chat opens for her work (Rachel, 20 December: "open a new window with the right prompt").
+// A new chat that a Tiny PM chat opens for her work (decided 20 December: "open a new window with the right prompt").
 // A chat stays asleep until its first message opens the panel, so without these words it never reported on the page.
 
 export const NEW_CHAT_TOOL = 'mcp__ccd_session__start_session'

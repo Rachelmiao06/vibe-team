@@ -36,35 +36,53 @@ The two waiting rules are enforced by code. How advice is given, and asking you 
 
 ## Quick start
 
-> **Early version.** Built and used on one Mac so far. It isn't tested on other computers, and some messages still address the author by name. The code and folders use its first name, `vibe-team`.
+> **Early beta.** Built on macOS and used by its author first. The code and folders still use its first name, `vibe-team`.
 
-You need Python 3, [Claude Code](https://code.claude.com/docs) and the [GitHub CLI](https://cli.github.com). Sign in to both Claude Code and GitHub. Each project you want to follow has to be a Git repository directly inside `~/dev`, such as `~/dev/my-shop`.
+### What you need
 
-Download Tiny PM. The folder has to be this one.
+| | |
+|---|---|
+| **Computer** | macOS. On Linux the installation and the dashboard are tested automatically, but nobody uses it there daily yet. Windows is not supported. |
+| **Claude Code** | Signed in. Tested with version 2.1.335. |
+| **Python** | 3.9 or newer, as `python3`. macOS includes it with the Command Line Tools. Nothing to install with `pip`. |
+| **Git and the GitHub CLI** | `git`, and `gh` signed in with `gh auth login`. Your projects are Git repositories on GitHub. |
+| **Google Chrome** (optional) | For before and after pictures of a change. Everything else works without it. |
 
-```bash
-git clone https://github.com/Rachelmiao06/vibe-team.git ~/dev/vibe-team
-```
+### Install
 
-Start the dashboard.
+1. Download Tiny PM. Any folder works; this guide uses `~/tiny-pm`.
 
-```bash
-python3 ~/dev/vibe-team/panel/server.py
-```
+   ```bash
+   git clone https://github.com/Rachelmiao06/vibe-team.git ~/tiny-pm
+   ```
 
-In a second terminal, open Claude Code in your project with the plugin loaded.
+2. Start the dashboard. Leave this terminal open.
 
-```bash
-claude --plugin-dir ~/dev/vibe-team/plugin
-```
+   ```bash
+   python3 ~/tiny-pm/panel/server.py
+   ```
 
-Type this command in Claude Code.
+3. Tiny PM lists the Git projects directly inside `~/dev`, such as `~/dev/my-shop`. If you keep yours somewhere else, say so once, in a second terminal. Skip this step if you use `~/dev`.
 
-```text
-/tiny-pm
-```
+   ```bash
+   mkdir -p ~/.config/tiny-pm && echo '{"projects": "~/code"}' > ~/.config/tiny-pm/config.json
+   ```
 
-Open [localhost:8770](http://localhost:8770). Type `/tiny-pm` in each chat you want to connect.
+4. In the second terminal, go to one of your projects and open Claude Code with the plugin. Put your own project's folder in place of `~/dev/my-shop`.
+
+   ```bash
+   cd ~/dev/my-shop && claude --plugin-dir ~/tiny-pm/plugin
+   ```
+
+5. Type `/tiny-pm` in Claude Code, then open [localhost:8770](http://localhost:8770). Type `/tiny-pm` in each other chat you want to connect.
+
+Tiny PM is only in the chats you start with `--plugin-dir`. Nothing is added to your other Claude Code chats. A chat that has the plugin opens Tiny PM when you type `/tiny-pm` or ask for it in words, such as "open the panel" or "start vibe coding". Before that, Claude gets a short note only when you mention Tiny PM, or when the project already has an agreed goal; in such a project, the chat also joins the dashboard when it publishes a change.
+
+### What is yours
+
+Your decisions, lessons, test results and settings stay on your computer: in `~/.claude`, in the `panel` folder and in `~/.config/tiny-pm`. Tiny PM makes your own techniques library (`library/techniques.md`) from the starter the first time it runs. `git pull` updates Tiny PM without touching any of them.
+
+To update, run `git -C ~/tiny-pm pull`, then restart the dashboard.
 
 ## What's in the dashboard
 

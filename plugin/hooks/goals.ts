@@ -135,7 +135,7 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
   // Finished ones make room first; an open one is never pushed out.
   const others = was.filter(one => one !== found)
   while (others.length >= MOST && others.some(one => !isOpen(one))) others.splice(others.findLastIndex(one => !isOpen(one)), 1)
-  if (others.length >= MOST) return { why: `${MOST} goals and ideas are open already. Ask Rachel which one to drop.` }
+  if (others.length >= MOST) return { why: `${MOST} goals and ideas are open already. Ask the owner which one to drop.` }
   return { goal, goals: [goal, ...others], ...(found && from ? { from } : {}) }
 }
 

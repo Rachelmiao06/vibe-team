@@ -1,4 +1,4 @@
-"""Serves the Tiny PM page to this computer only, records which advice Rachel takes,
+"""Serves the Tiny PM page to this computer only, records which advice the owner takes,
 and passes her button presses to the Coordinator through inbox.jsonl.
 
 Run:  python3 panel/server.py   then open http://127.0.0.1:8770
@@ -18,6 +18,9 @@ import unicodedata
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import reader  # noqa: E402
+
+sys.path.insert(1, os.path.join(HERE, '..', 'plugin', 'scripts'))
+from home import seed  # noqa: E402
 
 LOG = os.path.join(HERE, '..', 'library', 'advice-log.md')
 PORT = int(os.environ.get("PORT", 8770))
@@ -163,7 +166,8 @@ def read_here(line):
         return False, line
 
 
-# The page Rachel uses. A chat from before the marks named their folder writes there, and nowhere else.
+# Where the first copy of Tiny PM lived, on the author's computer. A chat from before the marks named their folder writes there, and nowhere else;
+# every chat started since names its folder, so on any other computer this is never used.
 LIVE = os.path.expanduser('~/dev/vibe-team/panel')
 
 
@@ -450,7 +454,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/start.json':
             # For the first page: what she can open before any project is on show.
             try:
-                return self.reply({'projects': ask('projects.py')})
+                return self.reply({'projects': ask('projects.py'), 'folder': ask('projects.py', '--folder')})
             except (OSError, ValueError, subprocess.SubprocessError):
                 return self.reply({'projects': []})
         if self.path == '/lessons.json' and not os.path.exists(os.path.join(HERE, 'lessons.json')):
@@ -517,5 +521,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
 
 
 if __name__ == '__main__':
+    # A new copy starts with its own techniques library and an empty advice record.
+    seed()
     READINGS.settle()
     http.server.ThreadingHTTPServer(('127.0.0.1', PORT), Handler).serve_forever()

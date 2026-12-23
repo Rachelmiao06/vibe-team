@@ -4,6 +4,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import { handoffWords } from '../hooks/handoff.js'
 import { adviceFor, isAsked, placeOf } from '../hooks/advice.js'
 import { derive } from '../hooks/cards'
+import { closingAsk, readAnswer } from '../hooks/asks'
 import { isWork } from '../hooks/requests'
 
 const HOME = '/Users/r/dev'
@@ -22,12 +23,12 @@ const scanOf = (more: Record<string, unknown> = {}) => ({
 const goal = (more: Record<string, unknown> = {}, status = 'next') => ({ id: 'g1', title: 'Open the shop', isAgreed: true, parts: ['Accounts', 'Payments', 'Delivery', 'Reviews'].map(name => ({ name, note: '', status, after: [], steps: [], prs: [] })), ...more }) as any
 
 function world(on: any, { scan = scanOf(), kept = {} as Record<string, unknown> } = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], logged: [] as string[][], owners: [] as any[], inbox: '', failing: false, scan }
+  const seen = { page: [] as any[], prompts: [] as string[], logged: [] as string[][], owners: [] as any[], inbox: '', failing: false, scan, me: 'chat-1', hasPlan: true }
   const clock = mock.clock(on)
   // The mark of the chat that takes her presses, as the page's server reads it.
   on('store.set', { key: 'owner' }, (_: any, e: any, next: any) => { seen.owners.push(e.value); return next(e) })
   mock.store(on, { project: '~/dev/shop', inboxOffset: 0, ...kept })
-  on('session.id', () => ({ value: 'chat-1' }))
+  on('session.id', () => ({ value: seen.me }))
   on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
   on('tool.register', (_: any, e: any) => ({ value: { tool: `mcp__vibe-team__${e.name}` } }))
@@ -43,7 +44,7 @@ function world(on: any, { scan = scanOf(), kept = {} as Record<string, unknown> 
   let helpers = 0
   on('agent.spawn', () => ({ model: 'm', agentId: `helper-${++helpers}` }))
   on('agent.report', (_: any, e: any) => ({ text: e.text }))
-  on('fs.stat', (_: any, e: any) => (e.path.endsWith('inbox.jsonl') || e.path.endsWith('SPEC.md') ? { value: { kind: 'file', size: seen.inbox.length, mtimeMs: 0, isLink: false } } : { deny: 'no such file' }))
+  on('fs.stat', (_: any, e: any) => (e.path.endsWith('inbox.jsonl') || (seen.hasPlan && e.path.endsWith('SPEC.md')) ? { value: { kind: 'file', size: seen.inbox.length, mtimeMs: 0, isLink: false } } : { deny: 'no such file' }))
   on('fs.read', (_: any, e: any) => ({ value: seen.inbox.slice(e.offset ?? 0) }))
   on('process.run', (_: any, e: any) => {
     const argv: string[] = [...e.argv]
@@ -937,4 +938,325 @@ describe('a chat that opened Tiny PM stays connected', () => {
       await at.clock.settle()
       expect(marks.length > 0).toBe(wasOpen)
     })
+})
+
+// A terminal has no question box, so the page said "No active agents" while a chat waited (a test as a new user, 21 December).
+describe('a question at the end of a reply is on the page', () => {
+  const waiting = (at: any) => at.shown().posts.filter((one: any) => one.kind === 'decision' && !one.answered)
+  const ends = async ($: any, answer: string) => { await turn($); await $.turn.complete({ answer } as any) }
+
+  const CHOICE = 'The look is plain and simple.\n\n**How you will know it is done:** Open `index.html`.\n\nShould I start with these placeholder products, or do you want to give me your real list first?'
+  const COMMIT = 'The shop now has three products.\n\nConsultant: Only one step is left. I would not put it online yet, because it has no checkout. Do you want me to commit it now?'
+  const PLAN = 'I have the plan.\n\nThis isn\'t built yet. I added it to the page as an idea and haven\'t changed any files. Say yes and I\'ll start with Part 1.'
+
+  test('the three that a new user missed', async ($, on) => {
+    const at = world(on)
+    await open($)
+    for (const [answer, text, options] of [
+      [CHOICE, 'Should I start with these placeholder products, or do you want to give me your real list first?', []],
+      [COMMIT, 'Do you want me to commit it now?', ['Yes', 'Not now']],
+      [PLAN, 'Say yes and I\'ll start with Part 1.', ['Yes', 'Not now']],
+    ] as const) {
+      await ends($, answer)
+      expect(waiting(at).map((one: any) => one.text)).toEqual([text])
+      expect(waiting(at)[0].choices.map((one: any) => one.label)).toEqual([...options])
+      expect(waiting(at)[0].full).toBe(answer)
+      expect(main(at).asked).toBe(waiting(at)[0].id)
+    }
+  })
+
+  test('a plan that waits for her yes is named after what would start', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await turn($)
+    await use($, 'mcp__vibe-team__goal', { title: 'Let shoppers pay by card', agreed: false, parts: [{ name: 'Add the payment server' }, { name: 'Add the Pay button' }] })
+    await $.turn.complete({ answer: PLAN } as any)
+    expect(waiting(at)[0]).toMatchObject({ text: 'Start “Let shoppers pay by card”?', context: 'Say yes and I\'ll start with Part 1.' })
+    // The next turn proposes nothing: an old idea does not lend it its name.
+    await ends($, PLAN)
+    await $.prompt.submit({ text: 'Sell more than one thing', wait: false, origin: { kind: 'composer' } })
+    await ends($, PLAN)
+    expect(waiting(at)[0]).toMatchObject({ text: 'Say yes and I\'ll start with Part 1.', about: 'Sell more than one thing' })
+  })
+
+  test('it closes when she answers in the chat, and a press answers it', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await ends($, COMMIT)
+    await $.prompt.submit({ text: 'yes please', wait: false, origin: { kind: 'composer' } })
+    await ends($, 'Committed.')
+    expect(waiting(at)).toEqual([])
+    await ends($, COMMIT)
+    await press(at, { kind: 'choice', postId: waiting(at)[0].id, choice: 0, shown: 'shop' })
+    expect(at.prompts.at(-1)).toContain('Do you want me to commit it now?')
+    expect(at.prompts.at(-1)).toContain('I choose "Yes"')
+    expect(waiting(at)).toEqual([])
+  })
+
+  test('the app\'s own box and a decision that was posted count instead, and nothing is asked twice', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await turn($)
+    await use($, 'mcp__ccd_turn__wrap_up', { recap: 'Nothing is open.' })
+    await $.turn.complete({ answer: COMMIT } as any)
+    expect(waiting(at)).toEqual([])
+    await turn($)
+    await post($, { kind: 'decision', text: 'Which look?', options: ['Warm', 'Plain'] })
+    await $.turn.complete({ answer: COMMIT } as any)
+    expect(waiting(at).map((one: any) => one.text)).toEqual(['Which look?'])
+    await ends($, COMMIT)
+    expect(waiting(at).map((one: any) => one.text)).toContain('Do you want me to commit it now?')
+  })
+
+  test('what is a question to her, and what is not', () => {
+    for (const quiet of [
+      '', 'Done.', 'It is fixed. Anything else?', 'The shop is open. What do you want to build or change first?', 'The page now asks "Are you sure?"',
+      'Why did it fail? The key was missing.', 'Do you want it?\n\nNo longer needed: it is done.', '```\nShould I run it?\n```', 'It is live once the build has passed.', '还有什么要做的吗？',
+    ]) expect(closingAsk(quiet)).toBe(null)
+    expect(closingAsk('要我现在提交吗？')).toMatchObject({ text: '要我现在提交吗？', options: ['Yes', 'Not now'] })
+    expect(closingAsk('两个都做好了。用暖色还是冷色？')).toMatchObject({ text: '用暖色还是冷色？', options: [] })
+    expect(closingAsk('Which look do you want?\n\n- Warm\n- Plain')).toMatchObject({ text: 'Which look do you want?', options: [] })
+    expect(closingAsk('Should I commit it now? I would, because the tests pass.')).toMatchObject({ text: 'Should I commit it now?', options: ['Yes', 'Not now'] })
+    expect(closingAsk('Reply "yes" with these (or "use placeholders") and I\'ll build it.')?.options).toEqual([])
+  })
+
+  const says = ($: any, text: string) => $.prompt.submit({ text, wait: false, origin: { kind: 'composer' } }) as Promise<any>
+  // One chat after the other asks the same thing about its own task. She wrote in chat-2 last, so chat-2 reads the page's presses.
+  async function twoAsk($: any, at: any) {
+    await open($)
+    for (const [me, task] of [['chat-1', 'Add a cart page'], ['chat-2', 'Fix the footer links']] as const) {
+      at.me = me
+      await says($, task)
+      await ends($, COMMIT)
+    }
+  }
+  const of = (at: any, chat: string) => at.shown().posts.find((one: any) => one.chat === chat)
+
+  describe('several chats wait at once', () => {
+    test('each has its own card, named after its own task', async ($, on) => {
+      const at = world(on)
+      await twoAsk($, at)
+      expect(waiting(at).map((one: any) => [one.chat, one.about, one.text])).toEqual([
+        ['chat-1', 'Add a cart page', 'Do you want me to commit it now?'], ['chat-2', 'Fix the footer links', 'Do you want me to commit it now?'],
+      ])
+    })
+
+    test('a press goes to the chat that asked, not to the one she wrote in last', async ($, on) => {
+      const at = world(on)
+      await twoAsk($, at)
+      const id = of(at, 'chat-1').id
+      await press(at, { kind: 'choice', postId: id, choice: 0, shown: 'shop' })
+      // chat-2 read it and did nothing with it itself.
+      expect(at.prompts).toEqual([])
+      expect(waiting(at).length).toBe(2)
+      at.me = 'chat-1'
+      await later(at)
+      expect(at.prompts.length).toBe(1)
+      expect(at.prompts[0]).toContain('I choose "Yes"')
+      expect(at.shown().requests.at(-1)).toMatchObject({ chat: 'chat-1', from: id })
+      expect(waiting(at).map((one: any) => one.chat)).toEqual(['chat-2'])
+    })
+
+    test('pressed twice before the chat took it: done once', async ($, on) => {
+      const at = world(on)
+      await twoAsk($, at)
+      const click = { kind: 'choice', postId: of(at, 'chat-1').id, choice: 0, shown: 'shop' }
+      await press(at, click)
+      await press(at, click)
+      at.me = 'chat-1'
+      await later(at)
+      expect(at.prompts.length).toBe(1)
+    })
+
+    test('an answer in one chat leaves the question of the other open', async ($, on) => {
+      const at = world(on)
+      await twoAsk($, at)
+      await says($, 'yes')
+      await ends($, 'Committed.')
+      expect(waiting(at).map((one: any) => one.chat)).toEqual(['chat-1'])
+      // This chat is not shown the other's question as something it can settle.
+      expect(((await says($, 'Make the header blue')).context ?? []).join()).not.toContain(of(at, 'chat-1').id)
+      // Also when the chat says itself which question was answered.
+      const other = await post($, { answers: { postId: of(at, 'chat-1').id, choice: 'Yes' } })
+      expect(JSON.stringify(other)).toContain('Nothing was changed')
+      expect(waiting(at).length).toBe(1)
+      // In a test with two real chats, one closed the other's question as settled.
+      const settled = JSON.stringify(await post($, { kind: 'report', text: 'The footer links work.', settles: [of(at, 'chat-1').id] }))
+      expect(settled).toContain('question of another open chat')
+      expect(settled).not.toContain('Still under')
+      expect(waiting(at).length).toBe(1)
+    })
+
+    test('when the chat that asked has closed, no other chat gets the answer', async ($, on) => {
+      const at = world(on)
+      on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
+      await twoAsk($, at)
+      const id = of(at, 'chat-1').id
+      // It said so when it closed, as every chat does.
+      at.me = 'chat-1'
+      await $.session.end({ sessionId: 'chat-1', reason: 'other' } as any)
+      at.me = 'chat-2'
+      await says($, 'And the header')
+      await ends($, 'Done.')
+      expect(at.shown().chats.map((one: any) => one.id)).toEqual(['chat-2'])
+      await press(at, { kind: 'choice', postId: id, choice: 0, shown: 'shop' })
+      expect(at.prompts).toEqual([])
+      expect(waiting(at).map((one: any) => one.id)).toContain(id)
+    })
+
+    test('the question of a chat that closed stays when another chat asks one', async ($, on) => {
+      const at = world(on)
+      on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
+      await open($)
+      await says($, 'Add a cart page')
+      await ends($, COMMIT)
+      await $.session.end({ sessionId: 'chat-1', reason: 'other' } as any)
+      at.me = 'chat-2'
+      await says($, 'Fix the footer links')
+      await ends($, 'Do you want me to change the colour?')
+      expect(waiting(at).map((one: any) => one.chat)).toEqual(['chat-1', 'chat-2'])
+      // A newer question of the same chat still takes the place of its own.
+      await ends($, COMMIT)
+      expect(waiting(at).map((one: any) => [one.chat, one.text])).toEqual([['chat-1', 'Do you want me to commit it now?'], ['chat-2', 'Do you want me to commit it now?']])
+    })
+
+    test('a chat that takes over the decision of a closed one gets none of its stops opened', async ($, on) => {
+      const at = world(on, { scan: scanOf({ steps: [{ id: 'spec', isDone: false }] }) })
+      on('session.end', (_: any, e: any) => ({ sessionId: e.sessionId }))
+      at.hasPlan = false
+      await open($)
+      await turn($)
+      await post($, { kind: 'decision', text: 'Build the cart with no plan?', options: ['Skip the plan', 'Write it first'] })
+      await $.turn.complete({ answer: 'Waiting.' } as any)
+      const id = waiting(at)[0].id
+      await $.session.end({ sessionId: 'chat-1', reason: 'other' } as any)
+      at.me = 'chat-2'
+      await says($, 'Fix the footer links')
+      await turn($)
+      const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/foot.ts`, old_string: 'a', new_string: 'b' })
+      expect((await edit()).deny).toContain('no plan yet')
+      await press(at, { kind: 'choice', postId: id, choice: 0, shown: 'shop' })
+      // The decision itself is taken, and the stop here holds.
+      expect(at.prompts.at(-1)).toContain('I choose "Skip the plan"')
+      expect((await edit()).deny).toContain('no plan yet')
+      // In the chat that asked, the same button still opens its own stop.
+      await post($, { kind: 'decision', text: 'Fix the footer with no plan?', options: ['Skip the plan', 'Write it first'] })
+      await press(at, { kind: 'choice', postId: waiting(at).at(-1).id, choice: 0, shown: 'shop' })
+      expect((await edit()).deny ?? '').not.toContain('no plan yet')
+    })
+
+    test('a decision a chat posted goes back to that chat while it is open', async ($, on) => {
+      const at = world(on)
+      await open($)
+      await turn($)
+      await post($, { kind: 'decision', text: 'Which look?', options: ['Warm', 'Plain'] })
+      await $.turn.complete({ answer: 'Two looks are ready.' } as any)
+      at.me = 'chat-2'
+      await says($, 'Fix the footer links')
+      await ends($, 'Fixed.')
+      await press(at, { kind: 'choice', postId: waiting(at)[0].id, choice: 1, shown: 'shop' })
+      expect(at.prompts).toEqual([])
+      at.me = 'chat-1'
+      await later(at)
+      expect(at.prompts[0]).toContain('I choose "Plain"')
+    })
+  })
+
+  test('a message about something else leaves it open, and the chat is told', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await ends($, COMMIT)
+    const id = waiting(at)[0].id
+    const told = (await says($, 'The logo is too small on my phone')).context.join()
+    expect(told).toContain(`(${id}) is still open`)
+    await ends($, 'The logo is bigger now.')
+    expect(waiting(at).map((one: any) => one.id)).toEqual([id])
+    // The chat still waits for her, and can say itself that she answered.
+    expect(main(at).asked).toBe(id)
+    await post($, { answers: { postId: id, choice: 'Commit with the logo' } })
+    expect(waiting(at)).toEqual([])
+  })
+
+  test('a card that was answered or replaced does nothing when it is pressed again', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await ends($, COMMIT)
+    const first = waiting(at)[0].id
+    await says($, 'not yet')
+    await at.clock.settle()
+    expect(at.shown().posts.find((one: any) => one.id === first).answered).toBe('Not now')
+    await press(at, { kind: 'choice', postId: first, choice: 0, shown: 'shop' })
+    await ends($, PLAN)
+    await press(at, { kind: 'choice', postId: first, choice: 0, shown: 'shop' })
+    expect(at.prompts).toEqual([])
+    const second = waiting(at)[0].id
+    for (let i = 0; i < 3; i += 1) await press(at, { kind: 'choice', postId: second, choice: 0, shown: 'shop' })
+    expect(at.prompts.length).toBe(1)
+  })
+
+  test('Yes on the page opens no stop: not a file another chat is in, not a merge', async ($, on) => {
+    const at = world(on, { scan: scanOf({ prs: [pull(12)] }), kept: { claims: { 'shop/src/cart.ts': { session: 'chat-9', agent: 'main', at: Date.now() } } } })
+    await open($)
+    const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/cart.ts`, old_string: 'a', new_string: 'b' })
+    for (const answer of ['Another chat is in src/cart.ts. Do you want me to change src/cart.ts anyway?', 'Say yes and I\'ll change it anyway.', 'Say yes and I\'ll merge 12 anyway.']) {
+      await turn($)
+      expect((await edit()).deny).toContain('Another chat')
+      expect((await run($, `cd ${HOME}/shop && gh pr merge 12 --merge`)).deny).toContain('not ready')
+      await $.turn.complete({ answer } as any)
+      await press(at, { kind: 'choice', postId: waiting(at)[0].id, choice: 0, shown: 'shop' })
+      expect((await edit()).deny).toContain('Another chat')
+      expect((await run($, `cd ${HOME}/shop && gh pr merge 12 --merge`)).deny).toContain('not ready')
+    }
+    // Her own words still do.
+    await says($, 'change src/cart.ts anyway')
+    expect((await edit()).deny).toBeUndefined()
+  })
+
+  test('Yes on the page does not skip a missing plan, and her own words do', async ($, on) => {
+    const at = world(on, { scan: scanOf({ steps: [{ id: 'spec', isDone: false }] }) })
+    at.hasPlan = false
+    await open($)
+    const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/cart.ts`, old_string: 'a', new_string: 'b' })
+    for (const answer of ['There is no plan yet. Do you want me to skip the plan?', 'Say yes and I\'ll skip the plan.']) {
+      await turn($)
+      expect((await edit()).deny).toContain('no plan yet')
+      await $.turn.complete({ answer } as any)
+      await press(at, { kind: 'choice', postId: waiting(at)[0].id, choice: 0, shown: 'shop' })
+      expect((await edit()).deny).toContain('no plan yet')
+    }
+    await says($, 'skip the plan')
+    expect((await edit()).deny ?? '').not.toContain('no plan yet')
+  })
+
+  test('her reply in the chat: yes, no, with a condition, or about something else', () => {
+    const commit = 'Do you want me to commit it now?'
+    const zh = '要我现在提交吗？'
+    const read = (text: string, question = commit) => readAnswer(text, question, ['Yes', 'Not now'])
+    for (const text of ['yes', 'Yes please.', 'ok', 'sure!', 'go ahead']) expect([text, read(text)]).toEqual([text, 'Yes'])
+    for (const text of ['好的', '可以', '是的', '行吧', '好']) expect([text, read(text, zh)]).toEqual([text, 'Yes'])
+    for (const text of ['no', 'No thanks', 'not yet', 'Not now.', 'no, fix the logo first', 'wait until the tests pass', "don't commit yet", 'not until I have seen it', "don't do it"]) expect([text, read(text)]).toEqual([text, 'Not now'])
+    for (const text of ['不用', '不要', '先别提交', '先不提交', '不，先改颜色', '等测试通过再提交', '还不行', '先别']) expect([text, read(text, zh)]).toEqual([text, 'Not now'])
+    for (const text of ["yes, but don't change the footer", 'yes if the tests pass', 'ok, but only the cart', 'if the tests pass, commit it', 'only if the tests pass', 'commit it', 'ok commit it']) expect([text, read(text)]).toEqual([text, 'Answered in the chat'])
+    for (const text of ['可以，但是别动页脚', '如果测试通过就提交', '好的，提交吧', '提交吧', '好，不过先别合并']) expect([text, read(text, zh)]).toEqual([text, 'Answered in the chat'])
+    for (const text of ['The logo is too small', 'ok now fix the header', 'no footer please', 'stop using blue', "don't use blue", 'no problem', 'why?', 'yes?', 'What would that change?', 'If the header is blue, make it red', 'ok thanks', 'yesterday it was fine', '']) expect([text, read(text)]).toEqual([text, null])
+    for (const text of ['不要用蓝色', '好看吗？', '要加个页脚', '可以加个页脚', '为什么？', '标题太小了', '好的，再加个页脚', '先别改颜色']) expect([text, read(text, zh)]).toEqual([text, null])
+    // It starts with a no and means yes, or could: never written down as "Not now".
+    for (const text of ['No, go ahead and commit it', 'no, commit it', 'no, just commit it', 'wait, yes', "don't wait, commit it", "don't commit the wrong file", "don't forget to commit it"]) expect([text, read(text)]).toEqual([text, null])
+    for (const text of ['不用再改了直接提交', '不用再改了，直接提交', '不用测试直接提交吧', '不要忘了提交', '不用等了，提交吧', '不用了，直接提交吧', '等不及了，提交吧', '不要提交错文件']) expect([text, read(text, zh)]).toEqual([text, null])
+    for (const text of ["no, don't commit it", "no, don't do it", "don't commit it until the tests pass", "don't commit it, fix the logo"]) expect([text, read(text)]).toEqual([text, 'Not now'])
+    for (const text of ['不，先别提交', '不要现在提交', '不用提交了']) expect([text, read(text, zh)]).toEqual([text, 'Not now'])
+    // Two ways to go: "no" is about one of them, and which way she goes only the chat can tell.
+    const either = 'Should I start with these placeholder products, or do you want to give me your real list first?'
+    expect(readAnswer('no, wait for my list', either, [])).toBe('Answered in the chat')
+    expect(readAnswer('the first one', either, [])).toBe('Answered in the chat')
+    expect(readAnswer('add a products page', either, [])).toBe(null)
+    expect(readAnswer('warm, please', 'Which look?', ['Warm', 'Plain'])).toBe('Warm')
+    expect(readAnswer('Warm colours are missing on the cart', 'Which look?', ['Warm', 'Plain'])).toBe(null)
+  })
+
+  test('questions with a no or a condition in them get no Yes button that could mean either', () => {
+    for (const text of ['If the tests pass, should I merge it?', 'Should I commit it, or not yet?', '需要我提交吗，还是先不提交？', '如果测试通过，要我合并吗？', "You don't want me to commit it?"]) expect([text, closingAsk(text)?.options]).toEqual([text, []])
+    for (const text of ['No need to say yes: it runs by itself.', 'After you said yes, I merged it.', '不用回复好，我已经提交了。', 'It waited until you approved the plan.']) expect([text, closingAsk(text)]).toEqual([text, null])
+    for (const text of ["I won't start until you say yes.", "Once you approve, I'll merge it.", '回复“好”，我就开始。']) expect([text, closingAsk(text)?.options]).toEqual([text, ['Yes', 'Not now']])
+  })
 })

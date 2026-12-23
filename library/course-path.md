@@ -1,7 +1,6 @@
-# Course path · where is she, what comes next
+# Course path · where is the project, what comes next
 
-Rachel's own path from the Maven course "AI Prototyping for Designers", as written in her vault.
-Vault root: `/Users/mac/Library/Mobile Documents/iCloud~md~obsidian/Documents/rachel‘s vault` (curly apostrophe).
+The author's path from the Maven course "AI Prototyping for Designers", from their own notes. The notes named below are not part of Tiny PM: read this file alone.
 Index of every note: `1 Maps/AI web coding Map.md`. Notes live in `5 Knowledge/AI web coding/` (abbreviated `AWC/` below).
 Full step-by-step with prompts: `plan for vibecoding.md` (vault root) and `AWC/00 Workflow & setup/00 The end-to-end workflow.md`.
 
@@ -11,7 +10,7 @@ Use it in two ways:
 1. **Idea → roadmap:** lay her idea onto the phases below, skip the ones it does not need, say why.
 2. **Where am I?:** check the signals in the repo, name the first phase that is not done, and nudge her with its "say" line.
 
-Quote the vault note for the phase when she wants the why. Read the note before quoting it; do not invent course content.
+When the owner's settings (`~/.config/tiny-pm/config.json`) name a notes folder as `"notes"`, the notes below are in it: quote the note for the phase when the owner wants the why, and read it before quoting it. Without that folder, say what this file says and nothing more; do not invent course content.
 
 ---
 
@@ -63,7 +62,7 @@ Quote the vault note for the phase when she wants the why. Read the note before 
 - **Refactor nudge:** "Look through this project for repeated code that should be a shared component. Tell me what you find before changing anything."
 
 ## Phase 7 · Save and publish (runs through every phase)
-- Commit each working slice; push when you want a backup or a review; merge only through a checked PR. Merging is Rachel's click.
+- Commit each working slice; push when you want a backup or a review; merge only through a checked PR. Merging is the owner's click.
 - **Read:** `AWC/00 Workflow & setup/Version control & collaboration with Claude Code.md`
 
 ## Phase 8 · Real data (only if the idea needs saving or accounts)
