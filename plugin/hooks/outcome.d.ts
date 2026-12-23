@@ -21,6 +21,7 @@ export const isReached: (goal: Goal) => boolean
 export const isOver: (goal: Goal) => boolean
 export const isUnverified: (goal: Goal) => boolean
 export const openBefore: (goal: Goal, part: GoalPart) => GoalPart[]
+export function withLooks(goals: Goal[], waits: { id: string; goal: string; number: number; name: string }[]): Goal[]
 export function takeUp(part: GoalPart): GoalPart
 export function waitOf(part: GoalPart): string
 export const isHers: (waits: string) => boolean

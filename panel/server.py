@@ -22,6 +22,7 @@ import reader  # noqa: E402
 
 sys.path.insert(1, os.path.join(HERE, '..', 'plugin', 'scripts'))
 from home import seed  # noqa: E402
+import looks  # noqa: E402
 import made  # noqa: E402
 
 LOG = os.path.join(HERE, '..', 'library', 'advice-log.md')
@@ -493,6 +494,8 @@ def clean(text):
 # What the browser may do with the page: run only its own code, and never show it inside another site.
 PROTECT = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
            "font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; object-src 'none'; base-uri 'none'; "
+           # "Try it live" shows an app that runs on this computer, and no address elsewhere.
+           "frame-src 'self' http://127.0.0.1:* https://127.0.0.1:* http://localhost:* https://localhost:*; "
            "form-action 'none'; frame-ancestors 'none'")
 
 
@@ -517,6 +520,12 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return True
         self.send_error(403)
         return False
+
+    def translate_path(self, path):
+        # What agents made is given out only by its own way, where it runs alone, and never as a file of the page.
+        found = super().translate_path(path)
+        kept = os.path.join(os.path.realpath(HERE), 'looks').lower() + os.sep
+        return os.path.join(HERE, 'no-such-file') if (os.path.realpath(found) + os.sep).lower().startswith(kept) else found
 
     def do_HEAD(self):
         if self.is_own():
@@ -544,8 +553,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'chat': link, 'others': others, 'running': None if isThere else running(project), 'canRead': bool(claude()), 'refused': refused()})
         if path == '/agents.json':
             return self.reply({'project': project, 'agents': made.agents(memory(), project)})
+        if path == '/looks.json':
+            return self.reply({'project': project, 'reviews': looks.listed(project, [one for one in refused() if one.get('project') == project])})
+        if path == '/look-up.json':
+            return self.reply({'isUp': looks.is_up(project, asked.get('id', [''])[0], PORT)})
         if self.path.startswith('/made/'):
-            return self.show_made()
+            return self.show_made(made.find(memory(), self.path))
+        if self.path.startswith('/looks/'):
+            return self.show_made(looks.find(self.path))
         if self.path == '/start.json':
             # For the first page: what she can open before any project is on show.
             try:
@@ -556,8 +571,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return self.reply({})
         super().do_GET()
 
-    def show_made(self):
-        found = made.find(memory(), self.path)
+    def show_made(self, found):
         try:
             with open(found[0], 'rb') as file:
                 held = file.read()
@@ -575,11 +589,14 @@ class Handler(http.server.SimpleHTTPRequestHandler):
             return
         # Only the page itself may write: one row to the advice record, or one button press to the inbox.
         origin = self.headers.get('Origin', '')
-        if self.path not in ('/log', '/act') or origin not in (f'http://127.0.0.1:{PORT}', f'http://localhost:{PORT}'):
+        if self.path not in ('/log', '/act', '/review') or origin not in (f'http://127.0.0.1:{PORT}', f'http://localhost:{PORT}'):
             self.send_error(403)
             return
         if self.path == '/act':
             self.act()
+            return
+        if self.path == '/review':
+            self.review()
             return
         try:
             body = json.loads(self.rfile.read(min(int(self.headers.get('Content-Length', 0)), 4000)))
@@ -613,6 +630,15 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # Only a chat on this project gets the press: never one that works on something else.
         isSent = has_chat(line.get('shown', '')) and hand_over(line)
         self.reply({'ok': True} if isSent else {'ok': False, 'why': 'no chat'})
+
+    def review(self):
+        try:
+            # Room for a long text in any language.
+            body = json.loads(self.rfile.read(min(int(self.headers.get('Content-Length', 0)), 40_000)))
+        except ValueError:
+            body = None
+        status, told = looks.answer(body, lambda line: has_chat(line['shown']) and hand_over(line))
+        return self.reply(told) if status == 200 else self.send_error(status)
 
     def reply(self, body):
         answer = json.dumps(body).encode()

@@ -508,7 +508,7 @@ const count = (number, word) => `${number} ${word}${number === 1 ? '' : 's'}`
 
 // Everything that waits for her, in one place: decisions, results from the night, tasks only she can do, reminders. The number
 // beside the title is the one on the tab.
-const needsCount = work => work.decisions.length + work.night.back.length + work.sorted.groups.you.length + work.turns.length + work.unverified.length + work.notes.filter(post => !isAdvice(post)).length
+const needsCount = work => work.decisions.length + toReview(lastState).length + work.night.back.length + work.sorted.groups.you.length + work.turns.length + work.unverified.length + work.notes.filter(post => !isAdvice(post)).length
 function yourTurn(scan, work, isComplete = false) {
   const { decisions, turns, unverified, night, sorted: { groups } } = work
   const notes = work.notes.filter(post => !isAdvice(post))
@@ -536,6 +536,7 @@ function yourTurn(scan, work, isComplete = false) {
     <section class="yours${count || notes.length ? '' : ' calm'}">${count || notes.length ? `<h2>Needs you${count ? `<span class="count">${count}</span>` : ''}</h2>` : `<p class="quiet-line">${icon('check')}<span>No decisions needed</span></p>`}
       ${first.map((one, index) => one.html(index === 0)).join('')}
       ${rows.length ? `<ol class="rows list">${rows.join('')}</ol>` : ''}
+      ${reviewRows(lastState)}
       ${notes.map(tip).join('')}
       ${isComplete ? '' : closedCards(work)}
     </section>`
@@ -653,7 +654,7 @@ const bareStep = text => text.replace(/^(Task|Part) #?\d+:\s*/i, '')
 function agentRow(role, look, name, state, facts, id, more = {}) {
   const [word, tone, why] = state
   const note = [more.note, why].filter(Boolean).join(' ')
-  const line = `<i class="dot by-${look}${tone === 'on' ? ' lit' : ''}" aria-hidden="true"></i><span class="what"><span class="line"><span class="who">${esc(role)}</span><b>${esc(name)}</b></span>${note ? `<span class="soft">${esc(note)}</span>` : ''}</span><span class="is ${tone}">${esc(word)}</span>`
+  const line = `<i class="dot by-${look}${tone === 'on' ? ' lit' : ''}" aria-hidden="true"></i><span class="what"><span class="line"><span class="who">${esc(role)}</span><b>${esc(name)}</b></span>${note ? `<span class="soft">${esc(note)}</span>` : ''}${id && tone === 'on' ? soFar(id) : ''}</span><span class="is ${tone}">${esc(word)}</span>`
   if (id) rowOf.set(id, { role, look, name, state, facts, steps: more.steps, told: more.told })
   const html = id ? `<li class="agent"><a class="task" href="${esc(agentLink(id))}">${line}${chev}</a></li>` : `<li class="agent task">${line}</li>`
   return { html, tone, isThing: more.isThing !== false, id }
@@ -719,7 +720,7 @@ function doingBlock(state, work, rows) {
   const list = `<ol class="rows list">${rows.map(row => row.html).join('')}</ol>`
   // A failure in a chat that is closed is history, not something at work.
   const isActive = row => row.tone !== 'off' && !(hasChat === false && row.tone === 'bad')
-  const requests = endedAgents(state, rows) + requestList(state, work)
+  const requests = reviewsAway(state) + endedAgents(state, rows) + requestList(state, work)
   if (rows.some(isActive)) return `<section class="doing"><h2>Agents<span class="count">${rows.length}</span></h2>${list}${requests}</section>`
   const seenAt = Math.max(0, ...chatsOf(state).flatMap(chat => [chat.main?.at ?? 0, ...(chat.helpers ?? []).map(one => one.endedAt ?? one.at ?? 0)]))
   // Without a chat the sidebar says so. Here is only what is left of it.
@@ -858,7 +859,7 @@ document.addEventListener('click', event => {
 // What became of the presses that have no card of their own any more: an answered question, a version, advice that no longer holds.
 function requestList(state, work) {
   const onShow = new Set([...tipsNow(state, work).map(one => one.id), ...(state.asks ?? []).map(one => one.id)])
-  const rows = (state.requests ?? []).filter(one => !onShow.has(one.from) && !(one.state === 'approval' && isAsked(one)) && (isUnderWay(one) || Date.now() - (one.endedAt ?? one.at) < 24 * 3600_000)).toReversed().slice(0, 5)
+  const rows = (state.requests ?? []).filter(one => !onShow.has(one.from) && !one.from.startsWith('review-') && !(one.state === 'approval' && isAsked(one)) && (isUnderWay(one) || Date.now() - (one.endedAt ?? one.at) < 24 * 3600_000)).toReversed().slice(0, 5)
   if (!rows.length) return ''
   return `<div class="group"><h3>Requests<span class="count">${rows.length}</span></h3><ol class="rows list">${rows.map(one => {
     const [word, tone, why] = howFar(one)
@@ -1124,7 +1125,7 @@ function openWork(state, posts) {
   const better = improvements(state)
   const named = (list, name) => list.map(one => ({ name: name(one) }))
   const next = [
-    ...named(turns.filter(one => one.kind === 'blocked'), one => `Waiting for ${waitOf(one.part)}`), ...named(decisions, post => post.text), ...named(night.back, one => one.title), ...named(groups.you, task => task.title), ...named(turns.filter(one => one.kind !== 'blocked'), one => one.part.name), ...named(unverified, goal => `Verify “${goal.title}”`), ...named(notes.filter(post => post.doIt && !isAdvice(post)), post => post.text),
+    ...named(turns.filter(one => one.kind === 'blocked'), one => `Waiting for ${waitOf(one.part)}`), ...named(decisions, post => post.text), ...named(toReview(state), one => `Review “${newest(one).title}”`), ...named(night.back, one => one.title), ...named(groups.you, task => task.title), ...named(turns.filter(one => one.kind !== 'blocked'), one => one.part.name), ...named(unverified, goal => `Verify “${goal.title}”`), ...named(notes.filter(post => post.doIt && !isAdvice(post)), post => post.text),
     ...named((scan.gate?.items ?? []).filter(item => scan.stages?.length && scan.gate.stage === 'Plan' && item.isDone === false), item => item.text),
     ...named([...groups.working, ...partsNow.map(part => ({ title: part.name }))], task => task.title).map(one => ({ ...one, isDoing: hasChat !== false })),
     ...named(prs.filter(pr => !pr.isDraft), pr => workName(pr.title)), ...named([...groups.ready, ...groups.later], task => task.title),
@@ -1142,7 +1143,7 @@ const inGoal = state => step => {
   const goal = step.goal && openGoals(state).find(one => one.isAgreed && `${state.scan.project}:${one.id}` === step.goal)
   return Boolean(goal) && ['next', 'doing'].includes(goal.parts[number - 1]?.status)
 }
-const openBefore = (goal, part) => (part.after ?? []).map(number => goal.parts[number - 1]).filter(one => one && one.status !== 'done')
+const openBefore = (goal, part) => (part.after ?? []).map(number => goal.parts[number - 1]).filter(one => one && (one.status !== 'done' || one.look))
 // What it waits for besides other parts: the same words as in the chats.
 const waitOf = part => outcome?.waitOf(part) ?? ''
 const canStartPart = (goal, part) => goal.isAgreed && part.status === 'next' && !openBefore(goal, part).length && !waitOf(part)
@@ -1198,7 +1199,7 @@ function goalRows(state, goal, { turns, decisions }, prRow) {
     const waits = waitOf(part)
     const lead = sign(part.status === 'done' ? 'done' : isTurn ? 'you' : part.status === 'doing' ? 'now' : 'open', isPartLive(state, goal, part))
     const end = part.status === 'done' ? aside('Done') : isTurn ? mark('Needs you', 'needs') : waits && !before.length ? aside('Waiting') + goalButton(scan, goal, index + 1, false) : part.status === 'doing' ? (isPartLive(state, goal, part) ? mark('Main agent · working', 'working') : mark('In progress', 'found')) : before.length ? aside('Waiting') : isAway(state, part.name) || isAway(state, goal.title) ? aside('Cloud agent · working') : goalButton(scan, goal, index + 1, false)
-    const note = part.status === 'done' ? madeOf(part) : [part.note, waits && !same(part.note, waits) ? `Waiting for ${waits.replace(/\.$/, '')}.` : '', before.length && part.status === 'next' ? `Waiting for ${before.map(shortName).join(' and ')}.` : ''].filter(Boolean).join(' ')
+    const note = part.status === 'done' ? madeOf(part) : [part.note, waits && !same(part.note, waits) ? `Waiting for ${waits.replace(/\.$/, '')}.` : '', before.length && part.status === 'next' ? `Waiting for ${before.map(one => (one.look ? `your review of ${shortName(one)}` : shortName(one))).join(' and ')}.` : ''].filter(Boolean).join(' ')
     const made = part.status === 'done' ? [] : scan.prs.filter(pr => (part.prs ?? []).includes(pr.number))
     const inside = (part.status === 'doing' && part.steps?.length ? stepList(part.steps, hasChat === false) : '') + (made.length ? `<ol class="rows jobs">${made.map(pr => prRow({ pr, ...placeOf(state, pr) })).join('')}</ol>` : '')
     const opens = openLink(part.note)
@@ -1803,8 +1804,8 @@ function nowPage(state, posts) {
   const isBusy = isAtWork(state)
   // A question about the result comes before the result.
   const top = isComplete ? [reachedBlock(state, work, isBusy), yourTurn(scan, work, !isBusy)] : []
-  if (isComplete) return `<div class="now-grid">${(work.standing.asks.length ? top.reverse() : top).join('')}${consultantBlock(state, work)}${isBusy || agents.length || endedAgents(state, agents) || requestList(state, work) ? doingBlock(state, work, agents) : ''}${tasksBlock(state, work, agents)}${beyondBlock(state, work)}</div>`
-  return `<div class="now-grid">${yourTurn(scan, work)}${consultantBlock(state, work)}${doingBlock(state, work, agents)}${tasksBlock(state, work, agents)}${scan.stages?.length ? gateBlock(scan, work.goals) : ''}</div>`
+  if (isComplete) return `<div class="now-grid">${(work.standing.asks.length ? top.reverse() : top).join('')}${consultantBlock(state, work)}${isBusy || agents.length || endedAgents(state, agents) || reviewsAway(state) || requestList(state, work) ? doingBlock(state, work, agents) : ''}${tasksBlock(state, work, agents)}${approvedBlock(state)}${beyondBlock(state, work)}</div>`
+  return `<div class="now-grid">${yourTurn(scan, work)}${consultantBlock(state, work)}${doingBlock(state, work, agents)}${tasksBlock(state, work, agents)}${approvedBlock(state)}${scan.stages?.length ? gateBlock(scan, work.goals) : ''}</div>`
 }
 
 // What an agent is called: the role it was given when it was started ("Art Director: …"), else its kind. "Agent" when nothing says more.
@@ -3911,17 +3912,26 @@ function requirementRow(scan, one) {
     </details>`
 }
 
+// Her own look at the results stands beside the tests and never counts as one: a yes to a design says nothing about whether it works.
+function yourReview(row) {
+  const all = looksOf(lastState)
+  const [open, sent, good] = [toReview(lastState), all.filter(one => one.stands === 'sent'), all.filter(one => one.stands === 'approved')]
+  const said = [open.length && `${open.length} to review`, sent.length && `${sent.length} with your feedback`, good.length && `${count(good.length, 'design')} approved, which does not mean tested`].filter(Boolean).join(' · ')
+  return said ? row('person', 'Your review', said, open.length ? `<a class="link go" href="${reviewLink(open[0].id)}">Take a look</a>` : '') : ''
+}
+
 // What was looked at besides the running product: the code, the automated checks and pictures of the open pull requests. What is missing says how to get it.
 function reviewBlock(scan, run) {
   const prs = (scan.prs ?? []).filter(pr => !pr.isDraft && !pr.inMain)
-  if (!prs.length) return `<section><h2>Code review &amp; evidence</h2><p class="empty">${scan.prs?.some(pr => pr.inMain) ? 'No open pull request needs a review.' : 'No open pull requests.'}</p></section>`
+  const row = (mark, name, status, act, isGood = false) => `<li class="test-acts"><div class="cover">${icon(mark)}<div class="what"><b>${name}</b><span class="soft">${isGood ? icon('done', 'good') : ''}${status}</span></div>${act}</div></li>`
+  const yours = yourReview(row)
+  if (!prs.length) return `<section><h2>Code review &amp; evidence</h2>${yours ? `<ul class="covers">${yours}</ul>` : ''}<p class="empty">${scan.prs?.some(pr => pr.inMain) ? 'No open pull request needs a review.' : 'No open pull requests.'}</p></section>`
   const verdicts = lastState?.verdicts ?? {}
   const tally = (list, words) => words.map(([look, word]) => [list.filter(one => one === look).length, word]).filter(([number]) => number).map(([number, word]) => (list.length === 1 || number === list.length ? word : `${number} ${word}`)).join(' · ')
   const read = prs.map(pr => (verdicts[pr.number]?.agent && verdicts[pr.number].head === pr.head ? verdicts[pr.number].result : ''))
   const checks = prs.map(pr => pr.checks)
   const isPassed = checks.every(one => one === 'passed')
   const bare = prs.filter(pr => pr.proof?.commit !== pr.head)
-  const row = (mark, name, status, act, isGood = false) => `<li class="test-acts"><div class="cover">${icon(mark)}<div class="what"><b>${name}</b><span class="soft">${isGood ? icon('done', 'good') : ''}${status}</span></div>${act}</div></li>`
   const capital = text => text.charAt(0).toUpperCase() + text.slice(1)
   return `
     <section><h2>Code review &amp; evidence</h2>
@@ -3930,6 +3940,7 @@ function reviewBlock(scan, run) {
         ${row('shield', 'Checker review', capital(tally(read, [['fix-first', 'needs fixes'], ['could-not-check', 'not verified'], ['', 'not reviewed'], ['safe', 'safe to merge']])), read.includes('') ? runButton(scan, 'review', 'Request review', 'link go') : '', read.every(one => one === 'safe'))}
         ${row('code', 'Automated checks', capital(tally(checks, [['failed', 'failed'], ['running', 'running'], ['none', 'not set up'], ['passed', 'passed']])), checks.some(one => one !== 'none') ? '<a class="link go" href="#git">View results</a>' : '', isPassed)}
         ${hasPages(scan, run) ? row('picture', 'Before and after', !bare.length ? 'Recorded' : bare.length === prs.length ? 'No screenshots' : `${bare.length} of ${prs.length} missing`, bare.length ? runButton(scan, 'shots', 'Capture', 'link go') : '', !bare.length) : ''}
+        ${yours}
       </ul></section>`
 }
 
@@ -4665,7 +4676,8 @@ function heldInStructure() {
 // What was saved could not be read: empty lists below would otherwise look like nothing was ever saved.
 const unreadLine = state => (state.unread ? `<p class="caution unread" role="status">${icon('warn')}<span>Saved goals, questions and test results could not be read, so this page may look empty. Nothing was deleted. Do not delete the file: ask Claude to check ${esc(state.unread)}.</span></p>` : '')
 
-function draw(state) {
+function draw(read) {
+  const state = markLooks(read)
   const { scan } = state
   scopeTo(scan.project)
   if (switcher.pending === scan.project) {
@@ -5059,7 +5071,7 @@ setInterval(loadLessons, 5000)
 let version = null
 async function checkVersion() {
   try {
-    const marks = await Promise.all(['app.js', 'index.html', 'advice.js', 'ready.js', 'handoff.js', 'memory.js'].map(async file => (await fetch(file, { method: 'HEAD', cache: 'no-store' })).headers.get('last-modified')))
+    const marks = await Promise.all(['app.js', 'agent.js', 'review.js', 'planned.js', 'index.html', 'design.js', 'verify.js', 'advice.js', 'ready.js', 'handoff.js', 'memory.js'].map(async file => (await fetch(file, { method: 'HEAD', cache: 'no-store' })).headers.get('last-modified')))
     const found = marks.join('|')
     if (version !== null && found !== version && !isHeld() && !switcher.isOpen && !switcher.pending) return location.reload()
     version ??= found

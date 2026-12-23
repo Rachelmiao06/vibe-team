@@ -752,6 +752,26 @@
   .made-page { position: relative; height: 340px; overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-box); } .made-page iframe { width: 200%; height: 200%; border: 0; transform: scale(.5); transform-origin: 0 0; background: var(--white); }
   .paths, .acts { list-style: none; margin: 0; padding: 0; font-size: 13px; line-height: 20px; overflow-wrap: anywhere; } .paths li, .acts li { padding: 4px 0; } .acts li { display: grid; grid-template-columns: 76px minmax(0, 1fr); } .acts time { color: var(--ink-soft); } .acts .is { margin-left: 6px; }
   .chat-way { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 0; } .chat-way .btn { text-decoration: none; color: var(--ink); } .chat-way .soft { font-size: 13px; }
+  /* a result to review: the result first and largest, what you say beside it. In a narrow window the box stays at the bottom */
+  .so-far { font-size: 13px; line-height: 19px; color: var(--accent); } .btn.look { text-decoration: none; color: var(--ink); flex: none; } .to-review .more { margin-top: 10px; } .yours > .to-review:not(:nth-child(2)) { margin-top: 26px; }
+  #over.is-review { width: min(1120px, 100vw); } .is-review .over-in { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr auto; column-gap: 40px; } .is-review :is(#over-head, #over-more) { grid-column: 1 / -1; } #over.is-review #over-head { margin-bottom: 20px; } #over-head > .soft { font-size: 14px; line-height: 21px; }
+  .is-review #over-made { grid-column: 1; grid-row: 2 / span 2; } .is-review :is(#over-rest, #over-say) { grid-column: 2; min-width: 0; } .is-review #over-say { margin-top: 24px; background: var(--white); } .is-review #over-more { margin-top: 26px; }
+  .is-review .made-page { height: min(66vh, 640px); } .is-review .made-page iframe { width: 142.86%; height: 142.86%; transform: scale(.7); } .is-review .made-page:is(.text, .on-phone, .running) iframe { width: 100%; height: 100%; transform: none; }  .is-review .made img { max-height: none; } .is-review .made a:has(img) { position: relative; display: block; width: fit-content; max-width: 100%; }
+  .is-review .made .on-phone { max-width: 390px; margin: 0 auto; }
+  .look-bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; } .look-bar:not(:has(button)) { display: none; } .look-pick { display: flex; gap: 4px; } .look-pick button { font: inherit; font-size: 14px; border: 0; background: none; color: var(--ink-soft); padding: 6px 14px; border-radius: var(--radius-full); cursor: pointer; } .look-pick .on { background: var(--quiet-fill); color: var(--ink); font-weight: 550; } .look-bar .btn { margin-left: auto; }
+  #over-made > .soft { margin: 10px 0 0; } .look-none { margin: 0; padding: 48px 28px; border: 1px solid var(--line); border-radius: var(--radius-box); color: var(--ink-soft); }
+  .you-said { margin: 0 0 18px; padding: 12px 16px; border-radius: var(--radius-box); background: var(--quiet-fill); } .you-said small { font-size: 13px; line-height: 19px; color: var(--ink-soft); } .you-said p { margin: 2px 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; } .you-said + .progress { margin: 0 0 18px; } .is-review .progress + .btn { margin: -6px 0 20px; }
+  .look-changed { margin: 0; padding-left: 18px; } .look-changed li { margin: 4px 0; } .look-warn { margin: 12px 0 0; font-size: 14px; line-height: 20px; color: var(--role-checker); } #over-rest > .look-warn + h3 { margin-top: 20px; } #over-rest > .soft { margin: 12px 0 0; }
+  .is-review .over-role .is { margin-left: 0; padding-left: 0; } .look-ask { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; } .look-ask .link { flex: none; margin: 0; padding: 2px 0; }
+  #over-say label { display: block; font-size: 16px; line-height: 24px; font-weight: 600; color: var(--ink); } #over-say textarea { display: block; width: 100%; min-height: 92px; margin-top: 8px; padding: 11px 14px; font: inherit; line-height: 22px; color: var(--ink); background: var(--white); border: 1px solid var(--main-line); border-radius: var(--radius-box); resize: vertical; } #over-say textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .look-acts { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 12px; } .look-acts .ghost { margin-left: auto; } .look-fine { margin: 12px 0 0; font-size: 13px; line-height: 19px; color: var(--ink-soft); } .look-note { margin: 8px 0 0; font-size: 14px; line-height: 20px; color: var(--role-checker); }
+  .look-spot { display: inline-flex; align-items: center; gap: 4px; margin: 8px 0 0; padding: 3px 4px 3px 12px; border-radius: var(--radius-full); background: var(--accent-soft); color: var(--ink); font-size: 13px; } .look-spot .link { margin: 0; padding: 4px; } .look-spot .icon { width: 12px; height: 12px; }
+  .look-mark { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid var(--white); border-radius: 50%; background: var(--accent); box-shadow: var(--shadow-float); pointer-events: none; } .is-pointing #over-made :is(.made-page, a:has(img)) { cursor: crosshair; outline: 2px solid var(--accent); outline-offset: 2px; } .is-pointing .made-page iframe { pointer-events: none; }
+  #over-more dd p { margin: 0 0 10px; }
+  @media (max-width: 860px) {
+    .is-review .over-in { display: block; padding-bottom: 0; } .is-review #over-rest { margin-top: 22px; } .is-review #over-more { padding-bottom: 28px; } .is-review .made-page { height: 56vh; }
+    .is-review #over-say { position: sticky; bottom: 0; z-index: 2; margin: 18px -18px 0; padding: 12px 18px 14px; border-top: 1px solid var(--line); } #over-say label { font-size: 14px; line-height: 20px; } #over-say textarea { min-height: 46px; height: 46px; margin-top: 6px; } #over-say:focus-within textarea { height: 92px; } .look-acts { margin-top: 10px; } .look-acts .btn { padding: 7px 14px; } .look-fine { margin-top: 8px; font-size: 12px; line-height: 16px; }
+  }
   @media (max-width: 720px) { .over-in { padding: 24px 18px 40px; } .over-close { top: 14px; right: 10px; } }
   @media (min-width: 1200px) {
     .now-grid { grid-template-columns: minmax(0, 1.9fr) minmax(0, 1fr); grid-template-rows: auto auto auto auto 1fr; column-gap: 60px; align-items: start; } .now-grid > * { grid-column: 1; }
@@ -874,9 +894,10 @@
   <main id="body"></main>
 </div>
 <div id="ask"></div>
-<dialog id="over" aria-labelledby="over-name"><div class="over-in"><button class="link over-close" data-close aria-label="Close"><svg class="icon"><use href="#i-cross"/></svg></button><div id="over-head"></div><div id="over-made"></div><div id="over-rest"></div></div></dialog>
+<dialog id="over" aria-labelledby="over-name"><div class="over-in"><button class="link over-close" data-close aria-label="Close"><svg class="icon"><use href="#i-cross"/></svg></button><div id="over-head"></div><div id="over-made"></div><div id="over-rest"></div><div id="over-say"></div><div id="over-more"></div></div></dialog>
 <script src="app.js"></script>
 <script src="agent.js"></script>
 <script src="planned.js"></script>
+<script src="review.js"></script>
 </body>
 </html>

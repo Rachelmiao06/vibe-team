@@ -12,6 +12,7 @@ The full list. For an overview and how to start, see the [README](../README.md).
 
 - ⚡ **Now** — decisions waiting for you, the one that holds up the most first, what each agent is doing and which tasks can start.
 - 🔎 **Agents** — open any agent, also a finished or stopped one: what it made, its steps, what was recorded of its work, and the way to its chat.
+- 👀 **Your review** — a finished page, picture or text comes to you with what changed and how it was before. Say what to change in your own words, point at a spot, or press “Looks good”. A new version comes back to the same place. Your yes is to the design of that version only; it never merges or publishes anything.
 - 🗺️ **Structure** — a map of your app in the version you are working on, with simulations and previews of proposed changes. Before there is code, it shows the structure Claude proposed with your goal.
 - 🌿 **Git** — what changed, what conflicts and what you'd undo by reverting.
 - 🧪 **Tests** — your requirements as a checklist, test findings, their likely causes and checks that stop them from coming back. A requirement says when it is not ready to test, and when the code changed since its last test.
@@ -64,6 +65,7 @@ The screenshots show an invented project: an app a photographer uses to run a st
 - **Copied doesn't mean sent.** If the dashboard copies a request, paste it into Claude Code and send it.
 - **Previews are estimates.** Trying a change in Structure leaves your project untouched.
 - **An agent's record is not complete.** It holds the latest actions Tiny PM saw, never the agent's private reasoning. A file changed by a typed command may belong to another agent, and the page says so.
+- **A saved copy is not the running app.** What you review is a copy made when the agent handed it over. An app that runs on your computer can also be tried live while it runs.
 - **The map is read from code.** Unusual setups can be missed; what could not be read is shown as unknown.
 - **The guards have limits.** They cover chats where you opened Tiny PM. The file guard can't see edits made by a typed command. The merge guard can't stop a merge made on GitHub's own page, and you can overrule it.
 - **"Safe" means the code was read.** The Checker doesn't open your app, so look at the preview before you merge.

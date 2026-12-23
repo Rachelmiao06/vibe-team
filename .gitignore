@@ -3,6 +3,7 @@ panel/state.json.*
 panel/states/
 panel/inbox.jsonl
 panel/shots/
+panel/looks/
 panel/last/
 panel/overnight.json
 panel/lessons.json
