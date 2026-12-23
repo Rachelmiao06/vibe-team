@@ -7,6 +7,7 @@ import { handoffWords, isStep, reportWords, requestIn, STEPS, stepsAfter } from 
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, reported, settle, waitsOn } from './requests'
 import { answer, ANSWER_MAX, askFrom, asksIn, askWords, CLOSED, closingAsk, failAsks, isComing, keepAsk, QUESTION_MAX, readAnswer, secondFrom, secondWords, startAsks, whyFailed } from './asks'
 import { allPosts, backupWords, chips, clip, cut, explainAsk, isBackup, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, verdictOn, whole, LESSON_CHOICES, lessonFrom } from './cards'
+import { pointTo, type Moment } from './pointer'
 import { currentGoal, followParts, goalLine, goOn, hasParts, isOpen, keepPr, keepSteps, keyOf, moveGoals, NO_GOAL, NOT_ON_PAGE, tieSteps, verify } from './goals'
 import { isReached, openBefore, outcomeOf, outcomeWords, publishWords, reconcile, settleCards, untilOf } from './outcome.js'
 import { hasBuilt, hasChangedSince, missingLook, noteProof } from './proof'
@@ -1899,15 +1900,8 @@ async function isFirstTime($: EngineInterface) {
   await $.store.set('met', Date.now()).catch(() => null)
   return true
 }
-// The way to the page, at a moment that matters: once for each kind of moment, and not again within half an hour.
-const SEE_AGAIN_MS = 30 * 60_000
-const pointedAt = new Map<string, number>()
-function pointToPage(moment: 'decision' | 'goal', project: string) {
-  if (Date.now() - (pointedAt.get(moment) ?? -SEE_AGAIN_MS) < SEE_AGAIN_MS) return ''
-  pointedAt.set(moment, Date.now())
-  const says = moment === 'decision' ? 'Answer here or on the Tiny PM page' : 'Follow the work on the Tiny PM page'
-  return `Close your message to her with this one line, in her language, and do not repeat it in the next ones: [${says}](${pageOf(project)}#now).`
-}
+const pointedAt = new Map<Moment, number>()
+const pointToPage = async ($: EngineInterface, moment: Moment) => pointTo(pointedAt, moment, pageOf(nameOf(await watchedProject($))), Date.now())
 const NO_PROJECT = [
   `Tiny PM is open in this chat, at ${PAGE_URL}. No project is on the page yet: never name one as if there were. The page is not empty: it shows how to begin, with a first message to copy and the projects that can be opened. ${showPage(PAGE_URL)} Then say in one line that Tiny PM is open. In another chat, typing /tiny-pm opens it.`,
   'If the message says what to build, or asks to begin a new project, go on with that. Otherwise ask one question: start something new, or open a project that already exists?',
@@ -2301,7 +2295,7 @@ export const register: Register = on => {
       }
       const away = await otherWork($, true)
       if (away !== '') said.push(`Kept with ${workOn}, so she does not see it on the page now${post.kind === 'decision' ? `: ask her in the chat too. This decision's id is ${post.id}` : ''}. ${away}`)
-      else said.push(post.kind === 'decision' ? `Shown in the Tiny PM panel. This decision's id is ${post.id}. ${pointToPage('decision', nameOf(await watchedProject($)))}`.trim() : 'Shown in the Tiny PM panel.')
+      else said.push(post.kind === 'decision' ? `Shown in the Tiny PM panel. This decision's id is ${post.id}. ${await pointToPage($, 'decision')}`.trim() : 'Shown in the Tiny PM panel.')
     }
 
     await publish($)
@@ -2367,7 +2361,7 @@ export const register: Register = on => {
     const proven = proof.why ? ` ${proof.why}` : goal && proof.goal && isReached(goal) ? ` ${endWords(goal, await mine($))}` : ''
     const away = await otherWork($, true)
     if (goal && (await watchedProject($)) === '') return { result: `${NOT_YET} ${goalLine(goal)}` }
-    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Tiny PM page. ${isFinished ? '' : `${pointToPage('goal', nameOf(await watchedProject($)))} `}${proven === '' || proof.why ? goalLine(goal) : ''}${proven}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Tiny PM page as an idea (${goal.id}). Start only when she says yes.` }
+    return { result: !goal ? 'Taken off the page.' : away !== '' ? `Kept with ${workOn}. ${goalLine(goal)} ${away}` : goal.isAgreed ? `On the Tiny PM page. ${isFinished ? '' : `${await pointToPage($, 'goal')} `}${proven === '' || proof.why ? goalLine(goal) : ''}${proven}${isFinished ? ` ${LESSON_FROM_GOAL}` : ''}${isMoved ? ' The numbers of the parts changed: send your task list again with the new ones.' : ''}` : `On the Tiny PM page as an idea (${goal.id}). Start only when she says yes.` }
   })
 
   // The chat reads past decisions in full, and says why they matter now.

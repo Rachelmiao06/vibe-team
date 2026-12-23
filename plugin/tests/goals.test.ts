@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import { currentGoal, hasParts, keepPr, keepSteps, moveGoals, tieSteps } from '../hooks/goals'
 import { derive } from '../hooks/cards'
 import { forget, missingLook, noteProof, wayOf } from '../hooks/proof'
+import { pointTo } from '../hooks/pointer'
 import { ranResult } from '../hooks/runs'
 import { outcomeOf, outcomeWords, reconcile } from '../hooks/outcome.js'
 
@@ -259,8 +260,12 @@ describe('several chats at once', () => {
     const ask = async (text: string) => String(((await call($, 'vibe-team__post', { kind: 'decision', text, options: ['A', 'B'] })) as any).result)
     expect(await ask('Which logo?')).toContain('http://localhost:8770/?project=shop#now')
     expect(await ask('Which menu?')).not.toContain('localhost')
-    await at.clock.advance(31 * 60_000)
-    expect(await ask('Which footer?')).toContain('?project=shop#now')
+  })
+  test('the way to the page is said again after half an hour, and each kind of moment counts alone', () => {
+    const said = new Map()
+    const at = (moment: any, minute: number) => pointTo(said, moment, 'http://x/?project=shop', minute * 60_000)
+    expect(at('decision', 0)).toContain('(http://x/?project=shop#now)')
+    expect([at('decision', 29), at('goal', 29) !== '', at('decision', 30) !== '']).toEqual(['', true, true])
   })
   test('what a chat with an older Tiny PM saves is seen once, and does not make the chats read again and again', async ($, on) => {
     const at = world(on, bundle)
