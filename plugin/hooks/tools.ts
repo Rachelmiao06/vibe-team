@@ -590,7 +590,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
   {
     name: 'result',
     description:
-      'Hand over a finished result she can look at (a page, a picture, a text, a screen of the running app), or a new version of one. Tiny PM keeps a copy and shows it on Now under "Ready for you to review". She says there what to change, or that it looks good: that yes is hers alone, and only to the design. English, by TINY_PM/plugin/guides/writing.md, addressed to "you".',
+      'Hand over a result she can look at (a page, a picture, a text, a screen of the running app), or a new version of one, also after a small change to how it looks. Tiny PM keeps a copy and shows it on Now under "Ready for you to review". She says there what to change, or that it looks good: that yes is hers alone, and only to the design. English, by TINY_PM/plugin/guides/writing.md, addressed to "you".',
     inputSchema: {
       type: 'object',
       properties: {

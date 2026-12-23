@@ -1,56 +1,46 @@
 # UX iteration from real use: the checklist
 
-Rachel's feedback from building another product with Tiny PM, approved for building on 2026-12-22. One list, so that nothing is lost. An item is ticked only when it works on the page and a test holds it. Each phase is its own pull request and is merged only on Rachel's yes.
+Eight areas of feedback from building another product with Tiny PM. One list, so that nothing is lost. All of it was approved for building on 23 December 2026, merges included, once the automated checks and an independent Checker pass on the exact commit.
 
-Status: `[x]` built and tested on the phase's branch · `[~]` partly, with what is missing · `[ ]` not started.
+What each word means here:
+- **Designed**: what it should do is decided (`docs/DECISIONS.md`, `docs/HUMAN-REVIEW.md`).
+- **Implemented**: it works on the page or in the chat.
+- **Tested**: automated tests hold it. "Real chat" means that a real Claude chat also used it.
+- **Merged**: the pull request that brings it to main.
+- It is **live** in the dashboard in use once main is pulled there and the page's server is restarted. A chat that was already open keeps the older plugin.
 
-## Phase 1: a Now page to act on
-- [x] The same work stands once
-- [x] No contradictory statuses
-- [x] Decisions, blockers, active work, upcoming tasks and optional suggestions are told apart
-- [x] What blocks the most work comes first
-- [x] Agents have their real names and roles
-- [x] A waiting task says why and what it depends on
-- [x] No Start while something it depends on is open
-- [x] Every button says what it does
-- [~] A press reaches the chat it belongs to (goals and the project on show; a card is tied to a goal only when the chat was on one when it asked)
-- [x] An agent stopped on purpose is not a failure
-- [x] A backup recommendation names the branches and uncommitted work
-- [x] The Build checklist follows the goal, with "For later" folded
-- [x] Results and working previews open from the page when their address is saved (asked for before the beta)
+| Area | Designed | Implemented | Tested | Merged with |
+| --- | --- | --- | --- | --- |
+| 1 Actionable Now | yes | yes | yes | #52 |
+| 2 Agent inspection | yes | yes | yes | #55 |
+| 3 First use and finding the page again | yes | yes | yes | #55 |
+| 4 One project in each tab | yes | yes | yes | #55 |
+| 5 Structure of the working version | yes | yes | yes | #56 |
+| 6 Structure proposed with the goal | yes | yes | yes, also in a real chat | #57 |
+| 7 Human Review | yes | yes | yes, also in a real chat | #58 |
+| 8 Continuous verification | yes | yes | yes | #57 |
+| Plan skip and small reliability fixes | yes | yes | yes | #53, #54 |
 
-## Phase 2: agents to look into
-- [ ] Every agent opens, also completed and stopped ones, in a slide-over panel
-- [ ] Name, role, objective, status and elapsed time
-- [ ] Recent observable actions
-- [ ] Files created or modified by that agent, also those written through commands
-- [ ] Deliverables and previews first (three visual directions are seen in the panel)
-- [ ] Dependencies, blockers, results and outstanding issues
-- [ ] The way to the chat it came from
-- [ ] Recorded activity is told apart from complete activity; no private reasoning, no invented progress
+## What each area covers, and what it does not
 
-## Phase 3: a dashboard that stays
-- [ ] Another chat never switches the project on show
-- [ ] Independent projects in different browser tabs
-- [ ] Project, view and position are kept
-- [ ] Every action is bound to its project, goal and chat
-- [ ] An independent browser dashboard; the side panel stays as an option
-- [ ] Links from Claude at the moments that matter, without repeating
-- [ ] The way back to an existing chat, also from a helper to its parent chat
+**1 Actionable Now.** The same work stands once. Decisions, blockers, active work and suggestions are told apart, and what blocks the most work comes first. Agents have their real names. A waiting task says what it waits for and cannot be started. Results open from the page.
+- Not covered: a card is tied to a goal only when the chat was on one when it asked.
 
-## Phase 4: a Structure that understands the product
-- [ ] Current work, main and other branches are told apart
-- [ ] The working version is on show when it can be told, and the page says which version it is
-- [ ] Single-page apps, PWAs, browser extensions and logic-heavy apps
-- [ ] Functions beyond web pages
-- [ ] A failed reading says why and what to do
+**2 Agent inspection.** Every agent opens, also a finished or stopped one: what it made, how it stands, what it reported, its steps, recent actions, changed files and the way to its chat.
+- Not covered: recent actions are the latest ones, not all. A file written by a script that an agent started is listed as "another agent may have made it".
 
-## Phase 5: Structure from planning
-- [ ] The main agent interviews naturally: goal, audience, constraints; only questions that change the solution
-- [ ] It proposes the simplest structure by itself, with reversible assumptions
-- [ ] Components in terms of what people can do, how they connect, why, and what can wait
-- [ ] Structure is filled before there is code, and changed by ordinary conversation
-- [ ] The existing plan approval covers it: no extra step
-- [ ] Suggested, Approved, Implemented and Unverified are told apart
-- [ ] Kept up to date while building; an existing project is read first
-- [ ] Preview change stays and works with it
+**3 First use and finding the page again.** The page explains how Claude Code and Tiny PM work together until something was asked for. It opens in any browser on this computer, its address can be copied, and a chat names it only at first use, with a decision and with a result.
+
+**4 One project in each tab.** A tab keeps its project. A chat on another project never changes it, and a press goes only to a chat on the project in that tab.
+- Not covered: before a project folder exists there is no page for it; the chat shows the plan.
+
+**5 Structure of the working version.** The map says which version it shows and what is not on main yet. Single-page apps, installable apps, browser extensions and functions without a page are read from code.
+- Not covered: versions that are only on GitHub, uncommitted files (counted, not read), and a main branch with another name than main or master.
+
+**6 Structure proposed with the goal.** At most nine components come with the goal. One yes covers both, and later additions are shown as added. "In the code" and "Verified" are said only with proof.
+
+**7 Human Review.** A result comes first, with what changed and how it was before. Feedback in everyday words, also at a spot, goes to the chat that made it, and the new version comes back to the same place. "Looks good" is a yes to that version's design and to nothing else.
+- Not covered: a result given only as an address has no "Before", and later changes to it cannot be noticed.
+
+**8 Continuous verification.** A requirement says whether it is ready to test, whether its result still counts, and which files changed since. Tests, the Checker's review and the owner's own review stand apart.
+- Not covered: whether an older result still counts is unknown without Git, or when it was made before this change.
