@@ -17,7 +17,7 @@ import { keepChat, keepShared, openChats, sharedIn } from './chats'
 import { newExplore, sayExplore, sceneOf, scenarioFrom, withExplore } from './explore'
 import { estimate, goId, newPreview, sayCheck, sayPreview, wishFrom } from './preview'
 import { isCheckerReport, verdictIn } from './verdict'
-import { letThrough, type Stopped } from './edits'
+import { letThrough, saysSkip, type Stopped } from './edits'
 import { anywayNumber, isMerge, pinned, plainMerge } from './merge'
 import { askOf, entriesOf, entryNamed, KEEP_DECISIONS, KEEP_PRESSED, lessonsText, lineOf, olderText, relatedText, relatedTo } from './memory.js'
 import { verdictFor, waitsFor, type Waits } from './ready.js'
@@ -902,7 +902,7 @@ async function handleClick($: EngineInterface, line: string) {
       }
     }
     // What was stopped in the chat that asked is not what was stopped here: taking over its decision lets nothing through.
-    if (!post.chat || post.chat === chatName(await $.session.id())) hearYes(option, true)
+    if (!post.chat || post.chat === chatName(await $.session.id())) await keepPlanAnswers($, hearYes(option, true), option)
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     // The answer to a question that something waited for belongs to that, and is not a second request.
     const waiting = (state.requests ?? []).find(one => waitsOn(one, post.id))
@@ -1311,15 +1311,57 @@ const letGo = new Set<string>()
 // The message after which each edit was first stopped: a wait she said since then holds it.
 const since = new Map<string, number>()
 
+// The owner's answer to "no plan yet" for one goal ("plan:shop:g1"), where all their chats and helpers read it.
+// Skip lets every agent on that goal go on, wait holds every one of them; another goal is asked again.
+const PLAN_ANSWERS = 'planAnswers'
+// A fix of at most this many lines in a file that exists is small enough to need no plan.
+const SMALL_EDIT = 3
+type PlanAnswer = { answer: 'skip' | 'wait'; at: number; said: string }
+type Heard = { skip: string[]; wait: string[]; isWait: boolean }
+// Plan stops kept for a goal: those the answer is kept for, in every chat.
+const goalPlans = new Set<string>()
+
 // Only a clear yes to the stopped thing itself opens it: any next message once did, also a yes to another file.
-function hearYes(text: string, isPressed = false) {
+function hearYes(text: string, isPressed = false): Heard {
   // A button has to name what it lets through: which stop "it" was is not on the button.
   const isWait = isHold(text)
-  for (const id of letThrough(text, [...stopped.values()], isPressed ? -1 : asks, isWait)) letGo.add(id)
+  const opened = letThrough(text, [...stopped.values()], isPressed ? -1 : asks, isWait)
+  for (const id of opened) letGo.add(id)
+  // What is kept for the goal: the plan stops the yes opened, or those the wait answered (stopped since her last message, or any if pressed).
+  const isGoalPlan = (id: string) => goalPlans.has(id)
+  const heard: Heard = {
+    // A plain go-ahead ("build it", "go ahead") opens the stop in this chat only: only words that say to skip the plan are kept for every agent.
+    skip: isWait || !saysSkip(text) ? [] : opened.filter(isGoalPlan),
+    wait: isWait ? [...stopped.values()].filter(one => isGoalPlan(one.id) && (isPressed || one.turn === asks)).map(one => one.id) : [],
+    isWait,
+  }
   // "No, the plan first" keeps the same stop the subject: her next answer is about it too.
   if (isWait && !isPressed) for (const one of stopped.values()) if (one.turn === asks) one.turn = asks + 1
   // A later "no, the plan first", typed or pressed, takes back her yes to skipping the plan or Vercel. A yes to a file is about who holds it, and stays.
   if (isWait) for (const one of stopped.values()) if (one.kind !== 'file') letGo.delete(one.id)
+  return heard
+}
+
+const readPlanAnswers = async ($: EngineInterface) => {
+  const held = await $.store.get(PLAN_ANSWERS).catch(() => null)
+  return held !== null && typeof held === 'object' ? (held as Record<string, PlanAnswer>) : {}
+}
+// Keeps for the goal what the owner answered: a clear yes as skip, a wait as wait. Anything else is no answer, and nothing is kept.
+async function keepPlanAnswers($: EngineInterface, heard: Heard, text: string) {
+  const ids = new Map<string, PlanAnswer['answer']>()
+  for (const id of heard.skip) ids.set(id, 'skip')
+  for (const id of heard.wait) ids.set(id, 'wait')
+  // A later wait takes back a skip given for the goal the chat is on, for every agent on it, as it takes back a yes in this chat.
+  if (heard.isWait) {
+    const state = await read($, panel)
+    const goal = state.scan ? goalNow(state) : undefined
+    const id = goal && state.scan ? `plan:${keyOf(state.scan.project, goal)}` : ''
+    if (id !== '' && (await readPlanAnswers($))[id]?.answer === 'skip') ids.set(id, 'wait')
+  }
+  if (ids.size === 0) return
+  const said = clip(text.replace(/\s+/g, ' ').trim(), 200)
+  const kept = Object.fromEntries([...ids].map(([id, answer]) => [id, { answer, at: Date.now(), said }]))
+  await $.store.set(PLAN_ANSWERS, { ...(await readPlanAnswers($)), ...kept }).catch(() => null)
 }
 
 // "No, write the plan first" is an answer too, and it means wait: edits that were held back stay so until she says to go on.
@@ -1398,19 +1440,20 @@ const projectOf = async ($: EngineInterface, folder: string) => new RegExp(`^${a
 const exists = ($: EngineInterface, path: string) => $.fs.stat(path).then(() => true, () => false)
 
 // Why this edit must wait, or nothing. Two kinds: somebody else is in the same file, or a stage was skipped.
-async function whyWait($: EngineInterface, file: string, agent: string) {
+async function whyWait($: EngineInterface, file: string, agent: string, isSmall = false) {
   const at = new RegExp(`^(${await projectsAt($)}/([^/]+))/(\\.claude/worktrees/[^/]+/)?(.+)$`).exec(file)
   if (!at) return ''
   const [, root = '', project = '', tree = '', rest = ''] = at
   const state = await read($, panel)
   const session = await $.session.id()
   const key = `${project}/${rest}`
-  const refuse = (kind: Stopped['kind'], id: string, why: string, said: string) => {
+  const refuse = (kind: Stopped['kind'], id: string, why: string, said: string, isHeldForGoal = false) => {
     if (agent === 'main' && letGo.has(id)) return ''
     const first = since.get(id)
     // She answered after this edit was first stopped, and her answer was to wait.
-    const isHeld = first !== undefined && heldAt > first
-    if (agent === 'main') {
+    const isHeld = isHeldForGoal || (first !== undefined && heldAt > first)
+    // A plan stop for a goal is answered for every agent on it, so a helper's stop can be answered too.
+    if (agent === 'main' || goalPlans.has(id)) {
       if (first === undefined) since.set(id, asks)
       stopped.set(id, { id, kind, file: rest, turn: asks })
     }
@@ -1447,9 +1490,19 @@ async function whyWait($: EngineInterface, file: string, agent: string) {
     const guide = `${$.plugin.root}/guides/stages.md`
     // A small project has its plan on the page: one part, with the results that were agreed. It needs no document as well.
     const isAgreedAndSmall = ((await mine($)).goals ?? []).some(goal => goal.isAgreed && isOpen(goal) && (goal.doneWhen?.length ?? 0) > 0 && goal.parts.length <= 1)
-    if (!isAgreedAndSmall && !(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
-      const why = refuse('plan', `plan:${project}`, `This project has no plan yet, so no code. Read ${guide}, ask the owner what is open, and write docs/SPEC.md. Only her words "skip the plan", typed or as the button of a decision, let the edit through; then run the same edit again. Do not write it another way.`, 'A written plan, or your approval to continue without one.')
-      if (why !== '') return why
+    // A small fix in a file that exists (a few lines) needs no plan either.
+    if (!isSmall && !isAgreedAndSmall && !(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
+      // With a goal on the page the owner's answer is kept for that goal, for every chat and helper on it; without one it counts in this chat.
+      const goal = goalNow(state)
+      const id = goal ? `plan:${keyOf(project, goal)}` : `plan:${project}`
+      if (goal) goalPlans.add(id)
+      const answer = goal ? (await readPlanAnswers($))[id]?.answer : undefined
+      // A wait kept later, in any chat, takes back a yes this chat heard.
+      if (answer === 'wait') letGo.delete(id)
+      if (answer !== 'skip') {
+        const why = refuse('plan', id, `This project has no plan yet, so no code. Read ${guide}, ask the owner what is open, and write docs/SPEC.md. Only the owner's words "skip the plan", typed or as the button of a decision, let the edit through for this goal; then run the same edit again. Do not write it another way.`, 'A written plan, or your approval to continue without one.', answer === 'wait')
+        if (why !== '') return why
+      }
     }
   }
   await $.store.set(CLAIMS, { ...claims, [key]: { session, agent, at: Date.now() } }).catch(() => null)
@@ -1838,11 +1891,12 @@ export const register: Register = on => {
   on('prompt.submit', async ($, e, next) => {
     const isHers = e.origin.kind === 'composer' || e.origin.kind === 'bridge' || e.origin.kind === 'sdk'
     if (!isHers) return next(e)
-    hearYes(e.text)
+    const heard = hearYes(e.text)
     asks += 1
     hearAnyway(e.text)
     hearHold(e.text)
     if (await isAwake($)) {
+      await keepPlanAnswers($, heard, e.text)
       await takePresses($)
       await catchUp($)
       const stillAsked = await closeAsk($, e.text)
@@ -2408,7 +2462,10 @@ export const register: Register = on => {
       const file = String((e as unknown as { file_path?: unknown }).file_path ?? '')
       if (!(await isAwake($))) return next(e)
       noteLogged(file)
-      const why = await whyWait($, file, e.agentId ?? 'main')
+      const input = e as unknown as { old_string?: unknown; new_string?: unknown; replace_all?: unknown }
+      const lines = (text: unknown) => String(text ?? '').split('\n').length
+      const isSmall = tool === 'Edit' && input.replace_all !== true && lines(input.old_string) <= SMALL_EDIT && lines(input.new_string) <= SMALL_EDIT
+      const why = await whyWait($, file, e.agentId ?? 'main', isSmall)
       if (why !== '') return { deny: why }
       const result = await next(e)
       const path = (await read($, panel)).scan?.path

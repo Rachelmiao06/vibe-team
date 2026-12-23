@@ -1265,7 +1265,7 @@ describe('a question at the end of a reply is on the page', () => {
       at.me = 'chat-2'
       await says($, 'Fix the footer links')
       await turn($)
-      const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/foot.ts`, old_string: 'a', new_string: 'b' })
+      const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/foot.ts`, old_string: 'one\ntwo\nthree\nfour', new_string: 'one\ntwo\nthree\nfour\nfive' })
       expect((await edit()).deny).toContain('no plan yet')
       await press(at, { kind: 'choice', postId: id, choice: 0, shown: 'shop' })
       // The decision itself is taken, and the stop here holds.
@@ -1275,6 +1275,28 @@ describe('a question at the end of a reply is on the page', () => {
       await post($, { kind: 'decision', text: 'Fix the footer with no plan?', options: ['Skip the plan', 'Write it first'] })
       await press(at, { kind: 'choice', postId: waiting(at).at(-1).id, choice: 0, shown: 'shop' })
       expect((await edit()).deny ?? '').not.toContain('no plan yet')
+    })
+
+    test('a "Skip the plan" pressed for another open chat is passed on, and kept for the goal only by the chat that asked', async ($, on) => {
+      const goal = { id: 'g1', title: 'Build the shop', isAgreed: true, parts: [{ name: 'Build the pages', status: 'doing', after: [] }, { name: 'Go live', status: 'next', after: [] }] }
+      const at = world(on, { scan: scanOf({ steps: [{ id: 'spec', isDone: false }] }), kept: { 'bundle:shop': { posts: [], goals: [goal], goalCount: 1 } } })
+      at.hasPlan = false
+      const helper = () => use($, 'Write', { file_path: `${HOME}/shop/src/shop.ts`, content: 'x', agentId: 'helper-1' })
+      await open($)
+      await turn($)
+      expect((await use($, 'Write', { file_path: `${HOME}/shop/src/cart.ts`, content: 'x' })).deny).toContain('no plan yet')
+      await post($, { kind: 'decision', text: 'Build the cart with no plan?', options: ['Skip the plan', 'Write it first'] })
+      await $.turn.complete({ answer: 'Waiting.' } as any)
+      at.me = 'chat-2'
+      await says($, 'Fix the footer links')
+      await ends($, 'Fixed.')
+      await press(at, { kind: 'choice', postId: waiting(at)[0].id, choice: 0, shown: 'shop' })
+      // Not used up here: nobody on the goal goes on until the chat that asked has it.
+      expect((await helper()).deny).toContain('no plan yet')
+      at.me = 'chat-1'
+      await later(at)
+      expect(at.prompts[0]).toContain('I choose "Skip the plan"')
+      expect((await helper()).deny ?? '').not.toContain('no plan yet')
     })
 
     test('a decision a chat posted goes back to that chat while it is open', async ($, on) => {
@@ -1348,7 +1370,7 @@ describe('a question at the end of a reply is on the page', () => {
     const at = world(on, { scan: scanOf({ steps: [{ id: 'spec', isDone: false }] }) })
     at.hasPlan = false
     await open($)
-    const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/cart.ts`, old_string: 'a', new_string: 'b' })
+    const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/cart.ts`, old_string: 'one\ntwo\nthree\nfour', new_string: 'one\ntwo\nthree\nfour\nfive' })
     for (const answer of ['There is no plan yet. Do you want me to skip the plan?', 'Say yes and I\'ll skip the plan.']) {
       await turn($)
       expect((await edit()).deny).toContain('no plan yet')

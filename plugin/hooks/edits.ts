@@ -14,7 +14,7 @@ const IT = /^(?:|it|that|this|(?:this|that|the|the same) file|它|这个|这个�
 const REST = String.raw`(?:(?:[\s,，.。;；!！]+(?:and|then|for now|please|go ahead|just)\b|[,，.。;；!！]|了|吧)(.*))?\s*$`
 const DOUBT = /\b(?:no|not|don['’]?t|never|wait|until|unless|if|but|cancel|stop)\b|[?？]|不|别|先|等|但/i
 const SKIP = [
-  new RegExp(String.raw`^\s*${YES}(?:and\s+)?(?:skip|(?:(?:go ahead|continue|start|build|code)\s+)?without)\s+(?:the |a |any |connecting )?(plan|spec|vercel|it|that|this)${REST}`, 'is'),
+  new RegExp(String.raw`^\s*${YES}(?:and\s+)?(?:skip|(?:(?:go ahead|continue|start|build|code)\s+)?without|don['’]?t\s+wait\s+for)\s+(?:the |a |any |connecting )?(plan|spec|vercel|it|that|this)${REST}`, 'is'),
   new RegExp(String.raw`^\s*${YES}跳过\s*(计划|规划|vercel|它|这个|这步|这一步)${REST}`, 'is'),
   // "不要这个" is "I don't want this": only a named stage counts after 不要 or 不用.
   new RegExp(String.raw`^\s*${YES}(?:不用|不要)\s*(计划|规划|vercel)${REST}`, 'is'),
@@ -24,7 +24,14 @@ const SKIP = [
 // They have to begin a sentence or a clause: "I am not sure we should go ahead" and "I'll do it myself" are not a yes.
 const GO = new RegExp(String.raw`(?:^|[,，.。;；!！])\s*${YES}(?:(?:go\s+(?:ahead|on)|proceed|build\s+it|do\s+it|start\s+(?:building|coding|it)|write\s+the\s+code|don['’]?t\s+wait)\b|直接(?:做|开始)|开始(?:吧|做|写代码)|做吧)`, 'i')
 // A question, or a request for the plan itself, is not a go-ahead: "go ahead and write the spec", "do it after the plan is written".
-const ASKS_PLAN = /[?？]|\b(?:write|make|draft|finish|do)\s+(?:the|a)\s+(?:plan|spec)\b|\b(?:after|once)\s+the\s+(?:plan|spec)\b|\b(?:plan|spec)\s+first\b|写计划|先.{0,6}计划/i
+// A sentence that names the plan says what to do with it ("go ahead with the plan", "build it once we have a plan"): only the SKIP shapes above may open the stop then.
+const ASKS_PLAN = /[?？]|\b(?:plan|plans|planning|spec|specs)\b|计划|规划/i
+
+/** True when her words say in so many words to skip a stage ("skip the plan", "go ahead without a plan", "跳过计划"), not only to go on. */
+export const saysSkip = (text: string) => SKIP.some(shape => {
+  const found = shape.exec(text)
+  return found !== null && !DOUBT.test(found[2] ?? '')
+})
 
 /** The ids her message lets through. A no, a question, a doubt, another subject or a yes to another file lets nothing through. */
 export function letThrough(text: string, stopped: Stopped[], turn: number, isWait = false): string[] {
