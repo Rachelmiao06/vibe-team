@@ -1,6 +1,7 @@
 // Big goals: what she wants in the end, in parts (layers, rounds, phases). Small tasks are steps inside a part.
 // Pure: nothing here asks or runs anything. The chat's own task list only covers one request and is replaced by the next one.
 import { areAllDone, canStart, isOver, isReached, isUnverified, openBefore, takeUp, waitOf } from './outcome.js'
+import { agreeTo, designFrom } from './design.js'
 import type { Goal, GoalPart, GoalResult, PlanStep } from '../types'
 
 const STATUS = ['next', 'doing', 'done'] as const
@@ -104,6 +105,11 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
   const lost = from && found?.parts.find((part, index) => part.status !== 'next' && !from.includes(index))
   if (lost) return { why: `Nothing changed: "${lost.name}" is ${lost.status === 'done' ? 'done' : 'being done'} and is not in the new list. For a clearer name, send update with its number and name. To take it off, set it to "next" first.` }
   const isAgreed = typeof input.agreed === 'boolean' ? input.agreed : (found?.isAgreed ?? true)
+  const planned = designFrom(input.structure, found?.design)
+  if (planned.why) return { why: `Nothing changed: ${planned.why}` }
+  // A yes covers the structure too. One that is changed later is shown as changed, without asking again.
+  const isYes = isAgreed && (input.agreed === true || !found?.isAgreed)
+  const design = planned.design && isYes ? agreeTo(planned.design) : planned.design
   const goal: Goal = {
     id: found?.id ?? `g${1 + Math.max(count, ...was.map(one => Number(one.id.slice(1)) || 0))}`,
     title: title || (found?.title ?? ''),
@@ -112,6 +118,7 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
     // A goal agreed from now on has results to check, also while nobody wrote them down. An older one is left as it was.
     ...(input.done_when !== undefined ? { doneWhen: resultsFrom(input.done_when, found?.doneWhen) } : found?.doneWhen ? { doneWhen: found.doneWhen } : isAgreed && !found?.isAgreed ? { doneWhen: [] } : {}),
     ...(found?.verified ? { verified: found.verified } : {}),
+    ...(design ? { design } : {}),
   }
   // What she agreed to is not made easier on the way.
   const gone = found?.isAgreed && input.agreed !== true ? (found.doneWhen ?? []).find(one => !goal.doneWhen?.some(other => other.text === one.text)) : undefined

@@ -6,6 +6,7 @@ The page shows one path. A website: Plan, Build, Online, Production ready. A too
 
 ## Plan
 - Who is it for, and what is the one thing they come to do? Which pages are in, and what is left out? Does it save anything or have accounts (that decides the database)? What will she look at to know it is done?
+- A goal that adds or changes components carries its structure: read the code first, then send it with the goal (field structure), only what is new or changes, as idea.md says. No question of its own. When a component is built, send the structure again with its paths: the page calls it built only when they are there.
 
 ## Build
 In this order:

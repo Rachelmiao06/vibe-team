@@ -31,8 +31,13 @@ export function designFrom(input, was) {
   if (twice) return { why: `"${twice.name}" is in structure twice.` }
   const lost = parts.flatMap(one => one.needs).find(name => !parts.some(one => one.name === name))
   if (lost) return { why: `needs names "${lost}", which is no component of this structure.` }
-  // Where one is found in the code stays known when the chat sends the plan again without it.
-  for (const one of parts) if (one.paths.length === 0) one.paths = was?.parts.find(other => other.name === one.name)?.paths ?? []
+  // A component sent again keeps what is known of it: its place in the code, whether it was there already, and that it was agreed.
+  for (const one of parts) {
+    const old = was?.parts.find(other => other.name === one.name)
+    if (one.paths.length === 0) one.paths = old?.paths ?? []
+    if (old?.had !== undefined) one.had = old.had
+    if (old?.isAgreed) one.isAgreed = true
+  }
   return { design: { parts, assumes: list(input.assumes).map(one => clean(one, 200)).filter(Boolean).slice(0, 5) } }
 }
 
@@ -42,17 +47,26 @@ export const plannedBy = goals => {
   return all.find(goal => goal.isAgreed && !goal.verified) ?? all.find(goal => !goal.verified) ?? all[0] ?? null
 }
 
+const isKindThere = (part, scan) => part.kind !== 'other' && part.kind !== 'hosting' && (scan?.structure?.parts ?? []).some(one => one.id === onMap(part.kind) && one.where?.length > 0)
+const isThere = (part, scan, there) => (part.paths.length > 0 ? part.paths.some(path => there.has(path)) : isKindThere(part, scan))
+
+/** A yes to the goal is a yes to its structure as it stands then. What is added later was not part of that yes. */
+export const agreeTo = design => ({ ...design, parts: design.parts.map(part => ({ ...part, isAgreed: true })) })
+
+/** What was in the code already when it was planned: finding it later proves nothing about this goal. */
+export const noteBefore = (design, scan, there = []) =>
+  ({ ...design, parts: design.parts.map(part => (part.had === undefined ? { ...part, had: isThere(part, scan, new Set(there)) } : part)) })
+
 /**
- * How each component stands: suggested, approved, built or verified. Built is only said when the code shows it; verified only when a requirement
- * about it was tested, passed, and what it is about did not change since. `there` holds the planned paths that exist.
+ * How each component stands. "built" is only said when the code shows something that was not there when it was planned, and "verified" only when
+ * a requirement about it was tested, passed, and what it is about did not change since. `scan.plannedThere` holds the planned paths that exist.
  */
 export function standings(goal, scan, holds = () => null) {
-  const found = new Map((scan?.structure?.parts ?? []).map(part => [part.id, part]))
   const there = new Set(scan?.plannedThere ?? [])
   return (goal?.design?.parts ?? []).map(part => {
-    const isKindThere = part.kind !== 'other' && part.kind !== 'hosting' && found.has(onMap(part.kind)) && found.get(onMap(part.kind)).level !== 0
-    const isBuilt = part.paths.length > 0 ? part.paths.some(path => there.has(path)) : isKindThere
-    const proof = isBuilt ? holds(part) : null
-    return { ...part, stand: !isBuilt ? (goal.isAgreed ? 'approved' : 'suggested') : proof === true ? 'verified' : proof === false ? 'failed' : 'built' }
+    const isFound = isThere(part, scan, there)
+    const proof = isFound ? holds(part) : null
+    const stand = proof === true ? 'verified' : proof === false ? 'failed' : isFound && part.had ? 'before' : isFound ? 'built' : part.isAgreed ? 'approved' : 'suggested'
+    return { ...part, stand }
   })
 }

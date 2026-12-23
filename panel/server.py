@@ -370,6 +370,16 @@ def published(name, known):
     return max((one for one in (known, noted) if isinstance(one, dict)), key=lambda one: one.get('at') or 0, default=None)
 
 
+def with_standing(scan, tests, goals):
+    """The scan with what a chat would add: whether each tested thing is still the same, and which planned files are there (plugin/scripts/standing.py)."""
+    check = [{'id': one.get('id'), 'mark': one['mark']} for one in (tests or {}).get('criteria') or [] if one.get('mark')]
+    plan = [path for goal in goals or [] for part in (goal.get('design') or {}).get('parts') or [] for path in part.get('paths') or []]
+    if check or plan:
+        found = ask('standing.py', scan['path'], json.dumps({'check': check, 'plan': plan, 'shown': scan.get('mapVersion') or {}}))
+        scan.update(evidence=found.get('evidence') or {}, plannedThere=found.get('there') or [])
+    return scan
+
+
 def show(name):
     """Makes the page of a project without any chat. '' when it worked, else why not."""
     with SHOW_LOCK:
@@ -386,6 +396,10 @@ def show(name):
         remembered, unread = read_memory()
         kept = remembered.get(f'bundle:{name}')
         kept = kept if isinstance(kept, dict) else {}
+        try:
+            with_standing(scan, kept.get('tests'), kept.get('goals'))
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            pass  # Unknown is what the page says then.
         dismissed = kept.get('dismissed') or []
         posts = [card(post, scan) for post in kept.get('posts') or [] if post.get('id') not in dismissed and not str(post.get('id')).startswith('post-watch-')]
         posts.append(card({'id': 'page-alone', 'role': 'coordinator', 'kind': 'report', 'text': 'No chat is connected, so new recommendations and decisions aren’t shown. To connect one, say "vibe coding, open the panel" in a new chat.'}, scan))
@@ -460,6 +474,7 @@ def refresh(project=''):
             # A chat woke up meanwhile: what it wrote is newer.
             if is_kept(project) or state['updatedAt'] != before['updatedAt']:
                 return
+            with_standing(scan, state.get('tests'), state.get('goals'))
             posts = [post for post in state.get('posts') or [] if still_true(post, state['scan'], scan)]
             # What a chat had worked out from the old reading goes: next to the new one it would be wrong.
             state.update(updatedAt=int(time.time() * 1000), scan=scan, publishes=published(scan.get('project'), state.get('publishes')), posts=posts, checks=[], stepNote='', copy={'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']}, isWorking=False, helpers=[], shared=[{**one, 'isOpen': False} for one in state.get('shared') or []], chats=[{**chat, 'isWorking': False, 'helpers': []} for chat in state.get('chats') or []])

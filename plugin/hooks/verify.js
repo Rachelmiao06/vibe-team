@@ -1,7 +1,5 @@
 // What the evidence for a requirement is worth now. Read by the plugin and by the page (panel/verify.js is a link to this file).
 
-import { isOpen } from './outcome.js'
-
 /** The parts of a goal this requirement cannot be tried without, that are not done. */
 export function missingParts(one, goals) {
   const goal = (goals ?? []).find(goal => goal.id === one.goal)
@@ -42,5 +40,3 @@ export function holdsFor(part, criteria, goals, evidence) {
   const stands = (criteria ?? []).filter(one => (one.about ?? []).includes(part.name)).map(one => evidenceOf(one, goals, evidence).stand)
   return stands.includes('failed') ? false : stands.length > 0 && stands.every(stand => stand === 'passed') ? true : null
 }
-
-export const openGoal = goals => (goals ?? []).find(goal => goal.isAgreed && isOpen(goal)) ?? null

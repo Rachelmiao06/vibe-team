@@ -2882,6 +2882,8 @@ function structurePage(whole) {
   const found = scan.structure
   const empty = scan.mapVersion?.empty
   if (found === undefined && !empty) return '<section class="structure"><p class="empty">Scanning the project. The map shows here when the scan is done.</p></section>'
+  const planned = plannedBlock(state, false)
+  if (!found && planned) return `<section class="structure">${planned}</section>`
   if (!found) return `<section class="structure"><div class="st-head"><div><p>${kindLine(scan)}</p>${version}</div></div><p class="empty">${empty ? `${esc(empty.why)} ${esc(empty.next)}` : isSite(scan) ? 'No web pages in this project yet, so there is no map.' : 'No code in this project yet, so there is no map.'}</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
   const isPreview = preview.isOn() && !scan.isLookOnly
@@ -2911,6 +2913,7 @@ function structurePage(whole) {
       <div class="map-head"><h3>${isFull() ? 'Full structure' : title}</h3><div class="map-help">${ways}</div></div>
       ${map}${isFocused() ? '' : legendBlock(state, real, isFull() && isSite(scan))}
       ${explore.isOpen ? partCard(state, real, open) : `<button class="link go ex-way" data-explore-open>${esc(scan.isLookOnly ? `About ${partName(real, open)}` : way)}${icon('arrow')}</button>`}
+      ${plannedBlock(state, true)}
       ${missingBlock(scan, real)}
     </section>`
 }
@@ -3022,7 +3025,7 @@ function mapBlock(state, real, plan, open) {
     <rect x="${L}" y="${TOP}" width="${right - L}" height="${bottom - TOP}" rx="22"/><use class="place-mark" href="#i-${home === 'own' ? 'laptop' : 'cloud'}" x="${L + 18}" y="${TOP + 12}" width="20" height="20"/><text x="${L + 46}" y="${TOP + 27}">${esc(partName(real, 'hosting'))}</text><text class="word" x="${L + 46 + partName(real, 'hosting').length * 8 + 10}" y="${TOP + 27}">${wordOf('hosting', home)}</text>${mark('hosting', L, TOP)}</g>`
   const drawn = [...(isBare ? [] : ['you']), ...shown.filter(id => id !== 'hosting')]
   const tip = kind => `<marker id="tip-${kind}" class="${kind}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto"><path d="M0 0L8 4L0 8z"/></marker>`
-  let wide = Math.max(right + 4, on('server') && on('safety') ? 960 : 510)
+  let wide = Math.max(right + 4, on('server') && on('safety') ? 960 : 510, on('quality') ? U + W + 4 : 0)
   // New parts stand in one row under everything, each as near as it can be to the part that would use it.
   const NW = 184, ROW = height + 44
   const middleOf = id => (id === 'hosting' ? null : at[id]?.[0] + W / 2)
@@ -3750,8 +3753,9 @@ function recommended(scan, run) {
   const rows = []
   const waiting = (run?.failures ?? []).filter(one => one.status === 'fixed')
   if (waiting.length) rows.push(['fixes', `Retest ${count(waiting.length, 'fix').replace('fixs', 'fixes')}`, `Fixed, not retested.`])
-  const untested = agreedOn(scan, run).filter(one => one.look === 'not-tested')
-  if (untested.length) rows.push(['agreed', `Test ${count(untested.length, 'requirement')}`, `"${headline(untested[0].title)}"${untested.length > 1 ? ` and ${untested.length - 1} more` : ''}: built, but not tested against ${untested.length > 1 ? 'their' : 'its'} acceptance criteria.`])
+  const [untested, stale] = ['not-tested', 'changed'].map(look => agreedOn(scan, run).filter(one => one.look === look))
+  if (stale.length) rows.push(['agreed', `Test ${count(stale.length, 'requirement')} again`, `"${headline(stale[0].title)}"${stale.length > 1 ? ` and ${stale.length - 1} more` : ''}: the code ${stale.length > 1 ? 'they cover' : 'it covers'} changed since the last test.`])
+  else if (untested.length) rows.push(['agreed', `Test ${count(untested.length, 'requirement')}`, `"${headline(untested[0].title)}"${untested.length > 1 ? ` and ${untested.length - 1} more` : ''}: built, but not tested against ${untested.length > 1 ? 'their' : 'its'} acceptance criteria.`])
   if (hasPages(scan, run)) {
     const pages = touching('browser', PAGE_FILE)
     const left = run?.notChecked?.[0]
@@ -3823,13 +3827,30 @@ let testView = { project: null, name: 'verification' }
 const addressOf = name => (name === 'tests' && testView.project ? `tests/${testView.name}` : name === 'review' && memory.view !== VIEWS[0] ? `review/${memory.view}` : name)
 
 // What was agreed: what the chat read in the plan, and every "Done when" of a task. A closed task only means built; whether it does what was agreed has to be tried.
-const REQUIREMENTS = { failed: ['cross', 'Failed', 'bad'], 'not-tested': ['', 'Not tested', 'found'], passed: ['check', 'Verified', 'fixed'], open: ['', 'Not built', 'found'] }
+// A result counts while what it is about stays the same (verify.js). One that waits for a part of the goal cannot be tried yet.
+const REQUIREMENTS = { failed: ['cross', 'Failed', 'bad'], changed: ['', 'Changed since tested', 'needs'], 'not-tested': ['', 'Not tested', 'found'], waiting: ['', 'Not ready to test', 'waiting'], passed: ['check', 'Verified', 'fixed'], open: ['', 'Not built', 'found'] }
+const DUE = ['failed', 'changed', 'not-tested']
+function lookOf(one) {
+  const { stand, missing = [], changed = [] } = judge?.evidenceOf(one, lastState?.goals, lastState?.scan.evidence) ?? { stand: one.result }
+  const result = ['passed', 'failed'].includes(one.result) ? one.result : 'not-tested'
+  return { look: { waiting: 'waiting', changed: 'changed' }[stand] ?? result, stand, missing, changed, isGone: lastState?.scan.evidence?.[one.id]?.isGone === true }
+}
+// Why a result does or does not count now, in one sentence.
+function standingWords(one) {
+  const was = one.result === 'failed' ? 'It failed' : 'It passed'
+  const files = one.changed ?? []
+  if (one.look === 'waiting') return `It can be tested when ${joined(one.missing.map(part => `“${bareName(part)}”`))} ${one.missing.length > 1 ? 'are' : 'is'} built.`
+  if (one.look === 'changed') return one.isGone ? `${was}, but the branch it was tested on is gone and main does not have that version.` : `${was}, and ${files.length ? `${files.slice(0, 3).join(', ')}${files.length > 3 ? ` and ${files.length - 3} more` : ''} changed since` : 'the code changed since'}. Test it again to know.`
+  if (one.stand === 'passed') return 'What it covers has not changed since it was tested, so it does not need another test.'
+  if (one.stand === 'undated' && one.result === 'passed') return 'Which files it covers was not recorded, so whether it still applies is unknown.'
+  return ''
+}
 function agreedOn(scan, run) {
   const held = run?.criteria ?? []
   const tasks = (scan.tasks ?? []).filter(task => task.doneWhen)
   const written = held.map(one => {
     const task = tasks.find(task => task.number === one.task)
-    return { ...one, title: one.title || task?.title || `Task ${one.task}`, expected: one.expected || task?.doneWhen || '', look: REQUIREMENTS[one.result] ? one.result : 'not-tested' }
+    return { ...one, title: one.title || task?.title || `Task ${one.task}`, expected: one.expected || task?.doneWhen || '', ...lookOf(one) }
   })
   const silent = tasks.filter(task => !held.some(one => one.task === task.number))
     .map(task => ({ id: `task-${task.number}`, title: task.title, expected: task.doneWhen, look: task.isDone ? 'not-tested' : 'open' }))
@@ -3859,24 +3880,27 @@ function scopeOf(held) {
 function requirementRow(scan, one) {
   const key = `agreed-${one.id}`
   const [sign, word, look] = REQUIREMENTS[one.look]
-  const isOlder = one.look === 'passed' && one.on && scan.live?.sha && one.on !== scan.live.sha
-  const when = one.at && one.look !== 'not-tested' ? [one.by, dayOf(one.at), isOlder ? 'main has changed since' : ''].filter(Boolean).join(' · ') : ''
+  const isOlder = one.look === 'passed' && one.stand !== 'passed' && one.on && scan.live?.sha && one.on !== scan.live.sha
+  const isUntried = one.look === 'not-tested' || one.look === 'waiting'
+  const when = one.at && !isUntried ? [one.by, dayOf(one.at), isOlder ? 'main has changed since' : ''].filter(Boolean).join(' · ') : ''
   const id = `agreed:${one.id}`
   const isPressable = /^[A-Za-z0-9_.-]{1,60}$/.test(one.id ?? '')
-  const test = (label, look) => (one.look === 'open' || !isPressable ? ''
+  const test = (label, look) => (one.look === 'open' || one.look === 'waiting' || !isPressable ? ''
     : testButton('test', id, label, `In ${scan.path}: try this again on the running product, not by reading the code: "${one.title}".${one.expected ? ` Expected: ${one.expected}` : ''} Write the result on the Tests page.`, look))
   const said = (name, text) => (text ? `<dt>${name}</dt><dd>${esc(text)}</dd>` : '')
   const evidence = [one.steps?.length ? `<ol>${one.steps.map(step => `<li>${esc(step)}</li>`).join('')}</ol>` : '', when ? `<p class="soft">${esc(when)}</p>` : ''].join('')
-  const proof = evidence && one.look !== 'not-tested' ? `<details class="did" ${keep(`${key}-steps`)}><summary class="link go">View evidence${chev}</summary>${evidence}</details>` : ''
+  const proof = evidence && !isUntried ? `<details class="did" ${keep(`${key}-steps`)}><summary class="link go">View evidence${chev}</summary>${evidence}</details>` : ''
   // A "Done when" is changed on the task itself.
   const edit = one.task || /^task-/.test(one.id) || !isPressable ? '' : `<span class="set-aside"><button class="link" data-form="${esc(one.id)}">Edit</button>${testButton('require', `remove:${one.id}`, 'Remove', `In ${scan.path}: remove the requirement "${one.title}" from the Tests page.`, 'link')}</span>`
-  const isUntested = one.look === 'not-tested'
+  const isUntested = one.look === 'not-tested' || one.look === 'changed'
+  const counts = standingWords(one)
   return `
     <details class="req is-${one.look}" ${keep(key)}>
-      <summary><span class="verdict-sign" aria-hidden="true">${sign ? icon(sign) : ''}</span><b>${esc(one.title)}</b><span class="state ${look}">${word}</span>${isUntested ? test('Run check', 'link go') : ''}${chev}</summary>
+      <summary><span class="verdict-sign" aria-hidden="true">${sign ? icon(sign) : ''}</span><b>${esc(one.title)}</b><span class="state ${look}">${word}</span>${isUntested ? test(one.look === 'changed' ? 'Test again' : 'Run check', 'link go') : ''}${chev}</summary>
       <div class="req-body">
         <div>
           ${one.expected || one.observed ? `<dl>${said('Expected', one.expected)}${said('Actual', one.observed)}</dl>` : `<p class="soft">${one.look === 'open' ? 'This task isn’t finished.' : 'No expected result recorded.'}</p>`}
+          ${counts ? `<p class="soft">${esc(counts)}</p>` : ''}
         </div>
         ${seenPicture(one.picture, one.title)}
       </div>
@@ -3932,7 +3956,8 @@ function verificationView(scan, run, list) {
   const silent = (scan.tasks ?? []).filter(task => !task.doneWhen).length
   const passed = list.filter(one => one.look === 'passed').length
   const add = form?.what === 'add' ? formBox('New requirement', 'Visitors can download the résumé', 'Add requirement') : ''
-  const signs = [...list].sort((a, b) => ['passed', 'failed', 'not-tested', 'open'].indexOf(a.look) - ['passed', 'failed', 'not-tested', 'open'].indexOf(b.look))
+  const inBar = ['passed', 'failed', 'changed', 'not-tested', 'waiting', 'open']
+  const signs = [...list].sort((a, b) => inBar.indexOf(a.look) - inBar.indexOf(b.look))
   const extracting = pressNote([...sent.keys()].some(id => String(id).startsWith('extract')))
   const filled = !list.length ? `
       <h2>Requirements</h2>
@@ -4217,9 +4242,9 @@ function preventionView(scan, run) {
 // The line under each question, and what to press there: [kinds, label] of the main button.
 function headOf(name, scan, run, list) {
   if (name === 'verification') {
-    const last = list.map(one => (one.look === 'passed' || one.look === 'failed' ? one.at : '')).filter(Boolean).sort().at(-1)
+    const last = list.map(one => (['passed', 'failed', 'changed'].includes(one.look) ? one.at : '')).filter(Boolean).sort().at(-1)
     const held = lastRun(run, 'agreed')
-    return [held ? scopeOf(held) : last ? `Last checked ${dayOf(last)}` : list.length ? 'Review this checklist, then confirm it to run the checks.' : 'Choose what to verify before running checks.', list.some(one => one.look !== 'open') ? ['agreed', last ? 'Rerun checks' : 'Confirm and run checks'] : null]
+    return [held ? scopeOf(held) : last ? `Last checked ${dayOf(last)}` : list.length ? 'Review this checklist, then confirm it to run the checks.' : 'Choose what to verify before running checks.', list.some(one => DUE.includes(one.look) || one.stand === 'undated') ? ['agreed', last ? 'Rerun checks' : 'Confirm and run checks'] : null]
   }
   if (name === 'users') {
     const kind = mainTest(scan, run)
@@ -4258,7 +4283,7 @@ function testsPage(held, scan) {
   }
   const { awaiting, unproven } = preventing(run)
   const counts = {
-    verification: list.filter(one => one.look === 'failed' || one.look === 'not-tested').length,
+    verification: list.filter(one => DUE.includes(one.look)).length,
     users: all.filter(isOpenFinding).length,
     errors: patternsOf(run, 'cause').length ? patternsOf(run, 'cause').filter(isPossible).length : patternsOf(run, 'page').filter(group => group.open).length,
     prevention: awaiting.length + unproven.length,
