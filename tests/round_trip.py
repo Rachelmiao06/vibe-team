@@ -128,7 +128,7 @@ class Session:
 
 class Page:
     def __init__(self, copy):
-        self.state_file = os.path.join(copy, 'panel', 'state.json')
+        self.folder = os.path.join(copy, 'panel')
         self.process = subprocess.Popen([sys.executable, '-B', os.path.join(copy, 'panel', 'server.py')], env={**os.environ, 'PORT': str(PORT)})
 
     def ask(self, method, path, body=None):
@@ -138,9 +138,10 @@ class Page:
         link.close()
         return json.loads(text)
 
-    def state(self):
+    def state(self, project=''):
+        """What a tab on this project shows. Without one: the project that was written last."""
         try:
-            with open(self.state_file, encoding='utf-8') as file:
+            with open(os.path.join(self.folder, 'states', f'{project}.json') if project else os.path.join(self.folder, 'state.json'), encoding='utf-8') as file:
                 return json.load(file)
         except (OSError, ValueError):
             return {}
@@ -164,12 +165,12 @@ def until(what, find, seconds):
     raise AssertionError(f'did not happen in {seconds} s: {what}')
 
 
-def follow(page, origin, ends, seconds=150):
-    """Every state one request went through, until it is one of `ends`."""
+def follow(page, origin, ends, seconds=150, project='', old=''):
+    """Every state one request went through, until it is one of `ends`. `old`: an earlier request from the same card."""
     seen = []
 
     def look():
-        one = next((one for one in page.state().get('requests') or [] if one['from'] == origin), None)
+        one = next((one for one in page.state(project).get('requests') or [] if one['from'] == origin and one['id'] != old), None)
         if one and (not seen or seen[-1] != one['state']):
             seen.append(one['state'])
             say(f'  {one["label"]}: {one["state"]}{" · " + one["note"] if one.get("note") else ""}')
@@ -262,28 +263,25 @@ def two_chats(copy, dev, shop, tools, page, sessions):
     first = opened(copy, shop, tools, page)
     sessions.append(first)
     page.press(kind='handoff', postId='tip-files-12-13', step='investigate')
-    of_shop, _ = follow(page, 'tip-files-12-13', ENDS)
+    of_shop, _ = follow(page, 'tip-files-12-13', ENDS, project='shop')
     assert first.id.startswith(of_shop['chat'])
 
     second = opened(copy, cafe, tools, page)
     sessions.append(second)
-    until('the second chat put its own project on the page', lambda: page.state()['scan']['project'] == 'cafe', 60)
-    assert not page.state()['requests'], 'the cafe shows a request of the shop'
+    until('the second chat has a page for its own project', lambda: page.state('cafe')['scan']['project'] == 'cafe', 60)
+    assert not page.state('cafe')['requests'], 'the cafe shows a request of the shop'
     page.press(shown='cafe', kind='handoff', postId='tip-files-12-13', step='investigate')
-    done, _ = follow(page, 'tip-files-12-13', ENDS)
+    done, _ = follow(page, 'tip-files-12-13', ENDS, project='cafe')
     assert second.id.startswith(done['chat']) and done['id'] != of_shop['id'], f'taken by {done["chat"]}'
-    say('✓ the second chat took it, and the first did not')
+    assert page.state('shop')['scan']['project'] == 'shop' and [one['id'] for one in page.state('shop')['requests']] == [of_shop['id']], 'the tab of the shop changed'
+    say('✓ the second chat took it, and the tab of the shop stayed as it was')
 
-    # A page left open on the other project must not start work in this one.
+    # The tab of the shop is still open, and the cafe's chat is the newest: the press must reach the chat of the shop.
     page.press(shown='shop', kind='handoff', postId='tip-files-12-13', step='investigate')
-    time.sleep(8)
-    assert [one['id'] for one in page.state()['requests']] == [done['id']], 'a press for the shop was taken for the cafe'
-    say('✓ a press from a page of the other project started nothing')
-
-    assert page.ask('POST', '/act', {'kind': 'watch', 'project': 'shop'}).get('ok')
-    until('she switched the page back', lambda: page.state()['scan']['project'] == 'shop', 60)
-    assert [one['id'] for one in page.state()['requests']] == [of_shop['id']], 'requests of two projects were mixed'
-    say('✓ each project kept its own requests')
+    again, _ = follow(page, 'tip-files-12-13', ENDS, project='shop', old=of_shop['id'])
+    assert first.id.startswith(again['chat']), f'a press for the shop was taken by {again["chat"]}'
+    assert [one['id'] for one in page.state('cafe')['requests']] == [done['id']], 'requests of two projects were mixed'
+    say('✓ a press in the tab of the shop reached its own chat, and each project kept its own requests')
 
 
 def a_review(copy, dev, shop, tools, page, sessions):
