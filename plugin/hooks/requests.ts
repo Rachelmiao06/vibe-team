@@ -1,11 +1,15 @@
 // What became of each thing she asked for on the page: only what was seen, or what the Main agent reported. Words only: nothing here runs anything.
 import type { PanelState, Request } from '../types'
 
-const MOST = 12
+const MOST = 40
 const NOTE = 300
 // An option that only says no asks for no work. One that says what to do instead ("No sidebar", "别的方案") does.
 const NO_WORK = /^(?:(?:no|nope|not now|not yet|not today|later|maybe later|skip|cancel|never ?mind|do nothing|don['’]t)(?: (?:it|this|for now))?(?:,? (?:thanks|thank you))?|(?:no,? )?(?:keep|leave) (?:it|this)(?: as (?:it )?is)?|(?:不|不用|不要|不需要|暂不|暂时不用|先不|先不用|先不要|以后|以后再说|跳过|取消|算了)[了吧]?)[\s.!。！]*$/i
 export const isWork = (choice: string) => !NO_WORK.test(choice.trim())
+
+const bare = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim()
+/** The same words: a question that was answered with a no is not asked again. Another word in it can be what changed. */
+export const isSameQuestion = (one: string, other: string) => bare(one) !== '' && bare(one) === bare(other)
 
 export const keepRequest = (all: Request[], one: Request) => [...all.filter(was => was.id !== one.id && !(was.from === one.from && was.step === one.step)), one].slice(-MOST)
 export const changeRequest = (all: Request[], id: string, change: Partial<Request>) => all.map(one => (one.id === id ? { ...one, ...change } : one))
@@ -34,9 +38,10 @@ export const attach = (all: Request[], chat: string, current: string, postId: st
  */
 export const settle = (state: PanelState, chat: string): Request[] =>
   (state.requests ?? []).map(one => {
-    if (one.chat !== chat || one.state !== 'started') return one
+    // A background check ends with its own report, not with a turn of the chat.
+    if (one.chat !== chat || one.state !== 'started' || one.by) return one
     if (one.asks) return { ...one, state: 'approval' }
-    return state.helpers.some(helper => !helper.isDone) ? one : { ...one, state: 'ended', endedAt: Date.now() }
+    return state.helpers.some(helper => !helper.isDone && !helper.isApart) ? one : { ...one, state: 'ended', endedAt: Date.now() }
   })
 
 /**

@@ -196,8 +196,11 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False, sav
     if server:
         safety.insert(0, fact('Secret keys stay on the server', not got['loose']))
         safety.append(fact('Requests are rate limited', bool(got['limits'] or uses['limits'])))
-    safety.append(fact('GitHub scans for committed secret keys', None if scanning is None else scanning == 'enabled',
-                       'GitHub does not say for this project.' if scanning is None else ''))
+    can_be_there = on_github is not False or run(['git', 'remote'], project)[1] != ''
+    # What only GitHub can hold is no gap of a project that is not there.
+    if can_be_there:
+        safety.append(fact('GitHub scans for committed secret keys', None if scanning is None else scanning == 'enabled',
+                           'GitHub does not say for this project.' if scanning is None else ''))
     add('safety', 'Security', 'Protects the app and its secret keys from misuse.' if server else 'Protects the people who open a page.', safety, 0, ['middleware.ts', 'proxy.ts', 'next.config.ts'],
         got['headers'] + got['limits'] + users('limits'))
 
@@ -276,8 +279,8 @@ def structure(project, base, prs=(), ai=False, is_live=False, is_read=False, sav
         fact('Every change is built automatically', bool(re.search(r'\bbuild\b', on_change))),
         fact('Tests run on every change', bool(tests) and bool(re.search(r'\b(test|vitest|jest|playwright|pytest)\b', on_change)),
              waiting(TEST) if not tests else f'{count(len(tests), "test file")} exist, but they do not run automatically.' if not re.search(r'\b(test|vitest|jest|playwright|pytest)\b', on_change) else ''),
-        fact('Failed checks block merging', guarded,
-             'GitHub could not be reached.' if guarded is None else 'GitHub offers this for private projects only on a paid plan.' if not guarded and repo.get('private') and rules_code != 0 else ''),
+        *([] if not can_be_there else [fact('Failed checks block merging', guarded,
+             'GitHub could not be reached.' if guarded is None else 'GitHub offers this for private projects only on a paid plan.' if not guarded and repo.get('private') and rules_code != 0 else '')]),
     ], 0, ['.github', 'vitest.config.mts', 'tests', 'e2e'])
     for one, word in zip(parts[-1]['facts'], (r'\bbuild\b', r'\b(test|vitest|jest|playwright|pytest)\b')):
         if one['is'] and (path := next((f for f, text in workflows.items() if text in on_change and re.search(word, text)), None)) and address:

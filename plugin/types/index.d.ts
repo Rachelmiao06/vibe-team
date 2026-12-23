@@ -139,7 +139,11 @@ export type Scan = {
   steps: { name: string; isDone: boolean }[]
   library: { total: number; drafts: number }
   /** The project's decision log as main holds it; url is empty when it is not on GitHub, null when there is no log. Absent in a scan kept from before this field. */
-  decisions?: { count: number; path: string; url: string; entries?: LoggedDecision[] } | null
+  decisions?: { count: number; path: string; url: string; entries?: LoggedDecision[]; /** The branch it was read from, when that is not main. */ on?: string } | null
+  /** How far the version that holds the product is saved. Counts of commits; `uncommitted` is null when its folder is another worktree. Absent in an older scan. */
+  saved?: { sha: string; date: string; name: string; place: string; commits: number; notInMain: number; notOnGitHub: number; only: number; uncommitted: number | null; isMain: boolean; hasMain: boolean; hasGitHub: boolean; hasCopy: boolean }
+  /** Files with automated tests in that version. How many there are says nothing about whether they pass. */
+  testFiles?: number
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */
   ai?: { has: boolean; evidence: string[] }
   /** The parts of the project and how they connect, in the version that `mapVersion` names; null when it has none to show. Absent in a scan kept from before this field. */
@@ -499,7 +503,13 @@ export type Request = {
   step: string
   label: string
   about: string
-  state: 'received' | 'started' | 'completed' | 'blocked' | 'approval' | 'ended'
+  state: 'received' | 'started' | 'completed' | 'blocked' | 'approval' | 'ended' | 'failed'
+  /** Who carries it out: a background agent, or the scan itself. Absent: the Main agent. */
+  by?: 'apart' | 'scan'
+  /** The commit a check was made on. The page says so when the code has changed since. */
+  on?: string
+  /** What changed and where to look at it: files, a branch, a pull request. */
+  detail?: string
   /** The chat that took it, by its short name. */
   chat: string
   startedAt?: number
@@ -512,6 +522,8 @@ export type Request = {
 
 /** A helper the session started, with the exact prompt it was given. */
 export type Helper = AgentFacts & {
+  /** It carries out a check from the page, apart from the conversation: the main agent does not wait for it. */
+  isApart?: boolean
   id: string
   name: string
   type: string

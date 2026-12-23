@@ -356,7 +356,7 @@ class Panel(unittest.TestCase):
         self.assertIn('Consultant ·', first)
         # The Consultant's own answer gets no second opinion from the Consultant.
         self.assertNotIn('Get a second opinion', first)
-        for words in ('Requests 1 Fix failed checks', 'Started', 'Check dependencies →', 'Draft a plan', 'Start implementation'):
+        for words in ('Requests 1 Fix failed checks', 'Running', 'The Main agent is working on it.', 'Check dependencies →', 'Draft a plan', 'Start implementation'):
             self.assertIn(words, first)
         self.assertNotIn('Completed', first)
         self.assertIn('Interrupted', page(chat='chat-closed'))
@@ -367,6 +367,31 @@ class Panel(unittest.TestCase):
         self.assertIn('Received', held)
         self.assertNotIn('Requests 1', held)
         self.assertNotIn('Start implementation', held)
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_check_beside_the_chat_shows_its_result_where_it_was_pressed_and_on_now(self):
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000}, inboxOffset=0)
+        scan = self.script('scan.py', '~/dev/shop')
+        scan['saved'] = {**scan['saved'], 'sha': 'new1234'}
+        now = int(time.time() * 1000)
+        chat = {'id': 'chat-1', 'isHere': True, 'isWorking': True, 'main': None, 'plan': [], 'helpers': [], 'queued': []}
+        tests = {'target': '', 'ranAt': '', 'testers': [], 'failures': [], 'traces': [], 'criteria': [{'id': 'a', 'title': 'The cart keeps its items', 'expected': 'x', 'result': 'not-tested', 'at': ''}]}
+        request = {'id': 'h-1', 'at': now, 'from': 'agreed:a', 'step': 'test', 'label': 'Test', 'about': 'The cart keeps its items', 'chat': 'chat-1', 'by': 'apart', 'on': 'old1234', 'note': ''}
+
+        def pages(**more):
+            state = self.state_of(scan, chats=[chat], tests=tests, requests=[{**request, **more}])
+            return [self.look(server, state, tab)[tab] for tab in ('now', 'tests')]
+        for words in pages(state='started'):
+            self.assertRegex(words, 'Running')
+            self.assertIn('A background agent does it. Your chat is not interrupted.', words)
+        for words in pages(state='received', note='It starts when a check that uses the browser is done.'):
+            self.assertRegex(words, r'Queued')
+        for words in pages(state='completed', note='Passed: two items were still there.', endedAt=now):
+            self.assertIn('Passed: two items were still there. Started at commit old1234. The code has changed since.', words)
+        for words in pages(state='failed', note='It was stopped before it finished.', endedAt=now):
+            self.assertRegex(words, 'Failed')
+            self.assertIn('It was stopped before it finished.', words)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_a_task_started_in_one_tab_is_taken_in_every_tab(self):
@@ -982,7 +1007,7 @@ class Panel(unittest.TestCase):
             self.assertIn(said, agents)
         self.assertNotIn('stopped before finishing', agents)
         self.assertNotRegex(tasks.split('Proposed goals', 1)[0], r' Start ')
-        for said in ('Approve and start', 'Suggested 1 Optional. The goal does not need these.', 'Read from the project: Branches only on this Mac: main and iteration-1.', 'To finish Build Project rules in CLAUDE.md For later 1'):
+        for said in ('Approve and start', 'Suggested 1 Optional. The goal does not need these.', 'Branches only on this Mac: main and iteration-1.', 'To finish Build Project rules in CLAUDE.md For later 1'):
             self.assertIn(said, tasks)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
@@ -1409,8 +1434,8 @@ class Panel(unittest.TestCase):
         scan['evidence'] = {'holds': {'isSame': True, 'changed': []}, 'old': {'isSame': False, 'changed': ['src/a.js']}, 'gone': {'isSame': False, 'changed': [], 'isGone': True}}
         scan['tasks'] = []
         said = self.look(server, self.state_of(scan, goals=[goal], tests=tests), 'tests/verification')['tests/verification']
-        for words in ('1 of 6 verified', 'A cup has a price Passed before, may be outdated', 'A cup is added Changed since tested Test again', 'src/a.js changed since. Test it again to know.', 'the branch it was tested on is gone', 'A cup is shown Verified', 'so it does not need another test.',
-                      'A cup is paid for Not ready to test', 'It can be tested when “Pay” is built.', 'The cart is empty at first Not tested Run check', 'whether it still applies is unknown'):
+        for words in ('1 of 6 verified', 'A cup has a price Passed before, may be outdated', 'A cup is added Changed since tested', 'src/a.js changed since. Test it again to know.', 'the branch it was tested on is gone', 'A cup is shown Verified', 'so it does not need another test.',
+                      'A cup is paid for Not ready to test', 'It can be tested when “Pay” is built.', 'The cart is empty at first Not tested', 'whether it still applies is unknown'):
             self.assertIn(words, said)
         # What waits has no test to press, and is not counted as work for a test.
         self.assertNotIn('data-post="agreed:waits"', self.html['tests/verification'])
@@ -1644,7 +1669,7 @@ class Panel(unittest.TestCase):
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_memory_says_what_is_missing(self):
         page = self.look(self.serve(), self.state_of({**self.script('scan.py', '~/dev/shop'), 'decisions': None}), 'review', 'review/lessons')
-        self.assertIn('No decisions recorded. The chat adds one, with its reason, when you choose a direction.', page['review'])
+        self.assertIn('No decision log was found on only-here or main. The chat adds an entry, with its reason, when you choose a direction.', page['review'])
         self.assertIn('No lessons recorded.', page['review/lessons'])
         out = self.play(self.serve(), self.logged(*self.LOG), "document.querySelectorAll('[data-mem-pick]')[1].click(); out.why = $('.mem-body').textContent; out.ask = $('[data-mem-act^=why]').textContent")
         self.assertIn('WhyNot recorded.', out['why'])
@@ -2302,8 +2327,8 @@ print({json.dumps(answer)!r})
                                                                          part('hosting', 'Your Mac', [fact('A public version is available', False)]), part('checks', 'Checks', [fact('Automated tests exist', True)])]}
         words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
         self.assertIn('Claude Code plugin Runs on your Mac', words)
-        self.assertRegex(words, r'Before your next release 1 Setup instructions are missing Commands Add instructions')
-        self.assertIn('1 of 3 configured Ranked for a plugin only you use Needs attention now 0 Nothing needs attention now.', words)
+        self.assertRegex(words, r'Before other people use it 1 Setup instructions are missing Commands Add instructions')
+        self.assertIn('1 of 3 configured Ranked for a plugin only you use Needs attention now 0 Nothing here needs attention while only you use it.', words)
         self.assertIn('As your project grows 1 No public version is available', words)
         scan['structure']['isForOthers'] = True
         words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
@@ -2334,7 +2359,7 @@ print({json.dumps(answer)!r})
         scan['structure'] = {'isForOthers': False, 'links': [], 'parts': [{'id': key, 'name': 'The work', 'about': 'x', 'facts': [{'text': text, 'is': None, 'note': ''}], 'from': 0, 'paths': []}
                                                                          for key, text in zip(('screens', 'data', 'checks', 'hosting'), old)]}
         words = self.look(self.serve(), self.state_of(scan), 'structure')['structure']
-        self.assertIn('Needs attention now 1 Saved data after an update is unverified', words)
+        self.assertIn('Before other people use it 3 Saved data after an update is unverified', words)
         self.assertIn('Setup instructions: unverified', words)
         for one in old:
             self.assertNotIn(one, words)

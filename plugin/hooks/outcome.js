@@ -77,18 +77,24 @@ const TRIAL = /\b(prototype|mock-?up|wireframes?|proof of concept)\b/i
 const PUBLIC = /\b(deploy(s|ed|ment)?|production|publish(es|ed)?|vercel|online|launch(es|ed)?|app store|public(ly)?|live (site|link|url|page)|shar(ed|eable|able) link|url|hosted|hosting|website|customers|testflight|any(one|body)|real app)\b/i
 // "Nothing is published" asks for no publishing.
 const NOT_PUBLIC = /\b(nothing|not|no|never|without)\b[^.,;:\n]{0,24}?\b(deploy\w*|production|publish\w*|online|public\w*|hosted|hosting|launch\w*)\b/gi
+const wordsOf = goal => [goal.title, ...(goal.doneWhen ?? []).map(one => one.text), ...goal.parts.map(part => part.name)].map(text).join('\n').replace(NOT_PUBLIC, '')
 /** Agreed as something that runs on this computer. Only when its own words say so and none speaks of putting it online: otherwise nobody knows. */
 export function isLocalGoal(goal, scan) {
   if (!goal?.isAgreed || scan?.where === 'live') return false
-  const words = [goal.title, ...(goal.doneWhen ?? []).map(one => one.text), ...goal.parts.map(part => part.name)].map(text).join('\n').replace(NOT_PUBLIC, '')
+  const words = wordsOf(goal)
   return (LOCAL.test(words) || (TRIAL.test(words) && scan?.where === 'laptop')) && !PUBLIC.test(words)
 }
 const LATER = /\bvercel\b|\bproduction\b|\bpull request\b|\bgithub issues\b/i
 const TOGETHER = /\brun in parallel\b/i
+/** Nothing says that it is anywhere else: no copy, no link, no public address. Without `origin/main` alone it can still be online. */
+export const isOnlyHere = (scan, publishes) => scan?.where === 'laptop' && !scan.saved?.hasCopy && !publishes?.link && !publishes?.how
+  && scan.structure?.parts?.find(one => one.id === 'hosting')?.facts?.[0]?.is !== true
+/** Only on this computer, and no words of the goal speak of putting it online: what a published product needs is early. */
+export const isEarly = (goal, scan, publishes) => isLocalGoal(goal, scan) || Boolean(goal?.isAgreed) && isOnlyHere(scan, publishes) && !PUBLIC.test(wordsOf(goal))
 /** The list of the stage in two: what this goal needs, and what can wait. The goal's own parts already say what can run together. */
-export function splitGate(gate, goal, scan) {
+export function splitGate(gate, goal, scan, publishes) {
   const items = gate?.items ?? []
-  if (!isLocalGoal(goal, scan)) return { now: items, later: [] }
+  if (!isEarly(goal, scan, publishes)) return { now: items, later: [] }
   const isLater = item => item.isDone !== true && (LATER.test(item.text) || (TOGETHER.test(item.text) && goal.parts.length > 1))
   // Agreed as a result of the goal as well: then what was seen there counts here.
   const look = (goal.doneWhen ?? []).find(one => /\bvisual direction\b/i.test(one.text))
@@ -99,11 +105,11 @@ export function splitGate(gate, goal, scan) {
 // --- What each card is about ---
 
 const RULES = [[/^rule-(backup|unsaved|main)$/, 'recommended'], [/^rule-(tokens|issues)$/, 'optional']]
-/** required: the goal, or a merge, waits for it. A rule about the project itself is advice once the goal is reached. */
+/** required: the goal, or a merge, waits for it. A rule about the project itself and a lesson are advice. Only a missing backup is more while work goes on: without one, the work itself can be lost. */
 export function weightOf(post, isComplete = false) {
   if (post.weight === 'recommended' || post.weight === 'optional') return post.weight
-  if (!isComplete) return 'required'
   if (post.lesson || /^A lesson worth remembering:/.test(text(post.text))) return 'optional'
+  if (!isComplete && post.id === 'rule-backup') return 'required'
   return RULES.find(([is]) => is.test(post.id))?.[1] ?? 'required'
 }
 const isOpenCard = post => (post.kind === 'decision' || post.kind === 'note') && !post.answered

@@ -215,7 +215,7 @@ export const LESSON_GOALS = [
 // What each button asks. `on` is the kind of entry it belongs to; without it the button is about the whole log.
 const ASKS = {
   use: { label: 'Use this in Claude', on: ['decision', 'answer', 'lesson', 'done'],
-    ask: (one, all, name) => `${one.isActive === false ? 'This decision no longer applies. Use it only as background.' : `Use this in what we do next. ${HOW[one.kind]}`} Start nothing now: confirm in one line. No report is needed.\n\n${contextOf(name, one, all)}` },
+    ask: (one, all, name) => `${one.isActive === false ? 'This decision no longer applies. Use it only as background.' : `Use this in what we do next. ${HOW[one.kind]}`} Start nothing now: confirm in one line.\n\n${contextOf(name, one, all)}` },
   edit: { label: 'Edit', on: ['decision', 'lesson'],
     ask: one => one.kind === 'lesson'
       ? `I want to change the lesson "${one.title}" (from "${one.goal}") in ${LESSONS}. Ask me what to change. ${SAVE}`

@@ -122,14 +122,14 @@ describe('preview a change', () => {
     expect(at.preview()).toMatchObject({ wish: 'Another wish', status: 'asked' })
   })
 
-  test('Run check asks the chat to test one unverified claim and to write down what happened', async ($, on) => {
+  test('a check asks for one unverified claim, without asking for approval first', async ($, on) => {
     const at = world(on)
     await open($)
     await press(at, { kind: 'part', postId: 'part-data:0' })
-    expect(at.seen.prompts[0]).toContain('"Saved data is preserved after updates" (Saved data) is unverified')
-    expect(at.seen.prompts[0]).toContain('Start when she says yes')
-    expect(at.seen.prompts[0]).toContain('docs/CHECKS.md')
-    expect(at.seen.prompts[0]).toContain('guides/writing.md')
+    // No agent runs in this test, so the chat gets it: a copy with made-up data needs no approval (checks.test.ts has the rest).
+    expect(at.seen.prompts[0]).toContain('"Saved data is preserved after updates" (Saved data)')
+    expect(at.seen.prompts[0]).toContain('never with real data')
+    expect(at.seen.prompts[0]).not.toContain('Start when she says yes')
     // What is already known has nothing to run.
     await press(at, { kind: 'part', postId: 'part-server:0' })
     expect(at.seen.prompts).toHaveLength(1)

@@ -16,6 +16,7 @@ import re
 import subprocess
 import sys
 
+from command import why_no_git
 from home import projects
 
 DEV = projects()
@@ -61,7 +62,7 @@ def check(name):
     except (OSError, subprocess.TimeoutExpired):
         return {'ok': False, 'why': 'git could not read that folder'}
     if done.returncode != 0:
-        return {'ok': False, 'why': 'that folder is not a git project'}
+        return {'ok': False, 'why': why_no_git(path)}
     return {'ok': True, 'name': name, 'path': path}
 
 

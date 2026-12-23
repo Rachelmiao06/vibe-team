@@ -1,6 +1,6 @@
 # The decision log
 
-`docs/DECISIONS.md` in the project holds what was decided and why. The Memory page shows its entries as they stand in main, and every chat gets the active ones when Tiny PM opens. Wording follows writing.md beside this file.
+`docs/DECISIONS.md` in the project holds what was decided and why. The Memory page shows its committed entries from the branch that holds the current product, else from main, and every chat gets the active ones when Tiny PM opens. Wording follows writing.md beside this file.
 
 ## One entry
 
