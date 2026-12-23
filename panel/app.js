@@ -2860,8 +2860,9 @@ const VERSION_AT = { main: '', folder: ', checked out in the project folder', wo
 function atVersion(state) {
   const { scan } = state
   const other = lookedAt(scan)
-  if (!other && scan.mapVersion?.place !== 'branch') return state
-  return { ...state, scan: { ...scan, ...(other && { kind: other.kind, structure: other.structure }), isLookOnly: true } }
+  // What kind of project it is can differ too: the other pages stay about main.
+  if (!other) return scan.mapVersion?.kind || scan.mapVersion?.place === 'branch' ? { ...state, scan: { ...scan, kind: scan.mapVersion.kind ?? scan.kind, ...(scan.mapVersion.place === 'branch' && { isLookOnly: true }) } } : state
+  return { ...state, scan: { ...scan, kind: other.kind, structure: other.structure, isLookOnly: true } }
 }
 // Which version the map shows and why, in one line, and the others there are.
 function versionLine(scan) {

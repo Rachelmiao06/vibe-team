@@ -538,10 +538,10 @@ def has_judged_answers(name):
         return False
 
 
-def stages_of(found, is_site, is_planned, total, closed):
+def stages_of(found, is_site, is_planned, total, closed, is_main=True):
     """The one path of a project: its big stages, in order. The first that is not done is where she is.
     The page and the chat read it from here, so they always give the same answer."""
-    is_open = is_online(found) is True
+    is_open = is_main and is_online(found) is True
     # Set only for a project that is not a website: whether others are meant to have it.
     is_shared = (found or {}).get('isForOthers')
     if is_shared or (is_shared is None and (is_open or (is_site and found))):
@@ -550,7 +550,7 @@ def stages_of(found, is_site, is_planned, total, closed):
         # A site people can open is past planning and building, whatever file is missing. It stays at Online until every part is ready.
         path = [('Plan', is_planned or is_open), ('Build', is_open), ('Shared' if is_shared else 'Online', is_ready), ('Production ready', is_ready)]
     else:
-        is_built = total > 0 and closed == total
+        is_built = is_main and total > 0 and closed == total
         path = [('Plan', is_planned), ('Build', is_built), ('Finished', is_built)]
     # One path: a stage counts as done only when every stage before it is done.
     stages, reached = [], True
@@ -684,6 +684,8 @@ def main():
     # The version the Structure page shows. Everything else on the pages stays about main, unless main has no app code yet.
     shown, others, why, is_unsure = pick(project, base)
     main_map = next((one for one in others if one.place == 'main'), shown)
+    # While main is empty, a branch tells what is being built, and never that it is built or online.
+    is_main = main_map.ref == base
 
     def kind_in(version):
         kind = kind_of(version.saved)
@@ -693,7 +695,7 @@ def main():
     kinds = {one.ref: kind_in(one) for one in (shown, *others)}
     kind = kinds[main_map.ref]
     public_kind = lambda version: {name: kinds[version.ref][name] for name in ('kind', 'name', 'madeWith')}
-    result['kind'] = public_kind(shown)
+    result['kind'] = public_kind(main_map)
     is_website = kind['kind'] == 'website'
     is_site = is_website and any(os.path.exists(os.path.join(project, n)) for n in ('package.json', '.vercel'))
     result['where'] = 'laptop' if not on_github else 'live' if is_site else 'github'
@@ -845,8 +847,13 @@ def main():
     def map_of(version):
         found = kinds[version.ref]
         if found['kind'] == 'website':
-            return structure(project, version.ref, with_files, result['ai']['has'], is_linked, is_judged, version.saved, on_github)
-        return parts_of(version.saved, found, result['ai']['has'], with_files, is_linked, is_judged)
+            held = structure(project, version.ref, with_files, result['ai']['has'], is_linked, is_judged, version.saved, on_github)
+        else:
+            held = parts_of(version.saved, found, result['ai']['has'], with_files, is_linked, is_judged)
+        for fact in [] if is_main else part_facts(held, 'hosting')[:1]:
+            if fact['is'] is True:
+                fact.update({'is': None, 'note': 'main has no app code yet, so it is unknown what is at the public address.'})
+        return held
 
     def tried(version):
         try:
@@ -864,7 +871,7 @@ def main():
         maps = dict(zip([one.ref for one in others], pool.map(tried, others)))
     result['otherVersions'] = [{**one.said(), 'kind': public_kind(one), 'structure': maps[one.ref][1]} for one in others if maps[one.ref][1]]
     waiting = result['current']['uncommitted'] if shown.place != 'worktree' else 0
-    result['mapVersion'] = {**shown.said(), 'why': why, **({'isUnsure': True} if is_unsure else {}), **({'uncommitted': waiting} if shown.place == 'folder' and waiting else {}),
+    result['mapVersion'] = {**shown.said(), 'why': why, **({'kind': public_kind(shown)} if public_kind(shown) != result['kind'] else {}), **({'isUnsure': True} if is_unsure else {}), **({'uncommitted': waiting} if shown.place == 'folder' and waiting else {}),
                             **({} if found else {'empty': emptiness(shown, result['otherVersions'], waiting, kinds[shown.ref]['kind'] == 'website', not is_read)})}
     # Where the project stands is read from main, or from the version on show while main is empty.
     is_main_read, of_main = (is_read, found) if main_map is shown else maps[main_map.ref]
@@ -919,9 +926,9 @@ def main():
     found = of_main
     # A small script needs no plan. Everything else does: a website, what is made for others, and anything with a package list.
     is_small = is_other and not (found or {}).get('isForOthers') and not (has('package.json', '.vercel') and not is_website)
-    stages = stages_of(found, is_site, is_small or has(*PLANS), len(issues), closed)
+    stages = stages_of(found, is_site, is_small or has(*PLANS), len(issues), closed, is_main)
     # When nobody knows whether the site is online: no path, rather than a wrong one.
-    is_unclear = not is_main_read or (is_site and found and is_online(found) is None)
+    is_unclear = not is_main_read or (is_main and is_site and found and is_online(found) is None)
     result['stages'] = [] if is_unclear else stages
     # The same path under its old name: chats opened before 20 December still read it.
     result['steps'] = [] if is_small else stages

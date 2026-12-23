@@ -245,7 +245,7 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Not: Always main; the branch with the newest commit (an old experiment could take the page over)
   - Scope: Structure
   - Source: conversation
-  - Details: `plugin/scripts/versions.py`. When Git does not show which branch is current, the page says so, shows main and offers the branches. The stages and Now still read main once it has app code.
+  - Details: `plugin/scripts/versions.py`. When Git does not show which branch is current, the page says so, shows main and offers the branches. The stages, the kind of project and Now still read main; while main is empty, nothing on a branch counts as built or online.
 - 2026-12-23 · Another version of the map is for looking only
   - Decision: Explore, Preview change and the readiness actions work on the version Structure shows by default. Another version shows its map and its components.
   - Why: The three actions read files in one folder and name a component of one map. On another version they could answer about the wrong code.
