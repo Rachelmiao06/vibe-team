@@ -205,7 +205,7 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'agent.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
+        for name in ('index.html', 'app.js', 'agent.js', 'review.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
         # A review a chat wrote: each owner's own, so it is not in the panel folder that Git keeps.
         shutil.copy(os.path.join(ROOT, 'tests', 'reviews.json'), folder)
@@ -223,6 +223,9 @@ class Panel(unittest.TestCase):
         self.addCleanup(httpd.shutdown)
         # The projects of this made-up home, not the ones on this computer.
         server.made.projects = lambda: os.path.join(self.home, 'dev')
+        # And its own copies of what was handed over for review.
+        server.looks.reviews.projects = server.made.projects
+        server.looks.reviews.here = lambda *parts: os.path.join(folder, *parts[1:])
         return server
 
     def ask(self, server, method, path, body=None, **headers):
@@ -272,7 +275,7 @@ class Panel(unittest.TestCase):
     def test_no_two_parts_of_the_page_use_one_name(self):
         # Branches that each add a function with the same name merge without a conflict, and then the last one quietly replaces the first.
         text = ''
-        for name in ('app.js', 'agent.js'):
+        for name in ('app.js', 'agent.js', 'review.js'):
             with open(os.path.join(ROOT, 'panel', name), encoding='utf-8') as file:
                 text += file.read()
         names = re.findall(r'^(?:async )?(?:function\*?|const|let|class) ([\w$]+)', text, re.M)
