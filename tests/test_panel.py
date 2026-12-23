@@ -1296,8 +1296,9 @@ class Panel(unittest.TestCase):
     def test_what_was_agreed_stands_with_what_was_seen(self):
         server = self.serve()
         scan = self.script('scan.py', '~/dev/shop')
+        scan['evidence'] = {'works': {'isSame': True, 'changed': []}}
         make = lambda name, result, **more: {'id': name, 'title': f'Agreed {name}', 'expected': '', 'observed': '', 'steps': [], 'result': result, 'by': '', 'at': '2026-12-19T12:00:00Z', 'on': '', **more}
-        criteria = [make('works', 'passed', observed='It worked'), make('waits', 'not-tested'),
+        criteria = [make('works', 'passed', observed='It worked', mark={'branch': 'main', 'files': {'a.js': 'x'}, 'main': {'a.js': 'x'}}), make('waits', 'not-tested'),
                     make('opens', 'failed', expected='It opens without signing in.', observed='A login came up.', by='Signed-out browser', steps=['Open it'], picture='tests/shop/opens-1797817836340.png')]
         run = {'target': '', 'ranAt': '2026-12-19T12:00:00Z', 'traces': [], 'testers': [], 'failures': [], 'criteria': criteria}
         page = self.look(server, self.state_of({**scan, 'tasks': []}, tests=run), 'tests')['tests']
