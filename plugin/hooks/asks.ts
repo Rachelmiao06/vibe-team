@@ -68,10 +68,10 @@ export const secondWords = (scan: Scan, ask: Ask) =>
 
 type Came = Pick<Ask, 'reason' | 'source' | 'files' | 'next'>
 /** An answer that stands is never lost: a later one from the same agent is added under it, and the main agent's never replaces the Consultant's. */
-export const answer = (asks: Ask[], id: string, text: string, by: Ask['by'], came: Came = {}) =>
+export const answer = (asks: Ask[], id: string, text: string, by: Ask['by'], came: Came = {}, isUnsure = false) =>
   asks.map(one => {
     if (one.id !== id || (one.answer && one.by === 'consultant' && by !== 'consultant')) return one
-    const given = { by, answeredAt: Date.now(), failed: undefined }
+    const given = { by, answeredAt: Date.now(), failed: undefined, isUnsure: isUnsure || undefined }
     if (!one.answer || one.by !== by) return { ...one, ...given, answer: text, ...came }
     const said = Object.fromEntries(Object.entries(came).filter(([, value]) => value)) as Came
     return { ...one, ...given, ...said, answer: one.answer.includes(text) ? one.answer : `${one.answer}\n\nAdded later: ${text}` }

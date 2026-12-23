@@ -872,6 +872,7 @@ class Panel(unittest.TestCase):
             ('Failed Claude returned an error before the answer.', True, {'startedAt': at - 200_000, 'failed': 'Claude returned an error before the answer.'}),
             ('Failed The chat closed before the answer.', True, {'startedAt': at - 200_000, 'chats': ()}),
             ('Failed The Consultant did not answer.', True, {'answer': 'The helper could not run.', 'answeredAt': at, 'by': 'coordinator'}),
+            ('Unclear Several questions were answered together, so whether the Consultant wrote this is not known. Merge it after one review. Author not known', True, {'answer': 'Merge it after one review.', 'answeredAt': at, 'by': 'coordinator', 'isUnsure': True}),
         ):
             with self.subTest(words):
                 said = column(**more)

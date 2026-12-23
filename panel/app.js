@@ -832,7 +832,7 @@ function askedRow(state, ask, place, isUnder = false) {
   const isMissed = Boolean(ask.of && ask.answer && ask.by !== 'consultant')
   const again = ask.of ? secondOffer(state, (state.asks ?? []).find(one => one.id === ask.of), true) : ''
   const answer = ask.answer
-    ? `${isMissed ? askStatus(['Failed', 'bad', 'The Consultant did not answer.']) : ''}<p>${esc(ask.answer)}</p>${ask.reason && !same(ask.answer, ask.reason) ? `<p>${esc(ask.reason)}</p>` : ''}${ask.source ? `<span class="tip-from">${esc(ask.source)}</span>` : ''}<span class="meta">${ask.by === 'consultant' ? 'Consultant' : 'Main agent'} · ${when(ask.answeredAt)}</span>${isMissed ? again : secondOffer(state, ask)}`
+    ? `${isMissed ? askStatus(ask.isUnsure ? ['Unclear', 'off', 'Several questions were answered together, so whether the Consultant wrote this is not known.'] : ['Failed', 'bad', 'The Consultant did not answer.']) : ''}<p>${esc(ask.answer)}</p>${ask.reason && !same(ask.answer, ask.reason) ? `<p>${esc(ask.reason)}</p>` : ''}${ask.source ? `<span class="tip-from">${esc(ask.source)}</span>` : ''}<span class="meta">${ask.by === 'consultant' ? 'Consultant' : ask.isUnsure ? 'Author not known' : 'Main agent'} · ${when(ask.answeredAt)}</span>${isMissed ? again : secondOffer(state, ask)}`
     : `${askStatus(askState(state, ask))}${again}`
   // Advice can be taken further from here, with the question and everything the answer came with.
   const from = { from: ask.id, question: ask.text, recommendation: ask.answer, reasoning: ask.reason, files: ask.files ? [ask.files] : [], source: ask.source }

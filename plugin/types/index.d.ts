@@ -434,6 +434,8 @@ export type Ask = {
   of?: string
   /** Consultant only when that helper really ran for it. */
   by?: 'consultant' | 'coordinator'
+  /** The Consultant ran in a turn about several questions, so whose answer this is cannot be known. */
+  isUnsure?: boolean
   /** The chat that took it, when its turn began, and why no answer came. Each only when it was seen. */
   chat?: string
   startedAt?: number
@@ -470,8 +472,8 @@ export type Helper = AgentFacts & {
   name: string
   type: string
   prompt: string
-  /** The question from the page that the turn was answering when this helper started. */
-  forAsk?: string
+  /** The questions from the page that the turn was answering when this helper started. */
+  forAsks?: string[]
   isDone: boolean
   /** How its run ended, and when. Absent while it runs. */
   end?: 'completed' | 'failed' | 'stopped'

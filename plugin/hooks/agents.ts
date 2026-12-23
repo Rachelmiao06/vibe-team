@@ -1,6 +1,6 @@
 // What each agent of this chat was last seen doing. Only what really happened: a tool it used, an edit or merge that was refused,
 // a command that failed again. Kept in memory and told with the chat's other work, so it costs no writing of its own.
-import type { AgentFacts, Helper } from '../types'
+import type { AgentFacts, Ask, Helper } from '../types'
 
 export const MAIN = 'main'
 // The same command, failed this many times with no success in between, is the sign for "stuck".
@@ -78,7 +78,15 @@ export function factsOf(agent: string): AgentFacts {
   return { ...facts, ...(failed && failed.times >= STUCK_AT ? { stuck: { what: failed.what, times: failed.times } } : {}) }
 }
 
-/** The run of a helper of this kind that really gave its answer in this chat, or ''. Advice carries the name only with it.
- *  For a question from the page it must be a run started for that question: one for another question can end after this one was asked. */
-export const reportOf = (kind: 'consultant' | 'checker', helpers: Helper[], ask?: { id: string; at: number }) =>
-  helpers.findLast(one => one.type === `vibe-team:${kind}` && one.isDone && one.end === 'completed' && (!ask || (one.forAsk === ask.id && (one.endedAt ?? 0) >= ask.at)))?.id ?? ''
+const hasReported = (kind: 'consultant' | 'checker', one: Helper) => one.type === `vibe-team:${kind}` && one.isDone && one.end === 'completed'
+/** The run of a helper of this kind that really gave its answer in this chat, or ''. Advice carries the name only with it. */
+export const reportOf = (kind: 'consultant' | 'checker', helpers: Helper[]) => helpers.findLast(one => hasReported(kind, one))?.id ?? ''
+
+/** Whose answer to a question from the page this is. The Consultant's only after a run started for that question alone: one for another question can end after this one was asked.
+ *  After a run in a turn about several questions nobody can tell. A run counts for one answer: what the main agent adds to it later is its own. */
+export function authorOf(ask: Ask, helpers: Helper[]): { by: 'consultant' | 'coordinator'; isUnsure: boolean } {
+  const since = ask.answer && ask.by === 'consultant' ? (ask.answeredAt ?? 0) + 1 : ask.at
+  const runs = helpers.filter(one => hasReported('consultant', one) && (one.endedAt ?? 0) >= since && one.forAsks?.includes(ask.id))
+  const by = runs.some(one => one.forAsks?.length === 1) ? 'consultant' : 'coordinator'
+  return { by, isUnsure: by === 'coordinator' && runs.length > 0 }
+}

@@ -491,7 +491,34 @@ describe('she asks Tiny PM from the page', () => {
     await report($, 'helper-1')
     await post($, { replyTo: other(at).id, text: 'Nothing.' })
     await post($, { replyTo: secondOf(at, id).id, text: 'Merge it.' })
-    expect([other(at).by, secondOf(at, id).by]).toEqual(['coordinator', 'coordinator'])
+    expect([other(at), secondOf(at, id)]).toMatchObject([{ by: 'coordinator', isUnsure: true }, { by: 'coordinator', isUnsure: true }])
+    // Asked again alone, it is known.
+    await end($, at)
+    await press(at, { kind: 'second', postId: id, shown: 'shop' })
+    await begin($, at)
+    await spawn($)
+    await report($, 'helper-2')
+    await post($, { replyTo: secondOf(at, id).id, text: 'Merge it after one review.' })
+    expect(secondOf(at, id).by).toBe('consultant')
+    expect(secondOf(at, id).isUnsure).toBeUndefined()
+  })
+
+  test('what the main agent adds after the Consultant is not shown under its name, and the chat is told', async ($, on) => {
+    const at = world(on)
+    const id = await askSecond($, at)
+    await begin($, at)
+    await spawn($)
+    await report($, 'helper-1')
+    const to = { replyTo: secondOf(at, id).id }
+    await post($, { ...to, text: 'Merge it after one review.' })
+    expect((await post($, { ...to, text: 'I would merge it now.' })).result).toContain('Nothing was sent')
+    expect(secondOf(at, id)).toMatchObject({ answer: 'Merge it after one review.', by: 'consultant' })
+    // The Consultant's own addition, after it ran again, is.
+    await at.clock.advance(1000)
+    await spawn($)
+    await report($, 'helper-2')
+    expect((await post($, { ...to, text: 'It is pull request 12.' })).result).toContain('the Consultant')
+    expect(secondOf(at, id).answer).toBe('Merge it after one review.\n\nAdded later: It is pull request 12.')
   })
 
   test('after a restart, a run for the old question does not sign the new one', async ($, on) => {
