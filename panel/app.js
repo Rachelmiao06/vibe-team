@@ -63,7 +63,16 @@ const NOT_SENT = 'Not sent and not copied. Select this request, copy it, and sen
 const WAKE = 'Vibe coding, open the panel. '
 const EXPLAINING = 'Preparing an explanation…'
 const off = isOff => (isOff ? ' disabled' : '')
-const hint = id => `<div class="copied${sent.has(id) ? ' on still' : ''}">${sent.has(id) ? SENT : COPIED}</div>`
+// What became of a press, under the button it was made with. Until the chat's own word is there, only that it was sent.
+const hint = id => {
+  const known = progress(id)
+  return `${known}<div class="copied${sent.has(id) && !known ? ' on still' : ''}" role="status">${sent.has(id) ? SENT : COPIED}</div>`
+}
+// Pressed and not over: the button rests, in every tab and after a reload.
+const isPending = id => {
+  const one = requestOf(id)
+  return sent.has(id) || Boolean(one) && isUnderWay(one)
+}
 const PAGES = ['now', 'structure', 'git', 'tests', 'review']
 let lastUpdate = 0
 let lastState = null
@@ -175,7 +184,7 @@ function bar(scan) {
     : `<div class="bar-project"><button data-switch="bar" aria-haspopup="true" aria-expanded="${isOpen}" title="Switch project"><span>${esc(switcher.pending ?? scan.project)}</span>${chev}</button>${isOpen ? projectList(scan, projects) : ''}</div>`
   // Published straight from this Mac: visitors see it, although GitHub has no copy. Git says where the code is.
   const sent = whereOf(scan) !== 'live' && lastState?.publishes?.link ? lastState.publishes : null
-  const stands = sent ? `${whereWords.live} · ${new Date(sent.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day(scan.live.date))}` : 'No commits'
+  const stands = sent ? `${whereWords.live} · ${new Date(sent.at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : scan.live.date ? `${whereWords[whereOf(scan)]} · ${esc(day((whereOf(scan) === 'laptop' && scan.saved?.date) || scan.live.date))}` : 'No commits'
   return `<div class="bar-name"><h1>${name}</h1>${project}${asks ? `<p>${asks}</p>` : ''}</div>
     <div class="bar-state meta">${offline}<span>${stands}</span><span class="fresh" data-age>${age(scan)}</span></div>`
 }
@@ -344,7 +353,9 @@ const same = (one, other) => !plainWords(other) || plainWords(one).includes(plai
 function decision(post, isFirst, isAside = false) {
   const who = adviser(post)
   // One explanation. A card made by a rule already says there what the advice would say again.
-  const why = same(post.text, post.context) ? post.reason : post.context
+  const said = same(post.text, post.context) ? post.reason : post.context
+  // What a backup would hold changes with every commit: the chat's words are from the day it asked, so what is read now takes their place.
+  const why = post.covers || said
   const recommend = post.advice && !post.isFromRules
     ? `<div class="recommend by-${who}">${icon(roleIcon[who])}<div><small>${SAYS[who]}</small><b>${esc(bare(post.advice))}</b></div></div>`
     : ''
@@ -369,13 +380,12 @@ function decision(post, isFirst, isAside = false) {
   const tied = isAside ? null : outcome?.partAsked(lastState?.goals ?? [], post.tie)
   const asker = (lastState?.requests ?? []).find(one => one.state === 'approval' && one.asks === post.id)
   const needsFiles = !isAway && post.choices.some(choice => /\b(attach|upload|paste|drop)/i.test(choice.label))
-  const more = [post.reason !== why && post.reason && `<p>${esc(post.reason)}</p>`, post.full && `<div class="full">${plain(post.full)}</div>`, technical && `<p>${esc(technical)}</p>`].filter(Boolean).join('')
+  const more = [post.covers && said && `<p>When it was asked${post.at ? `, ${esc(when(post.at))}` : ''}: ${esc(said)}</p>`, post.reason !== said && post.reason && `<p>${esc(post.reason)}</p>`, post.full && `<div class="full">${plain(post.full)}</div>`, technical && `<p>${esc(technical)}</p>`].filter(Boolean).join('')
   return `
     <details class="need${post.chat ? ' asked' : ''}" ${keepFirst(`need-${post.id}`, isFirst)}>
       <summary>${isAside ? icon('star', 'suggests') : sign('you')}${isAside ? `<span class="from">${nameOf(post)}${about ? ` · ${esc(about)}` : ''}</span>` : kindOf('Decision', tied ? outcome.heldBy(tied.goal, tied.part).length : 0, `<span class="from"> · ${nameOf(post)}${about ? ` · ${esc(about)}` : ''}</span>`)}<b class="q">${esc(post.text)}</b>${chev}</summary>
       <div class="need-in">
         ${why ? `<div class="ctx">${esc(why)}</div>` : ''}
-        ${post.covers ? `<p class="soft">Read from the project: ${esc(post.covers)}</p>` : ''}
         ${tied ? `<p class="soft">For part ${tied.goal.parts.indexOf(tied.part) + 1}, “${esc(bareName(tied.part))}”.${afterWords(tied.goal, tied.part)}</p>` : ''}
         ${asker ? `<p class="soft">Asked for your request “${esc(asker.label)}”${same(post.text, asker.about) ? '' : `: ${esc(asker.about)}`}.</p>` : ''}
         ${!pr ? lookLink(post) : isMerge || pr.proof ? proofBlock(pr) : tryLink(pr) && `<p class="look-at">${tryLink(pr)}</p>`}
@@ -442,10 +452,10 @@ function gateBlock(scan, goals) {
   const { gate } = scan
   if (!gate?.items?.length) return ''
   const agreed = goals.filter(goal => goal.isAgreed)
-  const isLocal = Boolean(outcome) && agreed.length > 0 && agreed.every(goal => outcome.isLocalGoal(goal, scan))
+  const isLocal = Boolean(outcome) && agreed.length > 0 && agreed.every(goal => outcome.isEarly(goal, scan))
   const { now, later } = isLocal ? outcome.splitGate(gate, agreed[0], scan) : { now: gate.items, later: [] }
   const marks = items => items.map(item => `<li class="${item.isDone ? 'ok' : ''}">${icon(item.isDone ? 'check' : 'ring')}<span>${esc(item.text)}</span></li>`).join('')
-  const rest = later.length ? `<details class="more" ${keep('gate-later')}><summary>${chev}For later<span class="count">${later.length}</span></summary><p class="soft">“${esc(agreed[0].title)}” runs on this computer and does not need these.</p><ul class="marks">${marks(later)}</ul></details>` : ''
+  const rest = later.length ? `<details class="more" ${keep('gate-later')}><summary>${chev}For later<span class="count">${later.length}</span></summary><p class="soft">${outcome.isLocalGoal(agreed[0], scan) ? `“${esc(agreed[0].title)}” runs on this computer and does not need these.` : 'The project is only on this Mac, and the goal does not mention publishing. These can wait.'}</p><ul class="marks">${marks(later)}</ul></details>` : ''
   const title = ['Online', 'Shared'].includes(gate.stage) ? 'Production readiness' : `To finish ${esc(gate.stage)}`
   return `<section class="gate"><h2>${title}</h2>${now.length ? `<ul class="marks">${marks(now)}</ul>` : ''}${rest}</section>`
 }
@@ -498,7 +508,7 @@ function startButton(scan, task, isMain) {
 // Starts one named improvement of a part, or puts the site online. The chat explains first and waits for her yes.
 function partButton(scan, key, name, isMain) {
   const copy = `In ${scan.path}: I want to do this next: "${name}". Tell me what you would do. Start when I say yes.`
-  return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(key))} data-act="part" data-post="${key}" data-copy="${esc(copy)}">${sent.has(key) ? 'Sent' : 'Get a plan'}</button>`
+  return `<button class="btn small${isMain ? ' main' : ''}"${off(isPending(key))} data-act="part" data-post="${key}" data-copy="${esc(copy)}">${isPending(key) ? 'Sent' : 'Get a plan'}</button>`
 }
 // The circle in front of a thing says how far it is, with the same signs as the stages at the top.
 const signs = { open: 'Not started', now: 'In progress', you: 'Needs you', built: 'Reviewed', bad: 'Blocked', done: 'Done', idea: 'Proposed' }
@@ -528,7 +538,7 @@ function yourTurn(scan, work, isComplete = false) {
       return taskRow(part.name, `${part.status === 'doing' ? `Started, but no agent is working on it. ${part.note ? `${part.note.replace(/\.$/, '')}. ` : ''}Part of` : `${last ? `${shortName(last)} is done. ` : ''}Next part of`} “${goal.title}”.`, goalButton(scan, goal, number, index === 0 && !first.length), sign('you'), kind === 'paused' ? 'Paused' : 'Ready to start')
     }),
   ]
-  rows.push(...unverified.map(goal => taskRow(`Verify “${goal.title}”`, 'Every part is done. The result has not been checked yet.', checkButton(scan, goal, !decisions.length && !turns.length), sign('you'), 'Ready to verify') + madeIn(goal)))
+  rows.push(...unverified.map(goal => taskRow(`Verify “${goal.title}”`, 'Every part is done. The result has not been checked yet.', checkButton(scan, goal, !decisions.length && !turns.length), sign('you'), 'Ready to verify') + (progress(`goal-${goal.id}:check`) && `<li class="opens">${progress(`goal-${goal.id}:check`)}</li>`) + madeIn(goal)))
   const count = needsCount(work)
   // Once the goal is reached, that is said there.
   if (isComplete && !count) return ''
@@ -559,7 +569,7 @@ function madeIn(goal) {
 function checkButton(scan, goal, isMain, label = 'Verify') {
   const id = `goal-${goal.id}:check`
   const copy = `In ${scan.path}: every part of "${goal.title}" is done, and its newest version is not verified. Open it as a visitor or user would, check each agreed result (${(goal.doneWhen ?? []).map((one, index) => `${index + 1} "${one.text}"`).join(', ') || 'none is written down: ask me what must be true'}), fix what does not pass, and send verified with mcp__vibe-team__goal (goal "${goal.id}").`
-  return `<button class="btn small${isMain ? ' main' : ''}"${off(sent.has(id))} data-act="part" data-post="${id}" data-copy="${esc(copy)}">${sent.has(id) ? 'Sent' : label}</button>`
+  return `<button class="btn small${isMain ? ' main' : ''}"${off(isPending(id))} data-act="part" data-post="${id}" data-copy="${esc(copy)}">${isPending(id) ? 'Sent' : label}</button>`
 }
 
 // The goal is reached. Five things, in the order they are asked: what was accomplished, how it was verified, where to see it, what needs
@@ -776,17 +786,29 @@ const isOpenChat = id => hasChat !== false && chatsOf(lastState).some(chat => ch
 function howFar(one) {
   const isGone = !isOpenChat(one.chat)
   switch (one.state) {
-    case 'failed': return ['Not sent', 'bad', 'No session took it, and the browser refused the copy. Try again.']
+    case 'failed': return one.chat ? ['Failed', 'bad', `${one.note} Nothing was changed. You can start it again.`] : ['Not sent', 'bad', 'No session took it, and the browser refused the copy. Try again.']
     case 'copied': return ['Copied', 'off', 'Not sent. Paste it into a Claude session.']
     case 'sent': return Date.now() - one.at < SURE_MS ? ['Sent', 'on', 'Waiting for the Main agent to receive it.'] : ['Sent', 'wait', 'Not confirmed. The connected session may use an older version of Tiny PM. Check it there.']
-    case 'received': return isGone ? ['Interrupted', 'bad', 'The session closed before it started.'] : ['Received', 'on', 'The Main agent starts it after its current step.']
-    case 'started': return isGone ? ['Interrupted', 'bad', 'The session closed before it reported a result.'] : ['Started', 'on', '']
-    case 'completed': return ['Completed', 'done', one.note || 'Reported by the Main agent.']
+    case 'received': return isGone ? ['Interrupted', 'bad', 'The session closed before it started.'] : one.by ? ['Queued', 'wait', one.note || 'It starts in a moment.']
+      : chatsOf(lastState).some(chat => chat.id === one.chat && chat.isWorking) ? ['Queued', 'on', one.note || 'The Main agent starts it after its current step.'] : ['Received', 'on', one.note || 'The Main agent starts it next.']
+    case 'started': return isGone ? ['Interrupted', 'bad', 'The session closed before it reported a result.'] : ['Running', 'on', one.by === 'apart' ? 'A background agent does it. Your chat is not interrupted.' : one.by ? 'Tiny PM reads it, without an agent.' : 'The Main agent is working on it.']
+    case 'completed': return ['Completed', 'done', [one.note || 'Reported by the Main agent.', checkedAt(one)].filter(Boolean).join(' ')]
     case 'blocked': return ['Blocked', 'bad', one.note]
     case 'approval': return isAsked(one) ? ['Waiting for your answer', 'wait', `Its question is under ${optionalAsks.has(one.asks) ? 'Suggested' : 'Needs you'}.`] : ['Closed', 'off', 'Its question is no longer open. You can send it again.']
     default: return one.note ? ['Closed', 'off', one.note] : ['No result reported', 'wait', 'The Main agent stopped without a report. Check the session.']
   }
 }
+// A check is about one commit. When the product moved on, its result may not hold any more.
+const checkedAt = one => {
+  const now = lastState?.scan.saved?.sha
+  return !one.on || !one.by ? '' : `${one.by === 'scan' ? 'Read' : 'Checked'} at commit ${one.on}.${now && now !== one.on ? ' The code has changed since.' : ''}`
+}
+// Where the result can be looked at, by what was pressed.
+const PLACE = [[/^(part-(?!hosting)|preview-)/, 'structure', 'Structure'], [/^memory-/, 'review', 'Memory'], [/^(sync|tidy|undo-|version-|compare-|shots-)/, 'git', 'Git'],
+  [/^(with:|agreed|extract|browser|accessibility|ai|manual|again|fixes|causes|checks|review$|shots$|(fix|retest|guard|rule|propose|steps|prevent|investigate|gather|assign|reanalyze):)/, 'tests', 'Tests']]
+const spotOf = one => PLACE.find(([is]) => is.test(one.from))
+// What changed and where, in the words of the report. An address in it is a link.
+const detailOf = one => (one.state === 'completed' && one.detail ? `<br><span class="soft">${esc(one.detail).replace(/https:\/\/[^\s<)]+[^\s<).,;]/g, url => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`)}</span>` : '')
 // The questions the goal does not wait for, by post id: they stand under Suggested.
 let optionalAsks = new Set()
 // One that nobody confirmed can be sent again: a chat that did take it acts on it once.
@@ -809,7 +831,7 @@ function progress(from) {
   const one = requestOf(from)
   if (!one) return ''
   const [word, tone, why] = howFar(one)
-  return `<p class="progress" role="status"><span class="is ${tone}">${word}</span><span>${esc(one.label)} · ${when(one.endedAt ?? one.startedAt ?? one.at)}${why ? `<br>${esc(why)}` : ''}</span></p>`
+  return `<p class="progress" role="status"><span class="is ${tone}">${word}</span><span>${esc(one.label)} · ${when(one.endedAt ?? one.startedAt ?? one.at)}${why ? `<br>${esc(why)}` : ''}${detailOf(one)}</span></p>`
 }
 
 const copyOf = (ask, step, id) => WAKE + steps.handoffWords({ ...ask, id, step, path: lastState.scan.path })
@@ -859,11 +881,11 @@ document.addEventListener('click', event => {
 // What became of the presses that have no card of their own any more: an answered question, a version, advice that no longer holds.
 function requestList(state, work) {
   const onShow = new Set([...tipsNow(state, work).map(one => one.id), ...(state.asks ?? []).map(one => one.id)])
-  const rows = (state.requests ?? []).filter(one => !onShow.has(one.from) && !one.from.startsWith('review-') && !(one.state === 'approval' && isAsked(one)) && (isUnderWay(one) || Date.now() - (one.endedAt ?? one.at) < 24 * 3600_000)).toReversed().slice(0, 5)
+  const rows = (state.requests ?? []).filter(one => !onShow.has(one.from) && !one.from.startsWith('review-') && !(one.state === 'approval' && isAsked(one)) && (isUnderWay(one) || Date.now() - (one.endedAt ?? one.at) < 24 * 3600_000)).toReversed().sort((one, other) => isUnderWay(other) - isUnderWay(one)).slice(0, 5)
   if (!rows.length) return ''
   return `<div class="group"><h3>Requests<span class="count">${rows.length}</span></h3><ol class="rows list">${rows.map(one => {
     const [word, tone, why] = howFar(one)
-    return `<li class="agent asked-for task"><i class="dot${tone === 'on' ? ' lit' : ''}" aria-hidden="true"></i><span class="what"><span class="line"><b>${esc(one.label)}</b></span><span class="soft">${esc(one.about)}${why ? `<br>${esc(why)}` : ''}</span></span><span class="is ${tone}">${word}</span></li>`
+    return `<li class="agent asked-for task"><i class="dot${tone === 'on' ? ' lit' : ''}" aria-hidden="true"></i><span class="what"><span class="line"><b>${esc(one.label)}</b></span><span class="soft">${esc(one.about)}${why ? `<br>${esc(why)}` : ''}${detailOf(one)}${spotOf(one) && ['completed', 'blocked'].includes(one.state) ? `<br><a class="link go" href="#${spotOf(one)[1]}">Open ${spotOf(one)[2]}</a>` : ''}</span></span><span class="is ${tone}">${word}</span></li>`
   }).join('')}</ol></div>`
 }
 
@@ -1321,7 +1343,7 @@ function decisionLog(log) {
   if (log === undefined) return []
   if (log === null) return ['<p class="soft">No decision log. The first decision that changes direction creates it.</p>']
   const many = log.count > 0 ? ` (${log.count})` : ''
-  if (!/^https:\/\/github\.com\//.test(log.url)) return [`<p class="soft">Full decision log${many}: ${esc(log.path)}, only on this Mac.</p>`]
+  if (!/^https:\/\/github\.com\//.test(log.url)) return [`<p class="soft">Full decision log${many}: ${esc(log.path)}, ${log.on ? `on the branch ${esc(log.on)}` : 'only on this Mac'}.</p>`]
   return [`<p class="log-link"><a class="link go" href="${esc(log.url)}" target="_blank" rel="noopener">Open the full decision log${many} ↗</a></p>`]
 }
 
@@ -1409,7 +1431,12 @@ const memoryButton = (post, words, look = '', mark = '') => {
   const isSent = memory.note?.post === post && memory.note.isSent
   return `<button class="btn ${look}"${off(isSent)} data-mem-act="${esc(post)}">${mark && icon(mark)}${isSent ? 'Sent' : words}</button>`
 }
-const memoryNote = post => (memory.note?.post === post || memory.note?.post.endsWith(`:${post}`) ? `<p class="mem-note" role="status">${esc(memory.note.text)}</p>` : '')
+// The last press about this entry, or about the whole log.
+const memoryTrace = post => {
+  const last = (lastState?.requests ?? []).filter(one => one.from === `memory-${post}` || one.from.startsWith('memory-') && one.from.endsWith(`:${post}`)).at(-1)
+  return last ? progress(last.from) : ''
+}
+const memoryNote = post => memoryTrace(post) + (memory.note?.post === post || memory.note?.post.endsWith(`:${post}`) ? `<p class="mem-note" role="status">${esc(memory.note.text)}</p>` : '')
 
 // The log is Markdown: its marks for code and bold are not shown as signs.
 const said = value => esc(value.replace(/`|\*\*/g, ''))
@@ -1566,7 +1593,7 @@ function memoryBlock(state, posts) {
   const none = rows.length || shared.length ? '' : words
     ? `<div class="empty"><p>No matching entries.</p>${elsewhere ? `<button class="link go" data-mem-view="history">Show ${elsewhere === 1 ? '1 match' : `${elsewhere} matches`} in History</button>` : ''}</div>`
     : `<div class="empty"><p>${{
-      decisions: views.decided.length ? 'No decisions for this filter.' : (scan.decisions?.count ? 'The decision log has no entries with a date, so none can be listed.' : 'No decisions recorded. The chat adds one, with its reason, when you choose a direction.'),
+      decisions: views.decided.length ? 'No decisions for this filter.' : (scan.decisions?.count ? 'The decision log has no entries with a date, so none can be listed.' : `No decision log was found on ${scan.mapVersion && scan.mapVersion.place !== 'main' ? `${scan.mapVersion.name} or main` : 'main'}. The chat adds an entry, with its reason, when you choose a direction.`),
       lessons: isLessonsUnread ? LESSONS_UNREAD : 'No lessons recorded. Claude suggests one on Now when a goal is finished, a test failure repeats or you correct a mistake. You save, edit or dismiss it.',
       completed: 'No completed goals or tasks.',
       history: 'No entries. Decisions, lessons and completed tasks appear here.',
@@ -1575,9 +1602,10 @@ function memoryBlock(state, posts) {
   const foot = !isDecisions || words || isLong ? missing : [
     untitled ? `<div class="mem-hint"><p class="soft">${untitled} of ${views.decided.length} entries ${untitled === 1 ? 'has' : 'have'} no short version. The page shows the start of the original text.</p>${memoryButton('titles', 'Suggest short versions', 'small')}</div>` : '',
     unread > 0 && views.decided.length ? `<p class="soft">${unread} more ${unread === 1 ? 'is' : 'are'} only in the log: no date, or older than the newest 200.</p>` : '',
+    scan.decisions?.on ? `<p class="soft">Read from the branch ${esc(scan.decisions.on)}, which holds the current product. Only committed entries are shown.</p>` : '',
     scan.decisions ? decisionLog(scan.decisions).join('') : '',
   ].join('')
-  const general = ['add', 'titles', 'review'].includes(memory.note?.post) ? memoryNote(memory.note.post) : ''
+  const general = ['add', 'titles', 'review'].map(memoryNote).join('')
   const all = isLong ? `<button class="link go mem-rest" data-mem-rest>${isDecisions ? `Show all decisions` : `Show all ${rows.length}`} →</button>` : ''
   return `<section class="memory">
     <div class="mem-bar"><div class="mem-views" role="group" aria-label="Memory views">${tabList}</div>${memoryButton('add', 'Add decision', 'small', 'plus')}<label class="mem-search">${icon('search')}<input type="search" data-mem-search placeholder="Search memory" value="${esc(memory.typed)}" aria-label="Search memory"><kbd>${isMac ? '⌘' : 'Ctrl'} K</kbd></label></div>${line}${general}
@@ -2115,7 +2143,8 @@ const pointWord = (scan, point, index) => (isLivePoint(scan, point) ? 'Live' : i
 
 // Being on main and being live are two things: this says which is known.
 function whereIs(scan, point, index) {
-  if (!isSite(scan) || scan.where !== 'live') return ['info', 'Merged to main', 'This project has no website, so nothing is deployed.']
+  if (!isSite(scan)) return ['info', 'Merged to main', 'This project has no website, so nothing is deployed.']
+  if (scan.where !== 'live') return ['info', 'Merged to main', 'Nothing is published yet, so no visitor sees it.']
   if (openFact(scan) === false) return ['info', 'Merged to main', 'The website is not live yet.']
   if (!scan.online) return ['wait', 'Merged to main', 'Whether it is live is unknown: no deployment record was found.']
   if (index >= scan.online.behind) return ['ok', 'Merged and live', 'Visitors see this change.']
@@ -2277,7 +2306,10 @@ function firstPr(state) {
 function whereLine(scan) {
   const files = unsavedOf(scan).reduce((sum, one) => sum + one.files, 0)
   const one = (mark, name, says) => `<li>${mark}<b>${name}</b><span>${esc(says)}</span></li>`
-  const github = scan.where === 'laptop' ? 'not on GitHub yet'
+  const saved = scan.saved
+  // Four steps, each only as far as Git shows it: changed, committed, merged into main, published.
+  const committed = !saved ? '' : saved.isMain || !saved.notInMain ? `${count(saved.commits, 'commit')} on ${saved.isMain ? 'main' : `${saved.name}, all of them in main`}` : `${count(saved.notInMain, 'commit')} on ${saved.name}, not in main`
+  const github = saved && saved.only && scan.where !== 'laptop' && scan.lastSeen === undefined ? `main updated ${day(scan.live.date)}. ${count(saved.only, 'commit')} on this Mac not pushed` : saved && scan.where === 'laptop' ? `no copy of ${count(saved.only, 'commit')}` : scan.where === 'laptop' ? 'not on GitHub yet'
     : scan.lastSeen === undefined ? `main updated ${day(scan.live.date)}` : `couldn't be reached${scan.lastSeen ? `, showing data from ${clock(scan.lastSeen)}` : ''}`
   const live = () => {
     if (openFact(scan) === false) return ['off', 'not live yet']
@@ -2288,7 +2320,7 @@ function whereLine(scan) {
   }
   const [look, words] = isSite(scan) && scan.where === 'live' ? live() : []
   const site = /^https:\/\//.test(scan.shot?.url ?? '') ? `<a href="${esc(scan.shot.url)}" target="_blank" rel="noopener">Live ↗</a>` : 'Live'
-  return `<ul class="where">${one(icon('laptop'), 'Mac', files ? `${count(files, 'file')} changed, saved here but not committed to Git` : scan.unread?.length ? `${count(scan.unread.length, 'folder')} could not be read` : 'all changes are committed')}${one(icon('branch'), 'GitHub', github)}${words ? one(`<i class="live-mark ${look}"></i>`, site, words) : ''}</ul>`
+  return `<ul class="where">${one(icon('laptop'), 'Mac', files ? `${count(files, 'file')} not committed` : scan.unread?.length ? `${count(scan.unread.length, 'folder')} could not be read` : 'all changes are committed')}${committed ? one(icon('check'), 'Committed', committed) : ''}${one(icon('branch'), 'GitHub', github)}${words ? one(`<i class="live-mark ${look}"></i>`, site, words) : ''}</ul>`
 }
 
 const unsavedOf = scan => scan.unsaved ?? (scan.current?.uncommitted ? [{ folder: 'main folder', files: scan.current.uncommitted }] : [])
@@ -2309,7 +2341,7 @@ function careBlock(scan, copy) {
   ].filter(Boolean)
   const row = (name, lines, button = '') => `<div class="fact"><span class="k">${name}</span><span class="v">${lines.map(line => `<span>${line}</span>`).join('')}</span>${button}</div>`
   const branch = item => `<b>${esc(shortBranch(item.branch))}</b> ${esc(item.subject)} <span class="soft">${item.isGone ? 'deleted on GitHub, ' : ''}last changed ${esc(day(item.date))}</span>`
-  const act = (kind, words, text) => `<button class="link go"${off(sent.has(kind))} data-act="${kind}" data-copy="${esc(text)}">${sent.has(kind) ? 'Sent' : words}</button>`
+  const act = (kind, words, text) => `<button class="link go"${off(isPending(kind))} data-act="${kind}" data-copy="${esc(text)}">${isPending(kind) ? 'Sent' : words}</button>`
   const rows = [
     files.length ? row('Uncommitted changes', files.map(one => `${count(one.files, 'file')} in ${one.folder === 'main folder' ? 'the main folder' : `the worktree <b>${esc(shortBranch(one.folder))}</b>`}`)) : '',
     ahead > 0 && scan.where !== 'laptop' ? row('Not pushed', [`${count(ahead, 'commit')} on local main, not on GitHub yet`]) : '',
@@ -2330,7 +2362,7 @@ function project(state) {
     <section class="git">
       <div class="gtop">${whereLine(scan)}${outLink(scan.repo, 'Open GitHub')}</div>
       ${sayAbout(state)}
-      <div class="gline"><h3>Branches</h3><span class="soft">${scan.prs.length ? count(scan.prs.length, 'open pull request') : 'No open pull requests'}. Select one to review it, or a change on main to see or revert it.</span></div>
+      <div class="gline"><h3>Branches</h3><span class="soft">${scan.prs.length ? `${count(scan.prs.length, 'open pull request')}. Select one to review it, or` : 'No open pull requests. Select'} a change on main to see or revert it.${scan.saved?.notInMain && !scan.prs.some(pr => pr.branch === scan.saved.name) ? ` Not drawn: ${count(scan.saved.notInMain, 'commit')} on ${esc(scan.saved.name)}, which has no pull request.` : ''}</span></div>
       <div class="stage" data-picked="${esc(picked ?? '')}">${graph(state)}</div>
       <div class="gcards">${scan.prs.map(pr => changeCard(state, pr)).join('')}${points.map((point, index) => pointCard(scan, point, index)).join('')}</div>
       ${careBlock(scan, state.copy)}
@@ -2808,6 +2840,7 @@ const riskTitle = fact => {
 }
 // What loses data or money, or exposes someone, comes first, in this order. What only helps a project grow comes last.
 const URGENT = ['Secret keys stay on the server', 'Payment messages are verified', 'Each account can open only its own data', 'Private files open only for their owner', 'A database backup has been restored as a test', 'Saved data is preserved after updates', 'Failed checks block merging']
+const MINE = ['Secret keys stay on the server', 'Payment messages are verified', 'Saved data is preserved after updates']
 const GROWTH = ['Usage is measured', 'Common AI mistakes are tested automatically', 'Merged changes are deployed automatically', 'A public version is available']
 const CHECK = { 'A database backup has been restored as a test': 'Test restore', 'Saved data is preserved after updates': 'Test an update', 'Each account can open only its own data': 'Test access', 'Private files open only for their owner': 'Test access', 'Emails arrive in the inbox, not in spam': 'Test delivery' }
 // Which gap is unfolded: undefined for the first one, null when she closed it.
@@ -2816,14 +2849,18 @@ let openGap
 function missingBlock(scan, real) {
   const all = [...real.values()].flatMap(one => (one.facts ?? []).map((fact, index) => {
     const [name, why, when, how, isForPeople] = GAPS[fact.text] ?? [fact.text]
-    return { fact, id: one.id, key: `part-${one.id}:${index}`, name, why, when, how, isForPeople }
+    return { fact, id: one.id, key: `part-${one.id}:${index}`, name, why, when, how }
   }))
   if (!all.length) return ''
-  const isOnlyMine = isPersonal(scan)
-  const groupOf = ({ fact, isForPeople }) => (fact.is === true ? 'have' : GROWTH.includes(fact.text) || (isForPeople && isOnlyMine) ? 'grow' : URGENT.includes(fact.text) ? 'now' : 'release')
+  // A site that is only on this Mac has no visitors, whatever it will be one day.
+  const isUnborn = isSite(scan) && scan.where === 'laptop'
+  const isOnlyMine = isPersonal(scan) || isUnborn
+  // While one person uses it on their own computer, only what is known to lose data or money cannot wait.
+  const isMineNow = fact => fact.is === false && MINE.includes(fact.text)
+  const groupOf = ({ fact }) => (fact.is === true ? 'have' : isOnlyMine ? (isMineNow(fact) ? 'now' : GROWTH.includes(fact.text) ? 'grow' : 'release') : GROWTH.includes(fact.text) ? 'grow' : URGENT.includes(fact.text) ? 'now' : 'release')
   const of = name => all.filter(gap => groupOf(gap) === name)
-  const order = gap => URGENT.indexOf(gap.fact.text)
-  const [now, release, grow, have] = [of('now').sort((one, other) => order(one) - order(other)), of('release'), of('grow'), of('have')]
+  const order = gap => (URGENT.includes(gap.fact.text) ? URGENT.indexOf(gap.fact.text) : URGENT.length)
+  const [now, release, grow, have] = [of('now').sort((one, other) => order(one) - order(other)), of('release').sort((one, other) => order(one) - order(other)), of('grow'), of('have')]
   const first = openGap === undefined ? now[0]?.key : openGap
   const act = ({ fact, key, id, name }, isMain) => {
     // The buttons act on the version that was scanned as current, never on another one that is only looked at.
@@ -2831,7 +2868,7 @@ function missingBlock(scan, real) {
     const kind = isMain ? 'btn main' : 'link go'
     const arrow = isMain ? '' : icon('arrow')
     if (fact.is === false) return `<button class="${kind}" data-wish-for="${esc(TODO[fact.text] ?? `Add: ${name}`)}">${ADD[fact.text] ?? 'Preview adding it'}${arrow}</button>`
-    if (fact.is === null) return `<button class="${kind}"${off(sent.has(key))} data-act="part" data-post="${esc(key)}" data-copy="${esc(`In ${scan.path}: check whether this is true: "${fact.text}". Tell me how you would test it. Start when I say yes.`)}">${sent.has(key) ? 'Sent' : `${CHECK[fact.text] ?? 'Run check'}${arrow}`}</button>`
+    if (fact.is === null) return `<button class="${kind}"${off(isPending(key))} data-act="part" data-post="${esc(key)}" data-copy="${esc(`In ${scan.path}: check whether this is true: "${fact.text}". Try it on a copy with made-up data, never with real data. If it needs a real account, ask me first.`)}">${isPending(key) ? 'Sent' : `${CHECK[fact.text] ?? 'Run check'}${arrow}`}</button>`
     if (fact.text === 'Automated tests exist') return `<a class="link go" href="#tests">View tests${arrow}</a>`
     if (/^https:\/\/github\.com\//.test(fact.url ?? '')) return `<a class="link go" href="${esc(fact.url)}" target="_blank" rel="noreferrer">View workflow${icon('out')}</a>`
     return ''
@@ -2847,10 +2884,10 @@ function missingBlock(scan, real) {
   const list = gaps => `<ul class="risks">${gaps.map(row).join('')}</ul>`
   const group = (key, title, gaps, mark = '') => (gaps.length ? `<details class="rk-group" ${keep(`ready-${key}`)}><summary>${mark}<h4>${title}</h4><span>${gaps.length}</span>${chev}</summary>${list(gaps)}</details>` : '')
   const kind = (scan.kind?.name ?? 'project').replace(/^an? |Claude Code /g, '').replace(/,.*$/, '') || 'project'
-  return `<section class="missing"><div class="ready-head"><h3>Project readiness</h3><p><span>${have.length} of ${all.length} configured</span><i></i><span>Ranked for a ${esc(kind)} ${isOnlyMine ? 'only you use' : 'other people can use'}</span></p></div>
+  return `<section class="missing"><div class="ready-head"><h3>Project readiness</h3><p><span>${have.length} of ${all.length} configured</span><i></i><span>Ranked for a ${esc(kind)} ${isUnborn && !isPersonal(scan) ? 'that is only on this Mac' : isOnlyMine ? 'only you use' : 'other people can use'}</span></p></div>
     <div class="rk-now"><h4>Needs attention now</h4><span>${now.length}</span></div>
-    ${now.length ? list(now.slice(0, 2)) : `<p class="rk-none">${icon('done')}Nothing needs attention now.</p>`}${group('more', 'More that needs attention now', now.slice(2))}
-    ${group('release', 'Before your next release', release)}${group('grow', 'As your project grows', grow)}${group('have', 'Already configured', have, `<span class="is yes">${icon('done')}</span>`)}</section>`
+    ${now.length ? list(now.slice(0, 2)) : `<p class="rk-none">${icon('done')}${isOnlyMine ? (isUnborn && !isPersonal(scan) ? 'Nothing here needs attention while it is only on this Mac.' : 'Nothing here needs attention while only you use it.') : 'Nothing needs attention now.'}</p>`}${group('more', 'More that needs attention now', now.slice(2))}
+    ${group('release', isOnlyMine ? 'Before other people use it' : 'Before your next release', release)}${group('grow', 'As your project grows', grow)}${group('have', 'Already configured', have, `<span class="is yes">${icon('done')}</span>`)}</section>`
 }
 
 // Another version she chose to look at, by its name; kept for this tab, like the view.
@@ -3522,10 +3559,14 @@ const FEW_FINDINGS = 6
 
 // One press on this page. Sent, it rests until the finding or the run has moved on.
 function testButton(act, id, label, copy, look) {
-  const isSent = sent.has(id)
+  const isSent = isPending(id)
   return `<button class="${look}"${off(isSent)} data-act="${act}" data-post="${esc(id)}" data-copy="${esc(copy)}">${isSent ? 'Sent' : esc(label)}</button>`
 }
-const pressNote = isSent => `<div class="copied${isSent ? ' on still' : ''}" role="status">${isSent ? SENT : ''}</div>`
+// `ids`: the presses this place is about. The last one with a result shows it.
+const pressNote = (isSent, ids = []) => {
+  const last = ids.map(requestOf).filter(Boolean).sort((one, other) => other.at - one.at)[0]
+  return last ? `${progress(last.from)}<div class="copied" role="status"></div>` : `<div class="copied${isSent ? ' on still' : ''}" role="status">${isSent ? SENT : ''}</div>`
+}
 // When the answer to a request of this kind last came in.
 const latest = stamps => stamps.filter(Boolean).sort().at(-1)
 function answered(run, kind) {
@@ -3633,7 +3674,8 @@ function findingRow(scan, one, testers, index) {
     one.retest ? [isOpenFinding(one) && one.retest.result === 'passed' ? 'Earlier retest' : 'Retest', `<b class="${one.retest.result === 'passed' ? 'good' : 'bad'}">${one.retest.result === 'passed' ? 'Passed' : 'Failed'}</b> ${esc([dayOf(one.retest.at), one.retest.by].filter(Boolean).join(' · '))}${one.retest.how ? `<br>${esc(one.retest.how)}` : ''}`] : null,
   ].filter(Boolean)
   const box = advice ?? (note && isOpenFinding(one) ? note : null)
-  const isSent = ['fix', 'retest', 'steps'].some(verb => sent.has(`${verb}:${one.id}`))
+  const presses = ['fix', 'retest', 'steps'].map(verb => `${verb}:${one.id}`)
+  const isSent = presses.some(isPending)
   const buttons = findingButtons(scan, one)
   return `
     <details class="finding${fresh(key)}" ${keep(key)}>
@@ -3648,7 +3690,7 @@ function findingRow(scan, one, testers, index) {
         ${seenPicture(one.picture, one.title)}
         ${box ? `<div class="recommend"><svg class="icon"><use href="#i-bulb"/></svg><div><b>${box[0]}</b><span>${esc(box[1])}</span></div></div>` : ''}
         ${loopLine(one)}
-        ${buttons ? `<div class="test-acts"><div class="choices">${buttons}</div>${pressNote(isSent)}</div>` : ''}
+        ${buttons ? `<div class="test-acts"><div class="choices">${buttons}</div>${pressNote(isSent, presses)}</div>` : ''}
         ${facts.length ? `<details class="tech" ${keep(`${key}-more`)}><summary>${one.steps?.length || one.evidence ? 'Evidence and steps' : 'Details'}${chev}</summary><dl>${facts.map(row).join('')}</dl></details>` : ''}
       </div>
     </details>`
@@ -3713,7 +3755,7 @@ const coverRow = (mark, name, says, act = '', more = '') => `
 function coverage(scan, run, isFirst) {
   const row = coverRow
   const button = (kind, label) => (isFirst || isTesting(run, kind) ? '' : runButton(scan, kind, label, 'link go') )
-  const note = kind => pressNote(sent.has(kind))
+  const note = kind => pressNote(sent.has(kind), [kind])
   const whenOf = (held, words) => [words, held.did, dayOf(held.at)].filter(Boolean).join(' · ')
   const crew = kind => {
     const list = testersOf(run, kind)
@@ -3782,7 +3824,7 @@ function recommendedBlock(scan, run) {
     <section class="worth test-acts">
       <h2>${rows.some(([kind]) => !['fixes', 'agreed'].includes(kind)) ? 'Recommended before merging' : 'Recommended tests'}</h2>
       <ul>${rows.map(([, name, why]) => `<li><b>${esc(name)}</b><span class="soft">${esc(why)}</span></li>`).join('')}</ul>
-      ${runButton(scan, kinds, rows.length === 1 ? 'Run this test' : `Run ${rows.length} tests`, 'btn small')}${pressNote(sent.has(kinds))}
+      ${runButton(scan, kinds, rows.length === 1 ? 'Run this test' : `Run ${rows.length} tests`, 'btn small')}${pressNote(sent.has(kinds), [kinds])}
     </section>`
 }
 
@@ -3802,7 +3844,7 @@ function analysis(ai, traces, scan, run) {
   return `
     <h2>AI evaluation</h2>
     <p class="soft lede">This project uses AI${evidence.length ? `: ${esc(evidence.join(', '))}` : ''}.${traces.length ? ` ${count(traces.length, 'answer')} judged, ${traces.filter(one => one.verdict === 'bad').length || 'none'} bad.` : ''}</p>
-    <div class="test-acts">${isTesting(run, 'ai') ? '' : runButton(scan, 'ai', traces.length ? 'Rerun evaluation' : 'Evaluate the AI', 'btn small')}${pressNote(sent.has('ai'))}</div>
+    <div class="test-acts">${isTesting(run, 'ai') ? '' : runButton(scan, 'ai', traces.length ? 'Rerun evaluation' : 'Evaluate the AI', 'btn small')}${pressNote(sent.has('ai'), ['ai'])}</div>
     ${rows.length ? `<div class="cols t-grid meta"><span>Tester</span><span>Asked</span><span>Answered</span><span>Verdict</span><span>Note</span><span></span></div>${rows.join('')}` : '<p class="empty">No answers recorded.</p>'}`
 }
 
@@ -3899,7 +3941,7 @@ function requirementRow(scan, one) {
   const counts = standingWords(one)
   return `
     <details class="req is-${one.look}" ${keep(key)}>
-      <summary><span class="verdict-sign" aria-hidden="true">${sign ? icon(sign) : ''}</span><b>${esc(one.title)}</b><span class="state ${look}">${word}</span>${isUntested ? test(one.look === 'changed' ? 'Test again' : 'Run check', 'link go') : ''}${chev}</summary>
+      <summary><span class="verdict-sign" aria-hidden="true">${sign ? icon(sign) : ''}</span><b>${esc(one.title)}</b>${isPending(id) ? `<span class="state ${requestOf(id)?.state === 'started' ? 'working' : 'waiting'}">${requestOf(id) ? howFar(requestOf(id))[0] : 'Sent'}</span>` : `<span class="state ${look}">${word}</span>`}${chev}</summary>
       <div class="req-body">
         <div>
           ${one.expected || one.observed ? `<dl>${said('Expected', one.expected)}${said('Actual', one.observed)}</dl>` : `<p class="soft">${one.look === 'open' ? 'This task isn’t finished.' : 'No expected result recorded.'}</p>`}
@@ -3909,7 +3951,7 @@ function requirementRow(scan, one) {
       </div>
       ${one.look === 'failed' && one.next ? `<div class="recommend"><svg class="icon"><use href="#i-bulb"/></svg><div><span>${esc(one.next)}</span></div></div>` : ''}
       ${form?.what === one.id ? formBox('Requirement', 'Visitors can download the résumé', 'Save')
-        : `<div class="test-acts"><div class="choices">${isUntested ? '' : test('Retest', 'btn small')}${proof}${edit}</div>${pressNote(sent.has(id))}</div>`}
+        : `<div class="test-acts"><div class="choices">${test(isUntested && one.look !== 'changed' ? 'Run check' : 'Retest', 'btn small')}${proof}${edit}</div>${pressNote(sent.has(id), [id])}</div>`}
     </details>`
 }
 
@@ -3971,7 +4013,8 @@ function verificationView(scan, run, list) {
   const add = form?.what === 'add' ? formBox('New requirement', 'Visitors can download the résumé', 'Add requirement') : ''
   const inBar = ['passed', 'undated', 'failed', 'changed', 'not-tested', 'waiting', 'open']
   const signs = [...list].sort((a, b) => inBar.indexOf(a.look) - inBar.indexOf(b.look))
-  const extracting = pressNote([...sent.keys()].some(id => String(id).startsWith('extract')))
+  const drafts = [...new Set([...sent.keys(), ...(lastState?.requests ?? []).map(one => one.from)])].filter(id => String(id).startsWith('extract'))
+  const extracting = pressNote(drafts.some(id => sent.has(id)), drafts)
   const filled = !list.length ? `
       <h2>Requirements</h2>
       <section class="blank test-acts">
@@ -3982,6 +4025,7 @@ function verificationView(scan, run, list) {
       <div class="example">${icon('star')}<div><span class="soft">Example requirement</span><b>${hasPages(scan, run) ? 'Visitors can open the site without signing in.' : 'Saved data is still there after a restart.'}</b><span class="soft">${hasPages(scan, run) ? 'Tested in a signed-out browser.' : 'Tested by closing and opening the app.'}</span></div></div>` : `
       <h2>Requirements<span class="count">${passed} of ${list.length} verified</span></h2>
       <div class="req-bar" aria-hidden="true">${signs.map(one => `<i class="is-${one.look}"></i>`).join('')}</div>
+      <p class="soft unsaid">Verified means it was tried on the running product and the result was written down.${scan.testFiles ? ` The ${count(scan.testFiles, 'automated test file')} in the code ${scan.testFiles === 1 ? 'is' : 'are'} separate: ${scan.testFiles === 1 ? 'it checks' : 'they check'} the code, and whether ${scan.testFiles === 1 ? 'it passes' : 'they pass'} is not known here.` : ''}</p>
       <div class="reqs tests-flow">${list.map(one => requirementRow(scan, one)).join('')}</div>
       ${add || `<div class="req-more test-acts"><button class="link go" data-form="add">Add requirement</button>${(run?.criteria ?? []).some(one => !one.isHers) ? '' : draftButton(scan, 'link go')}${extracting}</div>`}
       ${silent > 0 ? `<p class="soft unsaid">${count(silent, 'task')} ${silent === 1 ? 'has' : 'have'} no "Done when" and ${silent === 1 ? 'is' : 'are'} not listed here.</p>` : ''}`
@@ -4317,7 +4361,7 @@ function testsPage(held, scan) {
     <section class="tests">
       <nav class="test-views" aria-label="Tests">${Object.entries(TEST_VIEWS).map(([view, [word]]) => `<button data-tests="${view}"${name === view ? ' class="on" aria-current="true"' : ''}><b data-word="${word}">${word}</b>${counts[view] ? ` <span>${counts[view]} ${units[view]}</span>` : ''}</button>`).join('')}</nav>
       <div class="asks test-acts"><div class="asks-line"><div><h3>${TEST_VIEWS[name][1]}</h3>${says ? `<p>${esc(says)}</p>` : ''}</div>
-        <div class="asks-end"><div class="choices">${isNew ? '<button class="btn" data-form="test">New test</button>' : ''}${press}</div></div></div>${kind ? pressNote(sent.has(kind) || (isNew && [...sent.keys()].some(id => String(id).startsWith('with:')))) : ''}</div>
+        <div class="asks-end"><div class="choices">${isNew ? '<button class="btn" data-form="test">New test</button>' : ''}${press}</div></div></div>${kind ? pressNote(sent.has(kind) || (isNew && [...sent.keys()].some(id => String(id).startsWith('with:'))), [kind, ...(isNew ? (lastState?.requests ?? []).map(one => one.from).filter(id => id.startsWith('with:')) : [])]) : ''}</div>
       ${isNew && form?.what === 'test' ? formBox('What should be tested?', 'Send the contact form on a phone', 'Start test', cast) : ''}
       ${views[name](scan, name === 'verification' ? held : run, list)}
     </section>`
@@ -4759,7 +4803,7 @@ function draw(read) {
   // A start that is over can be pressed again, in every tab. A press the chat has not taken yet keeps its mark.
   for (const one of state.requests ?? []) {
     const at = Number(sent.get(one.from)) || 0
-    if (one.step === 'start' && sent.has(one.from) && !isUnderWay(one) && ((one.endedAt ?? 0) > at || Date.now() - at > SURE_MS)) sent.delete(one.from)
+    if (sent.has(one.from) && !isUnderWay(one) && ((one.endedAt ?? 0) > at || Date.now() - at > SURE_MS)) sent.delete(one.from)
   }
   // The chat took the part up: if it is left again, the button works again.
   if (state.isWorking) for (const goal of openGoals(state)) goal.parts.forEach((part, index) => part.status === 'doing' && sent.delete(`goal-${goal.id}:${index + 1}`))
@@ -4991,8 +5035,8 @@ document.addEventListener('click', async event => {
     else button.disabled = true
     if (act === 'choice') markSent(post, Number(button.dataset.choice))
     else if (act === 'task' || /^goal-/.test(post)) markSent(post, Date.now())
-    else if (act === 'do' || act === 'part' || act === 'version' || act === 'undo' || act === 'shots' || act === 'compare') markSent(post, 'do')
-    else if (act === 'sync' || act === 'tidy') markSent(act, true)
+    else if (act === 'do' || act === 'part' || act === 'version' || act === 'undo' || act === 'shots' || act === 'compare') markSent(post, Date.now())
+    else if (act === 'sync' || act === 'tidy') markSent(act, Date.now())
     // Later and Dismiss show in the list at once; a fix, a retest or a run rests until it has moved on.
     else if (['test', 'trial', 'pattern'].includes(act) || /^(fix|retest|guard|rule|propose|steps):/.test(post)) markSent(post, Date.now())
     if (button.dataset.formSend !== undefined) {

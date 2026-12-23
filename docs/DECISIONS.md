@@ -301,3 +301,24 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Now
   - Source: `docs/HUMAN-REVIEW.md`
   - Details: One small tool, `result`, instead of more fields on the post tool, because its facts differ from a post's. A copy is made at handover, since a live preview broke within minutes while another agent changed the same folder. The rule names every change to how something looks or reads, not only a finished goal: with "not a small fix" a real chat restyled a page and handed nothing over. Copies and answers lie in `panel/looks/`, outside Git; the answers are written by the page's server alone, so they also count while no chat is connected.
+- 2026-12-23 · Checks run beside the chat, and every press keeps its result
+  - Decision: A test or check starts in a background agent, at most two at a time and one in a browser. Each press shows its state and result where it was pressed and on Now, until something newer replaces it.
+  - Why: Every press went into the one main chat, waited behind its work and often left no result.
+  - Not: A second permanent agent for tests
+  - Not: Opening a separate chat for each check (one more thing to manage)
+  - Not: The Checker for browser tests (it has no browser)
+  - Scope: Agents
+  - Source: conversation
+  - Details: `plugin/hooks/checks.ts`. Fixes, Checker reviews and claims that need a real account stay in the chat.
+- 2026-12-23 · Early projects are not asked for what only a published product needs
+  - Decision: While a project is only on this Mac, hosting, monitoring and public error pages stand folded as later work. A missing backup stays under “Needs you”.
+  - Why: You want to explore the product without being prompted to fix things all the time.
+  - Not: Removing the readiness list
+  - Scope: Structure
+  - Source: conversation
+  - Details: `missingBlock` in `panel/app.js`, `isEarly` and `weightOf` in `plugin/hooks/outcome.js`.
+- 2026-12-23 · Feature development of Tiny PM is frozen
+  - Decision: After this round only faults are fixed. Ideas are kept outside the page and are not offered as tasks.
+  - Why: “I want to spend the next week building products with Tiny PM, rather than continuing to build Tiny PM.”
+  - Scope: Tiny PM
+  - Source: conversation

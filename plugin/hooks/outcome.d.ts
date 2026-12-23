@@ -30,6 +30,7 @@ export function heldBy(goal: Goal, part: GoalPart): GoalPart[]
 export function partAsked(goals: Goal[], tie: Post['tie']): { goal: Goal; part: GoalPart } | null
 type GateItem = { text: string; isDone: boolean | null }
 export function isLocalGoal(goal: Goal | null | undefined, scan: Scan | null | undefined): boolean
+export function isEarly(goal: Goal | null | undefined, scan: Scan | null | undefined): boolean
 export function splitGate(gate: Scan['gate'], goal: Goal | null | undefined, scan: Scan | null | undefined): { now: GateItem[]; later: GateItem[] }
 export function weightOf(post: Post, isComplete?: boolean): Weight
 export const isNewer: (publishes: Publishes | null | undefined, verified: Goal['verified'] | null) => boolean

@@ -59,10 +59,15 @@ const branchWords = ({ branches, more }: ReturnType<typeof onlyHere>) => {
   const rest = branches.length - shown.length + more
   return listed([...shown, ...(rest > 0 ? [`${rest} more`] : [])])
 }
+const commits = (number: number) => `${number} commit${number === 1 ? '' : 's'}`
 export function backupWords(scan: Scan) {
   const held = onlyHere(scan)
+  // What would be lost with this Mac, first: the names of branches alone do not say how much work they hold.
+  const saved = scan.saved
+  const size = !saved || saved.only === 0 ? '' : `${commits(saved.only)} ${saved.only === 1 ? 'exists' : 'exist'} only on this Mac${!saved.isMain && saved.notOnGitHub > 0 ? `, ${saved.notOnGitHub === saved.only ? 'all' : saved.notOnGitHub} of them on ${saved.name}, the branch with the product` : ''}.`
   const files = held.files === 0 ? '' : `${held.files} uncommitted file${held.files === 1 ? ' is' : 's are'} not in ${held.branches.length + held.more === 1 ? 'it' : 'them'} and must be committed first.`
   return [
+    size,
     held.branches.length ? `${held.branches.length + held.more === 1 ? 'Branch' : 'Branches'} only on this Mac: ${branchWords(held)}.` : '',
     files,
     held.unread > 0 ? 'Some folders could not be read, so there may be more.' : '',

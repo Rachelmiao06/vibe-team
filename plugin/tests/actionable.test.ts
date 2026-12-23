@@ -68,9 +68,11 @@ describe('the list of the stage follows the goal', () => {
     expect(now.map(item => item.text)).toEqual(['Project rules in CLAUDE.md', 'Colors defined as design tokens'])
     expect(later.map(item => item.text)).toEqual(['Vercel connected', 'First pull request merged'])
   })
-  test('any other goal keeps the whole list', () => {
+  test('a goal that speaks of publishing, or a project that is on GitHub, keeps the whole list', () => {
     const goal = (title: string, results: string[] = []) => moveGoals([], { title, done_when: results, parts: [{ name: 'Build' }] }).goals[0] as any
-    for (const one of [goal('Open the shop'), goal('Build a prototype', ['It opens at a public link']), goal('Deploy the prototype'), goal('Clickable prototype', ['Anyone can open it from a URL']), goal('Prototype to hosted site'), goal('Replace the prototype with the real app for customers')]) expect(splitGate(gate, one, scanOf()).later).toEqual([])
+    // Only on this Mac, and nothing about publishing was agreed: a deployment is early, but it is not said that the goal stays local.
+    expect([splitGate(gate, goal('Open the shop'), scanOf()).later.length, isLocalGoal(goal('Open the shop'), scanOf()), splitGate(gate, goal('Open the shop'), scanOf({ where: 'github' })).later.length]).toEqual([2, false, 0])
+    for (const one of [goal('Build a prototype', ['It opens at a public link']), goal('Deploy the prototype'), goal('Clickable prototype', ['Anyone can open it from a URL']), goal('Prototype to hosted site'), goal('Replace the prototype with the real app for customers')]) expect(splitGate(gate, one, scanOf()).later).toEqual([])
     expect(isLocalGoal(planned()[0] as any, scanOf({ where: 'live' }))).toBe(false)
     // "Prototype" alone is taken for local only while the project is nowhere else; "nothing is published" is no wish to publish.
     expect([isLocalGoal(goal('Build a prototype'), scanOf()), isLocalGoal(goal('Build a prototype'), scanOf({ where: 'github' }))]).toEqual([true, false])

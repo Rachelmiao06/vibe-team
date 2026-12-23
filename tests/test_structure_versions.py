@@ -88,6 +88,37 @@ class Which(Made):
         self.assertEqual((found['kind']['kind'], found['otherVersions']), ('website', []))
         self.assertIn('data', [part['id'] for part in found['structure']['parts']])
 
+    def test_what_is_saved_and_decided_is_read_from_the_branch_with_the_product(self):
+        self.save({'README.md': '# Water log'})
+        self.git('checkout', '-qb', 'iteration-1')
+        self.save({**APP, 'docs/DECISIONS.md': '- 2026-12-20 · Keep data on the phone · No account needed\n', 'app.test.js': 'test()\n'})
+        self.save({'index.html': APP['index.html'] + '<p>'})
+        self.put({'sw.js': '// changed'})
+        found = self.scan()
+        self.assertEqual((found['decisions']['on'], found['decisions']['count'], found['testFiles']), ('iteration-1', 1, 1))
+        saved = found['saved']
+        self.assertEqual({key: saved[key] for key in ('name', 'commits', 'notInMain', 'only', 'uncommitted', 'isMain', 'hasGitHub')},
+                         {'name': 'iteration-1', 'commits': 3, 'notInMain': 2, 'only': 3, 'uncommitted': 1, 'isMain': False, 'hasGitHub': False})
+        self.assertEqual(saved['sha'], self.git('rev-parse', '--short', 'iteration-1').strip())
+        # A project that is not on GitHub has no gap that only GitHub can hold.
+        self.assertNotRegex(json.dumps(found['structure']), 'GitHub could not be reached|Failed checks block merging|GitHub scans')
+        # Merged, the four steps tell it apart.
+        self.git('commit', '-qam', 'x')
+        self.git('checkout', '-q', 'main')
+        self.git('merge', '-q', 'iteration-1')
+        saved = self.scan()['saved']
+        self.assertEqual((saved['notInMain'], saved['isMain'], saved['uncommitted']), (0, True, 0))
+
+    def test_commits_that_a_copy_holds_are_not_called_only_here(self):
+        self.save({'README.md': '# Water log', **APP})
+        copy = os.path.join(self.home, 'copy.git')
+        self.git('clone', '-q', '--bare', self.project, copy)
+        self.git('remote', 'add', 'origin', copy)
+        self.git('fetch', '-q', 'origin')
+        self.assertEqual((self.scan()['saved']['only'], self.scan()['saved']['hasGitHub']), (0, True))
+        self.save({'index.html': APP['index.html'] + '<p>'})
+        self.assertEqual(self.scan()['saved']['only'], 1)
+
     def test_a_branch_never_makes_an_empty_main_built_or_online(self):
         self.save({'README.md': '# Water log', 'docs/SPEC.md': '# Plan'})
         self.git('checkout', '-qb', 'iteration-1')

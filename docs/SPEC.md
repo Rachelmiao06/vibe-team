@@ -205,6 +205,20 @@ Only the part of the page that changed is drawn again, and never while something
 - `python3 tests/behaviour.py --compare` asks the real consultant, Coordinator and Checker, and plain Claude beside them. It uses her Claude plan (about $4.70 for a full run with two tries each, measured on 22 December), so it is run by hand, after a change to their instructions.
 - Wording (Rachel, 20 December): `plugin/guides/writing.md` holds the standard, the glossary and the status words. The chat rules, the helpers, the tools that post to the page and the Explain prompt follow it, so text written by an agent does too. `tests/test_writing.py` refuses wording that was replaced and instructions that ask for oversimplified text.
 
+## Every press has a result (23 December)
+
+- A press becomes a request with its own number, kept with the project: Received or Queued, Running, Waiting for your answer, Blocked, Failed or Completed, with who does it, what changed and where to look. The page shows it under the button and on Now, also after a reload and in another chat. The last 40 are kept. Code: `plugin/hooks/requests.ts`, `howFar` in `panel/app.js`.
+- Completed is refused while an agent still works for the request. With a question of its own still open, it counts as waiting for that answer.
+- Checks run apart from the chat (`plugin/hooks/checks.ts`): each in a background agent, two at a time, one of them in a browser. That is every test of a requirement, a finding or the product, the analysis of findings, and the claims that can be tried on a copy with made-up data. What GitHub can answer is read again without an agent.
+- Such an agent cannot commit, push, merge, publish, post to the page or change files in a project. The plugin refuses the plain commands; it is no lock against a script that hides one. Permission questions of Claude Code still reach you.
+- Without background agents or without a browser the chat gets the check, in line behind its current step, and the page says why.
+- Still in the chat: a Checker review, screenshots, your own tests, fixes, anything that changes the project, and every claim that needs a real account, inbox or backup.
+- A check belongs to one commit. When the code moved on, its result says so.
+
+## How far work is saved (23 December)
+
+`saved` in the scan tells four steps apart for the branch that holds the product: not committed, committed, in main, on GitHub. Published is a fifth, read from the deployments. Memory reads the decision log of that same branch. While a site is only on this Mac, or the only user is you, Structure asks for nothing except a proven risk to data or money, and what only a published product needs stands under "For later".
+
 ## Human Review (23 December)
 
 The design is `docs/HUMAN-REVIEW.md`. `python3 tests/round_trip.py three` tries it with a real chat, without naming the tool to it. A chat hands over a result with the tool `result` (`plugin/hooks/look.ts`): a title that does not judge, what was asked, one to three sentences on what changed, files or a local address, known problems, and what was checked with its evidence. The tool refuses praise in the title, more than three sentences, nothing to look at, a check without evidence and an agent named as expert.
