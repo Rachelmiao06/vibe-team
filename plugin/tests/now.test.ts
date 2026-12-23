@@ -23,10 +23,12 @@ const scanOf = (more: Record<string, unknown> = {}) => ({
 const goal = (more: Record<string, unknown> = {}, status = 'next') => ({ id: 'g1', title: 'Open the shop', isAgreed: true, parts: ['Accounts', 'Payments', 'Delivery', 'Reviews'].map(name => ({ name, note: '', status, after: [], steps: [], prs: [] })), ...more }) as any
 
 function world(on: any, { scan = scanOf(), kept = {} as Record<string, unknown> } = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], logged: [] as string[][], owners: [] as any[], inbox: '', failing: false, scan, me: 'chat-1', hasPlan: true }
+  const seen = { page: [] as any[], prompts: [] as string[], logged: [] as string[][], owners: [] as any[], gaveBack: [] as any[], isDeaf: false, inbox: '', failing: false, scan, me: 'chat-1', hasPlan: true }
   const clock = mock.clock(on)
   // The mark of the chat that takes her presses, as the page's server reads it.
   on('store.set', { key: 'owner' }, (_: any, e: any, next: any) => { seen.owners.push(e.value); return next(e) })
+  // The presses the page is told nothing was done with.
+  on('store.set', { key: 'refused' }, (_: any, e: any, next: any) => { seen.gaveBack = e.value; return next(e) })
   mock.store(on, { project: '~/dev/shop', inboxOffset: 0, ...kept })
   on('session.id', () => ({ value: seen.me }))
   on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
@@ -36,7 +38,7 @@ function world(on: any, { scan = scanOf(), kept = {} as Record<string, unknown> 
   on('ui.close', () => ({ value: undefined }))
   on('ui.toast', () => ({ value: undefined }))
   on('prompt.compose', () => ({ sections: [] }))
-  on('prompt.submit', (_: any, e: any) => { if (e.origin.kind === 'plugin') seen.prompts.push(e.text); return { text: e.text, context: e.context } })
+  on('prompt.submit', (_: any, e: any) => { if (e.origin.kind === 'plugin' && seen.isDeaf) throw new Error('closed'); if (e.origin.kind === 'plugin') seen.prompts.push(e.text); return { text: e.text, context: e.context } })
   on('tool.call', () => (seen.failing ? { result: 'exit 1', isError: true } : { result: {} }))
   on('model.complete', () => ({ value: { isAnswered: true, text: 'Because.' } }))
   on('turn.start', (_: any, e: any) => ({ turnId: e.turnId }))
@@ -749,6 +751,38 @@ describe('handing advice over, and what became of it', () => {
     expect(one(at).state).toBe('completed')
   })
 
+  test('a press that did not reach the chat is not called sent', async ($, on) => {
+    const at = world(on, small)
+    await open($)
+    at.isDeaf = true
+    await hand(at)
+    expect(one(at)).toMatchObject({ state: 'blocked', note: 'It could not be passed to the chat.' })
+    expect(at.gaveBack.map((held: any) => held.id)).toEqual(['tip-small-g1'])
+    // Pressed again when the chat is there, it goes.
+    at.isDeaf = false
+    await hand(at)
+    expect(one(at)).toMatchObject({ state: 'received' })
+    expect(at.prompts).toHaveLength(1)
+  })
+
+  test('an answer that did not reach the chat leaves the question open', async ($, on) => {
+    const at = world(on)
+    await open($)
+    await post($, { kind: 'decision', text: 'Which look?', options: ['Warm', 'Plain', 'Not now'] })
+    const id = at.shown().posts.find((held: any) => held.text === 'Which look?').id
+    const isOpen = () => !at.shown().posts.find((held: any) => held.id === id)?.answered
+    at.isDeaf = true
+    for (const choice of [0, 2]) {
+      await press(at, { kind: 'choice', postId: id, choice, shown: 'shop' })
+      expect(isOpen()).toBe(true)
+      expect(at.gaveBack.at(-1).id).toBe(id)
+    }
+    at.isDeaf = false
+    await press(at, { kind: 'choice', postId: id, choice: 1, shown: 'shop' })
+    expect(isOpen()).toBe(false)
+    expect(at.prompts[0]).toContain('I choose "Plain"')
+  })
+
   test('a turn that ends without a report is not called completed', async ($, on) => {
     const at = world(on, small)
     await open($)
@@ -1189,6 +1223,22 @@ describe('a question at the end of a reply is on the page', () => {
       expect(waiting(at).map((one: any) => one.chat)).toEqual(['chat-2'])
     })
 
+    test('a press that nobody took in ten minutes is given back to the page, and not done late', async ($, on) => {
+      const old = Date.now() - 11 * 60_000
+      const click = (postId: string) => ({ at: old, kind: 'choice', postId, choice: 0, shown: 'shop' })
+      const passed = (to: string, postId: string, at: number) => ({ to, at, line: JSON.stringify({ ...click(postId), at }) })
+      const at = world(on, { kept: { passed: [passed('chat-9', 'late', old), passed('chat-9', 'fresh', Date.now())] } })
+      await open($)
+      await later(at)
+      expect(at.gaveBack.map((one: any) => [one.project, one.id])).toEqual([['shop', 'late']])
+      // When it was said counts for the page: the press itself is older than what it looks back on.
+      expect(at.gaveBack[0].saidAt - at.gaveBack[0].at).toBeGreaterThan(10 * 60_000)
+      // The same for one that waited in the inbox.
+      await press(at, click('waited'))
+      expect(at.gaveBack.map((one: any) => one.id)).toEqual(['late', 'waited'])
+      expect(at.prompts).toEqual([])
+    })
+
     test('pressed twice before the chat took it: done once', async ($, on) => {
       const at = world(on)
       await twoAsk($, at)
@@ -1265,7 +1315,7 @@ describe('a question at the end of a reply is on the page', () => {
       at.me = 'chat-2'
       await says($, 'Fix the footer links')
       await turn($)
-      const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/foot.ts`, old_string: 'a', new_string: 'b' })
+      const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/foot.ts`, old_string: 'one\ntwo\nthree\nfour', new_string: 'one\ntwo\nthree\nfour\nfive' })
       expect((await edit()).deny).toContain('no plan yet')
       await press(at, { kind: 'choice', postId: id, choice: 0, shown: 'shop' })
       // The decision itself is taken, and the stop here holds.
@@ -1275,6 +1325,28 @@ describe('a question at the end of a reply is on the page', () => {
       await post($, { kind: 'decision', text: 'Fix the footer with no plan?', options: ['Skip the plan', 'Write it first'] })
       await press(at, { kind: 'choice', postId: waiting(at).at(-1).id, choice: 0, shown: 'shop' })
       expect((await edit()).deny ?? '').not.toContain('no plan yet')
+    })
+
+    test('a "Skip the plan" pressed for another open chat is passed on, and kept for the goal only by the chat that asked', async ($, on) => {
+      const goal = { id: 'g1', title: 'Build the shop', isAgreed: true, parts: [{ name: 'Build the pages', status: 'doing', after: [] }, { name: 'Go live', status: 'next', after: [] }] }
+      const at = world(on, { scan: scanOf({ steps: [{ id: 'spec', isDone: false }] }), kept: { 'bundle:shop': { posts: [], goals: [goal], goalCount: 1 } } })
+      at.hasPlan = false
+      const helper = () => use($, 'Write', { file_path: `${HOME}/shop/src/shop.ts`, content: 'x', agentId: 'helper-1' })
+      await open($)
+      await turn($)
+      expect((await use($, 'Write', { file_path: `${HOME}/shop/src/cart.ts`, content: 'x' })).deny).toContain('no plan yet')
+      await post($, { kind: 'decision', text: 'Build the cart with no plan?', options: ['Skip the plan', 'Write it first'] })
+      await $.turn.complete({ answer: 'Waiting.' } as any)
+      at.me = 'chat-2'
+      await says($, 'Fix the footer links')
+      await ends($, 'Fixed.')
+      await press(at, { kind: 'choice', postId: waiting(at)[0].id, choice: 0, shown: 'shop' })
+      // Not used up here: nobody on the goal goes on until the chat that asked has it.
+      expect((await helper()).deny).toContain('no plan yet')
+      at.me = 'chat-1'
+      await later(at)
+      expect(at.prompts[0]).toContain('I choose "Skip the plan"')
+      expect((await helper()).deny ?? '').not.toContain('no plan yet')
     })
 
     test('a decision a chat posted goes back to that chat while it is open', async ($, on) => {
@@ -1348,7 +1420,7 @@ describe('a question at the end of a reply is on the page', () => {
     const at = world(on, { scan: scanOf({ steps: [{ id: 'spec', isDone: false }] }) })
     at.hasPlan = false
     await open($)
-    const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/cart.ts`, old_string: 'a', new_string: 'b' })
+    const edit = () => use($, 'Edit', { file_path: `${HOME}/shop/src/cart.ts`, old_string: 'one\ntwo\nthree\nfour', new_string: 'one\ntwo\nthree\nfour\nfive' })
     for (const answer of ['There is no plan yet. Do you want me to skip the plan?', 'Say yes and I\'ll skip the plan.']) {
       await turn($)
       expect((await edit()).deny).toContain('no plan yet')
