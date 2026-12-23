@@ -33,8 +33,8 @@ const joinFiles = (held: AgentFile[], more: AgentFile[]) => {
   for (const one of more) {
     const was = all.get(one.path)
     all.delete(one.path)
-    // What is known for certain is not taken back by a weaker sign.
-    all.set(one.path, was && SURE[was.how] > SURE[one.how] ? { ...one, how: was.how } : one)
+    // What is known for certain is not taken back by a weaker sign, and keeps its own time: the later change can be another agent's.
+    all.set(one.path, was && SURE[was.how] > SURE[one.how] ? was : one)
   }
   return [...all.values()].slice(-MOST_FILES)
 }
@@ -43,6 +43,18 @@ export const noteFiles = (agent: string, files: AgentFile[]) => {
   log.files = joinFiles(log.files, files)
 }
 export const logged = (agent: string): Log => logs.get(agent) ?? { acts: [], files: [] }
+
+// The project the main agent's log is about.
+let logFor = ''
+/** The main agent's log for this project. On another project it starts over: what it did for the first is not work on the second. */
+export function loggedFor(agent: string, project: string): Log {
+  if (logFor !== '' && logFor !== project) logs.delete(agent)
+  logFor = project
+  return logged(agent)
+}
+/** Without the files of other projects: they are not part of what was made here. `projects` is the pattern of the projects folder. */
+export const ofProject = (files: AgentFile[], projects: string, project: string) =>
+  files.filter(one => [project, undefined].includes(new RegExp(`^${projects}/([^/]+)/`).exec(one.path)?.[1]))
 
 // Commands that only look: after these nothing can have changed, so the project is not searched.
 const LOOKS = /^(?:cd|ls|cat|head|tail|grep|rg|find|wc|pwd|echo|which|stat|file|diff|ps|date|sleep|true|jq|git\s+(?:-C\s+\S+\s+)?(?:status|log|diff|show|branch|fetch|rev-parse|ls-files|ls-tree|remote)|gh\s+(?:pr|issue|run|api)\s*(?:view|list|checks|diff|status)?)\b/
@@ -61,9 +73,21 @@ export function foldersIn(command: string, projects: string, cwd: string) {
   return [...new Set([...(at ? [at] : []), ...(command.match(new RegExp(folder, 'g')) ?? [])])].slice(0, 4)
 }
 
-/** Files that changed while a command ran. Named in it, they are its own; else another agent can have written them at that moment. */
+// The places in a command where the name of a file means that it is written: after > or -o, by tee, touch or sed -i, as the last word of cp or mv, or opened to write in a script.
+const END = `(?=$|[\\s'"\`;|&)])`
+function writes(command: string, name: string) {
+  const file = `['"]?(?:[^\\s'"\`;|&()<>]*/)?${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`
+  return [
+    `(?:>|\\s-o|--(?:output|out|screenshot)[= ])\\s*${file}${END}`,
+    `\\b(?:tee|touch|sed\\s+-i)\\b[^;|&\\n]*\\s${file}${END}`,
+    `\\b(?:cp|mv|ln)\\s[^;|&\\n]*\\s${file}['"]?\\s*(?=$|[;|&\\n)])`,
+    `\\bopen\\(\\s*[rf]?${file}['"]\\s*,\\s*['"][wax]`,
+    `\\bwriteFile(?:Sync)?\\(\\s*${file}${END}`,
+  ].some(at => new RegExp(at).test(command))
+}
+/** Files that changed while a command ran. One it writes by its own words is its own. Of any other, also one it only reads, another agent can be the author. */
 export function filesBy(command: string, found: string[], at: number): AgentFile[] {
-  return found.map(path => ({ path, at, how: command.includes(path.split('/').pop() ?? path) ? 'command' : 'during' }) as const)
+  return found.map(path => ({ path, at, how: writes(command, path.split('/').pop() ?? path) ? 'command' : 'during' }) as const)
 }
 
 const cutTo = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text)

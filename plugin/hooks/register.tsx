@@ -15,7 +15,7 @@ import { COORDINATOR, decidedLines, HELPERS_NEXT, WHO } from './rules'
 import { EXPLORE_TOOL, GOAL_TOOL, HELPERS, IMPACT_TOOL, POST_TOOL, RECALL_TOOL, TEST_TOOL, TOOLS, WATCH_TOOL } from './tools'
 import { editGroup, editRequirements, findingPress, HER_WORD, isAsk, PATTERN_LABELS, patternPress, sayFinding, sayPattern, sayTests, takeReport } from './findings'
 import { keepChat, keepShared, openChats, sharedIn } from './chats'
-import { canWrite, chatLink, filesBy, foldersIn, keepRecords, logged, noteFiles } from './record'
+import { canWrite, chatLink, filesBy, foldersIn, keepRecords, logged, loggedFor, noteFiles, ofProject } from './record'
 import { newExplore, sayExplore, sceneOf, scenarioFrom, withExplore } from './explore'
 import { estimate, goId, newPreview, sayCheck, sayPreview, wishFrom } from './preview'
 import { isCheckerReport, verdictIn } from './verdict'
@@ -185,11 +185,12 @@ async function keepAgents($: EngineInterface, chat: string, project: string) {
     const { waits, stuck, since, at } = factsOf(helper.id)
     return { ...helper, isMain: false, project: helper.project ?? project, chat, link, since: since ?? helper.since ?? helper.endedAt ?? Date.now(), ...(at === undefined ? {} : { at }), ...(waits && !isDone ? { waits } : {}), ...(stuck && !isDone ? { stuck } : {}), ...logged(helper.id) }
   })
-  const own = logged(MAIN)
+  const own = loggedFor(MAIN, project)
   // The step it is on names what a main agent does; without steps, the last thing it did.
   const step = (state.plan ?? []).find(one => one.status === 'in_progress') ?? (state.plan ?? []).findLast(one => one.status === 'completed')
   if (own.acts.length > 0) records.push({ id: `main-${chat}`, isMain: true, name: step?.text ?? own.acts.at(-1)?.what ?? 'Main agent', type: 'main', prompt: '', project, chat, link, since: own.acts[0]?.at ?? Date.now(), ...(main.at === undefined ? {} : { at: main.at }), ...own })
-  await keepRecords($, records)
+  const projects = await projectsAt($)
+  await keepRecords($, records.map(one => ({ ...one, files: ofProject(one.files, projects, one.project) })))
 }
 
 // A command can write files without an edit to see. Afterwards the project says which ones changed meanwhile; the command is not held up for it.
