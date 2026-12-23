@@ -1,5 +1,6 @@
 panel/state.json
-panel/state.json.tmp
+panel/state.json.*
+panel/states/
 panel/inbox.jsonl
 panel/shots/
 panel/last/

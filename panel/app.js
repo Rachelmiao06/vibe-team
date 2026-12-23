@@ -26,6 +26,17 @@ function scopeTo(project) {
 }
 // The project list under the top pill: open or not, the project being switched to, and a line to show under the pill.
 // The project list opens under the button that was pressed: the one in the sidebar, or the one beside the Tests heading.
+// The project of this tab. It stands in the address, so a reload, a bookmark or another tab each keep their own, and no chat changes it.
+const projectAsked = () => new URLSearchParams(location.search).get('project') ?? ''
+let tabProject = projectAsked()
+function stayWith(project, isMove) {
+  tabProject = project
+  document.title = `${project} · Tiny PM`
+  if (projectAsked() === project) return
+  const at = `?project=${encodeURIComponent(project)}${location.hash}`
+  if (isMove) history.pushState(null, '', at)
+  else history.replaceState(null, '', at)
+}
 const switcher = { isOpen: false, isInBar: false, pending: null, since: 0, sentAt: 0, want: null, note: '' }
 // A chat can close at the moment she switches: send it once more, and after this long give up.
 const SWITCH_AGAIN_MS = 12_000
@@ -40,6 +51,9 @@ let hasChat = null
 // The chats are connected to another copy of this page. And how many Claude sessions run in this project, connected or not.
 let isPreview = false
 let sessions = 0
+// The way back to the chat on this project, and the other projects that have an open chat.
+let chatLink = ''
+let others = []
 // Whether the page's own server can read the code by itself: Claude Code is on this Mac.
 let canRead = null
 const COPIED = 'Copied. Paste it into your chat and send it.'
@@ -175,7 +189,9 @@ function tabs(counts) {
 function foot() {
   const [look, says] = hasChat === null ? ['', 'Checking the connection'] : hasChat ? [' lit', 'Connected to Claude Code'] : ['', unconnected()]
   return `<div class="link-state" role="status"><i class="dot${look}" aria-hidden="true"></i><span>${says}</span></div>
-    ${hasChat === false && !isPreview ? `<button class="link go" data-copy-text="${esc(WAKE.trim())}">Copy connection prompt</button>` : ''}
+    ${hasChat && chatLink ? `<a class="link go" href="${esc(chatLink)}" title="Opens in the Claude app on this Mac">Go to its chat</a>` : ''}
+    ${hasChat === false && !isPreview ? `<button class="link go" data-copy-text="${esc(connectWords())}">Copy connection prompt</button>` : ''}
+    <button class="link go" data-copy-text="${esc(pageAddress())}" title="Opens this project in any browser on this Mac">Copy page address</button>
     <a class="link side-about" href="#why">${icon('info')}About Tiny PM</a>`
 }
 
@@ -633,22 +649,14 @@ function stateOf(facts, isAtWork, word, isWaitingFor = '') {
 
 const bareStep = text => text.replace(/^(Task|Part) #?\d+:\s*/i, '')
 
-function agentRow(role, look, name, state, facts, key, more = {}) {
+// A row says who, what and how it stands. A press opens the agent itself (agent.js); one in the cloud leaves no record here.
+function agentRow(role, look, name, state, facts, id, more = {}) {
   const [word, tone, why] = state
-  const parts = [
-    more.told && ['Instructions', `<pre class="told">${esc(more.told)}</pre>`],
-    more.steps?.length > 1 && ['Steps', stepList(more.steps, hasChat === false)],
-    facts.files?.length && ['Files', facts.files.map(file => `<span>${esc(file)}</span>`).join('')],
-    tone === 'wait' && ['Waiting for', esc(why)],
-    facts.at && ['Last activity', `${facts.last ? `${esc(facts.last)} · ` : ''}${when(facts.at)}`],
-    facts.since && ['Started', when(facts.since)],
-  ].filter(Boolean)
   const note = [more.note, why].filter(Boolean).join(' ')
   const line = `<i class="dot by-${look}${tone === 'on' ? ' lit' : ''}" aria-hidden="true"></i><span class="what"><span class="line"><span class="who">${esc(role)}</span><b>${esc(name)}</b></span>${note ? `<span class="soft">${esc(note)}</span>` : ''}</span><span class="is ${tone}">${esc(word)}</span>`
-  const html = parts.length
-    ? `<li class="agent"><details ${keep(key)}><summary class="task">${line}${chev}</summary><dl class="about-agent">${parts.map(([title, inside]) => `<div><dt>${title}</dt><dd>${inside}</dd></div>`).join('')}</dl></details></li>`
-    : `<li class="agent task">${line}</li>`
-  return { html, tone, isThing: more.isThing !== false }
+  if (id) rowOf.set(id, { role, look, name, state, facts, steps: more.steps, told: more.told })
+  const html = id ? `<li class="agent"><a class="task" href="${esc(agentLink(id))}">${line}${chev}</a></li>` : `<li class="agent task">${line}</li>`
+  return { html, tone, isThing: more.isThing !== false, id }
 }
 
 // One row for each agent on this project: the main agent of every open chat, its helpers, and those in the cloud.
@@ -667,7 +675,7 @@ function agentRows(state, work) {
     const waits = asked ? 'Your decision, under Needs you.' : running.length ? `${joined([...new Set(running.map(titleOf))])} to finish.` : ''
     const note = [task && `${task.title}.`, chat.plan.length > 1 && step && `Step ${chat.plan.indexOf(step) + 1} of ${chat.plan.length}.`].filter(Boolean).join(' ')
     return [
-      ...(isShown ? [agentRow('Main agent', 'main', name[0].toUpperCase() + name.slice(1), stateOf(facts, chat.isWorking, 'Working', waits), facts, `agent-main-${chat.id ?? index}`, { steps: chat.plan.map(one => ({ ...one, text: bareStep(one.text) })), note, isThing: !(step && inGoal(state)(step)) })] : []),
+      ...(isShown ? [agentRow('Main agent', 'main', name[0].toUpperCase() + name.slice(1), stateOf(facts, chat.isWorking, 'Working', waits), facts, `main-${chat.id ?? index}`, { steps: chat.plan.map(one => ({ ...one, text: bareStep(one.text) })), note, isThing: !(step && inGoal(state)(step)) })] : []),
       ...helpers.flatMap(helper => {
         // One that failed stands with the others for a while. One that finished or was stopped is listed under them.
         const isBad = helper.isDone && helper.end === 'failed' && Date.now() - helper.endedAt < ENDED_MS
@@ -682,27 +690,27 @@ function agentRows(state, work) {
 function helperRow(helper, stands) {
   const role = titleOf(helper)
   const what = helper.name.startsWith(`${role}:`) ? helper.name.slice(role.length + 1).trim() : helper.name.replace(new RegExp(`^(${roleOf(helper)}|helper)\\s*:?\\s*`, 'i'), '')
-  return agentRow(role, roleOf(helper).toLowerCase(), what ? what[0].toUpperCase() + what.slice(1) : helper.name, stands, helper, `helper-${helper.id ?? helper.name}`, { told: helper.prompt })
+  return agentRow(role, roleOf(helper).toLowerCase(), what ? what[0].toUpperCase() + what.slice(1) : helper.name, stands, helper, String(helper.id ?? helper.name), { told: helper.prompt })
 }
 // The agents that are done, newest first. A stop on purpose is not a failure, and who stopped it is said only when it was seen.
 const ENDS = { completed: ['Finished', 'done'], stopped: ['Stopped', 'off'], failed: ['Failed', 'bad'] }
-function endedAgents(state) {
+function endedAgents(state, rows) {
   const ended = chatsOf(state).flatMap(chat => chat.helpers ?? [])
     .filter(one => one.isDone && ENDS[one.end] && Date.now() - one.endedAt < DAY_MS && !(one.end === 'failed' && Date.now() - one.endedAt < ENDED_MS))
-    .sort((one, other) => other.endedAt - one.endedAt)
-  if (!ended.length) return ''
-  const rows = ended.map(one => {
-    const why = one.end === 'stopped' ? (one.stoppedBy === 'main' ? 'The main agent stopped it.' : 'Stopped before it finished.') : one.end === 'failed' ? 'It ended before it was finished.' : ''
-    const minutes = one.since ? Math.round((one.endedAt - one.since) / 60_000) : null
-    const ran = minutes === null ? '' : ` Ran ${minutes < 1 ? 'less than a minute' : minutes < 60 ? count(minutes, 'minute') : `${Math.floor(minutes / 60)} h ${minutes % 60} min`}.`
-    return helperRow(one, [...ENDS[one.end], `${why} Ended ${when(one.endedAt)}.${ran}`.trim()]).html
-  })
-  return `<details class="more" ${keep('agents-ended')}><summary>${chev}Ended recently<span class="count">${ended.length}</span></summary><ol class="rows list">${rows.join('')}</ol></details>`
+  const left = agentsLeft(state, rows.map(row => row.id))
+  const all = [...ended, ...left].sort((one, other) => (other.endedAt ?? other.at ?? 0) - (one.endedAt ?? one.at ?? 0))
+  if (!all.length) return ''
+  const list = all.map(one => (one.isMain ? agentRow('Main agent', 'main', nameIn(one), standsOf(state, one), one, one.id) : helperRow(one, standsOf(state, one))).html)
+  return `<details class="more" ${keep('agents-ended')}><summary>${chev}Ended recently<span class="count">${all.length}</span></summary><ol class="rows list">${list.join('')}</ol></details>`
 }
 
 // Why nobody is connected, as far as it can be read. A Claude session works without Tiny PM until it is opened there.
+const connectWords = () => WAKE.trim() + (tabProject ? ` The project is ${tabProject}.` : '')
+// The address of this project's page: it works in any browser on this Mac, and stays on this project.
+const pageAddress = () => `${location.origin}/${tabProject ? `?project=${encodeURIComponent(tabProject)}` : ''}`
 const unconnected = () =>
   isPreview ? 'This is a preview. Your sessions are connected to localhost:8770.'
+  : others.length ? `No open chat works on ${esc(tabProject)}. Chats are open on ${esc(others.join(', '))}.`
   : sessions ? `${count(sessions, 'Claude session')} running, none connected`
   : 'Not connected to Claude Code'
 
@@ -711,7 +719,7 @@ function doingBlock(state, work, rows) {
   const list = `<ol class="rows list">${rows.map(row => row.html).join('')}</ol>`
   // A failure in a chat that is closed is history, not something at work.
   const isActive = row => row.tone !== 'off' && !(hasChat === false && row.tone === 'bad')
-  const requests = endedAgents(state) + requestList(state, work)
+  const requests = endedAgents(state, rows) + requestList(state, work)
   if (rows.some(isActive)) return `<section class="doing"><h2>Agents<span class="count">${rows.length}</span></h2>${list}${requests}</section>`
   const seenAt = Math.max(0, ...chatsOf(state).flatMap(chat => [chat.main?.at ?? 0, ...(chat.helpers ?? []).map(one => one.endedAt ?? one.at ?? 0)]))
   // Without a chat the sidebar says so. Here is only what is left of it.
@@ -1794,7 +1802,7 @@ function nowPage(state, posts) {
   const isBusy = isAtWork(state)
   // A question about the result comes before the result.
   const top = isComplete ? [reachedBlock(state, work, isBusy), yourTurn(scan, work, !isBusy)] : []
-  if (isComplete) return `<div class="now-grid">${(work.standing.asks.length ? top.reverse() : top).join('')}${consultantBlock(state, work)}${isBusy || agents.length || endedAgents(state) || requestList(state, work) ? doingBlock(state, work, agents) : ''}${tasksBlock(state, work, agents)}${beyondBlock(state, work)}</div>`
+  if (isComplete) return `<div class="now-grid">${(work.standing.asks.length ? top.reverse() : top).join('')}${consultantBlock(state, work)}${isBusy || agents.length || endedAgents(state, agents) || requestList(state, work) ? doingBlock(state, work, agents) : ''}${tasksBlock(state, work, agents)}${beyondBlock(state, work)}</div>`
   return `<div class="now-grid">${yourTurn(scan, work)}${consultantBlock(state, work)}${doingBlock(state, work, agents)}${tasksBlock(state, work, agents)}${scan.stages?.length ? gateBlock(scan, work.goals) : ''}</div>`
 }
 
@@ -4515,7 +4523,7 @@ async function watch(name) {
   await askSwitch(name)
 }
 
-// A chat that is awake makes the switch; without one the page's own server does, and answers when it is done.
+// The page's own server reads the project and answers when it is done. No chat is moved.
 async function askSwitch(name) {
   switcher.sentAt = Date.now()
   let answer = null
@@ -4526,7 +4534,12 @@ async function askSwitch(name) {
   }
   // She picked something else while this one was on its way.
   if (switcher.want !== name) return
-  if (answer.ok) return refresh()
+  if (answer.ok) {
+    stayWith(name, true)
+    lastUpdate = 0
+    await refresh()
+    return void checkChat()
+  }
   stopSwitch(answer.why)
 }
 
@@ -4622,6 +4635,7 @@ function draw(state) {
   if (isSheets()) document.querySelectorAll('.sheet').forEach(sheet => (sheet.hidden = sheet.dataset.sheet !== page()))
   if (isOther) asking.now.note = asking.pop.note = ''
   drawAsk(state)
+  drawAgent(state)
   if (isDrawn && slid && !isOther) document.querySelector('.map')?.scrollTo({ left: slid, behavior: 'instant' })
   const isGitNew = isGitDrawn || isGitUnsettled
   isGitUnsettled = isGitNew && page() !== 'git'
@@ -4703,8 +4717,13 @@ function startPage() {
   const head = hasChat === null ? 'Checking the connection' : hasChat ? 'Tiny PM is connected' : 'No chat is connected yet'
   return `<div class="start">
     <section><h2>${head}</h2>
-      <p>This page shows what your Claude Code chats are working on and what needs your decision.</p>
-      ${hasChat === false ? '<p>To connect a chat, type <code>/tiny-pm</code> in it, or send the message below.</p>' : ''}</section>
+      <p>You work with Claude in Claude Code. This page shows what your chats are doing, what they made and what needs your decision.</p>
+      <ol class="how">
+        <li>Tell Claude what you want, in a Claude Code chat.${hasChat === false ? ' Type <code>/tiny-pm</code> in a chat to connect it, or send the message below.' : ''}</li>
+        <li>Follow the work here. Open any agent to see what it made.</li>
+        <li>Answer here or in the chat. A button here goes to the chat that works on the same project.</li>
+      </ol>
+      <p>Keep this page open in any browser on this Mac: <code>${esc(location.host)}</code> <button class="link go" data-copy-text="${esc(location.origin)}">Copy address</button><br>Each tab stays on its own project, also when you close the chat.</p></section>
     <section><h3>Start a new project</h3>
       <p>${hasChat ? 'If you already told Claude what you want to build, continue in that chat: the project appears here once its folder is created. Otherwise, send this message.' : 'Send this message in a Claude Code chat.'} Claude asks what you want to build, and creates nothing until you agree.</p>
       <blockquote>${esc(FIRST_MESSAGE)}</blockquote>
@@ -4739,13 +4758,16 @@ async function refresh() {
   const old = document.querySelector('[data-age]')
   if (old && lastState) old.textContent = age(lastState.scan)
   try {
-    const answer = await fetch(`state.json?${Date.now()}`)
-    // No project was ever on show here.
+    const asked = tabProject
+    const answer = await fetch(`state.json?project=${encodeURIComponent(asked)}&at=${Date.now()}`)
+    // Nobody opened this project here yet: the server reads it. Without a project it is the first page.
+    if (answer.status === 404 && asked && !switcher.pending && !switcher.note) return void watch(asked)
     if (answer.status === 404 && !lastState) return isHeld() ? undefined : drawStart()
     const state = await answer.json()
     if (state.updatedAt === lastUpdate || isHeld()) return
-    // On its way to another project: what still arrives about a different one is not drawn.
-    if (switcher.want && state.scan.project !== switcher.want) return
+    // She picked another project while this was on its way.
+    if (asked !== tabProject || (switcher.want && state.scan.project !== switcher.want)) return
+    stayWith(state.scan.project, false)
     // Going back leaves a short while in which the project she left can still arrive.
     if (switcher.want && (switcher.pending || Date.now() - switcher.since > 8000)) switcher.want = null
     lastUpdate = state.updatedAt
@@ -4911,11 +4933,13 @@ function unlock(refused) {
 // Says whether anyone is there to take a press, before she makes one.
 async function checkChat() {
   try {
-    const { hasChat: found, isElsewhere, running, canRead: reads, refused } = await (await fetch(document.visibilityState === 'visible' ? 'alive?looking' : 'alive')).json()
+    const { hasChat: found, isElsewhere, running, canRead: reads, refused, chat = '', others: elsewhere = [] } = await (await fetch(`alive?project=${encodeURIComponent(tabProject)}${document.visibilityState === 'visible' ? '&looking' : ''}`)).json()
     // A press that is still on its way is marked as sent only after this.
     if (refused?.length && !isHeld()) unlock(refused)
-    if (found === hasChat && Boolean(isElsewhere) === isPreview && (running ?? 0) === sessions && reads === canRead) return
+    if (found === hasChat && Boolean(isElsewhere) === isPreview && (running ?? 0) === sessions && reads === canRead && chat === chatLink && String(elsewhere) === String(others)) return
     hasChat = found
+    chatLink = chat
+    others = elsewhere
     isPreview = Boolean(isElsewhere)
     sessions = running ?? 0
     canRead = reads
@@ -4925,6 +4949,8 @@ async function checkChat() {
   }
 }
 
+// Back to the project this tab showed before.
+window.addEventListener('popstate', () => { if (projectAsked() && projectAsked() !== tabProject && lastState) void watch(projectAsked()) })
 isLoaded.then(refresh)
 setInterval(refresh, 1000)
 checkChat()

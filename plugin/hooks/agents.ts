@@ -1,5 +1,6 @@
 // What each agent of this chat was last seen doing. Only what really happened: a tool it used, an edit or merge that was refused,
 // a command that failed again. Kept in memory and told with the chat's other work, so it costs no writing of its own.
+import { noteAct, noteFiles } from './record'
 import type { AgentFacts, Ask, Helper } from '../types'
 
 export const MAIN = 'main'
@@ -45,11 +46,13 @@ export function noteTool(agent: string, input: Record<string, unknown>, result: 
   const held = of(agent)
   held.at = Date.now()
   held.last = words(tool, input)
+  noteAct(agent, held.last, held.at, result.isError === true)
   // It went on with something else, so it is not waiting any more.
   delete held.waits
   if ((tool === 'Edit' || tool === 'Write') && result.isError !== true && typeof input.file_path === 'string') {
     const file = inProject(input.file_path)
     held.files = [...(held.files ?? []).filter(one => one !== file), file].slice(-MOST_FILES)
+    if (input.file_path.startsWith('/')) noteFiles(agent, [{ path: input.file_path, at: held.at, how: 'edit' }])
   }
   if (tool !== 'Bash') return
   const command = line(input.command, 2000)

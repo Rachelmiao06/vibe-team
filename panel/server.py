@@ -14,6 +14,7 @@ import sys
 import threading
 import time
 import unicodedata
+import urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -21,6 +22,7 @@ import reader  # noqa: E402
 
 sys.path.insert(1, os.path.join(HERE, '..', 'plugin', 'scripts'))
 from home import seed  # noqa: E402
+import made  # noqa: E402
 
 LOG = os.path.join(HERE, '..', 'library', 'advice-log.md')
 PORT = int(os.environ.get("PORT", 8770))
@@ -123,6 +125,8 @@ def action(body):
 
 SCRIPTS = os.path.join(HERE, '..', 'plugin', 'scripts')
 STATE = os.path.join(HERE, 'state.json')
+# Each project's page, by its name: a tab reads the one of its own project (plugin/scripts/publish.py writes them too).
+STATES = 'states'
 # What the chats remember together. Only read here, never written.
 STORE = os.path.expanduser('~/.claude/plugins/store/vibe-team_inline-*.json')
 # An awake chat renews its mark every 10 seconds.
@@ -130,13 +134,13 @@ CHAT_STALE_S = 25
 # It reads the inbox every second, also while it works.
 HAND_OVER_S = 5
 SHOW_LOCK = threading.Lock()
-newest_ask = 0
 # With no chat awake nobody reads the project again, so the server does, while she looks at the page.
 REFRESH_S = 60
 # With a chat awake, what it read of the project may be this old before the open page asks it to read again.
 READ_AGAIN_S = 5 * 60
 REFRESH_LOCK = threading.Lock()
-last_refresh = 0.0
+# When each project was last read again.
+last_refresh = {}
 
 # Reads the code for a preview or a question, with or without a chat.
 claude = reader.found
@@ -149,11 +153,46 @@ def readings():
 READINGS = readings()
 
 
+def is_project(name):
+    return isinstance(name, str) and bool(PROJECT.fullmatch(name)) and '..' not in name
+
+
+def state_path(project):
+    return os.path.join(os.path.dirname(STATE), STATES, f'{project}.json')
+
+
+def held_in(path):
+    try:
+        with open(path, encoding='utf-8') as file:
+            found = json.load(file)
+        return found if isinstance(found, dict) and isinstance(found.get('scan'), dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def state_of(project):
+    """The newest page of a project, or None. Without a project: the last one a chat wrote about. A chat with an older Tiny PM writes only that one."""
+    last = held_in(STATE)
+    if not project:
+        return last
+    own = held_in(state_path(project)) if is_project(project) else None
+    last = last if last and last['scan'].get('project') == project else None
+    return max((one for one in (own, last) if one), key=lambda one: one.get('updatedAt') or 0, default=None)
+
+
+def keep_state(project, state, is_last=False):
+    for path in [state_path(project)] + ([STATE] if is_last else []):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        draft = path + '.page.tmp'
+        with open(draft, 'w', encoding='utf-8') as out:
+            json.dump(state, out, ensure_ascii=False)
+        os.replace(draft, path)
+
+
 def read_here(line):
     """(whether the server answers this press itself, the press as a chat should get it)."""
     try:
-        with open(STATE, encoding='utf-8') as file:
-            state = json.load(file)
+        state = state_of(line.get('shown')) or {}
         scan = state['scan']
         # Pressed on the page of another project than the one on show.
         if line.get('shown', scan['project']) != scan['project'] or not scan.get('structure'):
@@ -211,28 +250,58 @@ def owner():
     return held if isinstance(at, (int, float)) and time.time() - at / 1000 < CHAT_STALE_S else None
 
 
-def has_chat():
-    """Whether a chat with Tiny PM awake is there to take a press from this page."""
+# The way to a chat in the Claude app (plugin/hooks/record.ts).
+LINK = re.compile(r'claude://claude\.ai/epitaxy/local_[\w-]+')
+# An open chat renews its own mark every 10 seconds too (plugin/hooks/chats.ts).
+OPEN_S = 45
+
+
+def chats_open():
+    held = memory().get('chats')
+    return {name: chat for name, chat in (held if isinstance(held, dict) else {}).items()
+            if isinstance(chat, dict) and isinstance(chat.get('at'), (int, float)) and time.time() - chat['at'] / 1000 < OPEN_S}
+
+
+def is_kept(project=''):
+    """Whether a chat with Tiny PM awake is on this project, and so keeps its page up to date. Without a project: whether any chat is there."""
     held = owner()
-    return held is not None and is_ours(held.get('panel'))
+    if held is None or not is_ours(held.get('panel')):
+        return False
+    there = chats_open()
+    # A chat that has only just opened did not say yet where it is.
+    return not project or not there or any(chat.get('project') == project for chat in there.values())
+
+
+def has_chat(project=''):
+    """Whether a chat is there to take a press from this page: one on its project, or one that is on none yet and takes it up."""
+    return is_kept(project) or (is_kept() and any(chat.get('isFree') is True for chat in chats_open().values()))
+
+
+def ways_back(project):
+    """(the link to the chat on this project that said something last, the other projects that have an open chat)."""
+    if not is_kept():
+        return '', []
+    there = sorted(chats_open().values(), key=lambda chat: -chat['at'])
+    links = [chat['link'] for chat in there if chat.get('project') == project and LINK.fullmatch(str(chat.get('link') or ''))]
+    return (links[0] if links else ''), sorted({chat['project'] for chat in there if is_project(chat.get('project')) and chat['project'] != project and not chat.get('isFree')})
 
 
 COUNT_S = 15
 count_lock = threading.Lock()
-counted = {'at': 0.0, 'project': '', 'found': None}
+counted = {}
 
 
-def running():
-    """How many Claude sessions run in the project on show, connected or not. None when it could not be read."""
+def running(name=''):
+    """How many Claude sessions run in a project, connected or not. None when it could not be read."""
     try:
-        with open(STATE, encoding='utf-8') as file:
-            project = os.path.realpath(os.path.expanduser(json.load(file)['scan']['path']))
-    except (OSError, ValueError, KeyError, TypeError):
+        project = os.path.realpath(os.path.expanduser(state_of(name)['scan']['path']))
+    except (KeyError, TypeError):
         return None
     with count_lock:
-        if counted['project'] != project or time.time() - counted['at'] > COUNT_S:
-            counted.update(at=time.time(), project=project, found=sessions_in(project))
-        return counted['found']
+        at, found = counted.get(project, (0.0, None))
+        if time.time() - at > COUNT_S:
+            at, found = counted[project] = time.time(), sessions_in(project)
+        return found
 
 
 def sessions_in(project):
@@ -302,14 +371,8 @@ def published(name, known):
 
 
 def show(name):
-    """Puts another project on the page without any chat. '' when it worked, else why not."""
-    global newest_ask
-    newest_ask += 1
-    mine = newest_ask
+    """Makes the page of a project without any chat. '' when it worked, else why not."""
     with SHOW_LOCK:
-        # She picked something else while this one waited.
-        if mine != newest_ask:
-            return ''
         try:
             found = ask('projects.py', name)
             if not found.get('ok'):
@@ -320,8 +383,6 @@ def show(name):
             return 'it could not be read'
         if not scan.get('ok'):
             return 'it could not be read'
-        if mine != newest_ask:
-            return ''
         remembered, unread = read_memory()
         kept = remembered.get(f'bundle:{name}')
         kept = kept if isinstance(kept, dict) else {}
@@ -353,10 +414,8 @@ def show(name):
             'stepNote': '',
             'copy': {'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']},
         }
-        draft = STATE + '.page.tmp'
-        with open(draft, 'w', encoding='utf-8') as out:
-            json.dump(state, out, ensure_ascii=False)
-        os.replace(draft, STATE)
+        # The next chat that is on no project starts with the one she opened last; a chat at work keeps its own.
+        keep_state(name, state, is_last=not has_chat())
         return ''
 
 
@@ -369,30 +428,27 @@ def still_true(post, was, scan):
     return same(scan) is not None and same(was) == same(scan)
 
 
-def read_again():
+def read_again(project=''):
     """A chat is awake but has read nothing for a while: ask it to look at the project again."""
-    global last_refresh
     try:
-        with open(STATE, encoding='utf-8') as file:
-            read_at = datetime.datetime.fromisoformat(json.load(file)['scan']['scannedAt']).timestamp()
-    except (OSError, ValueError, KeyError, TypeError):
+        scan = state_of(project)['scan']
+        read_at = datetime.datetime.fromisoformat(scan['scannedAt']).timestamp()
+    except (ValueError, KeyError, TypeError):
         return
-    if time.time() - max(read_at, last_refresh) < READ_AGAIN_S:
+    if time.time() - max(read_at, last_refresh.get(scan['project'], 0)) < READ_AGAIN_S:
         return
-    last_refresh = time.time()
+    last_refresh[scan['project']] = time.time()
     with INBOX_LOCK, open(INBOX, 'ab') as inbox:
-        inbox.write(json.dumps({'at': int(time.time() * 1000), 'kind': 'read', 'postId': None, 'choice': None}).encode() + b'\n')
+        inbox.write(json.dumps({'at': int(time.time() * 1000), 'kind': 'read', 'postId': None, 'choice': None, 'shown': scan['project']}).encode() + b'\n')
 
 
-def refresh():
-    """Reads the project on show again when no chat does, so the page never asks for something that was settled hours ago."""
-    global last_refresh
-    if has_chat() or time.time() - last_refresh < REFRESH_S or not REFRESH_LOCK.acquire(blocking=False):
+def refresh(project=''):
+    """Reads a project that is looked at again when no chat does, so the page never asks for something that was settled hours ago."""
+    if is_kept(project) or time.time() - last_refresh.get(project, 0) < REFRESH_S or not REFRESH_LOCK.acquire(blocking=False):
         return
     try:
-        last_refresh = time.time()
-        with open(STATE, encoding='utf-8') as file:
-            before = json.load(file)
+        last_refresh[project] = time.time()
+        before = state_of(project)
         if time.time() - before['updatedAt'] / 1000 < REFRESH_S:
             return
         found = ask('projects.py', before['scan']['project'])
@@ -400,18 +456,15 @@ def refresh():
         if not scan.get('ok'):
             return
         with SHOW_LOCK:
-            with open(STATE, encoding='utf-8') as file:
-                state = json.load(file)
-            # A chat woke up, or she picked another project meanwhile: theirs is newer.
-            if has_chat() or state['updatedAt'] != before['updatedAt']:
+            state = state_of(before['scan']['project'])
+            # A chat woke up meanwhile: what it wrote is newer.
+            if is_kept(project) or state['updatedAt'] != before['updatedAt']:
                 return
             posts = [post for post in state.get('posts') or [] if still_true(post, state['scan'], scan)]
             # What a chat had worked out from the old reading goes: next to the new one it would be wrong.
             state.update(updatedAt=int(time.time() * 1000), scan=scan, publishes=published(scan.get('project'), state.get('publishes')), posts=posts, checks=[], stepNote='', copy={'syncMain': scan['say']['syncMain'], 'tidy': scan['say']['tidy']}, isWorking=False, helpers=[], shared=[{**one, 'isOpen': False} for one in state.get('shared') or []], chats=[{**chat, 'isWorking': False, 'helpers': []} for chat in state.get('chats') or []])
-            draft = STATE + '.page.tmp'
-            with open(draft, 'w', encoding='utf-8') as out:
-                json.dump(state, out, ensure_ascii=False)
-            os.replace(draft, STATE)
+            last = held_in(STATE)
+            keep_state(scan['project'], state, is_last=bool(last) and last['scan'].get('project') == scan['project'])
     except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
         pass
     finally:
@@ -429,13 +482,16 @@ PROTECT = ("default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inli
 
 
 class Handler(http.server.SimpleHTTPRequestHandler):
+    # Whether the answer is something an agent made, shown inside the page.
+    is_made = False
+
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=HERE, **kwargs)
 
     def end_headers(self):
         self.send_header('Cache-Control', 'no-store')
-        self.send_header('Content-Security-Policy', PROTECT)
-        self.send_header('X-Frame-Options', 'DENY')
+        self.send_header('Content-Security-Policy', made.ALONE if self.is_made else PROTECT)
+        self.send_header('X-Frame-Options', 'SAMEORIGIN' if self.is_made else 'DENY')
         self.send_header('X-Content-Type-Options', 'nosniff')
         self.send_header('Referrer-Policy', 'no-referrer')
         super().end_headers()
@@ -454,13 +510,27 @@ class Handler(http.server.SimpleHTTPRequestHandler):
     def do_GET(self):
         if not self.is_own():
             return
-        if self.path in ('/alive', '/alive?looking'):
-            isThere = has_chat()
-            if self.path.endswith('looking'):
-                threading.Thread(target=read_again if isThere else refresh, daemon=True).start()
+        path, _, query = self.path.partition('?')
+        asked = urllib.parse.parse_qs(query, keep_blank_values=True)
+        project = asked.get('project', [''])[0]
+        if project and not is_project(project):
+            return self.send_error(400)
+        if path == '/state.json':
+            state = state_of(project)
+            return self.reply(state) if state else self.send_error(404)
+        if path == '/alive':
+            isThere = has_chat(project)
+            if 'looking' in asked:
+                threading.Thread(target=read_again if is_kept(project) else refresh, args=(project,), daemon=True).start()
             # A chat is connected, and to another copy of this page: a press here would land in an inbox that nobody reads.
-            isElsewhere = not isThere and owner() is not None
-            return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'running': None if isThere else running(), 'canRead': bool(claude()), 'refused': refused()})
+            held = owner()
+            isElsewhere = held is not None and not is_ours(held.get('panel'))
+            link, others = ways_back(project)
+            return self.reply({'hasChat': isThere, 'isElsewhere': isElsewhere, 'chat': link, 'others': others, 'running': None if isThere else running(project), 'canRead': bool(claude()), 'refused': refused()})
+        if path == '/agents.json':
+            return self.reply({'project': project, 'agents': made.agents(memory(), project)})
+        if self.path.startswith('/made/'):
+            return self.show_made()
         if self.path == '/start.json':
             # For the first page: what she can open before any project is on show.
             try:
@@ -470,6 +540,20 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if self.path == '/lessons.json' and not os.path.exists(os.path.join(HERE, 'lessons.json')):
             return self.reply({})
         super().do_GET()
+
+    def show_made(self):
+        found = made.find(memory(), self.path)
+        try:
+            with open(found[0], 'rb') as file:
+                held = file.read()
+        except (OSError, TypeError):
+            return self.send_error(404)
+        self.is_made = True
+        self.send_response(200)
+        self.send_header('Content-Type', found[1])
+        self.send_header('Content-Length', str(len(held)))
+        self.end_headers()
+        self.wfile.write(held)
 
     def do_POST(self):
         if not self.is_own():
@@ -503,20 +587,17 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         if line is None:
             self.send_error(400)
             return
+        if line['kind'] == 'watch':
+            # A tab opens another project for itself. No chat moves with it. One that is on that project keeps its page up to date already.
+            isUpToDate = bool(chats_open()) and is_kept(line['project']) and state_of(line['project']) is not None
+            why = '' if isUpToDate else show(line['project'])
+            return self.reply({'ok': why == '', 'why': why})
         isTaken, line = read_here(line)
         if isTaken:
             return self.reply({'ok': True, 'by': 'page'})
-        if not has_chat():
-            # Nobody is there to take it. Another project can be shown from here; anything else needs a chat.
-            if line['kind'] != 'watch':
-                return self.reply({'ok': False, 'why': 'no chat'})
-            why = show(line['project'])
-            return self.reply({'ok': why == '', 'why': why})
-        if hand_over(line):
-            return self.reply({'ok': True})
-        # The chat closed a moment ago without saying so.
-        why = show(line['project']) if line['kind'] == 'watch' else 'no chat'
-        self.reply({'ok': why == '', 'why': why})
+        # Only a chat on this project gets the press: never one that works on something else.
+        isSent = has_chat(line.get('shown', '')) and hand_over(line)
+        self.reply({'ok': True} if isSent else {'ok': False, 'why': 'no chat'})
 
     def reply(self, body):
         answer = json.dumps(body).encode()

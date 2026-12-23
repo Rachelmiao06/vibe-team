@@ -205,7 +205,7 @@ class Panel(unittest.TestCase):
     def serve(self):
         """The real server on a free port, with its own page folder and its own memory."""
         folder = tempfile.mkdtemp(dir=self.home)
-        for name in ('index.html', 'app.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
+        for name in ('index.html', 'app.js', 'agent.js', 'ready.js', 'advice.js', 'handoff.js', 'memory.js', 'outcome.js', 'why.md'):
             shutil.copy(os.path.join(ROOT, 'panel', name), folder)
         # A review a chat wrote: each owner's own, so it is not in the panel folder that Git keeps.
         shutil.copy(os.path.join(ROOT, 'tests', 'reviews.json'), folder)
@@ -221,6 +221,8 @@ class Panel(unittest.TestCase):
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
+        # The projects of this made-up home, not the ones on this computer.
+        server.made.projects = lambda: os.path.join(self.home, 'dev')
         return server
 
     def ask(self, server, method, path, body=None, **headers):
@@ -269,8 +271,11 @@ class Panel(unittest.TestCase):
 
     def test_no_two_parts_of_the_page_use_one_name(self):
         # Branches that each add a function with the same name merge without a conflict, and then the last one quietly replaces the first.
-        with open(os.path.join(ROOT, 'panel', 'app.js'), encoding='utf-8') as file:
-            names = re.findall(r'^(?:async )?(?:function\*?|const|let|class) ([\w$]+)', file.read(), re.M)
+        text = ''
+        for name in ('app.js', 'agent.js'):
+            with open(os.path.join(ROOT, 'panel', name), encoding='utf-8') as file:
+                text += file.read()
+        names = re.findall(r'^(?:async )?(?:function\*?|const|let|class) ([\w$]+)', text, re.M)
         self.assertEqual(sorted({name for name in names if names.count(name) > 1}), [])
 
     def test_nothing_points_at_the_live_page_by_name(self):
@@ -415,8 +420,10 @@ class Panel(unittest.TestCase):
         def after(**chat):
             with open(server.STATE, 'w') as out:
                 json.dump(held, out)
+            # The page starts over: the copy of its own that an earlier reading left is newer than this one.
+            shutil.rmtree(os.path.join(server.HERE, 'states'), ignore_errors=True)
             self.remember(server, **chat)
-            server.last_refresh = 0
+            server.last_refresh.clear()
             server.refresh()
             with open(server.STATE) as file:
                 return json.load(file)
@@ -449,7 +456,7 @@ class Panel(unittest.TestCase):
     def test_the_open_page_has_the_server_read_again(self):
         server = self.serve()
         asked = threading.Event()
-        server.refresh = asked.set
+        server.refresh = lambda *project: asked.set()
         self.ask(server, 'GET', '/alive')
         self.assertFalse(asked.wait(0.3))
         self.ask(server, 'GET', '/alive?looking')
@@ -458,7 +465,7 @@ class Panel(unittest.TestCase):
     def test_an_awake_chat_is_asked_to_read_again_when_the_page_is_old(self):
         server = self.serve()
         scan = self.script('scan.py', '~/dev/shop')
-        server.last_refresh = 0
+        server.last_refresh.clear()
         def asked(**more):
             with open(server.STATE, 'w') as out:
                 json.dump(self.state_of({**scan, **more}), out)
@@ -477,14 +484,16 @@ class Panel(unittest.TestCase):
         pr = next(one for one in scan['prs'] if one['title'] == 'Add the cart')
         part = lambda name, status: {'name': name, 'note': '', 'status': status, 'after': [], 'steps': [], 'prs': []}
         step = lambda text, **more: {'text': text, 'status': 'in_progress', **more}
-        chats = [{'isWorking': False, 'plan': [step('Answer a question')], 'helpers': [], 'queued': []},
-                 {'isWorking': True, 'plan': [step('Part 1: Try it once', goal='shop:g1'), step('Draw the logo')], 'helpers': [], 'queued': []}]
+        chats = [{'id': 'a', 'isHere': True, 'isWorking': False, 'plan': [step('Answer a question')], 'helpers': [], 'queued': []},
+                 {'id': 'b', 'isHere': True, 'isWorking': True, 'plan': [step('Part 1: Try it once', goal='shop:g1'), step('Draw the logo')], 'helpers': [], 'queued': []}]
         goals = [{'id': 'g1', 'title': 'A solid base', 'isAgreed': True, 'parts': [part('Clean up', 'doing'), part('Checks', 'doing')]}]
         state = self.state_of(scan, goals=goals, chats=chats, isWorking=True, plan=[one for chat in chats for one in chat['plan']], verdicts={str(pr['number']): {'result': 'safe', 'head': pr['head'], 'agent': 'a1'}})
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000})
         now = self.look(server, state, 'now')['now']
-        for said in ('Clean up Main agent · working', 'Checks In progress', 'Main agent Answer a question Its steps are not finished. Idle', 'Main agent Try it once Step 1 of 2. Working', 'Draw the logo In progress', 'Ready to merge 1 Add the cart #12 Open in Git →', 'Status Reviewed by the Checker at its newest commit'):
+        for said in ('Clean up Main agent · working', 'Checks In progress', 'Main agent Answer a question Its steps are not finished. Idle', 'Main agent Try it once Step 1 of 2. Working', 'Ready to merge 1 Add the cart #12 Open in Git →', 'Status Reviewed by the Checker at its newest commit'):
             self.assertIn(said, now)
+        # Every step of its list is in its panel.
+        self.assertIn('Steps Try it once In progress Draw the logo In progress', self.over(server, state, 'main-b'))
         self.assertNotIn('nobody is on it', now)
         self.assertNotIn('Last read', self.words(self.html['now']))
         self.remember(server, owner=None)
@@ -732,11 +741,11 @@ class Panel(unittest.TestCase):
                 self.assertIn(words, page[name], f'on the {name} page')
         now = page['now']
         for words in ('How should the cart be built?', 'Try a small piece first', 'A wrong direction costs one page.', 'Pick a name',
-                      'Add up the total', 'Which technique fits?', 'To finish Build', 'Project rules in CLAUDE.md', 'Deploy this project to Vercel'):
+                      'Add up the total', 'To finish Build', 'Project rules in CLAUDE.md', 'Deploy this project to Vercel'):
             self.assertIn(words, now)
         # Who works on what: the main agent with its step and the task it belongs to, and the helper with what it was told.
         doing = now.split(' Agents ', 1)[1].split('Project tasks', 1)[0]
-        for words in ('Main agent Add up the total', 'Consultant Cart Advising', 'Instructions Which technique fits?'):
+        for words in ('Main agent Add up the total', 'Consultant Cart Advising'):
             self.assertIn(words, doing)
         # What waits for her or is being done is not listed a second time.
         picture = now.split('Project tasks', 1)[1]
@@ -773,8 +782,8 @@ class Panel(unittest.TestCase):
         page = self.look(server, state, 'now')['now']
         doing = page.split(' Agents ', 1)[1].split('Project tasks', 1)[0]
         self.assertTrue(doing.startswith('7 '), doing[:20])
-        for said in ('Main agent Draw the logo Working', 'Files art/logo.svg', 'Prices The same step failed 4 times in a row: “Run the tests”. Stuck', 'Menu Another helper is changing menu.ts. Waiting',
-                     'Waiting for Another helper is changing menu.ts.', 'Search It ended before it was finished. Failed', 'Checker Footer Reviewing', 'Which look? Your decision, under Needs you. Waiting', 'Instructions Do Menu.'):
+        for said in ('Main agent Draw the logo Working', 'Prices The same step failed 4 times in a row: “Run the tests”. Stuck', 'Menu Another helper is changing menu.ts. Waiting',
+                     'Search It ended before it was finished. Failed', 'Checker Footer Reviewing', 'Which look? Your decision, under Needs you. Waiting'):
             self.assertIn(said, doing)
         # Silent for long is not called stuck: only when it was last seen.
         self.assertRegex(doing, r'Map Last active ([A-Z][a-z]+ \d+, )?[^ ]+ [AP]M\. Working')
@@ -788,6 +797,154 @@ class Panel(unittest.TestCase):
         self.assertRegex(gone, r'agents stopped before finishing')
         self.assertNotRegex(gone, r'Working|Reviewing|Stuck|Waiting')
         self.assertIn('Its chat is closed.', gone)
+
+    def over(self, server, state, id):
+        """The words of one agent, opened over the page."""
+        self.look(server, state, f'now/agent/{id}')
+        return self.words(self.whole[f'now/agent/{id}'].split('<dialog id="over"', 1)[1].split('</dialog', 1)[0])
+
+    def on_project(self, server, name, at, **more):
+        """A page as a chat writes it for one project."""
+        state = self.state_of({**self.script('scan.py', '~/dev/shop'), 'project': name}, projects=['shop', 'cafe'], updatedAt=at, by='chat', **more)
+        os.makedirs(os.path.join(server.HERE, 'states'), exist_ok=True)
+        with open(os.path.join(server.HERE, 'states', f'{name}.json'), 'w') as out:
+            json.dump(state, out)
+        return state
+
+    def test_each_project_has_its_own_page_and_a_press_goes_only_to_its_chat(self):
+        server = self.serve()
+        now = int(time.time() * 1000)
+        self.on_project(server, 'shop', 5)
+        last = self.on_project(server, 'cafe', 9)
+        with open(server.STATE, 'w') as out:
+            json.dump(last, out)
+        page = lambda way: json.loads(self.ask(server, 'GET', way)[1])
+        self.assertEqual([page(way)['scan']['project'] for way in ('/state.json', '/state.json?project=shop', '/state.json?project=cafe&at=1')], ['cafe', 'shop', 'cafe'])
+        self.assertEqual([self.ask(server, 'GET', f'/state.json?project={name}')[0] for name in ('none', '../shop', '..')], [404, 400, 400])
+        # A chat with an older Tiny PM writes only the shared page: the newest of the two is shown.
+        with open(server.STATE, 'w') as out:
+            json.dump(self.state_of({**last['scan'], 'project': 'shop'}, updatedAt=12), out)
+        self.assertEqual(page('/state.json?project=shop')['updatedAt'], 12)
+
+        sent = []
+        server.hand_over = lambda line: sent.append(line) or True
+        server.show = lambda name: ''
+        press = lambda shown: json.loads(self.ask(server, 'POST', '/act', {'kind': 'choice', 'postId': 'post-1', 'choice': 0, 'shown': shown})[1])
+        chat = lambda project, **more: {'project': project, 'at': now + 600_000, 'link': 'claude://claude.ai/epitaxy/local_1', **more}
+        owner = {'id': 'a', 'at': now + 600_000}
+        self.remember(server, owner=owner, chats={'a': chat('cafe')})
+        self.assertEqual((press('shop'), press('cafe'), [one['shown'] for one in sent]), ({'ok': False, 'why': 'no chat'}, {'ok': True}, ['cafe']))
+        found = page('/alive?project=shop')
+        self.assertEqual((found['hasChat'], found['chat'], found['others'], found['isElsewhere']), (False, '', ['cafe'], False))
+        found = page('/alive?project=cafe')
+        self.assertEqual((found['hasChat'], found['chat'], found['others']), (True, 'claude://claude.ai/epitaxy/local_1', []))
+        # A chat that is on no project yet takes the press, and the page is still kept by the server until then.
+        self.remember(server, owner=owner, chats={'a': chat('cafe'), 'b': chat('cafe', isFree=True)})
+        self.assertEqual(press('shop'), {'ok': True})
+        self.assertEqual((server.has_chat('shop'), server.is_kept('shop')), (True, False))
+        # Another link than one into the app is not passed on.
+        self.remember(server, owner=owner, chats={'a': chat('cafe', link='https://example.com')})
+        self.assertEqual(page('/alive?project=cafe')['chat'], '')
+
+    def test_opening_a_project_in_a_tab_moves_no_chat(self):
+        server = self.serve()
+        now = int(time.time() * 1000)
+        self.on_project(server, 'cafe', 9)
+        shown, sent = [], []
+        server.hand_over = lambda line: sent.append(line) or True
+        server.show = lambda name: shown.append(name) or ''
+        self.remember(server, owner={'id': 'a', 'at': now + 600_000}, chats={'a': {'project': 'cafe', 'at': now + 600_000}})
+        for name in ('shop', 'cafe'):
+            self.assertEqual(json.loads(self.ask(server, 'POST', '/act', {'kind': 'watch', 'project': name})[1])['ok'], True)
+        # The page of cafe is kept by its chat already; shop is read by the server.
+        self.assertEqual((shown, sent), (['shop'], []))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_tab_stays_on_its_project_whatever_other_chats_and_tabs_do(self):
+        server = self.serve()
+        now = int(time.time() * 1000)
+        self.remember(server, owner={'id': 'a', 'at': now + 600_000}, chats={'a': {'project': 'cafe', 'at': now + 600_000}})
+        shop, cafe = self.on_project(server, 'shop', 5), self.on_project(server, 'cafe', 9)
+        server.show = lambda name: ''
+        # It opens on the last one. While it is open, a chat writes about another project: the tab does not move.
+        real = server.state_of
+        def state_of(project):
+            # The last one is shop until the tab has asked for it by name, whichever request of the page comes first.
+            if project == 'shop':
+                server.turned = True
+            return real(project) if project or hasattr(server, 'turned') else shop
+        server.state_of = state_of
+        out = self.play(server, cafe, """
+            const name = () => $('.pill-name').textContent.trim(); out.first = [name(), location.search, document.title]
+            await new Promise(go => setTimeout(go, 1500)); out.later = name(); out.says = $('.link-state').textContent
+            await watch('cafe'); await until(() => name() === 'cafe'); out.picked = [name(), location.search, location.hash]
+            history.back(); await until(() => name() === 'shop'); out.back = [name(), location.search]""", 'git')
+        self.assertEqual((out['first'], out['later']), (['shop', '?project=shop', 'shop · Tiny PM'], 'shop'))
+        self.assertIn('No open chat works on shop. Chats are open on cafe.', out['says'])
+        self.assertEqual((out['picked'], out['back']), (['cafe', '?project=cafe', '#git'], ['shop', '?project=shop']))
+
+    @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_every_agent_opens_also_one_that_ended_and_one_whose_chat_closed(self):
+        server = self.serve()
+        now = int(time.time() * 1000)
+        art = os.path.join(self.project, 'art')
+        os.makedirs(art, exist_ok=True)
+        self.addCleanup(shutil.rmtree, art)
+        for name, text in {'look-1.html': '<h1>One</h1>', 'notes.md': '# Notes', 'secret.env': 'KEY=1'}.items():
+            with open(os.path.join(art, name), 'w') as file:
+                file.write(text)
+        record = lambda id, **more: {'id': id, 'isMain': False, 'name': 'Art Director: three looks', 'type': 'general-purpose', 'prompt': 'Draw three <b>looks</b>.', 'project': 'shop', 'chat': 'a', 'link': 'claude://claude.ai/epitaxy/local_1',
+                                     'since': now - 600_000, 'at': now - 60_000, 'acts': [{'at': now - 60_000, 'what': 'Draw the first look', 'times': 3}, {'at': now - 50_000, 'what': 'Take a picture', 'isFailed': True}], 'files': [], **more}
+        files = [{'path': os.path.join(art, 'look-1.html'), 'at': now, 'how': 'command'}, {'path': os.path.join(art, 'notes.md'), 'at': now, 'how': 'during'},
+                 {'path': os.path.join(art, 'gone.png'), 'at': now, 'how': 'edit'}, {'path': os.path.join(art, 'secret.env'), 'at': now, 'how': 'edit'}]
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 600) * 1000}, **{'agents:shop': [
+            record('h1', end='completed', endedAt=now - 60_000, result='Three looks are ready.', files=files, part={'goal': 'g1', 'number': 2}), record('h2', chat='closed'), record('main-closed', isMain=True, name='Draw the logo', chat='closed', files=files[:1])]})
+        part = lambda name, *after, **more: {'name': name, 'note': '', 'status': 'next', 'after': list(after), 'steps': [], 'prs': [], **more}
+        goal = {'id': 'g1', 'title': 'Planner', 'isAgreed': True, 'doneWhen': [], 'parts': [part('Data'), part('Look', 1), part('Main page', 2)]}
+        live = {'id': 'h3', 'name': 'Menu', 'type': 'general-purpose', 'prompt': 'Do the menu.', 'isDone': False, 'at': now, 'since': now, 'files': ['src/menu.ts'], 'waits': 'Another helper is changing menu.ts.'}
+        chat = {'id': 'a', 'isHere': True, 'isWorking': True, 'main': {'at': now}, 'plan': [{'text': 'Draw', 'status': 'in_progress'}, {'text': 'Test', 'status': 'pending'}], 'queued': [], 'helpers': [live]}
+        state = self.state_of(self.script('scan.py', '~/dev/shop'), chats=[chat], goals=[goal], isWorking=True)
+        said = self.over(server, state, 'h1')
+        for words in ('Art Director Finished', 'Three looks', 'What it made look-1.html Page', 'What it reported In its own words. Tiny PM did not check them. Three looks are ready.', 'Part of Planner Part 2, “Look”', 'Depends on “Data”', 'Holds up “Main page” cannot start',
+                      'Files changed 3', 'gone.png · no longer there', 'Changed while it ran commands 1', 'Another agent may have changed these.', 'Take a picture Failed', 'Draw the first look · 3 times', 'Open the chat that started it', 'not everything it did'):
+            self.assertIn(words, said)
+        self.assertLess(said.index('What it made'), said.index('What it reported'))
+        self.assertIn('Draw three &lt;b&gt;looks&lt;/b&gt;.', self.whole['now/agent/h1'])
+        # The chat closed before this one reported: it is not called finished or at work.
+        self.assertIn('Its chat closed before it reported.', self.over(server, state, 'h2'))
+        menu = self.over(server, state, 'h3')
+        self.assertIn('Its chat gave no link.', menu)
+        self.assertRegex(menu, r'Waiting Menu Another helper.*src/menu.ts.*older Tiny PM')
+        self.assertIn('Steps Draw In progress', self.over(server, state, 'main-a'))
+        self.assertIn('not in the records', self.over(server, state, 'nobody'))
+        self.assertRegex(self.words(self.html['now/agent/nobody']), r'Ended recently 3')
+
+    def test_only_what_an_agent_left_in_a_project_is_served_and_it_runs_alone(self):
+        server = self.serve()
+        art = os.path.join(self.project, 'art')
+        os.makedirs(os.path.join(art, '.hidden'), exist_ok=True)
+        self.addCleanup(shutil.rmtree, art)
+        outside = os.path.join(self.home, 'private.html')
+        for name in (os.path.join(art, 'a b.html'), os.path.join(art, 'a.css'), os.path.join(art, 'a.json'), os.path.join(art, 'key.pem'), os.path.join(art, '.hidden', 'x.html'), outside):
+            with open(name, 'w') as file:
+                file.write('held')
+        os.symlink(outside, os.path.join(art, 'link.html'))
+        names = [os.path.join(art, 'a b.html'), os.path.join(art, 'key.pem'), os.path.join(art, '.hidden', 'x.html'), os.path.join(art, 'link.html'), outside]
+        self.remember(server, **{'agents:shop': [{'id': 'h 1', 'files': [{'path': one, 'at': 1, 'how': 'edit'} for one in names]}]})
+        found = json.loads(self.ask(server, 'GET', '/agents.json?project=shop')[1])['agents'][0]['files']
+        self.assertEqual([bool(one.get('url')) for one in found], [True, False, False, False, False])
+        url = '/' + found[0]['url']
+        get = lambda path: self.ask(server, 'GET', path)[0]
+        self.assertEqual([get(url), get(url.replace('a%20b.html', 'a.css'))], [200, 200])
+        for wrong in ('a.json', 'key.pem', '.hidden/x.html', 'link.html', '../../../private.html', '..%2F..%2F..%2Fprivate.html', 'missing.css'):
+            self.assertEqual(get(url.replace('a%20b.html', wrong)), 404, wrong)
+        self.assertEqual([get('/made/shop/h%201/0000/art/a%20b.html'), get('/made/shop'), get(url.replace('/made/shop/', '/made/other/'))], [404, 404, 404])
+        connection = http.client.HTTPConnection('127.0.0.1', server.PORT)
+        connection.request('GET', url)
+        rules = connection.getresponse().getheader('Content-Security-Policy')
+        self.assertIn('sandbox allow-scripts;', rules)
+        self.assertIn("connect-src 'none'", rules)
+        self.assertNotIn('allow-same-origin', rules)
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
     def test_what_blocks_the_most_comes_first_and_every_button_says_what_it_does(self):
@@ -1217,8 +1374,9 @@ class Panel(unittest.TestCase):
         # A circle in front of each row says how far it is.
         for look, name in (('now lit', 'A solid base'), ('done', 'Layer 1: clean up'), ('now lit', 'Layer 2: checks'), ('open', 'Layer 3: verify'), ('idea', 'Let friends join')):
             self.assertRegex(self.html['now'], rf'class="sign {look}"[^>]*>(?:<svg.*?</svg>)?</i>(?:<(?:span|div) class="what">)?<b>{name}')
-        # The step under way: who is on it, its place among the chat's steps, and its place in the goal.
-        self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (3, 1, 0, 0))
+        # The step under way: who is on it, and its place in the goal. The chat's own list of steps is in the agent's panel.
+        self.assertEqual((now.count('Try it once'), now.count('Ask the Checker'), now.count('Part 2:'), now.count('Name the colours')), (2, 1, 0, 0))
+        self.assertIn('Steps Try it once In progress Answer a question', self.over(server, {**state, 'chats': [{'id': 'c', 'isHere': True, 'isWorking': True, 'plan': state['plan'], 'helpers': [], 'queued': []}]}, 'main-c'))
         # A part was started and left, by a chat that is idle or gone: she can send it on.
         for gone in (False, True):
             if gone:

@@ -3,6 +3,7 @@ import { describe, expect, mock, test } from 'claude-code/testing'
 import { currentGoal, hasParts, keepPr, keepSteps, moveGoals, tieSteps } from '../hooks/goals'
 import { derive } from '../hooks/cards'
 import { forget, missingLook, noteProof, wayOf } from '../hooks/proof'
+import { pointTo } from '../hooks/pointer'
 import { ranResult } from '../hooks/runs'
 import { outcomeOf, outcomeWords, reconcile } from '../hooks/outcome.js'
 
@@ -181,67 +182,104 @@ describe('several chats at once', () => {
     await at.clock.settle()
     expect(at.seen.page.at(-1)).toMatchObject({ scan: { project: 'cafe' }, isWorking: false, plan: [] })
   })
-  // Chat 2 puts cafe on show; nothing of it is read here yet.
+  // Chat 2 opens cafe, as a chat with an older Tiny PM writes that: one mark for every project.
   const chat2Shows = (at: any, project: string) => { at.store.set('project', `~/dev/${project}`); at.store.set('writer', 'chat-2') }
   const cafeAsks = { posts: [{ id: 'post-c', role: 'coordinator', kind: 'decision', text: 'Which menu?', options: ['Short', 'Long'], advice: '', isFromRules: false }] }
-  test('the first press after another chat switched project is not lost', async ($, on) => {
-    const at = world(on, { ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })
+  const both = () => ({ ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })
+  const pressOn = async (at: any, shown: string, click: Record<string, unknown>) => {
+    at.seen.inbox += JSON.stringify({ at: Date.now(), choice: null, shown, ...click }) + '\n'
+    await at.clock.advance(1000)
+    await at.clock.settle()
+  }
+  const chatOn = (project: string, more: Record<string, unknown> = {}) => ({ project, planFor: project, isWorking: false, onGoal: '', plan: [], main: {}, helpers: [], queued: [], at: Date.now(), ...more })
+  test('another chat that opens a project does not move this one: its page, its work and its presses stay', async ($, on) => {
+    const at = world(on, both())
     await open($)
     await $.turn.start({ turnId: 't1' } as any)
     await answers($, 'Ok.')
     chat2Shows(at, 'cafe')
-    at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'choice', postId: 'post-c', choice: 1 }) + '\n'
-    await at.clock.advance(1000)
+    expect(await told($, 'go on')).not.toContain('the page shows cafe')
+    await call($, 'vibe-team__post', { kind: 'report', text: 'The shop colours have names' })
     await at.clock.settle()
-    expect(at.seen.prompts.at(-1)).toContain('pressed "Long"')
-    expect(at.seen.prompts.at(-1)).toContain('the page shows cafe, and you are working on shop')
-    expect((at.store.get('bundle:cafe') as any).posts[0].answered).toBe('Long')
-    chat2Shows(at, 'shop')
-    await press(at, 'goal-g1:1')
-    await at.clock.settle()
+    expect(at.seen.page.at(-1).scan.project).toBe('shop')
+    expect(JSON.stringify(at.store.get('bundle:shop'))).toContain('The shop colours have names')
+    expect(JSON.stringify(at.store.get('bundle:cafe'))).not.toContain('shop colours')
+    await pressOn(at, 'shop', { kind: 'part', postId: 'goal-g1:1' })
     expect(at.seen.prompts.at(-1)).toContain('Layer 1: clean up')
   })
-  for (const isWhileReading of [false, true])
-    test(`a press on one project never starts work in another that came on show ${isWhileReading ? 'while it was read' : 'just before'}`, async ($, on) => {
-      const at = world(on, { ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })
-      await open($)
-      const before = at.seen.prompts.length
-      chat2Shows(at, 'cafe')
-      if (isWhileReading) at.seen.whileReading = () => { at.seen.whileReading = () => {}; chat2Shows(at, 'shop') }
-      const shown = isWhileReading ? 'cafe' : 'shop'
-      at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'part', postId: 'goal-g1:1', choice: null, shown }) + '\n'
-      await at.clock.advance(1000)
-      await at.clock.settle()
-      const said = at.seen.prompts.slice(before)
-      expect(said.length).toBe(1)
-      expect(said[0]).toContain(`on the page of ${shown}`)
-      expect(said[0]).not.toContain('Layer 1')
-      // The page hears it, so the button can be pressed again.
-      expect(at.store.get('refused')).toMatchObject([{ project: shown, id: 'goal-g1:1' }])
-    })
-  test('a press on a project that cannot be read is said, not dropped', async ($, on) => {
-    const at = world(on, bundle)
-    await open($)
-    chat2Shows(at, 'cafe')
-    at.seen.whileReading = () => { throw new Error('no') }
-    await press(at, 'goal-g1:1')
-    await at.clock.settle()
-    expect(at.seen.prompts.at(-1)).toContain('could not be read')
-    expect(at.store.get('refused')).toMatchObject([{ project: 'cafe', id: 'goal-g1:1' }])
-  })
-  test('a chat hears when what it posts is not on the page, from the first message after a switch', async ($, on) => {
-    const at = world(on, { ...bundle, 'bundle:cafe': { ...bundle['bundle:shop'], ...cafeAsks } })
+  test('a press made on another project never reaches a chat that works on something else, and the page hears it', async ($, on) => {
+    const at = world(on, both())
     await open($)
     await $.turn.start({ turnId: 't1' } as any)
-    chat2Shows(at, 'cafe')
-    expect(await told($, 'go on')).toContain('the page shows cafe, and you are working on shop')
-    const result = async (name: string, input: Record<string, unknown>) => String(((await call($, `vibe-team__${name}`, input)) as any).result)
-    const asked = await result('post', { kind: 'decision', text: 'Which logo?', options: ['A', 'B'] })
-    expect(asked).toContain('ask her in the chat too')
-    expect(asked).not.toContain('Shown in')
-    expect(await result('test_report', { target: 'x', testers: [], failures: [], traces: [] })).toContain('not on the page now')
-    // Her answer is to the question on show: the chat hears how to reach it.
-    expect(await result('post', { answers: { match: 'which menu', choice: 'Short' } })).toContain('call mcp__vibe-team__watch with "cafe"')
+    await answers($, 'Ok.')
+    const before = at.seen.prompts.length
+    await pressOn(at, 'cafe', { kind: 'choice', postId: 'post-c', choice: 1 })
+    expect(at.seen.prompts.length).toBe(before)
+    expect((at.store.get('bundle:cafe') as any).posts[0].answered).toBeUndefined()
+    expect(at.store.get('refused')).toMatchObject([{ project: 'cafe', id: 'post-c' }])
+  })
+  for (const isFree of [false, true])
+    test(`a press is passed to ${isFree ? 'a chat that is on no project yet' : 'the chat that is on its project'}`, async ($, on) => {
+      const at = world(on, both())
+      await open($)
+      await $.turn.start({ turnId: 't1' } as any)
+      await answers($, 'Ok.')
+      at.store.set('chats', { ...(at.store.get('chats') as any), 'chat-2': chatOn(isFree ? 'shop' : 'cafe', { isFree }) })
+      const before = at.seen.prompts.length
+      await pressOn(at, 'cafe', { kind: 'choice', postId: 'post-c', choice: 1 })
+      expect(at.seen.prompts.length).toBe(before)
+      expect(at.store.get('passed')).toMatchObject([{ to: 'chat-2' }])
+      expect(at.store.get('refused') ?? []).toEqual([])
+    })
+  test('a chat that is on no project yet takes up the one the press is about', async ($, on) => {
+    const at = world(on, both())
+    await open($)
+    await pressOn(at, 'cafe', { kind: 'choice', postId: 'post-c', choice: 1 })
+    expect(at.seen.prompts.at(-1)).toContain('pressed "Long"')
+    expect((at.store.get('bundle:cafe') as any).posts[0].answered).toBe('Long')
+  })
+  test('a press on a project that cannot be read is said, not dropped', async ($, on) => {
+    const at = world(on, bundle)
+    at.seen.whileReading = () => { throw new Error('no') }
+    await open($)
+    await pressOn(at, 'shop', { kind: 'part', postId: 'goal-g1:1' })
+    expect(at.seen.prompts.at(-1)).toContain('could not be read')
+    expect(at.store.get('refused')).toMatchObject([{ project: 'shop', id: 'goal-g1:1' }])
+  })
+  test('only looking at the page of another project moves no chat to it', async ($, on) => {
+    const at = world(on, both())
+    await open($)
+    await pressOn(at, 'cafe', { kind: 'read', postId: null })
+    expect(at.seen.page.at(-1).scan.project).toBe('shop')
+    expect(at.store.get('project')).toBe('~/dev/shop')
+  })
+  test('how it works is said the first time only, and the way to the page once for a moment that matters', async ($, on) => {
+    const at = world(on, bundle)
+    expect(await told($, 'vibe coding, open the panel')).toContain('It is the first time she opens Tiny PM')
+    expect(at.store.get('met')).toBeDefined()
+    const ask = async (text: string) => String(((await call($, 'vibe-team__post', { kind: 'decision', text, options: ['A', 'B'] })) as any).result)
+    expect(await ask('Which logo?')).toContain('http://localhost:8770/?project=shop#now')
+    expect(await ask('Which menu?')).not.toContain('localhost')
+  })
+  test('the way to the page is said again after half an hour, and each kind of moment counts alone', () => {
+    const said = new Map()
+    const at = (moment: any, minute: number) => pointTo(said, moment, 'http://x/?project=shop', minute * 60_000)
+    expect(at('decision', 0)).toContain('(http://x/?project=shop#now)')
+    expect([at('decision', 29), at('goal', 29) !== '', at('decision', 30) !== '']).toEqual(['', true, true])
+  })
+  test('what a chat with an older Tiny PM saves is seen once, and does not make the chats read again and again', async ($, on) => {
+    const at = world(on, bundle)
+    await open($)
+    chat2Shows(at, 'shop')
+    await says($, 'go on')
+    await at.clock.settle()
+    const stamp = at.store.get('writer')
+    expect(String(stamp)).toContain('stamp:')
+    const reads = at.seen.ran.filter(one => one === 'scan.py').length
+    await says($, 'and on')
+    await at.clock.settle()
+    expect(at.store.get('writer')).toBe(stamp)
+    expect(at.seen.ran.filter(one => one === 'scan.py').length).toBe(reads)
   })
   // This chat works on shop, its list is finished, and cafe (with a goal of its own) is put on show.
   const awayFromShop = async ($: any, on: any) => {
@@ -293,10 +331,11 @@ describe('several chats at once', () => {
     expect(isCafeUntouched()).toBe(true)
   })
   // Chat 2 finishes part 1 and asks something, as it would write that to the store.
+  let mark = 'writer'
   const chat2Saves = (at: any) => {
     const held = at.store.get('bundle:shop') as any
     at.store.set('bundle:shop', { ...held, posts: [...held.posts, { id: 'ask-2', role: 'coordinator', kind: 'decision', text: 'Which logo?', options: ['A', 'B'], advice: '', isFromRules: false }], goals: moveGoals(held.goals, { update: [{ part: 1, status: 'done' }] }).goals })
-    at.store.set('writer', 'chat-2')
+    at.store.set(mark, 'chat-2')
   }
   const slow: Record<string, ($: any, on: any, at: any) => Promise<void>> = {
     'reads the project': async ($, _, at) => {
@@ -317,8 +356,9 @@ describe('several chats at once', () => {
       at.seen.inbox += JSON.stringify({ at: Date.now(), kind: 'explain', postId: at.seen.page.at(-1).posts.find((post: any) => post.text === 'Name the colours once').id, choice: null }) + '\n'
     },
   }
-  for (const [name, act] of Object.entries(slow))
-    test(`what another chat saves while this one ${name} is not written over`, async ($, on) => {
+  for (const [name, act, by] of Object.entries(slow).flatMap(([name, act]) => [[name, act, 'writer'], [name, act, 'writer:shop']] as const))
+    test(`what another chat saves while this one ${name} is not written over (${by})`, async ($, on) => {
+      mark = by
       const at = world(on, bundle)
       await open($)
       await at.clock.settle()
