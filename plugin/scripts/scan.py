@@ -12,6 +12,7 @@ import json
 import os
 import re
 import sys
+from urllib.parse import quote
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 
@@ -288,7 +289,7 @@ def entries_of(text):
     return [one for one in (decided(lines) for lines in found if lines) if one]
 
 
-def decisions(project, base, on_github):
+def decisions(project, base, on_github, branch='main'):
     """The project's decision log: how many entries that version holds, where to read it, and the entries (newest first, up to 200).
     None when there is none."""
     for path in ('docs/DECISIONS.md', 'DECISIONS.md'):
@@ -302,21 +303,24 @@ def decisions(project, base, on_github):
         if entries and entries[0]['date'] <= entries[-1]['date']:
             entries.reverse()
         return {'count': len(re.findall(r'^- ', text, re.M)), 'path': path,
-                'url': f'https://github.com/{repo.group(1)}/blob/main/{path}' if on_github and repo else '',
+                'url': f'https://github.com/{repo.group(1)}/blob/{quote(branch)}/{path}' if on_github and repo else '',
                 'entries': sorted(entries, key=lambda one: one['date'], reverse=True)[:200]}
     return None
 
 
 def saved_of(project, base, shown, on_github, uncommitted):
     """How far the version that holds the product is saved, each step only as far as Git shows it: committed, in main, on GitHub.
-    `only` counts the commits of all branches that no copy on GitHub holds; None when GitHub's state is not known here."""
-    ref, name = shown.ref, shown.name
+    `only` counts the commits that no copy elsewhere holds, as of the last fetch or push. `hasCopy`: a copy exists, on GitHub or not."""
+    has_main = base != 'HEAD'
+    ref, name = shown.ref, shown.name if has_main else run(['git', 'branch', '--show-current'], project)[1] or 'no branch'
+    remote = run(['git', 'config', '--get-regexp', r'^remote\..*\.url$'], project)[1]
     number = lambda *argv: int(run(['git', 'rev-list', '--count', *argv], project)[1] or 0)
     has_copies = run(['git', 'for-each-ref', '--count=1', 'refs/remotes'], project)[1] != ''
     return {'sha': run(['git', 'rev-parse', '--short', ref], project)[1], 'date': run(['git', 'log', '-1', '--format=%cs', ref], project)[1], 'name': name, 'place': shown.place, 'commits': number(ref), 'notInMain': number(ref, f'^{base}') if ref != base else 0,
             'notOnGitHub': number(ref, '--not', '--remotes') if has_copies else number(ref),
-            'only': number('--branches', '--not', '--remotes') if has_copies else number('--branches'),
-            'uncommitted': uncommitted if shown.place != 'worktree' else None, 'isMain': ref == base or name in ('main', 'main on this Mac'), 'hasGitHub': on_github or has_copies}
+            'only': number('--branches', 'HEAD', '--not', '--remotes') if has_copies else number('--branches', 'HEAD'),
+            'uncommitted': uncommitted if shown.place != 'worktree' else None, 'isMain': has_main and (ref == base or name in ('main', 'main on this Mac')), 'hasMain': has_main,
+            'hasGitHub': has_copies and 'github.com' in remote, 'hasCopy': on_github or has_copies}
 
 
 def conflict_of(project, pr):
@@ -639,7 +643,7 @@ def main():
 
     code, _ = run(['git', 'rev-parse', '--git-dir'], project)
     if code != 0:
-        print(json.dumps({'project': name, 'ok': False, 'problems': ['not a git project']}))
+        print(json.dumps({'project': name, 'ok': False, 'problems': [command.why_no_git(project)]}))
         return
 
     # GitHub is asked these things at the same time. A project that has no GitHub copy is read from the laptop alone.
@@ -714,7 +718,7 @@ def main():
     result['versions'] = int(run(['git', 'rev-list', '--count', base], project)[1] or 0)
 
     # The log of the version that holds the product. Main's own only while that version has none: it can lie behind by all the work.
-    held = decisions(project, shown.ref, False) if shown.ref != base else None
+    held = decisions(project, shown.ref, exists(f'refs/remotes/origin/{shown.name}'), shown.name) if shown.ref != base else None
     result['decisions'] = {**held, 'on': shown.name} if held else decisions(project, base, on_github)
 
     # The project's page on GitHub, and what visitors of its website see.

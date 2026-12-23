@@ -71,6 +71,8 @@ describe('the list of the stage follows the goal', () => {
   test('a goal that speaks of publishing, or a project that is on GitHub, keeps the whole list', () => {
     const goal = (title: string, results: string[] = []) => moveGoals([], { title, done_when: results, parts: [{ name: 'Build' }] }).goals[0] as any
     // Only on this Mac, and nothing about publishing was agreed: a deployment is early, but it is not said that the goal stays local.
+    // Published straight from this Mac, or with a copy whose branch is not main: it is not only here.
+    for (const [more, publishes] of [[{}, { link: 'https://shop.vercel.app', how: 'vercel' }], [{ saved: { hasCopy: true } }, null]] as any) expect(splitGate(gate, goal('Open the shop'), scanOf(more), publishes).later).toEqual([])
     expect([splitGate(gate, goal('Open the shop'), scanOf()).later.length, isLocalGoal(goal('Open the shop'), scanOf()), splitGate(gate, goal('Open the shop'), scanOf({ where: 'github' })).later.length]).toEqual([2, false, 0])
     for (const one of [goal('Build a prototype', ['It opens at a public link']), goal('Deploy the prototype'), goal('Clickable prototype', ['Anyone can open it from a URL']), goal('Prototype to hosted site'), goal('Replace the prototype with the real app for customers')]) expect(splitGate(gate, one, scanOf()).later).toEqual([])
     expect(isLocalGoal(planned()[0] as any, scanOf({ where: 'live' }))).toBe(false)

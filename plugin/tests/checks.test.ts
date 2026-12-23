@@ -19,13 +19,17 @@ const scanOf = (more: Record<string, unknown> = {}) => ({
 const goal = (more: Record<string, unknown> = {}, status = 'next') => ({ id: 'g1', title: 'Open the shop', isAgreed: true, parts: ['Accounts', 'Payments', 'Delivery', 'Reviews'].map(name => ({ name, note: '', status, after: [], steps: [], prs: [] })), ...more }) as any
 
 function world(on: any, { scan = scanOf(), kept = {} as Record<string, unknown> } = {}) {
-  const seen = { spawned: [] as any[], ran: [] as string[], page: [] as any[], prompts: [] as string[], logged: [] as string[][], owners: [] as any[], gaveBack: [] as any[], isDeaf: false, noAgents: false, canBackground: true, inbox: '', failing: false, scan, me: 'chat-1', hasPlan: true }
+  const seen = { hold: undefined as undefined | ((page: any) => Promise<void> | undefined), held: 0, spawned: [] as any[], ran: [] as string[], page: [] as any[], prompts: [] as string[], logged: [] as string[][], owners: [] as any[], gaveBack: [] as any[], isDeaf: false, noAgents: false, canBackground: true, inbox: '', failing: false, scan, me: 'chat-1', hasPlan: true }
   const clock = mock.clock(on)
-  // The mark of the chat that takes her presses, as the page's server reads it.
-  on('store.set', { key: 'owner' }, (_: any, e: any, next: any) => { seen.owners.push(e.value); return next(e) })
-  // The presses the page is told nothing was done with.
-  on('store.set', { key: 'refused' }, (_: any, e: any, next: any) => { seen.gaveBack = e.value; return next(e) })
-  mock.store(on, { project: '~/dev/shop', inboxOffset: 0, ...kept })
+  const store = new Map<string, any>(Object.entries({ project: '~/dev/shop', inboxOffset: 0, ...kept })), versions = new Map<string, number>()
+  on('store.get', (_: any, e: any) => ({ value: structuredClone(store.get(e.key)), ...(e.isVersioned ? { version: versions.get(e.key) ?? 0 } : {}) }))
+  on('store.set', (_: any, e: any) => {
+    const version = versions.get(e.key) ?? 0
+    if (e.ifVersion !== undefined && e.ifVersion !== version) return { value: { isSet: false, version } }
+    versions.set(e.key, version + 1)
+    store.set(e.key, structuredClone(e.value))
+    return { value: { isSet: true, version: version + 1 } }
+  })
   on('session.id', () => ({ value: seen.me }))
   on('session.cwd', () => ({ value: '/tmp/elsewhere' }))
   on('command.register', (_: any, e: any) => ({ value: { command: e.name } }))
@@ -52,17 +56,21 @@ function world(on: any, { scan = scanOf(), kept = {} as Record<string, unknown> 
   on('agent.report', (_: any, e: any) => ({ text: e.text }))
   on('fs.stat', (_: any, e: any) => (e.path.endsWith('inbox.jsonl') || (seen.hasPlan && e.path.endsWith('SPEC.md')) ? { value: { kind: 'file', size: seen.inbox.length, mtimeMs: 0, isLink: false } } : { deny: 'no such file' }))
   on('fs.read', (_: any, e: any) => ({ value: e.path.endsWith('inbox.jsonl') ? seen.inbox.slice(e.offset ?? 0) : '' }))
-  on('process.run', (_: any, e: any) => {
+  on('process.run', async (_: any, e: any) => {
     const argv: string[] = [...e.argv]
     if (['gh', 'git'].includes(argv[0] ?? '')) seen.ran.push(argv.slice(0, 3).join(' '))
     const script = argv.find(part => part.endsWith('.py'))?.split('/').pop()
-    if (script === 'publish.py') seen.page.push(JSON.parse(argv.at(-1) ?? ''))
+    if (script === 'publish.py') {
+      const page = JSON.parse(argv.at(-1) ?? '')
+      seen.page.push(page)
+      await seen.hold?.(page)
+    }
     if (script === 'log.py') seen.logged.push(argv.slice(-2))
-    const stdout = script === 'scan.py' ? JSON.stringify(seen.scan) : script === 'projects.py' ? JSON.stringify(argv.at(-1)?.endsWith('.py') ? ['shop', 'cafe'] : { ok: true })
+    const stdout = script === 'scan.py' ? JSON.stringify({ ...seen.scan, project: argv.at(-1)?.split('/').pop() }) : script === 'projects.py' ? JSON.stringify(argv.at(-1)?.endsWith('.py') ? ['shop', 'cafe'] : { ok: true })
       : script === 'pull.py' ? JSON.stringify({ ok: true, number: 12, head: head(12), state: 'OPEN', checks: 'running' }) : ''
     return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
   })
-  return Object.assign(seen, { clock, shown: () => seen.page.at(-1) })
+  return Object.assign(seen, { clock, store, shown: () => seen.page.at(-1) })
 }
 const open = ($: any) => $.prompt.submit({ text: 'vibe coding, open the panel', wait: false, origin: { kind: 'composer' } })
 const turn = ($: any) => $.turn.start({ text: 'go', turnId: 't1' })
@@ -203,6 +211,88 @@ describe('a check that needs no conversation', () => {
     expect((await use($, 'Edit', { file_path: `${HOME}/shop/a.ts`, old_string: 'a', new_string: 'b', agentId: 'helper-1' })).deny).toContain('changes nothing')
     expect((await use($, 'Write', { file_path: '/tmp/copy/a.ts', content: 'b', agentId: 'helper-1' })).deny).toBeUndefined()
     expect((await by(undefined, 'git commit -am x')).deny).toBeUndefined()
+  })
+})
+
+describe('what the review of 23 December found', () => {
+  const REPORT = { criteria: [{ id: 'a', title: 'Requirement a', expected: 'It works', observed: 'It did', result: 'passed', by: 'Browser' }] }
+  test('a result stays with the project it was asked in, also when the page moved on', async ($, on) => {
+    const at = await start($, on)
+    await press(at, { kind: 'test', postId: 'agreed:a', shown: 'shop' })
+    // The chat itself takes up the other project: from here on everything it writes is about that one.
+    await use($, 'mcp__vibe-team__watch', { project: 'cafe' })
+    await at.clock.settle()
+    await use($, 'mcp__vibe-team__test_report', { ...REPORT, agentId: 'helper-1' })
+    await ended($, at, 'helper-1', 'Result: passed · It works.')
+    const shop = at.store.get('bundle:shop')
+    expect(shop.tests.criteria.find((one: any) => one.id === 'a').result).toBe('passed')
+    expect(shop.requests.find((one: any) => one.from === 'agreed:a').state).toBe('completed')
+    expect((at.store.get('bundle:cafe')?.tests?.criteria ?? []).length).toBe(0)
+  })
+  test('one waiting starts when the other ends, also while a start is going on', async ($, on) => {
+    const at = await start($, on)
+    await press(at, { kind: 'test', postId: 'agreed:a', shown: 'shop' })
+    // The page is being written for the one that waits, after it was found that it has to wait: the first one ends right then.
+    let go = () => {}
+    let wasHeld = false
+    at.hold = (page: any) => {
+      if (wasHeld || page.requests?.find((one: any) => one.from === 'agreed:b') === undefined || ++at.held < 2) return undefined
+      wasHeld = true
+      return new Promise<void>(done => { go = done })
+    }
+    at.inbox += JSON.stringify({ at: Date.now(), kind: 'test', postId: 'agreed:b', shown: 'shop' }) + '\n'
+    await at.clock.advance(1000)
+    for (let i = 0; i < 400 && !wasHeld; i++) await new Promise<void>(done => queueMicrotask(done))
+    const end = $.agent.report({ agentId: 'helper-1', subagentType: 'general-purpose', provider: {}, status: 'completed', text: 'Result: passed · x' } as any)
+    await end
+    expect(wasHeld).toBe(true)
+    go()
+    await at.clock.advance(100)
+    await at.clock.settle()
+    expect(at.spawned.map((one: any) => one.about)).toContain('Test: Requirement b')
+  })
+  test('other words under the same button are given back, not dropped', async ($, on) => {
+    const at = await start($, on)
+    await press(at, { kind: 'trial', postId: 'with:maya', text: 'contact form', shown: 'shop' })
+    await press(at, { kind: 'trial', postId: 'with:maya', text: 'contact form', shown: 'shop' })
+    const back = () => (at.store.get('refused') ?? []).map((one: any) => one.id)
+    expect(back()).toEqual([])
+    await press(at, { kind: 'trial', postId: 'with:maya', text: 'checkout page', shown: 'shop' })
+    expect(back()).toEqual(['with:maya'])
+  })
+  test('a check may use only the tools on its list, and a test user it starts has the same limits', async ($, on) => {
+    const at = await start($, on)
+    await press(at, { kind: 'test', postId: 'browser', shown: 'shop' })
+    for (const tool of ['mcp__vibe-team__watch', 'mcp__terminal__run_in_terminal', 'mcp__ccd_session__start_session', 'mcp__vercel__deploy_to_vercel', 'mcp__claude-in-chrome__computer']) expect([tool, (await use($, tool, { agentId: 'helper-1' })).deny ?? '']).toEqual([tool, expect.stringContaining('may not use')])
+    expect((await use($, 'mcp__vibe-team__watch', { project: 'shop' })).deny).toBeUndefined()
+    await $.agent.spawn({ prompt: 'x', description: 'Maya', subagentType: 'vibe-team:tester', parentAgentId: 'helper-1' } as any)
+    expect((await use($, 'Bash', { command: 'git commit -am x', description: 'x', agentId: at.shown().helpers.at(-1).id })).deny).toContain('changes nothing')
+  })
+  test('the last result line counts', () => {
+    expect(resultOf({ records: false, needsBrowser: false } as any, 'completed', 'Result: passed · one\nResult: failed · two loses data', false).note).toBe('Did not pass: two loses data')
+  })
+  test('in a copy anything goes except what leaves this Mac; in the project nothing changes', () => {
+    const no = ['rm -rf ~/dev/shop', "sed -i '' s/a/b/ src/a.ts", 'gh pr checkout 3', 'npm run deploy', 'netlify deploy --prod', 'supabase db push', 'npx vercel --prod', 'cd /tmp/x && git push', 'cd /tmp/x && vercel deploy', 'echo x > src/a.ts', 'cp /tmp/a src/a', 'cd /tmp/x && rm -rf ~/dev/shop', 'rm -rf /tmp/../Users/r/dev/shop', 'cd /tmp/x && cd ~/dev/shop && git reset --hard', 'mv src/a /tmp/a', 'git -C ~/dev/shop checkout main']
+    const yes = ['curl -s https://shop.vercel.app/', 'cat .vercel/project.json', 'cd /tmp/copy && git checkout feature', 'git -C /tmp/copy checkout feature', 'D=$(mktemp -d) && cp -R . "$D" && cd "$D" && npm ci && npm test', 'git archive HEAD | tar -x -C /tmp/copy', 'rm -rf /tmp/copy', 'npm test 2>&1 | tail -5', 'npm run build > /tmp/out.txt 2>/dev/null', 'node -e "const f = a => a > 1"', "grep -c 'x > y' src/a.ts", 'npm run dev', 'vercel ls', 'git worktree list']
+    expect(no.filter(command => refuseCommand(command) === '')).toEqual([])
+    expect(yes.filter(command => refuseCommand(command) !== '')).toEqual([])
+  })
+  test('the list of steps of the chat ends although a check still runs', async ($, on) => {
+    const at = await start($, on)
+    await press(at, DATA)
+    await use($, 'mcp__ccd_turn__update_plan', { intro: 'x', scope: 'first_task', items: [{ content: 'Build it', status: 'in_progress' }] })
+    await use($, 'mcp__ccd_turn__wrap_up', { recap: 'Built.' })
+    await at.clock.settle()
+    expect((at.shown().plan ?? []).map((one: any) => one.status)).toEqual(['completed'])
+  })
+  test('what ran before a restart is ended, also in a project that is opened later', async ($, on) => {
+    const at = await start($, on)
+    const lost = { id: 'h-1', at: 1, from: 'agreed:a', step: 'test', label: 'Test', about: 'x', chat: 'chat-1', by: 'apart', state: 'started', note: '' }
+    at.store.set('bundle:cafe', { ...at.store.get('bundle:cafe'), requests: [lost] })
+    await press(at, { kind: 'watch', project: 'cafe', shown: undefined })
+    await at.clock.advance(2000)
+    await at.clock.settle()
+    expect((at.shown().requests ?? []).map((one: any) => one.state)).toEqual(['failed'])
   })
 })
 

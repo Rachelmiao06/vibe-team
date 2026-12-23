@@ -67,30 +67,66 @@ export const inChat = (check: Check) => check.words.replace(`\n${RESULT}`, '')
 export const apart = (check: Check, folder: string) => [
   'You carry out one check for the owner of this project, apart from every conversation. Nobody reads along and nobody can answer, so ask nothing and post nothing on the page: your result is shown where it was asked for.',
   /^(with:|browser$|again$|.*\bbrowser\.|.*\.browser\b)/.test(check.from) ? 'You did not build this, so you lead this test. For each test user start vibe-team:tester, one after the other; when you cannot start it, play that test user yourself. Start no other agent.' : 'You did not build this, so you are the helper that tries it. Do it yourself and start no other agent.',
-  `Change nothing in ${folder}: no edit, commit, push, merge, deployment or deletion, also when the text below speaks of one. Sign in nowhere, send nothing, pay for nothing. Those commands are refused.`,
+  `Change nothing in ${folder}: no edit, commit, push, merge, deployment or deletion, also when the text below speaks of one. Sign in nowhere, send nothing, pay for nothing. Those commands are refused, and files may change only in the temporary folder.`,
   check.needsBrowser ? 'Use the running product when there is one. Otherwise start it from a copy in the temporary folder, on a free port, and stop what you started. Work in a browser tab of your own and close it. Without a browser, stop: the result is "not possible", and the sentence begins with "No browser".' : '',
   check.words,
 ].filter(Boolean).join('\n')
 
-// Everything that changes the project, its history or something outside this Mac. What only reads goes through.
-const CHANGES = [
-  /\bgit\b(?:\s+-{1,2}[\w-]+(?:[= ]\S+)?)*\s+(?:commit|push|merge|rebase|reset|checkout|switch|restore|stash|clean|pull|tag|cherry-pick|revert|am|apply|rm|mv)\b/,
-  /\bgit\b[^|;&]*\s(?:branch\s+(?:-[dDmM]|--delete|--move)|worktree\s+(?:remove|prune)|update-ref)\b/,
+// What leaves this Mac or changes the project on GitHub. Refused everywhere, also in a copy.
+const RUNS = String.raw`(?:^|[;&|(\n]|\b(?:npx|bunx|sudo|env|(?:pnpm|yarn)\s+dlx)\b)\s*(?:-{1,2}\S+\s+)*(?:\w+=\S+\s+)*`
+const LEAVES = [
+  /\bgit\b(?:\s+-{1,2}[\w-]+(?:[= ]\S+)?)*\s+push\b/,
   /\bgh\s+(?:pr|issue|release|repo|workflow|run|secret|variable)\s+(?:create|merge|close|edit|comment|review|delete|reopen|ready|run|rerun|cancel|set|sync|archive|rename)\b/,
   /\bgh\s+api\b[^|;&]*(?:\s-X|\s--method|\s-f\b|\s-F\b|\s--field|\s--raw-field|\s--input)/,
-  /\bvercel\b(?!\s+(?:ls|list|inspect|logs|whoami)\b)/,
-  /\b(?:npm|pnpm|yarn)\s+publish\b/,
+  new RegExp(String.raw`${RUNS}(?:vercel|now)\b(?!\s+(?:ls|list|inspect|logs|whoami)\b)`),
+  new RegExp(String.raw`${RUNS}(?:netlify|wrangler|firebase|fly|flyctl|railway|heroku|surge|eas|supabase|convex)\b[^|;&\n]*\s(?:deploy|publish|push|up|submit|secrets?|rollback|destroy|delete)\b`),
+  new RegExp(String.raw`${RUNS}surge\b`),
+  /\b(?:npm|pnpm|yarn|bun)\s+(?:run\s+)?(?:publish|deploy|release|ship)(?::\S+)?(?=\s|$|[;&|])/,
 ]
-const APART = 'A check changes nothing. Report what you found instead: the owner decides what happens with it.'
-/** Why a command of a check is refused, or ''. */
-export const refuseCommand = (command: string) => (CHANGES.some(one => one.test(command)) ? APART : '')
+// What changes files or history on this Mac: only in the temporary folder.
+const GIT_CHANGES = /\bgit\b(?:\s+-{1,2}[\w-]+(?:[= ]\S+)?)*\s+(?:commit|merge|rebase|reset|checkout|switch|restore|stash|clean|pull|tag|cherry-pick|revert|am|apply|rm|mv|update-ref|branch\s+(?:-[dDmM]|--delete|--move)|worktree\s+(?:remove|prune))\b|\bgh\s+pr\s+checkout\b/
+const TEMP = String.raw`(?:/private)?/(?:tmp|var/folders)/|\$\{?TMPDIR\b|\$\(mktemp\b`
+const APART = 'A check changes nothing in the project and nothing outside this Mac. In a copy in the temporary folder you may change files: name its full path in the command. Otherwise report what you found: the owner decides what happens with it.'
+
+/** Why a command of a check is refused, or ''. It stops the plain commands; it is no lock against a script that hides one. */
+export function refuseCommand(command: string): string {
+  if (LEAVES.some(one => one.test(command))) return APART
+  // Names that hold a temporary folder: D=$(mktemp -d).
+  const names = [...command.matchAll(new RegExp(String.raw`\b(\w+)=["']?(?:${TEMP})`, 'g'))].map(found => found[1])
+  const temp = new RegExp(String.raw`^["']?(?:${[TEMP, ...names.map(name => String.raw`\$\{?${name}\b`)].join('|')})`)
+  const isTemp = (path: string) => temp.test(path) && !path.includes('..')
+  let isInTemp = false
+  for (const step of command.split(/&&|\|\||[;\n|]/)) {
+    const words = step.match(/(?:"[^"]*"|'[^']*'|\$\([^)]*\)|[^\s"'])+/g) ?? []
+    while (/^(?:\(|\w+=\S*|sudo|env|command|xargs)$/.test(words[0] ?? '')) words.shift()
+    const name = (words[0] ?? '').replace(/^\(/, '')
+    const isSafe = (path: string) => isTemp(path) || (isInTemp && !/^["']?(?:[/~$]|\.\.)/.test(path))
+    if (name === 'cd') {
+      isInTemp = isSafe(words[1] ?? '')
+      continue
+    }
+    const at = /\bgit\s+-C\s+(\S+)/.exec(step)?.[1]
+    if (GIT_CHANGES.test(step) && !(at === undefined ? isInTemp : isSafe(at))) return APART
+    const paths = words.slice(1).filter(word => !word.startsWith('-') && !/^\d?>/.test(word))
+    const changed = /^(?:rm|rmdir|mv|unlink|truncate|tee|touch|chmod)$/.test(name) ? paths.filter(path => !/^(?:[0-7]{3,4}|[ugoa]*[+-][rwx]+)$/.test(path))
+      : /^(?:cp|rsync|ln|install|ditto)$/.test(name) || (/^(?:sed|perl|ruby)$/.test(name) && words.some(word => /^-[a-zA-Z]*i/.test(word))) ? paths.slice(-1) : []
+    if (changed.some(path => !isSafe(path))) return APART
+    // Written to a file. What stands in quotes is text for another program.
+    for (const [, file = ''] of step.replace(/"[^"$/]*"|'[^']*'/g, '""').matchAll(/(?:^|\s)[\d&]?>{1,2}\s*([^\s&>]+)/g)) if (file !== '/dev/null' && file !== '""' && !isSafe(file)) return APART
+  }
+  return ''
+}
+// The tools a check may use. Everything else speaks for the chat, reaches an account, or was made after this list.
+const TOOLS = /^(?:Bash|BashOutput|Read|Grep|Glob|LS|Edit|Write|Agent|Task|TaskStop|TaskOutput|ToolSearch|WebFetch|WebSearch|Skill|mcp__vibe-team__(?:test_report|recall)|mcp__Claude_Browser__\w+|mcp__(?:playwright|puppeteer)\w*|mcp__Claude_Code_iOS_Simulator__\w+|mcp__visualize__\w+|StructuredOutput|SubagentHandback)$/
+export const refuseTool = (tool: string) => (TOOLS.test(tool) ? '' : `A check runs apart from every conversation and may not use ${tool}. Work without it. If the check cannot be done then, the result is "not possible".`)
 /** Why a check may not write this file, or ''. A copy in the temporary folder is its own. */
 export const refuseFile = (isInProject: boolean) => (isInProject ? APART : '')
 export const NO_POSTS = 'Not posted: a check speaks through its report only. End with the "Result:" line, and the page shows it where it was asked for.'
 
 /** What the agent's report says became of it. `isBrowserless`: the conversation can still do it. */
 export function resultOf(check: Check, status: string, text: string, hasRecorded: boolean): { state: 'completed' | 'blocked' | 'failed'; note: string; isBrowserless?: boolean } {
-  const line = /^\W*Result:\W*(passed|failed|not possible)\W*(.*)$/im.exec(text)
+  // The last one counts: an earlier one can be about a step.
+  const line = [...text.matchAll(/^\W*Result:\W*(passed|failed|not possible)\W*(.*)$/gim)].at(-1)
   const says = (line?.[2] ?? '').replace(/\s+/g, ' ').replace(/^[·:\-\s]+|\*+$/g, '').trim()
   if (status !== 'completed') return { state: 'failed', note: status === 'stopped' ? 'It was stopped before it finished.' : 'It ended with an error before it finished.' }
   const word = line?.[1]?.toLowerCase()

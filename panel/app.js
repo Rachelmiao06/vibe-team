@@ -128,6 +128,7 @@ const openFact = scan => scan.structure?.parts.find(one => one.id === 'hosting')
 const isOnline = scan => openFact(scan) === true
 // A scan from before the kinds is a website's, or says nothing about it: both are shown as before.
 const isSite = scan => !scan.kind || scan.kind.kind === 'website'
+const isOnlyHere = scan => outcome?.isOnlyHere(scan, lastState?.publishes) === true
 const whereOf = scan => (scan.where === 'live' && !isOnline(scan) ? 'github' : scan.where ?? 'github')
 
 const namesOf = (scan, projects) => (projects.includes(scan.project) ? projects : [scan.project, ...projects])
@@ -452,8 +453,8 @@ function gateBlock(scan, goals) {
   const { gate } = scan
   if (!gate?.items?.length) return ''
   const agreed = goals.filter(goal => goal.isAgreed)
-  const isLocal = Boolean(outcome) && agreed.length > 0 && agreed.every(goal => outcome.isEarly(goal, scan))
-  const { now, later } = isLocal ? outcome.splitGate(gate, agreed[0], scan) : { now: gate.items, later: [] }
+  const isLocal = Boolean(outcome) && agreed.length > 0 && agreed.every(goal => outcome.isEarly(goal, scan, lastState?.publishes))
+  const { now, later } = isLocal ? outcome.splitGate(gate, agreed[0], scan, lastState?.publishes) : { now: gate.items, later: [] }
   const marks = items => items.map(item => `<li class="${item.isDone ? 'ok' : ''}">${icon(item.isDone ? 'check' : 'ring')}<span>${esc(item.text)}</span></li>`).join('')
   const rest = later.length ? `<details class="more" ${keep('gate-later')}><summary>${chev}For later<span class="count">${later.length}</span></summary><p class="soft">${outcome.isLocalGoal(agreed[0], scan) ? `“${esc(agreed[0].title)}” runs on this computer and does not need these.` : 'The project is only on this Mac, and the goal does not mention publishing. These can wait.'}</p><ul class="marks">${marks(later)}</ul></details>` : ''
   const title = ['Online', 'Shared'].includes(gate.stage) ? 'Production readiness' : `To finish ${esc(gate.stage)}`
@@ -786,7 +787,7 @@ const isOpenChat = id => hasChat !== false && chatsOf(lastState).some(chat => ch
 function howFar(one) {
   const isGone = !isOpenChat(one.chat)
   switch (one.state) {
-    case 'failed': return one.chat ? ['Failed', 'bad', `${one.note} Nothing was changed. You can start it again.`] : ['Not sent', 'bad', 'No session took it, and the browser refused the copy. Try again.']
+    case 'failed': return one.chat ? ['Failed', 'bad', `${one.note} You can start it again.`] : ['Not sent', 'bad', 'No session took it, and the browser refused the copy. Try again.']
     case 'copied': return ['Copied', 'off', 'Not sent. Paste it into a Claude session.']
     case 'sent': return Date.now() - one.at < SURE_MS ? ['Sent', 'on', 'Waiting for the Main agent to receive it.'] : ['Sent', 'wait', 'Not confirmed. The connected session may use an older version of Tiny PM. Check it there.']
     case 'received': return isGone ? ['Interrupted', 'bad', 'The session closed before it started.'] : one.by ? ['Queued', 'wait', one.note || 'It starts in a moment.']
@@ -801,7 +802,7 @@ function howFar(one) {
 // A check is about one commit. When the product moved on, its result may not hold any more.
 const checkedAt = one => {
   const now = lastState?.scan.saved?.sha
-  return !one.on || !one.by ? '' : `${one.by === 'scan' ? 'Read' : 'Checked'} at commit ${one.on}.${now && now !== one.on ? ' The code has changed since.' : ''}`
+  return !one.on || !one.by ? '' : `${one.by === 'scan' ? 'Read' : 'Started'} at commit ${one.on}.${now && now !== one.on ? ' The code has changed since.' : ''}`
 }
 // Where the result can be looked at, by what was pressed.
 const PLACE = [[/^(part-(?!hosting)|preview-)/, 'structure', 'Structure'], [/^memory-/, 'review', 'Memory'], [/^(sync|tidy|undo-|version-|compare-|shots-)/, 'git', 'Git'],
@@ -2144,7 +2145,7 @@ const pointWord = (scan, point, index) => (isLivePoint(scan, point) ? 'Live' : i
 // Being on main and being live are two things: this says which is known.
 function whereIs(scan, point, index) {
   if (!isSite(scan)) return ['info', 'Merged to main', 'This project has no website, so nothing is deployed.']
-  if (scan.where !== 'live') return ['info', 'Merged to main', 'Nothing is published yet, so no visitor sees it.']
+  if (scan.where !== 'live') return ['info', 'Merged to main', isOnlyHere(scan) ? 'Nothing is published yet, so no visitor sees it.' : 'Whether visitors see it is not known here.']
   if (openFact(scan) === false) return ['info', 'Merged to main', 'The website is not live yet.']
   if (!scan.online) return ['wait', 'Merged to main', 'Whether it is live is unknown: no deployment record was found.']
   if (index >= scan.online.behind) return ['ok', 'Merged and live', 'Visitors see this change.']
@@ -2308,8 +2309,8 @@ function whereLine(scan) {
   const one = (mark, name, says) => `<li>${mark}<b>${name}</b><span>${esc(says)}</span></li>`
   const saved = scan.saved
   // Four steps, each only as far as Git shows it: changed, committed, merged into main, published.
-  const committed = !saved ? '' : saved.isMain || !saved.notInMain ? `${count(saved.commits, 'commit')} on ${saved.isMain ? 'main' : `${saved.name}, all of them in main`}` : `${count(saved.notInMain, 'commit')} on ${saved.name}, not in main`
-  const github = saved && saved.only && scan.where !== 'laptop' && scan.lastSeen === undefined ? `main updated ${day(scan.live.date)}. ${count(saved.only, 'commit')} on this Mac not pushed` : saved && scan.where === 'laptop' ? `no copy of ${count(saved.only, 'commit')}` : scan.where === 'laptop' ? 'not on GitHub yet'
+  const committed = !saved ? '' : saved.hasMain === false ? `${count(saved.commits, 'commit')} on ${saved.name}` : saved.isMain || !saved.notInMain ? `${count(saved.commits, 'commit')} on ${saved.isMain ? 'main' : `${saved.name}, all of them in main`}` : `${count(saved.notInMain, 'commit')} on ${saved.name}, not in main`
+  const github = saved && saved.only && scan.where !== 'laptop' && scan.lastSeen === undefined ? `main updated ${day(scan.live.date)}. ${count(saved.only, 'commit')} on this Mac not pushed` : saved && scan.where === 'laptop' ? (!saved.hasCopy ? `no copy of ${count(saved.only, 'commit')}` : saved.only ? `${count(saved.only, 'commit')} on this Mac not pushed` : 'all commits pushed') : scan.where === 'laptop' ? 'not on GitHub yet'
     : scan.lastSeen === undefined ? `main updated ${day(scan.live.date)}` : `couldn't be reached${scan.lastSeen ? `, showing data from ${clock(scan.lastSeen)}` : ''}`
   const live = () => {
     if (openFact(scan) === false) return ['off', 'not live yet']
@@ -2320,7 +2321,7 @@ function whereLine(scan) {
   }
   const [look, words] = isSite(scan) && scan.where === 'live' ? live() : []
   const site = /^https:\/\//.test(scan.shot?.url ?? '') ? `<a href="${esc(scan.shot.url)}" target="_blank" rel="noopener">Live ↗</a>` : 'Live'
-  return `<ul class="where">${one(icon('laptop'), 'Mac', files ? `${count(files, 'file')} not committed` : scan.unread?.length ? `${count(scan.unread.length, 'folder')} could not be read` : 'all changes are committed')}${committed ? one(icon('check'), 'Committed', committed) : ''}${one(icon('branch'), 'GitHub', github)}${words ? one(`<i class="live-mark ${look}"></i>`, site, words) : ''}</ul>`
+  return `<ul class="where">${one(icon('laptop'), 'Mac', files ? `${count(files, 'file')} not committed` : scan.unread?.length ? `${count(scan.unread.length, 'folder')} could not be read` : 'all changes are committed')}${committed ? one(icon('check'), 'Committed', committed) : ''}${one(icon('branch'), saved?.hasCopy && !saved.hasGitHub ? 'Copy' : 'GitHub', github)}${words ? one(`<i class="live-mark ${look}"></i>`, site, words) : ''}</ul>`
 }
 
 const unsavedOf = scan => scan.unsaved ?? (scan.current?.uncommitted ? [{ folder: 'main folder', files: scan.current.uncommitted }] : [])
@@ -2853,7 +2854,7 @@ function missingBlock(scan, real) {
   }))
   if (!all.length) return ''
   // A site that is only on this Mac has no visitors, whatever it will be one day.
-  const isUnborn = isSite(scan) && scan.where === 'laptop'
+  const isUnborn = isSite(scan) && isOnlyHere(scan)
   const isOnlyMine = isPersonal(scan) || isUnborn
   // While one person uses it on their own computer, only what is known to lose data or money cannot wait.
   const isMineNow = fact => fact.is === false && MINE.includes(fact.text)

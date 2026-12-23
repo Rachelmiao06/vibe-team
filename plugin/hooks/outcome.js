@@ -86,12 +86,15 @@ export function isLocalGoal(goal, scan) {
 }
 const LATER = /\bvercel\b|\bproduction\b|\bpull request\b|\bgithub issues\b/i
 const TOGETHER = /\brun in parallel\b/i
+/** Nothing says that it is anywhere else: no copy, no link, no public address. Without `origin/main` alone it can still be online. */
+export const isOnlyHere = (scan, publishes) => scan?.where === 'laptop' && !scan.saved?.hasCopy && !publishes?.link && !publishes?.how
+  && scan.structure?.parts?.find(one => one.id === 'hosting')?.facts?.[0]?.is !== true
 /** Only on this computer, and no words of the goal speak of putting it online: what a published product needs is early. */
-export const isEarly = (goal, scan) => isLocalGoal(goal, scan) || Boolean(goal?.isAgreed) && scan?.where === 'laptop' && !PUBLIC.test(wordsOf(goal))
+export const isEarly = (goal, scan, publishes) => isLocalGoal(goal, scan) || Boolean(goal?.isAgreed) && isOnlyHere(scan, publishes) && !PUBLIC.test(wordsOf(goal))
 /** The list of the stage in two: what this goal needs, and what can wait. The goal's own parts already say what can run together. */
-export function splitGate(gate, goal, scan) {
+export function splitGate(gate, goal, scan, publishes) {
   const items = gate?.items ?? []
-  if (!isEarly(goal, scan)) return { now: items, later: [] }
+  if (!isEarly(goal, scan, publishes)) return { now: items, later: [] }
   const isLater = item => item.isDone !== true && (LATER.test(item.text) || (TOGETHER.test(item.text) && goal.parts.length > 1))
   // Agreed as a result of the goal as well: then what was seen there counts here.
   const look = (goal.doneWhen ?? []).find(one => /\bvisual direction\b/i.test(one.text))

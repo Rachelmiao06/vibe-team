@@ -141,7 +141,7 @@ export type Scan = {
   /** The project's decision log as main holds it; url is empty when it is not on GitHub, null when there is no log. Absent in a scan kept from before this field. */
   decisions?: { count: number; path: string; url: string; entries?: LoggedDecision[]; /** The branch it was read from, when that is not main. */ on?: string } | null
   /** How far the version that holds the product is saved. Counts of commits; `uncommitted` is null when its folder is another worktree. Absent in an older scan. */
-  saved?: { sha: string; date: string; name: string; place: string; commits: number; notInMain: number; notOnGitHub: number; only: number; uncommitted: number | null; isMain: boolean; hasGitHub: boolean }
+  saved?: { sha: string; date: string; name: string; place: string; commits: number; notInMain: number; notOnGitHub: number; only: number; uncommitted: number | null; isMain: boolean; hasMain: boolean; hasGitHub: boolean; hasCopy: boolean }
   /** Files with automated tests in that version. How many there are says nothing about whether they pass. */
   testFiles?: number
   /** Whether the project uses an AI model, and up to 5 plain lines of proof. Absent in a scan kept from before this field. */

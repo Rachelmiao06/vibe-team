@@ -388,7 +388,7 @@ class Panel(unittest.TestCase):
         for words in pages(state='received', note='It starts when a check that uses the browser is done.'):
             self.assertRegex(words, r'Queued')
         for words in pages(state='completed', note='Passed: two items were still there.', endedAt=now):
-            self.assertIn('Passed: two items were still there. Checked at commit old1234. The code has changed since.', words)
+            self.assertIn('Passed: two items were still there. Started at commit old1234. The code has changed since.', words)
         for words in pages(state='failed', note='It was stopped before it finished.', endedAt=now):
             self.assertRegex(words, 'Failed')
             self.assertIn('It was stopped before it finished.', words)

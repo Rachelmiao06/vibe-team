@@ -115,9 +115,21 @@ class Which(Made):
         self.git('clone', '-q', '--bare', self.project, copy)
         self.git('remote', 'add', 'origin', copy)
         self.git('fetch', '-q', 'origin')
-        self.assertEqual((self.scan()['saved']['only'], self.scan()['saved']['hasGitHub']), (0, True))
+        saved = self.scan()['saved']
+        # A copy in a folder is a copy, and is not called GitHub.
+        self.assertEqual((saved['only'], saved['hasCopy'], saved['hasGitHub']), (0, True, False))
         self.save({'index.html': APP['index.html'] + '<p>'})
         self.assertEqual(self.scan()['saved']['only'], 1)
+
+    def test_a_project_without_main_is_not_said_to_have_one(self):
+        self.git('checkout', '-qb', 'master')
+        self.save({'README.md': '# Water log', **APP})
+        saved = self.scan()['saved']
+        self.assertEqual((saved['name'], saved['isMain'], saved['hasMain'], saved['only']), ('master', False, False, 1))
+        # Commits that stand on no branch are only here too.
+        self.git('checkout', '-q', '--detach')
+        self.save({'index.html': '<p>'})
+        self.assertEqual(self.scan()['saved']['only'], 2)
 
     def test_a_branch_never_makes_an_empty_main_built_or_online(self):
         self.save({'README.md': '# Water log', 'docs/SPEC.md': '# Plan'})

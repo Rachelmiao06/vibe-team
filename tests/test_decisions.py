@@ -120,5 +120,22 @@ class Decisions(unittest.TestCase):
         self.assertEqual([one['title'] for one in self.entries('- 2026-12-01 · First\n- 2026-12-02 · Second\n- 2026-12-02 · Third\n')], ['Third', 'Second', 'First'])
 
 
+class GitThatRefuses(unittest.TestCase):
+    """After an update of Xcode git ran nowhere, and every project was called "not a git project"."""
+
+    def test_a_git_that_does_not_run_is_not_a_project_without_git(self):
+        with tempfile.TemporaryDirectory() as at:
+            for folder in ('bin', 'shop/.git', 'notes'):
+                os.makedirs(os.path.join(at, folder))
+            with open(os.path.join(at, 'bin', 'git'), 'w') as file:
+                file.write('#!/bin/sh\necho "You have not agreed to the license." >&2\nexit 69\n')
+            os.chmod(os.path.join(at, 'bin', 'git'), 0o755)
+            env = {**os.environ, 'PATH': f"{at}/bin:{os.environ['PATH']}"}
+            scripts = os.path.dirname(os.path.abspath(scan.__file__))
+            read = lambda name: json.loads(subprocess.run([sys.executable, '-B', os.path.join(scripts, 'scan.py'), os.path.join(at, name)], env=env, capture_output=True, text=True).stdout)['problems'][0]
+            self.assertIn('git does not run on this Mac', read('shop'))
+            self.assertIn('You have not agreed to the license.', read('shop'))
+            self.assertEqual(read('notes'), 'that folder is not a git project')
+
 if __name__ == '__main__':
     unittest.main()

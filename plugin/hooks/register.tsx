@@ -5,7 +5,7 @@ import { adviceFor } from './advice.js'
 import { authorOf, factsOf, inProjects, MAIN, noteAsked, noteStop, noteTool, noteTurn, noteWait, reportOf, wasHalted } from './agents'
 import { handoffWords, isStep, reportWords, reviewWords, requestIn, STEPS, stepsAfter } from './handoff.js'
 import { attach, changeRequest, goOnAfter, isUnderWay, isWork, keepRequest, isSameQuestion, reported, settle, waitsOn } from './requests'
-import { aboutTest, apart, type Check, checkedOn, checkFrom, inChat, nextCheck, NO_POSTS, refuseCommand, refuseFile, resultOf, waitWords } from './checks'
+import { aboutTest, apart, type Check, checkedOn, checkFrom, inChat, nextCheck, NO_POSTS, refuseCommand, refuseFile, refuseTool, resultOf, waitWords } from './checks'
 import { answer, ANSWER_MAX, askFrom, asksIn, askWords, CLOSED, closingAsk, failAsks, isComing, keepAsk, QUESTION_MAX, readAnswer, secondFrom, secondWords, startAsks, whyFailed } from './asks'
 import { allPosts, backupWords, chips, clip, cut, explainAsk, isBackup, isTip, keepPosts, keepReason, movePlan, openDecisions, prPostIds, RUNNING, say, stageOf, stepReason, stillOpen, tipPost, verdictOn, whole, LESSON_CHOICES, lessonFrom } from './cards'
 import { noteBefore } from './design.js'
@@ -779,24 +779,34 @@ type Apart = { id: string; check: Check; folder: string; project: string; hasRec
 const checksWaiting: Apart[] = []
 const checksRunning = new Map<string, Apart>()
 let isStarting = false
+let wantsStart = false
+// Every check of this chat that has not ended, also in the moment between waiting and running.
+const checksHeld = new Map<string, Apart>()
+// A test user that a check started has the limits of that check.
+const checkChildren = new Map<string, Apart>()
+const checkOf = (agentId: unknown) => (typeof agentId === 'string' ? (checksRunning.get(agentId) ?? checkChildren.get(agentId)) : undefined)
+const agentOf = (e: unknown) => (e as { agentId?: string }).agentId
 
 // Takes a press that needs no conversation. False when it does need one: then the chat gets it as before.
-async function takeCheck($: EngineInterface, state: PanelState, scan: Scan, click: Click): Promise<boolean> {
+async function takeCheck($: EngineInterface, state: PanelState, scan: Scan, click: Click): Promise<boolean | 'back'> {
   const check = checkFrom(scan, state, click)
   if (!check) return false
   // The same one is under way, whichever tab or chat it was pressed in.
   if (await isAlreadySent($, state, check.from)) {
     await publish($)
-    return true
+    // Other words under the same button are another test: they are given back, not dropped.
+    const under = [...checksHeld.values()].find(one => one.project === scan.project && one.check.from === check.from)
+    return under && under.check.words !== check.words ? 'back' : true
   }
   const id = `h-${Date.now()}`
   const chat = chatName(await $.session.id())
   requestsIn.set(id, scan.project)
   const one: Apart = { id, check, folder: scan.path, project: scan.project, hasRecorded: false }
+  checksHeld.set(id, one)
   const request: Request = { id, at: Date.now(), from: check.from, step: check.step, label: check.label, about: clip(check.about, 160), chat, on: checkedOn(scan), by: check.reads ? 'scan' : 'apart', state: 'received', note: check.reads ? '' : waitWords(check, [...checksRunning.values()]) }
   await update($, panel, (was): PanelState => ({ ...was, requests: keepRequest(was.requests ?? [], request) }))
   await publish($)
-  if (check.reads) void readAgain($, one).catch(() => null)
+  if (check.reads) void readAgain($, one).catch(() => null).finally(() => checksHeld.delete(id))
   else {
     checksWaiting.push(one)
     await startChecks($)
@@ -805,15 +815,19 @@ async function takeCheck($: EngineInterface, state: PanelState, scan: Scan, clic
 }
 
 // Some facts are only settings on GitHub: the scan reads them, and no agent is needed.
-async function readAgain($: EngineInterface, { id, check }: Apart) {
+async function readAgain($: EngineInterface, { id, check, project }: Apart) {
   await changeRequests($, was => changeRequest(was.requests ?? [], id, { state: 'started', startedAt: Date.now() }))
   await scanNow($)
   const scan = (await read($, panel)).scan
-  const part = scan?.structure?.parts.find(one => check.from.startsWith(`part-${one.id}:`))
+  if (scan?.project !== project) {
+    await changeRequests($, was => changeRequest(was.requests ?? [], id, { state: 'blocked', endedAt: Date.now(), on: '', note: 'The page switched to another project before this was read. Press it again.' }))
+    return publish($)
+  }
+  const part = scan.structure?.parts.find(one => check.from.startsWith(`part-${one.id}:`))
   const fact = part?.facts?.find(one => one.text === check.about)
   const isKnown = fact?.is === true || fact?.is === false
   await changeRequests($, was => changeRequest(was.requests ?? [], id, {
-    state: isKnown ? 'completed' : 'blocked', endedAt: Date.now(), on: scan ? checkedOn(scan) : '',
+    state: isKnown ? 'completed' : 'blocked', endedAt: Date.now(), on: checkedOn(scan),
     note: isKnown ? (fact.is ? 'Yes, this is configured.' : `No, this is not configured.${fact.note ? ` ${fact.note}` : ''}`) : `It still cannot be read. ${fact?.note ?? ''}`.trim(),
   }))
   await publish($)
@@ -821,7 +835,12 @@ async function readAgain($: EngineInterface, { id, check }: Apart) {
 
 // Starts what may run now: two at a time, and one of them in the browser. A test user the chat sent is in that browser too.
 async function startChecks($: EngineInterface) {
-  if (isStarting || checksWaiting.length === 0) return
+  if (checksWaiting.length === 0) return
+  if (isStarting) {
+    // One ended while another was being started: looked at again right after.
+    wantsStart = true
+    return
+  }
   isStarting = true
   try {
     const canRunApart = await $.agent.limits().then(limits => limits.isBackgroundEnabled, () => true)
@@ -841,22 +860,28 @@ async function startChecks($: EngineInterface) {
         continue
       }
       checksRunning.set(agentId, one)
+      const now = (await read($, panel)).scan
       const helper: Helper = { id: agentId, name, type: 'general-purpose', prompt: prompt.slice(0, 4000), isDone: false, isApart: true, project: one.project, since: Date.now() }
       await update($, panel, (was): PanelState => ({ ...was, helpers: [...was.helpers.filter(held => held.id !== agentId), helper].slice(-12) }))
-      await changeRequests($, was => changeRequest(was.requests ?? [], id, { state: 'started', startedAt: Date.now(), note: '' }))
+      await changeRequests($, was => changeRequest(was.requests ?? [], id, { state: 'started', startedAt: Date.now(), note: '', ...(now?.project === one.project ? { on: checkedOn(now) } : {}) }))
     }
     for (const one of checksWaiting) await changeRequests($, was => changeRequest(was.requests ?? [], one.id, { note: waitWords(one.check, [...checksRunning.values()]) }))
     await publish($)
   } finally {
     isStarting = false
+    if (wantsStart) {
+      wantsStart = false
+      $.clock.after(0, () => void startChecks($).catch(() => null))
+    }
   }
 }
 
 // It could not be done apart: the chat does it after its current step, and the page says why.
 async function toChat($: EngineInterface, { id, check }: Apart, why: string) {
+  checksHeld.delete(id)
   await changeRequests($, was => changeRequest(was.requests ?? [], id, { state: 'received', by: undefined, startedAt: undefined, endedAt: undefined, note: `${why} Your chat takes it after its current step.` }))
   await publish($)
-    if (await submitClick($, `${check.label}: ${check.about}`, withReport(inChat(check))(id), { isTracked: true })) return
+  if (await submitClick($, `${check.label}: ${check.about}`, withReport(inChat(check))(id), { isTracked: true })) return
   await changeRequests($, was => changeRequest(was.requests ?? [], id, { state: 'blocked', note: NOT_PASSED, endedAt: Date.now() }))
   await publish($)
 }
@@ -866,22 +891,22 @@ async function endCheck($: EngineInterface, agentId: string, status: string, tex
   const one = checksRunning.get(agentId)
   if (!one) return false
   checksRunning.delete(agentId)
+  for (const [child, of] of checkChildren) if (of === one) checkChildren.delete(child)
   const { isBrowserless, ...result } = resultOf(one.check, status, text, one.hasRecorded)
   // Nothing can be sent to the chat while a report is being taken in: it goes right after.
   if (isBrowserless) $.clock.after(50, () => void toChat($, one, 'A background agent has no browser here.').catch(() => null))
-  else await changeRequests($, was => changeRequest(was.requests ?? [], one.id, { ...result, endedAt: Date.now() }))
+  else {
+    checksHeld.delete(one.id)
+    await changeRequests($, was => changeRequest(was.requests ?? [], one.id, { ...result, endedAt: Date.now() }))
+  }
   await startChecks($)
   return true
 }
 
 // This chat was started again: what it had under way before is not running any more, and is not left on the page as if it were.
-let areOldChecksEnded = false
 async function endOldChecks($: EngineInterface) {
-  if (areOldChecksEnded) return
-  areOldChecksEnded = true
   const chat = chatName(await $.session.id())
-  const known = new Set([...checksWaiting, ...checksRunning.values()].map(one => one.id))
-  const isLost = (one: Request) => Boolean(one.by) && one.chat === chat && (one.state === 'received' || one.state === 'started') && !known.has(one.id)
+  const isLost = (one: Request) => Boolean(one.by) && one.chat === chat && (one.state === 'received' || one.state === 'started') && !checksHeld.has(one.id)
   if (!((await read($, panel)).requests ?? []).some(isLost)) return
   await changeRequests($, was => (was.requests ?? []).map(one => (isLost(one) ? { ...one, state: 'failed' as const, note: 'The session was restarted before it finished.', endedAt: Date.now() } : one)))
   await publish($)
@@ -989,7 +1014,8 @@ async function takeClick($: EngineInterface, click: Click): Promise<boolean | vo
     return
   }
   if (click.kind === 'review') return takeReview($, scan, click)
-  if (await takeCheck($, state, scan, click)) return
+  const taken = await takeCheck($, state, scan, click)
+  if (taken) return taken === 'back' ? false : undefined
   const owner = await ownerOf($, state, scan, click)
   if (owner !== '' && (await passOn($, owner, { ...click, isPassed: true }))) return
   if (click.kind === 'sync') return handOver($, scan, { from: 'sync', step: 'sync', label: 'Update laptop main', about: scan.project }, withReport(say.syncMain(scan)))
@@ -2335,7 +2361,7 @@ export const register: Register = on => {
 
   // A session speaks into the panel.
   on('tool.run', { tool: POST_TOOL }, async ($, e) => {
-    if (checksRunning.has((e as unknown as { agentId?: string }).agentId ?? '')) return { result: NO_POSTS }
+    if (checkOf(agentOf(e))) return { result: NO_POSTS }
     const input = { ...e } as unknown as {
       role?: Role
       kind?: Post['kind']
@@ -2507,10 +2533,14 @@ export const register: Register = on => {
   // The Coordinator hands in what a test found, or moves one finding on.
   on('tool.run', { tool: TEST_TOOL }, async ($, e) => {
     await catchUp($)
-    const apartNow = checksRunning.get((e as unknown as { agentId?: string }).agentId ?? '')
+    const apartNow = checkOf(agentOf(e))
     // Which version was tried is known only for the project on show.
-    const shownScan = async () => ((await otherWork($, true)) === '' ? (await read($, panel)).scan : null)
-    const held = await mine($)
+    // A check reports to the project it was asked in, whatever this chat works on or the page shows by now.
+    const shownNow = (await read($, panel)).scan
+    const isAway = apartNow !== undefined && apartNow.project !== shownNow?.project
+    const shownScan = async () => (apartNow ? (isAway ? null : shownNow) : (await otherWork($, true)) === '' ? (await read($, panel)).scan : null)
+    const memory = isAway ? await loadMemory($, apartNow.project) : null
+    const held = memory ? { ...(await read($, panel)), tests: memory.tests ?? undefined, goals: memory.goals } : apartNow ? await read($, panel) : await mine($)
     const goal = goalNow(held) ?? held.goals?.find(one => one.isAgreed)
     const report = takeReport(held.tests, e as unknown as Record<string, unknown>, await shownScan(), undefined, (await read($, panel)).helpers.some(one => one.type === 'vibe-team:consultant' && one.isDone), goal)
     const { notes, isRun, isEmpty } = report
@@ -2522,7 +2552,12 @@ export const register: Register = on => {
     const scan = tried.length > 0 ? await shownScan() : null
     const standing = scan ? await standingOf($, scan, { take: tried, place: (e as unknown as { place?: string }).place }) : null
     if (standing) tests = { ...tests, criteria: tests.criteria?.map(one => (tried.includes(one) && standing.marks[one.id] ? { ...one, mark: standing.marks[one.id] } : one)) }
-    await changeMine($, was => ({ ...was, tests, ...(was.scan && standing ? { scan: { ...was.scan, evidence: { ...was.scan.evidence, ...standing.evidence } } } : {}) }))
+    if (apartNow && isAway) {
+      await $.store.set(bundleKey(apartNow.project), { ...(await loadMemory($, apartNow.project)), tests })
+      return { result: [`Kept with ${apartNow.project}, where this check was asked for.`, ...notes].join(' ') }
+    }
+    const change = (was: PanelState): PanelState => ({ ...was, tests, ...(was.scan && standing ? { scan: { ...was.scan, evidence: { ...was.scan.evidence, ...standing.evidence } } } : {}) })
+    await (apartNow ? update($, panel, change) : changeMine($, change))
 
     await publish($)
 
@@ -2534,7 +2569,7 @@ export const register: Register = on => {
 
   // Something big she wants, or a change to it.
   on('tool.run', { tool: GOAL_TOOL }, async ($, e) => {
-    if (checksRunning.has((e as unknown as { agentId?: string }).agentId ?? '')) return { result: NO_POSTS }
+    if (checkOf(agentOf(e))) return { result: NO_POSTS }
     await catchUp($)
     if (hasLooks((await mine($)).goals)) await readLooks($)
     const state = await mine($)
@@ -2701,7 +2736,7 @@ export const register: Register = on => {
       const isWaiting = (e as unknown as { blocked?: unknown }).blocked === true
       if (!isWaiting)
         await changeMine($, was =>
-          was.helpers.some(helper => !helper.isDone) ? was : withPlan(was, (was.plan ?? []).map(step => ({ ...step, status: 'completed' as const }))),
+          was.helpers.some(helper => !helper.isDone && !helper.isApart) ? was : withPlan(was, (was.plan ?? []).map(step => ({ ...step, status: 'completed' as const }))),
         )
       hasWrapped = true
       await mirrorAsk($, e as unknown as Record<string, unknown>, e.tool_use_id)
@@ -2777,7 +2812,7 @@ export const register: Register = on => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const typed = String((e as unknown as { command?: unknown }).command ?? '')
     noteLogged(typed)
-    const refused = checksRunning.has(e.agentId ?? '') ? refuseCommand(typed) : ''
+    const refused = checkOf(e.agentId) ? refuseCommand(typed) : ''
     if (refused !== '') return { deny: refused }
     const guard = await guardMerge($, typed, e.agentId ?? MAIN)
     if (guard.deny !== undefined) return { deny: guard.deny }
@@ -2803,6 +2838,8 @@ export const register: Register = on => {
   on('tool.call', async ($, e, next) => {
     // Her answer to a review is hers: a chat or a helper that would give it another way is stopped, also when it is not connected.
     if (answersForOwner(e as unknown as Record<string, unknown>)) return { deny: NOT_YOURS }
+    const barred = checkOf(e.agentId) ? refuseTool(String((e as unknown as { tool?: unknown }).tool ?? '')) : ''
+    if (barred !== '') return { deny: barred }
     const began = Date.now()
     const result = await next(e)
     if (await isAwake($)) {
@@ -2892,7 +2929,7 @@ export const register: Register = on => {
     on('tool.call', { tool }, async ($, e, next) => {
       const file = String((e as unknown as { file_path?: unknown }).file_path ?? '')
       if (!(await isAwake($))) return next(e)
-      const apartNow = checksRunning.get(e.agentId ?? '')
+      const apartNow = checkOf(e.agentId)
       if (apartNow) {
         const refused = refuseFile(new RegExp(`^(${await projectsAt($)})/`).test(file))
         return refused === '' ? next(e) : { deny: refused }
@@ -2918,8 +2955,11 @@ export const register: Register = on => {
     await catchUp($)
     const id = spawned.agentId ?? e.tool_use_id
     // One that a check started works for that check.
-    if (atWork !== '' && !(e as unknown as { parentAgentId?: string }).parentAgentId) helperFor.set(id, atWork)
-    const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), ...(answering.length === 0 ? {} : { forAsks: answering }), isDone: false, project: workOn || nameOf(await watchedProject($)), since: Date.now(), ...(await partNow($)) }
+    const parent = (e as unknown as { parentAgentId?: string }).parentAgentId
+    const lead = checkOf(parent)
+    if (lead) checkChildren.set(id, lead)
+    if (atWork !== '' && !parent) helperFor.set(id, atWork)
+    const helper: Helper = { id, name: e.description, type: e.subagentType, prompt: e.prompt.slice(0, 4000), ...(answering.length === 0 ? {} : { forAsks: answering }), isDone: false, project: lead?.project ?? (workOn || nameOf(await watchedProject($))), since: Date.now(), ...(lead ? { isApart: true } : await partNow($)) }
     await update($, panel, (was): PanelState => ({ ...was, helpers: [...was.helpers, helper].slice(-12) }))
 
     await publish($)
