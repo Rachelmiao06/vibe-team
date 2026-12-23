@@ -23,7 +23,7 @@ const pull = (more: Record<string, unknown> = {}) => ({
 
 // Everything around the plugin. `files` are the paths that exist; `page` is every state the web page was given.
 function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as Record<string, unknown>, beforeStore = (_: any) => {} } = {}) {
-  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[], claims: null as any }
+  const seen = { page: [] as any[], prompts: [] as string[], ran: [] as string[][], inbox: '', isDeaf: false, scan, files, commands: [] as string[], tools: [] as string[], agents: [] as any[], claims: null as any }
   const clock = mock.clock(on)
   // What another chat wrote there since.
   on('store.get', { key: 'claims' }, (_: any, e: any, next: any) => (seen.claims ? { value: seen.claims } : next(e)))
@@ -40,6 +40,7 @@ function world(on: any, { scan = scanOf(), files = [] as string[], store = {} as
   on('session.start', (_: any, e: any) => ({ cwd: e.cwd }))
   on('prompt.compose', () => ({ sections: [{ id: 'base', text: 'base', scope: 'session' }] }))
   on('prompt.submit', (_: any, e: any) => {
+    if (e.origin.kind === 'plugin' && seen.isDeaf) throw new Error('closed')
     if (e.origin.kind === 'plugin') seen.prompts.push(e.text)
     return { text: e.text, context: e.context }
   })
@@ -571,6 +572,29 @@ describe('better structured: the chat knows how to work', () => {
     expect((await edit('Welcom', 'Welcome')).deny).toBeUndefined()
     expect((await edit('a\nb\nc\nd', 'a\nb\nc\nd\ne')).deny).toContain('no plan yet')
     expect((await code($)).deny).toContain('no plan yet')
+  })
+
+  test('her wait holds a fix of a few lines too, in every chat and helper on the goal', async ($, on) => {
+    world(on, onGoal())
+    await open($)
+    const small = (agentId?: string) => $.tool.call({ tool: 'Edit', file_path: `${HOME}/${WATCHED}/src/app/page.tsx`, old_string: 'a', new_string: 'b', ...(agentId ? { agentId } : {}) } as any) as any
+    expect((await code($)).deny).toContain('no plan yet')
+    await says($, 'no, write the plan first')
+    expect((await small()).deny).toContain('her answer was to wait')
+    expect((await small('helper-1')).deny).toContain('her answer was to wait')
+    await says($, 'skip the plan')
+    expect((await small()).deny).toBeUndefined()
+  })
+
+  test('a "Skip the plan" that did not reach the chat opens nothing', async ($, on) => {
+    const at = world(on, onGoal())
+    await open($)
+    expect((await code($)).deny).toContain('no plan yet')
+    await $.tool.call({ tool: 'mcp__vibe-team__post', role: 'coordinator', kind: 'decision', text: 'Write a plan first?', options: ['Write the plan', 'Skip the plan'] } as any)
+    const post = at.shown().posts.find((one: any) => one.kind === 'decision')
+    at.isDeaf = true
+    await press(at, { kind: 'choice', postId: post.id, choice: 1 })
+    expect((await code($, 'src/shop.ts', 'helper-1')).deny).toContain('no plan yet')
   })
 
   test('a small goal that was agreed is its own plan', async ($, on) => {

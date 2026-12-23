@@ -1586,8 +1586,9 @@ class Panel(unittest.TestCase):
             out.write('null')
         self.play(server, state, "await new Promise(go => setTimeout(go, 1000)); draw(lastState)")
         words = self.words(self.html['review'])
-        self.assertNotIn('Lessons 0', words)
-        self.assertIn('Lessons', words)
+        # No number is given for what could not be read: the name is followed by the next word, never by a count.
+        self.assertRegex(words, r'Lessons (?!\d)')
+        self.assertNotRegex(words, r'Lessons \d')
 
     def online(self):
         """The made-up shop after it went online: no components.json, and some parts are not ready."""
