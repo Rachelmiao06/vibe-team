@@ -1012,8 +1012,6 @@ async function takeClick($: EngineInterface, click: Click): Promise<boolean | vo
         return publish($)
       }
     }
-    // What was stopped in the chat that asked is not what was stopped here: taking over its decision lets nothing through.
-    if (!post.chat || post.chat === chatName(await $.session.id())) await keepPlanAnswers($, hearYes(option, true), option)
     if (post.advice !== '') await logAdvice($, post.advice, `Chose "${option}"`)
     // The answer to a question that something waited for belongs to that, and is not a second request.
     const waiting = (state.requests ?? []).find(one => waitsOn(one, post.id))
@@ -1029,7 +1027,11 @@ async function takeClick($: EngineInterface, click: Click): Promise<boolean | vo
     const isTaken = waiting && isWork(option) ? await submitClick($, option, withReport(sentence)(waiting.id))
       : !isWork(option) ? await submitClick($, option, sentence)
       : await handOver($, scan, { from: post.id, step: 'choice', label: option, about: post.text }, withReport(sentence))
-    return isTaken || reopen($, post, waiting)
+    if (!isTaken) return reopen($, post, waiting)
+    // Only an answer that arrived opens or holds anything: the page says of any other that nothing was done with it.
+    // What was stopped in the chat that asked is not what was stopped here: taking over its decision lets nothing through.
+    if (!post.chat || post.chat === chatName(await $.session.id())) await keepPlanAnswers($, hearYes(option, true), option)
+    return true
   }
   if (click.kind === 'do') {
     if (post.role === 'consultant') await logAdvice($, post.text, PLAN_FIRST)
@@ -1612,8 +1614,7 @@ async function whyWait($: EngineInterface, file: string, agent: string, isSmall 
     const guide = `${$.plugin.root}/guides/stages.md`
     // A small project has its plan on the page: one part, with the results that were agreed. It needs no document as well.
     const isAgreedAndSmall = ((await mine($)).goals ?? []).some(goal => goal.isAgreed && isOpen(goal) && (goal.doneWhen?.length ?? 0) > 0 && goal.parts.length <= 1)
-    // A small fix in a file that exists (a few lines) needs no plan either.
-    if (!isSmall && !isAgreedAndSmall && !(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
+    if (!isAgreedAndSmall && !(await inProject('SPEC.md', 'docs/SPEC.md', 'docs/BLUEPRINT.md', 'CLAUDE.md'))) {
       // With a goal on the page the owner's answer is kept for that goal, for every chat and helper on it; without one it counts in this chat.
       const goal = goalNow(state)
       const id = goal ? `plan:${keyOf(project, goal)}` : `plan:${project}`
@@ -1621,7 +1622,10 @@ async function whyWait($: EngineInterface, file: string, agent: string, isSmall 
       const answer = goal ? (await readPlanAnswers($))[id]?.answer : undefined
       // A wait kept later, in any chat, takes back a yes this chat heard.
       if (answer === 'wait') letGo.delete(id)
-      if (answer !== 'skip') {
+      const first = since.get(id)
+      const isWaiting = answer === 'wait' || (first !== undefined && heldAt > first)
+      // A small fix in a file that exists (a few lines) needs no plan either, until she said to wait: her word holds every edit.
+      if (answer !== 'skip' && (!isSmall || isWaiting)) {
         const why = refuse('plan', id, `This project has no plan yet, so no code. Read ${guide}, ask the owner what is open, and write docs/SPEC.md. Only the owner's words "skip the plan", typed or as the button of a decision, let the edit through for this goal; then run the same edit again. Do not write it another way.`, 'A written plan, or your approval to continue without one.', answer === 'wait')
         if (why !== '') return why
       }
