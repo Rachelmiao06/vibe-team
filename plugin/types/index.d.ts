@@ -697,6 +697,8 @@ export type ChatWork = {
   main?: AgentFacts
   helpers: Helper[]
   queued: string[]
+  /** On no project of its own yet: it takes up the one whose page asks something of it. */
+  isFree?: boolean
   /** Opens this chat in Claude on this Mac; '' when the app gave none. */
   link?: string
 }

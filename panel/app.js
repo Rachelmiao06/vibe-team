@@ -26,6 +26,17 @@ function scopeTo(project) {
 }
 // The project list under the top pill: open or not, the project being switched to, and a line to show under the pill.
 // The project list opens under the button that was pressed: the one in the sidebar, or the one beside the Tests heading.
+// The project of this tab. It stands in the address, so a reload, a bookmark or another tab each keep their own, and no chat changes it.
+const projectAsked = () => new URLSearchParams(location.search).get('project') ?? ''
+let tabProject = projectAsked()
+function stayWith(project, isMove) {
+  tabProject = project
+  document.title = `${project} · Tiny PM`
+  if (projectAsked() === project) return
+  const at = `?project=${encodeURIComponent(project)}${location.hash}`
+  if (isMove) history.pushState(null, '', at)
+  else history.replaceState(null, '', at)
+}
 const switcher = { isOpen: false, isInBar: false, pending: null, since: 0, sentAt: 0, want: null, note: '' }
 // A chat can close at the moment she switches: send it once more, and after this long give up.
 const SWITCH_AGAIN_MS = 12_000
@@ -4503,7 +4514,7 @@ async function watch(name) {
   await askSwitch(name)
 }
 
-// A chat that is awake makes the switch; without one the page's own server does, and answers when it is done.
+// The page's own server reads the project and answers when it is done. No chat is moved.
 async function askSwitch(name) {
   switcher.sentAt = Date.now()
   let answer = null
@@ -4514,7 +4525,12 @@ async function askSwitch(name) {
   }
   // She picked something else while this one was on its way.
   if (switcher.want !== name) return
-  if (answer.ok) return refresh()
+  if (answer.ok) {
+    stayWith(name, true)
+    lastUpdate = 0
+    await refresh()
+    return void checkChat()
+  }
   stopSwitch(answer.why)
 }
 
@@ -4728,13 +4744,16 @@ async function refresh() {
   const old = document.querySelector('[data-age]')
   if (old && lastState) old.textContent = age(lastState.scan)
   try {
-    const answer = await fetch(`state.json?${Date.now()}`)
-    // No project was ever on show here.
+    const asked = tabProject
+    const answer = await fetch(`state.json?project=${encodeURIComponent(asked)}&at=${Date.now()}`)
+    // Nobody opened this project here yet: the server reads it. Without a project it is the first page.
+    if (answer.status === 404 && asked && !switcher.pending && !switcher.note) return void watch(asked)
     if (answer.status === 404 && !lastState) return isHeld() ? undefined : drawStart()
     const state = await answer.json()
     if (state.updatedAt === lastUpdate || isHeld()) return
-    // On its way to another project: what still arrives about a different one is not drawn.
-    if (switcher.want && state.scan.project !== switcher.want) return
+    // She picked another project while this was on its way.
+    if (asked !== tabProject || (switcher.want && state.scan.project !== switcher.want)) return
+    stayWith(state.scan.project, false)
     // Going back leaves a short while in which the project she left can still arrive.
     if (switcher.want && (switcher.pending || Date.now() - switcher.since > 8000)) switcher.want = null
     lastUpdate = state.updatedAt
@@ -4900,7 +4919,7 @@ function unlock(refused) {
 // Says whether anyone is there to take a press, before she makes one.
 async function checkChat() {
   try {
-    const { hasChat: found, isElsewhere, running, canRead: reads, refused } = await (await fetch(document.visibilityState === 'visible' ? 'alive?looking' : 'alive')).json()
+    const { hasChat: found, isElsewhere, running, canRead: reads, refused } = await (await fetch(`alive?project=${encodeURIComponent(tabProject)}${document.visibilityState === 'visible' ? '&looking' : ''}`)).json()
     // A press that is still on its way is marked as sent only after this.
     if (refused?.length && !isHeld()) unlock(refused)
     if (found === hasChat && Boolean(isElsewhere) === isPreview && (running ?? 0) === sessions && reads === canRead) return
@@ -4914,6 +4933,8 @@ async function checkChat() {
   }
 }
 
+// Back to the project this tab showed before.
+window.addEventListener('popstate', () => { if (projectAsked() && projectAsked() !== tabProject && lastState) void watch(projectAsked()) })
 isLoaded.then(refresh)
 setInterval(refresh, 1000)
 checkChat()
