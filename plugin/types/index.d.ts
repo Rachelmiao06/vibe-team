@@ -545,7 +545,7 @@ export type Scenario = {
 }
 
 /** A question she asked about one component, and the simulation a chat made from the code. */
-export type Explore = { id: string; part: string; ask: string; at: number; sha: string; status: 'asked' | 'ready'; scenario: Scenario | null }
+export type Explore = { id: string; part: string; ask: string; at: number; sha: string; status: 'asked' | 'ready' | 'failed'; why?: string; scenario: Scenario | null }
 
 /** A change she typed on the Structure page, and a chat's estimate of what it would touch. Nothing of it is built. */
 /** One moment in a preview. acts: the change does something in it; want: what she would like to happen, each answer with the options that fit it. */
@@ -566,7 +566,9 @@ export type Preview = {
   /** When she asked, and which version of main it was about. */
   at: number
   sha: string
-  status: 'asked' | 'ready'
+  status: 'asked' | 'ready' | 'failed'
+  /** Why there is no estimate; only when it failed. */
+  why?: string
   doneAt?: number
   /** Parts on the map that would change; isGone: it would be taken out; where: the file the estimate rests on, '' when it is inferred. */
   changed: { part: string; note: string; why: string; where?: string; isGone: boolean }[]

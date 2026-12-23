@@ -178,22 +178,30 @@ def is_ours(folder):
 
 def memory():
     """What the chats of this page remember. A page with no chats of its own (a preview) reads the newest, to have something to show."""
-    found = []
+    return read_memory()[0]
+
+
+def read_memory():
+    """(what is remembered, the file that could not be read or ''). A file that cannot be read is not the same as nothing saved, so it is named when no other holds what this page's chats kept."""
+    found, unread = [], ''
     for name in sorted(glob.glob(STORE), key=os.path.getmtime, reverse=True):
         try:
             with open(name, encoding='utf-8') as held:
                 kept = json.load(held)
         except (OSError, ValueError):
-            continue
+            kept = None
         if isinstance(kept, dict):
             found.append(kept)
-    return next((kept for kept in found if is_ours(kept.get('panel'))), found[0] if found else {})
+        else:
+            unread = unread or name
+    own = next((kept for kept in found if is_ours(kept.get('panel'))), None)
+    return (own, '') if own is not None else (found[0] if found else {}, unread)
 
 
 def refused():
     """The presses of the last minutes that a chat did nothing with, so the page can make those buttons pressable again."""
     held = memory().get('refused')
-    return [one for one in held if isinstance(one, dict) and isinstance(one.get('at'), (int, float)) and time.time() - one['at'] / 1000 < 600] if isinstance(held, list) else []
+    return [one for one in held if isinstance(one, dict) and isinstance(one.get('at'), (int, float)) and time.time() - (one.get('saidAt') or one['at']) / 1000 < 600] if isinstance(held, list) else []
 
 
 def owner():
@@ -314,7 +322,8 @@ def show(name):
             return 'it could not be read'
         if mine != newest_ask:
             return ''
-        kept = memory().get(f'bundle:{name}')
+        remembered, unread = read_memory()
+        kept = remembered.get(f'bundle:{name}')
         kept = kept if isinstance(kept, dict) else {}
         dismissed = kept.get('dismissed') or []
         posts = [card(post, scan) for post in kept.get('posts') or [] if post.get('id') not in dismissed and not str(post.get('id')).startswith('post-watch-')]
@@ -323,6 +332,7 @@ def show(name):
             'updatedAt': int(time.time() * 1000),
             # The next chat that wakes starts from the project she left on show.
             'by': 'page',
+            'unread': unread,
             'scan': scan,
             'posts': posts,
             'helpers': [],

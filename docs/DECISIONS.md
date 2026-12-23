@@ -231,3 +231,11 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Scope: Now
   - Source: conversation
   - Details: `isLocalGoal`, `splitGate` in `plugin/hooks/outcome.js`. It reads the goal's title, results and part names. When they say nothing about it, the whole list stays.
+- 2026-12-22 · Keep the answer to the plan stop for the current goal only
+  - Decision: The owner's clear skip or wait to "no plan yet" counts for every chat and helper on the same goal, and the next goal is asked again.
+  - Why: In an evaluation the same question came back after the user had answered it. Skipping a plan should apply to the current goal, not turn planning off for later features.
+  - Not: Keeping the answer in one chat only (helpers and other chats asked again)
+  - Not: Keeping a skip for the whole project
+  - Scope: Edit guard
+  - Source: conversation
+  - Details: `planAnswers` in the shared store, keyed by project and goal, in `plugin/hooks/register.tsx`. A sentence that names the plan or spec opens it only in an explicit skip shape ("go ahead with the plan" is a request for it, not a skip), in `plugin/hooks/edits.ts`. Only words that say to skip the plan (`saysSkip` in `plugin/hooks/edits.ts`) are kept as a skip, and a plain go-ahead opens the stop in that chat only; only a wait is kept as a wait; a pressed button counts too; a later wait turns a kept skip back into a wait. Goal ids are never given out again, so a finished or dropped goal passes no answer on. A fix of at most three lines in a file that exists needs no plan: a convenience, not a measure of risk, and it opens only the plan stop. With no goal on the page the answer stays in the chat. File conflicts, approvals and the merge guard are not affected. Vercel is not part of this.
