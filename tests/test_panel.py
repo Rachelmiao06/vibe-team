@@ -1363,7 +1363,7 @@ class Panel(unittest.TestCase):
         server = self.serve()
         scan = self.script('scan.py', '~/dev/shop')
         part = {'name': 'Save trips', 'note': '', 'status': 'next', 'after': [], 'steps': [], 'prs': []}
-        goal = lambda isAgreed: {'id': 'g1', 'title': 'Plan trips in one place', 'isAgreed': isAgreed, 'parts': [part], 'design': {**self.PLAN, 'parts': [{**one, 'isAgreed': isAgreed} for one in self.PLAN['parts']]}}
+        goal = lambda isAgreed: {'id': 'g1', 'title': 'Plan trips in one place', 'isAgreed': isAgreed, 'parts': [part], 'design': {**self.PLAN, 'parts': [{**one, 'plannedAt': 1_000_000, 'isAgreed': isAgreed} for one in self.PLAN['parts']]}}
         blank = {**scan, 'structure': None}
         # No code: the plan is the page. Nothing is called built, and the yes to the goal is asked for once, here.
         idea = self.look(server, self.state_of(blank, goals=[goal(False)]), 'structure')['structure']
@@ -1373,10 +1373,17 @@ class Panel(unittest.TestCase):
         # Built and tested: each only as far as it was seen, beside the map of the real code.
         mark = {'branch': 'main', 'files': {'src/save.js': 'a'}, 'main': {'src/save.js': 'a'}}
         tests = {'target': '', 'ranAt': '2026-12-20', 'testers': [], 'failures': [], 'traces': [], 'criteria': [{'id': 'saves', 'title': 'Trips are saved', 'result': 'passed', 'expected': '', 'observed': 'It was there.', 'steps': [], 'by': 'Browser', 'at': '2026-12-20T10:00:00Z', 'on': 'x', 'about': ['Saved trips'], 'mark': mark}]}
-        built = {**scan, 'plannedThere': ['src/trips', 'src/save.js'], 'evidence': {'saves': {'isSame': True, 'changed': []}}}
+        built = {**scan, 'plannedThere': ['src/trips', 'src/save.js'], 'plannedSince': {'src/trips': 2000, 'src/save.js': 2000}, 'evidence': {'saves': {'isSame': True, 'changed': []}}}
         now = self.look(server, self.state_of(built, goals=[goal(True)], tests=tests), 'structure')['structure']
         for said in ('Project readiness', '2 of 3 components are in the code.', 'In the code, not tested', 'needed. Verified', 'Planned'):
             self.assertIn(said, now)
+        # What a chat changed after her yes is told apart, with what she agreed to.
+        other = goal(True)
+        other['design']['parts'][0].update(isAgreed=False, agreedAs={'does': 'You see all trips.', 'kind': 'screens', 'needs': ['Saved trips'], 'isLater': False})
+        other['design']['dropped'] = [{'name': 'Printed plan', 'agreedAs': {'does': 'You print a trip.', 'kind': 'files', 'needs': [], 'isLater': True}}]
+        changed = self.look(server, self.state_of(blank, goals=[other]), 'structure')['structure']
+        for said in ('You approved: “You see all trips”.', 'Changed since your approval', 'Removed since your approval Printed plan You print a trip.'):
+            self.assertIn(said, changed)
         built['evidence'] = {'saves': {'isSame': False, 'changed': ['src/save.js']}}
         self.assertNotIn('needed. Verified', self.look(server, self.state_of(built, goals=[goal(True)], tests=tests), 'structure')['structure'])
 
@@ -1394,7 +1401,7 @@ class Panel(unittest.TestCase):
         scan['evidence'] = {'holds': {'isSame': True, 'changed': []}, 'old': {'isSame': False, 'changed': ['src/a.js']}, 'gone': {'isSame': False, 'changed': [], 'isGone': True}}
         scan['tasks'] = []
         said = self.look(server, self.state_of(scan, goals=[goal], tests=tests), 'tests/verification')['tests/verification']
-        for words in ('2 of 6 verified', 'A cup is added Changed since tested Test again', 'src/a.js changed since. Test it again to know.', 'the branch it was tested on is gone', 'A cup is shown Verified', 'so it does not need another test.',
+        for words in ('1 of 6 verified', 'A cup has a price Passed before, may be outdated', 'A cup is added Changed since tested Test again', 'src/a.js changed since. Test it again to know.', 'the branch it was tested on is gone', 'A cup is shown Verified', 'so it does not need another test.',
                       'A cup is paid for Not ready to test', 'It can be tested when “Pay” is built.', 'The cart is empty at first Not tested Run check', 'whether it still applies is unknown'):
             self.assertIn(words, said)
         # What waits has no test to press, and is not counted as work for a test.

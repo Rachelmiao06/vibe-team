@@ -284,7 +284,7 @@ One entry for each decision that changed direction, in the format of `plugin/gui
   - Not: Asking about every technical choice (the chat assumes what is easy to change, and says so)
   - Scope: Structure
   - Source: conversation
-  - Details: `plugin/hooks/design.js`, `panel/planned.js`. “In the code” is said only when the files named for a component exist, “Verified” only when a test about it passed and still counts.
+  - Details: `plugin/hooks/design.js`, `panel/planned.js`. “In the code” is said only when the files named for a component exist, “Verified” only when a test about it passed and still counts. A later change by the chat keeps the agreed words beside the new ones, and never counts as agreed because “agreed” was sent once more.
 - 2026-12-23 · A test result counts while what it is about stays the same
   - Decision: A result remembers the files it covers. When they change it reads “Changed since tested”; while they do not, it is not tested again. A requirement that needs an unbuilt part reads “Not ready to test”.
   - Why: Verification offered tests for things that were not built, and repeated tests that nothing had touched.

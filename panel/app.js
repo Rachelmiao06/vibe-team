@@ -3830,12 +3830,12 @@ const addressOf = name => (name === 'tests' && testView.project ? `tests/${testV
 
 // What was agreed: what the chat read in the plan, and every "Done when" of a task. A closed task only means built; whether it does what was agreed has to be tried.
 // A result counts while what it is about stays the same (verify.js). One that waits for a part of the goal cannot be tried yet.
-const REQUIREMENTS = { failed: ['cross', 'Failed', 'bad'], changed: ['', 'Changed since tested', 'needs'], 'not-tested': ['', 'Not tested', 'found'], waiting: ['', 'Not ready to test', 'waiting'], passed: ['check', 'Verified', 'fixed'], open: ['', 'Not built', 'found'] }
+const REQUIREMENTS = { failed: ['cross', 'Failed', 'bad'], changed: ['', 'Changed since tested', 'needs'], 'not-tested': ['', 'Not tested', 'found'], waiting: ['', 'Not ready to test', 'waiting'], undated: ['', 'Passed before, may be outdated', 'found'], passed: ['check', 'Verified', 'fixed'], open: ['', 'Not built', 'found'] }
 const DUE = ['failed', 'changed', 'not-tested']
 function lookOf(one) {
   const { stand, missing = [], changed = [] } = judge?.evidenceOf(one, lastState?.goals, lastState?.scan.evidence) ?? { stand: one.result }
   const result = ['passed', 'failed'].includes(one.result) ? one.result : 'not-tested'
-  return { look: { waiting: 'waiting', changed: 'changed' }[stand] ?? result, stand, missing, changed, isGone: lastState?.scan.evidence?.[one.id]?.isGone === true }
+  return { look: { waiting: 'waiting', changed: 'changed', undated: one.result === 'passed' ? 'undated' : undefined }[stand] ?? result, stand, missing, changed, isGone: lastState?.scan.evidence?.[one.id]?.isGone === true }
 }
 // Why a result does or does not count now, in one sentence.
 function standingWords(one) {
@@ -3882,7 +3882,7 @@ function scopeOf(held) {
 function requirementRow(scan, one) {
   const key = `agreed-${one.id}`
   const [sign, word, look] = REQUIREMENTS[one.look]
-  const isOlder = one.look === 'passed' && one.stand !== 'passed' && one.on && scan.live?.sha && one.on !== scan.live.sha
+  const isOlder = one.look === 'undated' && one.on && scan.live?.sha && one.on !== scan.live.sha
   const isUntried = one.look === 'not-tested' || one.look === 'waiting'
   const when = one.at && !isUntried ? [one.by, dayOf(one.at), isOlder ? 'main has changed since' : ''].filter(Boolean).join(' · ') : ''
   const id = `agreed:${one.id}`
@@ -3958,7 +3958,7 @@ function verificationView(scan, run, list) {
   const silent = (scan.tasks ?? []).filter(task => !task.doneWhen).length
   const passed = list.filter(one => one.look === 'passed').length
   const add = form?.what === 'add' ? formBox('New requirement', 'Visitors can download the résumé', 'Add requirement') : ''
-  const inBar = ['passed', 'failed', 'changed', 'not-tested', 'waiting', 'open']
+  const inBar = ['passed', 'undated', 'failed', 'changed', 'not-tested', 'waiting', 'open']
   const signs = [...list].sort((a, b) => inBar.indexOf(a.look) - inBar.indexOf(b.look))
   const extracting = pressNote([...sent.keys()].some(id => String(id).startsWith('extract')))
   const filled = !list.length ? `
@@ -4244,7 +4244,7 @@ function preventionView(scan, run) {
 // The line under each question, and what to press there: [kinds, label] of the main button.
 function headOf(name, scan, run, list) {
   if (name === 'verification') {
-    const last = list.map(one => (['passed', 'failed', 'changed'].includes(one.look) ? one.at : '')).filter(Boolean).sort().at(-1)
+    const last = list.map(one => (['passed', 'undated', 'failed', 'changed'].includes(one.look) ? one.at : '')).filter(Boolean).sort().at(-1)
     const held = lastRun(run, 'agreed')
     return [held ? scopeOf(held) : last ? `Last checked ${dayOf(last)}` : list.length ? 'Review this checklist, then confirm it to run the checks.' : 'Choose what to verify before running checks.', list.some(one => DUE.includes(one.look) || one.stand === 'undated') ? ['agreed', last ? 'Rerun checks' : 'Confirm and run checks'] : null]
   }

@@ -2,7 +2,7 @@
 // The rules are the plugin's own (design.js, verify.js), so the page and the chat never disagree.
 
 
-const PLANNED = { suggested: ['Suggested', 'waiting'], approved: ['Planned', 'found'], before: ['In the code before', 'found'], built: ['In the code, not tested', 'fixing'], verified: ['Verified', 'fixed'], failed: ['Test failed', 'bad'] }
+const PLANNED = { suggested: ['Suggested', 'waiting'], approved: ['Planned', 'found'], reworded: ['Changed since your approval', 'waiting'], before: ['In the code before', 'found'], found: ['In the code, unknown since when', 'found'], built: ['In the code, not tested', 'fixing'], verified: ['Verified', 'fixed'], failed: ['Test failed', 'bad'] }
 
 // Each component one step to the right of what uses it, so the arrows read "uses", as on the map. What can wait is not drawn.
 function plannedMap(parts) {
@@ -34,7 +34,7 @@ function plannedMap(parts) {
   const fit = text => (text.length * 7.6 > W - 18 ? ` textLength="${W - 18}" lengthAdjust="spacingAndGlyphs"` : '')
   const boxes = shown.map(one => {
     const [x, y] = at.get(one)
-    const look = { built: 'plain', before: 'plain', verified: 'ready', failed: 'plain' }[one.stand] ?? 'none'
+    const look = { built: 'plain', before: 'plain', found: 'plain', verified: 'ready', failed: 'plain' }[one.stand] ?? 'none'
     return `<g class="part planned ${look}"><rect x="${x}" y="${y}" width="${W}" height="${H}" rx="14"/><text x="${x + W / 2}" y="${y + 22}" text-anchor="middle"${fit(one.name)}>${esc(one.name)}</text><text class="word" x="${x + W / 2}" y="${y + 40}" text-anchor="middle">${PLANNED[one.stand][0]}</text></g>`
   }).join('')
   const [wide, tall] = [8 + (columns.length - 1) * STEP + W, 24 + (most - 1) * GAP + H]
@@ -43,7 +43,7 @@ function plannedMap(parts) {
 
 const plannedRow = (goal, one) => {
   const [word, look] = one.stand === 'suggested' && goal.isAgreed ? ['Added since your approval', 'waiting'] : PLANNED[one.stand]
-  const about = [one.needs.length ? `Uses ${one.needs.join(', ').replace(/, ([^,]*)$/, ' and $1')}.` : '', one.why].filter(Boolean).join(' ')
+  const about = [one.agreedAs && one.stand !== 'suggested' && one.agreedAs.does !== one.does ? `You approved: “${one.agreedAs.does.replace(/\.$/, '')}”.` : '', one.needs.length ? `Uses ${one.needs.join(', ').replace(/, ([^,]*)$/, ' and $1')}.` : '', one.why].filter(Boolean).join(' ')
   return `<li><div class="what"><b>${esc(one.name)}</b><span>${esc(one.does)}</span>${about ? `<span class="soft">${esc(about)}</span>` : ''}</div><span class="state ${look}">${word}</span></li>`
 }
 
@@ -53,11 +53,12 @@ function plannedBlock(state, hasMap) {
   if (!goal || state.scan.isLookOnly || (hasMap && goal.verified)) return ''
   const parts = planner.standings(goal, state.scan, part => judge?.holdsFor(part, state.tests?.criteria, state.goals, state.scan.evidence) ?? null)
   const [now, later] = [parts.filter(one => !one.isLater), parts.filter(one => one.isLater)]
-  const done = parts.filter(one => ['built', 'verified', 'failed', 'before'].includes(one.stand)).length
+  const done = parts.filter(one => ['built', 'verified', 'failed', 'before', 'found'].includes(one.stand)).length
   const says = !goal.isAgreed ? 'Suggested for this goal. Nothing is built yet, and approving the goal approves it.' : `${done} of ${parts.length} components are in the code.`
   const inside = `${hasMap ? '' : plannedMap(parts)}
     <ul class="plan-parts">${now.map(one => plannedRow(goal, one)).join('')}</ul>
     ${later.length ? `<h4>Can wait</h4><ul class="plan-parts">${later.map(one => plannedRow(goal, one)).join('')}</ul>` : ''}
+    ${goal.design.dropped?.length ? `<h4>Removed since your approval</h4><ul class="plan-parts">${goal.design.dropped.map(one => `<li><div class="what"><b>${esc(one.name)}</b><span>${esc(one.agreedAs.does)}</span></div></li>`).join('')}</ul>` : ''}
     ${goal.design.assumes.length ? `<h4>Assumed, easy to change later</h4><ul class="plan-assumes">${goal.design.assumes.map(one => `<li>${esc(one)}</li>`).join('')}</ul>` : ''}
     <p class="soft">To change the structure, say in the chat what should be different.</p>`
   const act = goal.isAgreed ? '' : `<div class="test-acts">${goalButton(state.scan, goal, goal.parts.length ? 1 : 0, true)}</div>`

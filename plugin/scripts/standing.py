@@ -1,7 +1,7 @@
 """Whether what was tested is still what was tested, and which planned files exist. Read only: nothing in the project or its Git is written.
 
 Run:  python3 standing.py PROJECT '{"take": [{"id", "paths"}], "folder", "place", "check": [{"id", "mark"}], "plan": [paths], "shown": {"name", "place", "folder"}}'
-Prints {"marks": {id: mark}, "evidence": {id: {"isSame", "changed", "isGone"?}}, "there": [paths]}.
+Prints {"marks": {id: mark}, "evidence": {id: {"isSame", "changed", "isGone"?}}, "there": [paths], "since": {path: seconds}}.
 
 A mark holds Git's own fingerprint of each file or folder that a result is about: in the version that was tested, and in main at that moment.
 The same content has the same fingerprint on every branch, so a merge changes nothing, and neither does work on other files.
@@ -146,13 +146,39 @@ def there(project, paths, shown):
     return [path for path in paths if (found or {}).get(path)]
 
 
+def since(project, paths, shown):
+    """When each planned file or folder first came into the project: its first commit on any branch, or, before one, when the file was made."""
+    if not paths:
+        return {}
+    code, out = run(['git', '-c', 'core.quotePath=false', 'log', '--all', '--no-renames', '--diff-filter=A', '--name-only', '--format=%x00%at', '--', *paths], project)
+    if code:
+        return {}
+    first = {}
+    for block in out.split('\0')[1:]:
+        at, *files = [line for line in block.splitlines() if line]
+        for path in paths:
+            if any(file == path or file.startswith(path.rstrip('/') + '/') for file in files):
+                first[path] = min(int(at), first.get(path, int(at)))
+    for path in paths:
+        try:
+            made = os.stat(os.path.join(shown.get('folder') or project, path))
+        except OSError:
+            continue
+        # Only some systems keep when a file was made; elsewhere it stays unknown until it is committed.
+        if path not in first and hasattr(made, 'st_birthtime'):
+            first[path] = int(made.st_birthtime)
+    return first
+
+
 def main():
     project = os.path.realpath(sys.argv[1])
     asked = json.loads(sys.argv[2])
     rows = lambda name: [row for row in asked.get(name) or [] if isinstance(row, dict)]
     taken = take(project, rows('take'), asked.get('folder') or '', asked.get('place') or '') if rows('take') else {}
     again = rows('check') + [{'id': name, 'mark': mark} for name, mark in taken.items()]
-    print(json.dumps({'marks': taken, 'evidence': check(project, again) if again else {}, 'there': there(project, asked.get('plan') or [], asked.get('shown') or {})}))
+    shown = asked.get('shown') or {}
+    found = there(project, asked.get('plan') or [], shown)
+    print(json.dumps({'marks': taken, 'evidence': check(project, again) if again else {}, 'there': found, 'since': since(project, found, shown)}))
 
 
 if __name__ == '__main__':

@@ -5,6 +5,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -114,7 +115,20 @@ class Standing(unittest.TestCase):
         bare = os.path.join(self.home, 'bare')
         os.makedirs(bare)
         self.shop = bare
-        self.assertEqual(self.ask(take=[{'id': 'buys', 'paths': ['a.js']}], check=[{'id': 'old', 'mark': {'branch': 'main', 'files': {'a.js': 'x'}, 'main': {}}}]), {'marks': {}, 'evidence': {}, 'there': []})
+        self.assertEqual(self.ask(take=[{'id': 'buys', 'paths': ['a.js']}], check=[{'id': 'old', 'mark': {'branch': 'main', 'files': {'a.js': 'x'}, 'main': {}}}]), {'marks': {}, 'evidence': {}, 'since': {}, 'there': []})
+
+    def test_a_planned_file_has_the_date_it_first_came_in(self):
+        self.write('src/trips/list.js', 'one')
+        self.git('add', '-A')
+        self.git('commit', '-qm', 'x', '--date', '2025-01-02T00:00:00Z')
+        self.write('src/trips/more.js', 'one')
+        self.commit()
+        self.write('src/new.js', 'one')
+        since = self.ask(plan=['src/trips', 'src/new.js', 'src/never.js'], shown={'place': 'folder', 'name': 'main', 'folder': self.shop})['since']
+        self.assertEqual(since['src/trips'], 1735776000)
+        self.assertNotIn('src/never.js', since)
+        if hasattr(os.stat(self.shop), 'st_birthtime'):
+            self.assertAlmostEqual(since['src/new.js'], time.time(), delta=60)
 
     def test_planned_files_are_looked_for_in_the_version_on_the_map(self):
         self.git('checkout', '-qb', 'trips')

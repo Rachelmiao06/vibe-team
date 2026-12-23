@@ -371,7 +371,7 @@ export const TOOLS: Parameters<EngineInterface['tool']['register']>[0][] = [
         },
         structure: {
           type: 'object',
-          description: 'The simplest structure that gives her these results, sent in the same call as the plan. Her yes to the goal covers it, so never ask for it apart. In an existing project: what the goal adds or changes, after reading what is there. Send the whole list again when the conversation changes it, and add paths once a component is built',
+          description: 'The simplest structure that gives her these results, sent in the same call as the plan. Her yes to the goal covers it, so never ask for it apart. In an existing project: what the goal adds or changes, after reading what is there. Send the whole list again when the conversation changes it, and add paths once a component is built. Only name what stays as it was: the page shows each other change, and each component left out, as made since her yes',
           properties: {
             components: {
               type: 'array',

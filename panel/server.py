@@ -375,8 +375,12 @@ def with_standing(scan, tests, goals):
     check = [{'id': one.get('id'), 'mark': one['mark']} for one in (tests or {}).get('criteria') or [] if one.get('mark')]
     plan = [path for goal in goals or [] for part in (goal.get('design') or {}).get('parts') or [] for path in part.get('paths') or []]
     if check or plan:
-        found = ask('standing.py', scan['path'], json.dumps({'check': check, 'plan': plan, 'shown': scan.get('mapVersion') or {}}))
-        scan.update(evidence=found.get('evidence') or {}, plannedThere=found.get('there') or [])
+        # Without an answer it is unknown, which the page says. The rest of the page is read again all the same.
+        try:
+            found = ask('standing.py', scan['path'], json.dumps({'check': check, 'plan': plan, 'shown': scan.get('mapVersion') or {}}))
+        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
+            found = {}
+        scan.update(evidence=found.get('evidence') or {}, plannedThere=found.get('there') or [], plannedSince=found.get('since') or {})
     return scan
 
 
@@ -396,10 +400,7 @@ def show(name):
         remembered, unread = read_memory()
         kept = remembered.get(f'bundle:{name}')
         kept = kept if isinstance(kept, dict) else {}
-        try:
-            with_standing(scan, kept.get('tests'), kept.get('goals'))
-        except (OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError):
-            pass  # Unknown is what the page says then.
+        with_standing(scan, kept.get('tests'), kept.get('goals'))
         dismissed = kept.get('dismissed') or []
         posts = [card(post, scan) for post in kept.get('posts') or [] if post.get('id') not in dismissed and not str(post.get('id')).startswith('post-watch-')]
         posts.append(card({'id': 'page-alone', 'role': 'coordinator', 'kind': 'report', 'text': 'No chat is connected, so new recommendations and decisions aren’t shown. To connect one, say "vibe coding, open the panel" in a new chat.'}, scan))

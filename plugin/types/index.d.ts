@@ -163,6 +163,8 @@ export type Scan = {
   evidence?: Record<string, { isSame: boolean; changed: string[]; isGone?: boolean }>
   /** The planned files and folders that exist in the version the map shows. */
   plannedThere?: string[]
+  /** When each of those first came into the project, in seconds. One that cannot be told is absent. */
+  plannedSince?: Record<string, number>
   scannedAt: string
   /** Set only when GitHub could not be reached: when its part was last read, 0 when never. */
   lastSeen?: number
@@ -606,12 +608,18 @@ export type DesignPart = {
   isLater: boolean
   /** Where it is, or will be, in the code. */
   paths: string[]
-  /** It was in the code already when it was planned. Absent until that was looked up. */
+  /** Its kind was on the map already when it was planned; asked only when it names no files. Absent: unknown. */
   had?: boolean
-  /** It was part of what the owner said yes to. */
+  /** When it was first planned, in milliseconds. */
+  plannedAt?: number
+  /** It is what the owner said yes to. */
   isAgreed?: boolean
+  /** What the owner said yes to under this name, when a chat changed it since. */
+  agreedAs?: AgreedPart
 }
-export type Design = { parts: DesignPart[]; assumes: string[] }
+export type AgreedPart = Pick<DesignPart, 'does' | 'kind' | 'needs' | 'isLater'>
+/** dropped: what the owner said yes to and a chat left out since. */
+export type Design = { parts: DesignPart[]; assumes: string[]; dropped?: { name: string; agreedAs: AgreedPart }[] }
 
 /** One agreed result, and what was seen when somebody looked. */
 export type GoalResult = { text: string; result: '' | 'passed' | 'failed'; how: string; by: '' | 'agent' | 'you'; at: number }

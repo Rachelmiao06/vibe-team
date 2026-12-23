@@ -107,8 +107,9 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
   const isAgreed = typeof input.agreed === 'boolean' ? input.agreed : (found?.isAgreed ?? true)
   const planned = designFrom(input.structure, found?.design)
   if (planned.why) return { why: `Nothing changed: ${planned.why}` }
-  // A yes covers the structure too. One that is changed later is shown as changed, without asking again.
-  const isYes = isAgreed && (input.agreed === true || !found?.isAgreed)
+  // The yes to the goal covers the structure as it stands then. What a chat changes later is shown as changed, without asking again,
+  // and "agreed" sent once more with something else is no yes to it.
+  const isYes = isAgreed && !found?.isAgreed
   const design = planned.design && isYes ? agreeTo(planned.design) : planned.design
   const goal: Goal = {
     id: found?.id ?? `g${1 + Math.max(count, ...was.map(one => Number(one.id.slice(1)) || 0))}`,
