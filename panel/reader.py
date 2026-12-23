@@ -323,7 +323,7 @@ class Readings:
         scene = one.get('scene') if kind == 'preview' else None
         said = one['wish'] if kind == 'preview' else one['ask']
         try:
-            raw, why = run(claude, scan['path'], prompt(kind, said, scan, one.get('part', ''), scene), form(kind, [part['id'] for part in scan['structure']['parts']]), lambda work: self.hold(kind, one, work))
+            raw, why = run(claude, (scan.get('mapVersion') or {}).get('folder') or scan['path'], prompt(kind, said, scan, one.get('part', ''), scene), form(kind, [part['id'] for part in scan['structure']['parts']]), lambda work: self.hold(kind, one, work))
             if kind == 'preview':
                 done = estimate(raw, scan) if raw else None
             else:

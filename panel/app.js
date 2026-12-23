@@ -2403,6 +2403,8 @@ const PARTS = {
   files: ['File storage', 'Uploaded photos, videos and documents. Saved data only records where each one is.', 'when people upload files and expect to find them later'],
   arts: ['Assets', 'Images, sounds and fonts.', ''],
   data: ['Saved data', 'The database: records that are kept between visits.', 'when data has to be kept between visits, or shared with someone else'],
+  notices: ['Notifications', 'Messages the app shows outside its own page.', 'when it has to remind someone who is not looking at it'],
+  offline: ['Offline use', 'Files that let the app open without a connection or be installed.', 'when people use it without a connection'],
   hosting: ['Hosting', 'Serves the app at a public address.', ''],
   checks: ['Automated checks', 'Tests and other checks that run before a change is merged.', ''],
   quality: ['AI evaluation', 'Real AI answers are reviewed, and the mistakes are grouped and counted (error analysis).', 'as soon as the app uses AI'],
@@ -2410,7 +2412,11 @@ const PARTS = {
 }
 const LINKS = [['checks', 'hosting', 'before merge'], ['screens', 'safety', 'asks'], ['safety', 'server', 'allows'], ['server', 'ai', 'asks'], ['server', 'outside', 'asks'],
   ['server', 'login', 'asks'], ['server', 'payments', 'charges'], ['server', 'email', 'sends'], ['server', 'files', 'stores'], ['server', 'data', 'saves'], ['server', 'arts', 'shows'],
-  ['jobs', 'data', 'refreshes'], ['ai', 'quality', 'answers'], ['hosting', 'watching', 'reports']]
+  ['jobs', 'data', 'refreshes'], ['ai', 'quality', 'answers'], ['hosting', 'watching', 'reports'],
+  ['server', 'notices', 'sends'], ['server', 'offline', 'uses']]
+// Without a backend the code runs in the browser: Security protects the pages, and they start that code. Background work is started by code, and only a schedule refreshes data.
+const linksOf = scan => (scan.structure?.isInBrowser ? [['safety', 'screens', 'protects'], ['screens', 'server', 'runs'], ...LINKS.filter(([from, to]) => from !== 'safety' && to !== 'safety' && from !== 'jobs')] : LINKS.filter(([from]) => from !== 'jobs' || (scan.structure?.links ?? []).some(([one, to]) => one === 'jobs' && to === 'data')))
+  .concat((scan.structure?.links ?? []).filter(([from, to]) => from === 'server' && to === 'jobs'))
 // Why a part matters, said in the recommendation when the part's own line does not say it already.
 const WHY = {
   screens: 'It is the only part of the app that visitors see.', outside: 'They already have this data, or do this job better.', payments: 'People can pay without you storing a card number.',
@@ -2418,7 +2424,7 @@ const WHY = {
   server: 'It keeps secret keys away from the browser and handles what the user interface cannot do alone.', jobs: 'It keeps data current without anyone pressing a button. It can fail without anyone noticing.',
   ai: 'It handles what fixed rules cannot. It can be wrong and still sound certain.', login: 'It keeps each person’s data separate.', email: 'It reaches people who are not using the app.',
   data: 'It keeps your data between uses. Lost data cannot be recreated.', checks: 'They find a mistake before it is merged.', quality: 'It shows whether the AI answers are good, not only whether they arrive.',
-  watching: 'It tells you about a problem before a visitor does.',
+  watching: 'It tells you about a problem before a visitor does.', notices: 'It reaches you when the project is not on the screen.', offline: 'The app can open without a connection, or from its own icon.',
 }
 // What stops without a part, in general. The page cannot try it, so it is called an estimate; asking about this project is one press away.
 // Two sentences where a website's differs from the other kinds'.
@@ -2439,6 +2445,8 @@ const GONE = {
   checks: 'The project would keep working. Mistakes would be found later, by using it.',
   quality: 'The AI would keep answering, but you would not know how often it is wrong.',
   watching: 'The app would keep working. You would learn about problems from visitors.',
+  notices: 'The project would keep working, and would no longer show messages outside its own window.',
+  offline: 'The app would open only with a connection, or only from the browser.',
 }
 // Every fact the look at the code can bring: its short name, why it matters, when it is needed and how to get it.
 // The last mark: only needed once other people use the project.
@@ -2612,18 +2620,19 @@ function kindLine(scan) {
   return `${esc(name[0].toUpperCase() + name.slice(1))}${kind?.madeWith ? `, made with ${esc(kind.madeWith)}` : ''}<i></i>${whereItRuns(scan)}${scan.structure && scan.scannedAt ? `<i></i>Map updated ${esc(scannedWhen(scan))}` : ''}`
 }
 // The number of each part on the whole map: the road a request takes first, then what stands around it.
-const numbered = (real, full) => ['screens', 'safety', 'server', 'jobs', 'arts', 'ai', 'outside', 'login', 'payments', 'email', 'files', 'data', 'hosting', 'checks', 'watching', 'quality'].filter(id => real.has(id) || (full && id !== 'arts'))
+const numbered = (real, full, isInBrowser) => [...(isInBrowser ? ['safety', 'screens'] : ['screens', 'safety']), 'server', 'jobs', 'arts', 'ai', 'outside', 'login', 'payments', 'email', 'files', 'notices', 'offline', 'data', 'hosting', 'checks', 'watching', 'quality'].filter(id => real.has(id) || (full && id !== 'arts'))
 // How to read the drawing, in the order a visitor's request travels.
 function readingBlock(state, real, full) {
   const { scan } = state
   // The same numbers as on the map, so a step can be found on it.
-  const order = numbered(real, full)
+  const order = numbered(real, full, scan.structure.isInBrowser)
   const nr = id => ` <i class="nr">${order.indexOf(id) + 1}</i>`
   const above = `Checks required before merging${nr('checks')}.`
-  const asks = ['ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(id => real.has(id)).map(id => PARTS[id][0] + nr(id))
-  const road = real.has('server') ? `A visitor opens the user interface${nr('screens')}. Requests pass Security${nr('safety')} and reach the Backend${nr('server')}${asks.length ? `, which uses ${asks.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : ''}.` : `A visitor opens the user interface${nr('screens')}, which Security${nr('safety')} protects. There is no backend.`
+  const asks = ['ai', 'outside', 'login', 'payments', 'email', 'files', 'notices', 'offline', 'data'].filter(id => real.has(id)).map(id => esc(partName(real, id)) + nr(id))
+  const using = asks.length ? `, which uses ${asks.join(', ').replace(/, ([^,]*)$/, ' and $1')}` : ''
+  const road = scan.structure.isInBrowser ? `A visitor opens the user interface${nr('screens')}, which Security${nr('safety')} protects. It runs the App logic${nr('server')} in the browser${using}. There is no backend.` : real.has('server') ? `A visitor opens the user interface${nr('screens')}. Requests pass Security${nr('safety')} and reach the Backend${nr('server')}${using}.` : `A visitor opens the user interface${nr('screens')}, which Security${nr('safety')} protects. There is no backend.`
   if (!isSite(scan)) {
-    const names = ['arts', 'ai', 'data'].filter(id => real.has(id)).map(id => `“${esc(partName(real, id))}”${nr(id)}`).join(', ').replace(/, ([^,]*)$/, ' and $1')
+    const names = ['arts', 'ai', 'notices', 'data'].filter(id => real.has(id)).map(id => `“${esc(partName(real, id))}”${nr(id)}`).join(', ').replace(/, ([^,]*)$/, ' and $1')
     const way = `It starts at “${esc(partName(real, 'screens'))}”${nr('screens')} and reaches “${esc(partName(real, 'server'))}”${nr('server')}${names ? `, which uses ${names}` : ''}.`
     return readingTip(way, real.has('checks') ? above : '', real.has('quality') ? `Whether the AI answers well${nr('quality')}.` : '')
   }
@@ -2636,9 +2645,9 @@ function readingTip(road, above, below) {
 }
 
 // The parts that need this one: the arrows of the map, read as "uses". Three arrows show something else, so they are turned or left out.
-function usersOf(id, real) {
+function usersOf(id, real, scan) {
   if (id === 'hosting') return [...real.keys()].filter(other => !['hosting', 'checks', 'quality', 'watching'].includes(other))
-  const uses = [...LINKS.filter(([from]) => !['checks', 'ai', 'hosting'].includes(from)), ...(real.has('safety') ? [] : [['screens', 'server']]), ['server', 'ai'], ['quality', 'ai']]
+  const uses = [...linksOf(scan).filter(([from]) => !['checks', 'ai', 'hosting'].includes(from)), ...(real.has('safety') || scan.structure.isInBrowser ? [] : [['screens', 'server']]), ['server', 'ai'], ['quality', 'ai']]
   return [...new Set(uses.filter(([from, to]) => to === id && real.has(from)).map(([from]) => from))]
 }
 const joined = names => names.join(', ').replace(/, ([^,]*)$/, ' and $1')
@@ -2656,9 +2665,9 @@ function whereInCode(scan, one, stand) {
 const whoReads = otherwise => (canRead ? 'Claude reads the code on this Mac and changes nothing. It usually takes one to three minutes and counts toward your Claude plan.'
   : hasChat === false ? `Claude Code was not found on this Mac, and no Tiny PM chat is open. ${otherwise}` : hasChat ? 'The open Tiny PM chat reads the code and changes nothing. This can take a minute.' : '')
 
-const wishLink = (wish, label) => `<button class="link go" data-wish-for="${esc(wish)}">${label}</button>`
+const wishLink = (scan, wish, label) => scan.isLookOnly ? '' : `<button class="link go" data-wish-for="${esc(wish)}">${label}</button>`
 
-const MARKS = { screens: 'window', server: 'code', data: 'data', safety: 'shield', checks: 'check', quality: 'flask', files: 'data', watching: 'bolt' }
+const MARKS = { notices: 'bell', screens: 'window', server: 'code', data: 'data', safety: 'shield', checks: 'check', quality: 'flask', files: 'data', watching: 'bolt' }
 const markOf = (scan, id, stand) => (id === 'hosting' ? (stand === 'own' ? 'laptop' : 'cloud') : id === 'screens' && ['plugin', 'tool', 'library'].includes(scan.kind?.kind) ? 'terminal' : MARKS[id] ?? 'layers')
 const small = words => words[0].toLowerCase() + words.slice(1)
 
@@ -2667,16 +2676,18 @@ const HOW = {
   data: ['How data is saved', 'Explore how saving works'], checks: ['How changes are checked', 'Explore how the checks work'], safety: ['How requests are protected', 'Explore how protection works'],
   login: ['How people sign in', 'Explore how sign-in works'], payments: ['How people pay', 'Explore how payments work'], jobs: ['How background jobs run', 'Explore how background jobs work'],
   watching: ['How errors are reported', 'Explore how monitoring works'], quality: ['How AI answers are evaluated', 'Explore how evaluation works'], email: ['How emails are sent', 'Explore how email works'],
+  notices: ['How notifications are sent', 'Explore how notifications work'], offline: ['How it works offline', 'Explore how offline use works'],
   files: ['How files are stored', 'Explore how file storage works'], ai: ['How the AI is used', 'Explore how the AI works'],
 }
 // What a component does, in two or three words, for the map that shows only the running project. A status is one click away, on the full map.
-const DOES = { screens: 'Shows pages', safety: 'Filters requests', server: 'Handles requests', jobs: 'Run on a schedule', ai: 'Generates answers', outside: 'Provide data', login: 'Identifies people', payments: 'Charges customers', email: 'Sends emails', files: 'Stores uploads', data: 'Database', arts: 'Images and sounds' }
+const DOES = { screens: 'Shows pages', safety: 'Filters requests', server: 'Handles requests', jobs: 'Run on a schedule', ai: 'Generates answers', outside: 'Provide data', login: 'Identifies people', payments: 'Charges customers', email: 'Sends emails', files: 'Stores uploads', data: 'Database', notices: 'Shows messages', offline: 'Opens without a connection', arts: 'Images and sounds' }
 const DOES_LOCAL = { screens: 'Start here', server: 'Runs the main logic', data: 'Local files' }
 const doesWord = (scan, one) => one.label || (!isSite(scan) && DOES_LOCAL[one.id]) || DOES[one.id] || ''
 // Questions to start from, when the scan has no simulation for a component.
 const ASKS = {
   data: ['What happens if saving stops halfway?', 'What happens if saved data is damaged?'], server: ['What happens if two actions run at the same time?', 'What happens if a request fails?'],
   screens: ['What happens if I lose the connection?'], checks: ['Can a change be merged after new edits?'], ai: ['What happens if the AI does not answer?'], outside: ['What happens if this service stops?'],
+  notices: ['What happens if notifications are not allowed?'], offline: ['What happens if I lose the connection?'],
   login: ['What happens when a session ends?'], payments: ['What happens if a payment fails?'], email: ['What happens if an email cannot be delivered?'], files: ['What happens if an upload stops halfway?'],
 }
 
@@ -2731,6 +2742,20 @@ function exploreBlock(state, id, name) {
 
 const sourceLink = (scan, one) => (/^https:\/\/github\.com\//.test(scan.structure.source ?? '') && one?.where?.length ? `<a class="link go" href="${esc(scan.structure.source + one.where[0])}" target="_blank" rel="noreferrer">View source${icon('out')}</a>` : '')
 
+// What was recognized inside a component, each with its file. A file that holds all of one list is named once.
+function holdsBlock(one) {
+  const rows = (one?.holds ?? []).map(({ title, items, more }) => {
+    const files = new Set(items.flatMap(item => item.where))
+    const file = item => (item.where.length && item.where[0] !== item.name ? ` <span class="soft">${esc(item.where.join(', '))}</span>` : '')
+    // A module is named after its file, so the file says it all.
+    const isFile = item => item.where.length === 1 && item.where[0].split('/').pop().split('.')[0] === item.name
+    const says = files.size === 1 && items.length > 1 && !items.some(item => item.note) ? `${esc(items.map(item => item.name).join(', '))} <span class="soft">${esc([...files][0])}</span>`
+      : items.map(item => `<span class="path">${isFile(item) ? esc(item.where[0]) : `${esc(item.name)}${file(item)}`}${item.note ? ` <span class="soft">${esc(item.note)}</span>` : ''}</span>`).join('')
+    return `<div><dt>${esc(title)}</dt><dd>${says}${more ? `<span class="soft">and ${more} more</span>` : ''}</dd></div>`
+  }).join('')
+  return `${rows ? `<dl class="holds">${rows}</dl>` : ''}${one?.holdsNote ? `<p class="soft">${esc(one.holdsNote)}</p>` : ''}`
+}
+
 // What a component is, how it behaves, and one click further what it depends on and what is uncertain.
 function partCard(state, real, id) {
   const { scan } = state
@@ -2741,7 +2766,7 @@ function partCard(state, real, id) {
   const why = stand === 'own' ? 'You are the only user, so your own computer is enough.' : id === 'hosting' ? (isSite(scan) ? 'Without it, only you can open the app.' : 'It is how other people get the project.') : one?.why || (isSite(scan) || !/visitor/.test(WHY[id] ?? '') ? WHY[id] ?? '' : '')
   const open = stand === 'own' ? [] : (one?.facts ?? []).filter(fact => fact.is !== true && GAPS[fact.text]).map(fact => riskTitle(fact))
   const names = ids => esc(joined(ids.map(other => partName(real, other))))
-  const [usedBy, uses] = one ? [usersOf(id, real), [...real.keys()].filter(other => other !== 'hosting' && usersOf(other, real).includes(id))] : [[], []]
+  const [usedBy, uses] = one ? [usersOf(id, real, scan), [...real.keys()].filter(other => other !== 'hosting' && usersOf(other, real, scan).includes(id))] : [[], []]
   const linked = [usedBy.length && `Used by ${names(usedBy)}.`, uses.length && `Uses ${names(uses)}.`].filter(Boolean).join(' ')
   const say = (title, words) => (words ? `<div><dt>${title}</dt><dd>${words}</dd></div>` : '')
   const more = !one ? '' : `<details class="more-on" ${keep(`more-${id}`)}><summary>${chev}Details</summary><dl>
@@ -2749,10 +2774,10 @@ function partCard(state, real, id) {
       ${say('Dependencies', linked ? `${linked} <span class="soft">Inferred from the map.</span>` : 'None on this map.')}
       ${say('Missing or unverified', open.map(words => `${esc(words)}.`).join('<br>'))}
       ${say('Source files', whereInCode(scan, one, stand))}
-      ${say('Impact of removal', `${esc(stand === 'own' ? 'The project would need another place to run.' : byKind(scan, GONE[id]))} <span class="soft">A general estimate.</span>${id === 'hosting' && stand === 'own' ? '' : wishLink(`Remove “${name}”`, `Preview removal${icon('arrow')}`)}`)}</dl></details>`
-  const end = !one ? wishLink(`Add “${name}”`, `Preview adding it${icon('arrow')}`) : sourceLink(scan, one)
+      ${say('Impact of removal', `${esc(stand === 'own' ? 'The project would need another place to run.' : byKind(scan, GONE[id]))} <span class="soft">A general estimate.</span>${id === 'hosting' && stand === 'own' ? '' : wishLink(scan, `Remove “${name}”`, `Preview removal${icon('arrow')}`)}`)}</dl></details>`
+  const end = !one ? wishLink(scan, `Add “${name}”`, `Preview adding it${icon('arrow')}`) : sourceLink(scan, one)
   return `<div class="part-card has-mark" id="part-card">${icon(markOf(scan, id, stand))}<div>
-    <div class="pc-head"><h3>${esc(name)}</h3>${end}<button class="fold" data-explore-close aria-label="Close ${esc(name)}">${icon('chev')}</button></div><p class="soft">${esc(about)}${one ? '' : ` Add it ${esc(PARTS[id][2] || 'as the project grows')}.`}</p>${more}</div>${one ? exploreBlock(state, id, name) : ''}</div>`
+    <div class="pc-head"><h3>${esc(name)}</h3>${end}<button class="fold" data-explore-close aria-label="Close ${esc(name)}">${icon('chev')}</button></div><p class="soft">${esc(about)}${one ? '' : ` Add it ${esc(PARTS[id][2] || 'as the project grows')}.`}</p>${holdsBlock(one)}${more}</div>${one && !scan.isLookOnly ? exploreBlock(state, id, name) : ''}</div>`
 }
 
 // What to press for a fact that is missing. It opens Preview change with the wish filled in: the effect first, then the work.
@@ -2799,6 +2824,8 @@ function missingBlock(scan, real) {
   const [now, release, grow, have] = [of('now').sort((one, other) => order(one) - order(other)), of('release'), of('grow'), of('have')]
   const first = openGap === undefined ? now[0]?.key : openGap
   const act = ({ fact, key, id, name }, isMain) => {
+    // The buttons act on the version that was scanned as current, never on another one that is only looked at.
+    if (scan.isLookOnly && fact.is !== true) return ''
     const kind = isMain ? 'btn main' : 'link go'
     const arrow = isMain ? '' : icon('arrow')
     if (fact.is === false) return `<button class="${kind}" data-wish-for="${esc(TODO[fact.text] ?? `Add: ${name}`)}">${ADD[fact.text] ?? 'Preview adding it'}${arrow}</button>`
@@ -2824,13 +2851,40 @@ function missingBlock(scan, real) {
     ${group('release', 'Before your next release', release)}${group('grow', 'As your project grows', grow)}${group('have', 'Already configured', have, `<span class="is yes">${icon('done')}</span>`)}</section>`
 }
 
-function structurePage(state) {
+// Another version she chose to look at, by its name; kept for this tab, like the view.
+const versionKey = () => `structure-version:${scope}`
+const lookedAt = scan => (scan.otherVersions ?? []).find(one => one.name === sessionStorage.getItem(versionKey()))
+const VERSION_AT = { main: '', folder: ', checked out in the project folder', worktree: ', checked out in a worktree on this Mac', branch: ', not checked out on this Mac' }
+// The state as the map draws it. What only looks at a version has no Explore and no Preview change: both read the files of the version on show.
+function atVersion(state) {
+  const { scan } = state
+  const other = lookedAt(scan)
+  if (!other && scan.mapVersion?.place !== 'branch') return state
+  return { ...state, scan: { ...scan, ...(other && { kind: other.kind, structure: other.structure }), isLookOnly: true } }
+}
+// Which version the map shows and why, in one line, and the others there are.
+function versionLine(scan) {
+  const { mapVersion: shown, otherVersions: others = [] } = scan
+  if (!shown) return '<p class="version">The version shown is unknown, because this scan is an old one. Refresh to read the project again.</p>'
+  const other = lookedAt(scan)
+  const at = other ?? shown
+  const left = shown.uncommitted ? ` ${count(shown.uncommitted, 'uncommitted file')} in the project folder ${shown.uncommitted === 1 ? 'is' : 'are'} not included.` : ''
+  const why = other ? (shown.empty ? 'Check it out to use Explore and Preview change.' : `Explore and Preview change use ${esc(shown.name)}.`) : `${esc(shown.why)}${shown.place === 'branch' && !shown.empty ? ' Check it out to use Explore and Preview change.' : ''}${shown.empty ? '' : left}`
+  const unread = (other ?? scan).structure?.unread
+  const rest = [...(other && !shown.empty ? [shown] : []), ...others.filter(one => one !== other)]
+  return `<p class="version">Showing <b>${esc(at.name)}</b>${VERSION_AT[at.place] ?? ''}. ${why}${unread ? ` ${esc(unread)}` : ''}${rest.length ? `<span class="also">${shown.empty && !other ? 'Look at' : 'Other versions'}${rest.map(one => `<button class="link go" data-version="${esc(one.name)}">${esc(one.name)}</button>`).join('')}</span>` : ''}</p>`
+}
+
+function structurePage(whole) {
+  const version = versionLine(whole.scan)
+  const state = atVersion(whole)
   const { scan } = state
   const found = scan.structure
-  if (found === undefined) return '<section class="structure"><p class="empty">Scanning the project. The map shows here when the scan is done.</p></section>'
-  if (!found) return `<section class="structure"><div class="st-head"><p>${kindLine(scan)}</p></div><p class="empty">${isSite(scan) ? 'No web pages in this project yet, so there is no map.' : 'No code in this project yet, so there is no map.'}</p></section>`
+  const empty = scan.mapVersion?.empty
+  if (found === undefined && !empty) return '<section class="structure"><p class="empty">Scanning the project. The map shows here when the scan is done.</p></section>'
+  if (!found) return `<section class="structure"><div class="st-head"><div><p>${kindLine(scan)}</p>${version}</div></div><p class="empty">${empty ? `${esc(empty.why)} ${esc(empty.next)}` : isSite(scan) ? 'No web pages in this project yet, so there is no map.' : 'No code in this project yet, so there is no map.'}</p></section>`
   const real = new Map(found.parts.map(one => [one.id, one]))
-  const isPreview = preview.isOn()
+  const isPreview = preview.isOn() && !scan.isLookOnly
   const plan = isPreview ? planned(state) : null
   const keys = [...real.keys(), ...(isFull() && isSite(scan) ? Object.keys(PARTS) : [])]
   if (part !== null && !isPreview && !isFull()) lastPart = part
@@ -2844,7 +2898,7 @@ function structurePage(state) {
   const open = part ?? first
   const { map } = mapBlock(state, real, plan, open)
   const views = `<div class="switch" role="group" aria-label="What the map shows"><button data-view="current" aria-pressed="${!isPreview}">Current</button><button data-view="preview" aria-pressed="${isPreview}">Preview change</button></div>`
-  const head = `<div class="st-head"><p>${isPreview ? '' : kindLine(scan)}</p>${views}</div>`
+  const head = `<div class="st-head"><div>${isPreview ? '' : `<p>${kindLine(scan)}</p>`}${version}</div>${scan.isLookOnly ? '' : views}</div>`
   if (isPreview) return `<section class="structure preview">${head}${proposalHead(state)}${effectBlock(state, real, map)}</section>`
   const [title, way] = HOW[open] ?? [`How the ${isSite(scan) ? 'app' : { plugin: 'plugin', tool: 'tool', game: 'game', extension: 'extension' }[scan.kind?.kind] ?? 'project'} works`, `Explore ${partName(real, open)}`]
   const narrow = on => `<button class="link go" data-map-focus="${on}">${on ? 'Main components' : 'Whole map'}</button>`
@@ -2856,7 +2910,7 @@ function structurePage(state) {
       ${head}
       <div class="map-head"><h3>${isFull() ? 'Full structure' : title}</h3><div class="map-help">${ways}</div></div>
       ${map}${isFocused() ? '' : legendBlock(state, real, isFull() && isSite(scan))}
-      ${explore.isOpen ? partCard(state, real, open) : `<button class="link go ex-way" data-explore-open>${esc(way)}${icon('arrow')}</button>`}
+      ${explore.isOpen ? partCard(state, real, open) : `<button class="link go ex-way" data-explore-open>${esc(scan.isLookOnly ? `About ${partName(real, open)}` : way)}${icon('arrow')}</button>`}
       ${missingBlock(scan, real)}
     </section>`
 }
@@ -2884,20 +2938,20 @@ function mapBlock(state, real, plan, open) {
   const isBare = (plan ? !isFull() : isFocused()) && !OUTSIDE.some(id => id === open || (effect.has(id) && !effect.get(id).isUnknown) || (plan?.added ?? []).some(one => one.from === id))
   // The whole map has a number on each part and a purple edge on what is being built.
   const isWhole = !plan && !isFocused()
-  const order = numbered(real, full)
+  const order = numbered(real, full, scan.structure.isInBrowser)
   const mark = (id, x, top) => (isWhole ? `<g class="num"><circle cx="${x + 3}" cy="${top + 3}" r="10"/><text x="${x + 3}" y="${top + 7}" text-anchor="middle">${order.indexOf(id) + 1}</text></g>` : '')
   const shown = Object.keys(PARTS).filter(id => ((full && id !== 'arts') || real.has(id)) && !(isBare && OUTSIDE.includes(id)))
   const on = id => shown.includes(id)
 
   // Where each part is drawn. What the server uses stands in one column; saved data is last, beside the jobs that refresh it.
   const W = 150, H = 50, STEP = 64, TOP = isBare ? 6 : 128
-  const used = ['arts', 'ai', 'outside', 'login', 'payments', 'email', 'files', 'data'].filter(on)
+  const used = ['arts', 'ai', 'outside', 'login', 'payments', 'email', 'files', 'notices', 'offline', 'data'].filter(on)
   // Without a Safety door the server stands in its place, and what it uses moves up beside it.
   const S = on('safety') ? 524 : 300, U = S + 240
   const rows = Math.max(on('jobs') ? 2 : 1, used.length)
   const middle = on('jobs') ? Math.floor((rows - 1) / 2) : (rows - 1) / 2
   const y = row => TOP + 46 + row * STEP
-  const at = { ...(isBare ? {} : { you: [20, 16], checks: [300, 16] }), screens: [76, y(middle)], safety: [300, y(middle)] }
+  const at = { ...(isBare ? {} : { you: [20, 16], checks: [300, 16] }), ...(scan.structure.isInBrowser ? { safety: [76, y(middle)], screens: [300, y(middle)] } : { screens: [76, y(middle)], safety: [300, y(middle)] }) }
   if (on('server')) at.server = [S, y(middle)]
   if (on('jobs')) at.jobs = [S, y(rows - 1)]
   used.forEach((id, index) => { at[id] = [U, y(rows - used.length + index)] })
@@ -2916,6 +2970,7 @@ function mapBlock(state, real, plan, open) {
     if (from === 'hosting') return `M375 ${bottom}V${low - 2}`
     if (from === 'ai') return `M${U + W} ${mid('ai')}H${U + 172}V${low + H / 2}H${U + W + 2}`
     if (from === 'jobs') return `M${S + W} ${mid('jobs') + 8}H${U - 2}`
+    if (from === 'server' && to === 'jobs') return `M${S + W / 2} ${at.server[1] + H}V${at.jobs[1] - 2}`
     if (from === 'server') return mid(to) === mid('server') ? `M${S + W} ${mid('server')}H${U - 2}` : `M${S + W} ${mid('server')}H${S + 180}V${mid(to) - (to === 'data' && on('jobs') ? 8 : 0)}H${U - 2}`
     return `M${at[from][0] + W} ${mid(from)}H${at[to][0] - 2}`
   }
@@ -2924,6 +2979,8 @@ function mapBlock(state, real, plan, open) {
     if (from === 'hosting') return [385, low - 14]
     if (from === 'ai') return [U + 166, bottom + 30, 'end']
     if (from === 'jobs') return [S + 156, mid('jobs') + 24]
+    // Right under each other there is no room for a word.
+    if (from === 'server' && to === 'jobs') return at.jobs[1] - at.server[1] > STEP ? [S + W / 2 + 8, at.jobs[1] - 8] : null
     if (from === 'server') return [S + 186, mid(to) - (to === 'data' && on('jobs') ? 14 : 6)]
     return [(at[from][0] + W + at[to][0]) / 2, mid(from) - 8, 'middle']
   }
@@ -2937,7 +2994,7 @@ function mapBlock(state, real, plan, open) {
   const back = (id, from) => line(from, id, 'you', null)
   const ways = [
     ...(isBare ? [] : [line('M170 41H298', 'you', 'checks', ['submit changes', [235, 33, 'middle']])]),
-    ...(on('safety') ? LINKS : [['screens', 'server', isSite(scan) ? 'asks' : 'starts'], ...LINKS]).filter(([from, to]) => on(from) && on(to)).map(([from, to, says]) => line(path(from, to), from, to, [says, word(from, to)])),
+    ...(on('safety') || scan.structure.isInBrowser ? linksOf(scan) : [['screens', 'server', isSite(scan) ? 'asks' : 'starts'], ...linksOf(scan)]).filter(([from, to]) => on(from) && on(to)).map(([from, to, says]) => line(path(from, to), from, to, word(from, to) && [says, word(from, to)])),
     ...(on('watching') ? [back('watching', `M300 ${low + H / 2}H40V68`)] : []),
     ...(on('quality') ? [back('quality', `M${U + 75} ${low + H}V${low + H + 20}H40V68`)] : []),
   ].join('')
@@ -3329,6 +3386,14 @@ function clickExplore(target) {
       if (!isThere) void askWish(wishNow, fromScene)
     })
     return true
+  }
+  const version = target.closest('[data-version]')
+  if (version) {
+    // The version on show is the default, so going back to it forgets the choice.
+    if (version.dataset.version === lastState?.scan.mapVersion?.name) sessionStorage.removeItem(versionKey())
+    else sessionStorage.setItem(versionKey(), version.dataset.version)
+    part = null
+    return redraw('[data-version]')
   }
   const narrow = target.closest('[data-map-focus]')
   if (narrow) { localStorage.setItem('map-focus', narrow.dataset.mapFocus); return redraw('[data-map-focus]') }
