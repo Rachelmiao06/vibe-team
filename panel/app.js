@@ -317,7 +317,9 @@ function decision(post, isFirst, isAside = false) {
   const done = sent.get(post.id)
   const isSent = sent.has(post.id)
   const look = index => (done === index ? 'picked' : index === 0 && !isSent && !isAside ? 'main' : '')
-  const choices = post.choices
+  // Her answer can reach only the chat that asked. While others are open and that one is not, a button would reach nobody.
+  const isAway = Boolean(post.chat) && (lastState?.chats ?? []).length > 0 && !lastState.chats.some(chat => chat.id === post.chat)
+  const choices = (isAway ? [] : post.choices)
     .map((choice, index) => `<button class="btn ${look(index)}"${off(isSent)} data-act="choice" data-post="${esc(post.id)}" data-choice="${index}" data-copy="${esc(choice.copy)}" data-log="${esc(post.advice)}" data-decision="Chose: ${esc(choice.label)}">${esc(choice.label)}</button>`)
     .join('')
   const pr = prOf(post)
@@ -330,12 +332,13 @@ function decision(post, isFirst, isAside = false) {
   const technical = pr && post.isFromRules ? `${count(pr.fileCount, 'file')} changed` : post.detail
   const more = [post.reason !== why && post.reason && `<p>${esc(post.reason)}</p>`, post.full && `<div class="full">${plain(post.full)}</div>`, technical && `<p>${esc(technical)}</p>`].filter(Boolean).join('')
   return `
-    <details class="need" ${keepFirst(`need-${post.id}`, isFirst)}>
+    <details class="need${post.chat ? ' asked' : ''}" ${keepFirst(`need-${post.id}`, isFirst)}>
       <summary>${sign('you')}<span class="from">${roleName[speaker(post)]}${about ? ` · ${esc(about)}` : ''}</span><b class="q">${esc(post.text)}</b>${chev}</summary>
       <div class="need-in">
         ${why ? `<div class="ctx">${esc(why)}</div>` : ''}
         ${!pr ? lookLink(post) : isMerge || pr.proof ? proofBlock(pr) : tryLink(pr) && `<p class="look-at">${tryLink(pr)}</p>`}
         ${recommend}
+        ${isAway ? '<p class="soft">The chat that asked this is not open. Open it to answer.</p>' : post.choices.length || post.isFromRules ? '' : '<p class="soft">Answer this question in the chat.</p>'}
         <div class="choices">${choices}${changes}${changes && more ? '' : explain}
           ${more ? `<details class="context" ${keep(`tech-${post.id}`)}><summary>Context${chev}</summary><div>${more}${changes && explain}</div></details>` : ''}</div>
         ${hint(post.id)}

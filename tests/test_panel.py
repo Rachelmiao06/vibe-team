@@ -674,6 +674,26 @@ class Panel(unittest.TestCase):
                 'helpers': [], 'plan': [], 'copy': {'syncMain': 'x', 'tidy': 'x'}, **more}
 
     @unittest.skipUnless(CHROME, 'no Chrome on this computer')
+    def test_a_question_says_whose_it_is_and_where_to_answer_it(self):
+        server = self.serve()
+        self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
+        scan = self.script('scan.py', '~/dev/shop')
+        ask = lambda name, chat, about, choices: {
+            'id': f'ask-{name}', 'chat': chat, 'about': about, 'role': 'coordinator', 'kind': 'decision', 'text': f'Do you want {name}?', 'advice': '', 'reason': '', 'context': '', 'source': '', 'detail': '',
+            'full': '', 'answered': '', 'explanation': '', 'explainPending': False, 'isFromRules': False, 'choices': [{'label': one, 'copy': 'x'} for one in choices], 'doIt': '', 'explain': 'x'}
+        chat = lambda name: {'id': name, 'isHere': True, 'isWorking': False, 'main': None, 'plan': [], 'helpers': [], 'queued': []}
+        state = {'updatedAt': 1, 'scan': scan, 'posts': [ask('one', 'chat-a', 'Add a cart page', ['Yes', 'Not now']), ask('two', 'chat-b', 'Fix the footer', []), ask('three', 'chat-c', 'Rename the shop', ['Yes', 'Not now'])],
+                 'chats': [chat('chat-a'), chat('chat-b')], 'projects': ['shop'], 'isWorking': False, 'queued': [], 'helpers': [], 'plan': [], 'checks': [], 'stepNote': '', 'copy': {'syncMain': 'x', 'tidy': 'x'}}
+        now = self.look(server, state, 'now')['now']
+        cards = [now.split(f'Do you want {name}?', 1)[1].split('Do you want', 1)[0].split('Explain', 1)[0] for name in ('one', 'two', 'three')]
+        for about in ('Add a cart page', 'Fix the footer', 'Rename the shop'):
+            self.assertIn(about, now)
+        self.assertIn('Yes', cards[0])
+        self.assertIn('Answer this question in the chat.', cards[1])
+        # Its chat is closed: a button would reach nobody.
+        self.assertIn('The chat that asked this is not open.', cards[2])
+        self.assertNotIn('Yes', cards[2])
+
     def test_the_page_says_who_does_what_what_waits_and_why(self):
         server = self.serve()
         self.remember(server, owner={'id': 'c', 'at': (time.time() + 60) * 1000}, inboxOffset=0)
