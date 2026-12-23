@@ -29,7 +29,7 @@ const partsFrom = (rows: Record<string, unknown>[], from: number[], was?: Goal) 
     const old = was?.parts[from[index] ?? -1]
     // Left out, a part waits for the one before it: that is how people say a plan.
     const after = Array.isArray(row.after) ? row.after.map(Number).filter(number => Number.isInteger(number) && number > 0 && number <= rows.length && number !== index + 1) : index > 0 ? [index] : []
-    return { name: text(row.name, 80), note: row.note === undefined ? (old?.note ?? '') : text(row.note, 200), ...(old?.waits ? { waits: old.waits } : {}), status: statusOf(row.status) ?? old?.status ?? 'next', after, steps: old?.steps ?? [], prs: old?.prs ?? [] }
+    return { name: text(row.name, 80), note: row.note === undefined ? (old?.note ?? '') : text(row.note, 200), ...(old?.waits ? { waits: old.waits } : {}), ...(old?.look ? { look: old.look } : {}), status: statusOf(row.status) ?? old?.status ?? 'next', after, steps: old?.steps ?? [], prs: old?.prs ?? [] }
   })
 
 // A part that waits, through the parts before it, for itself.
@@ -122,6 +122,9 @@ export function moveGoals(was: Goal[], input: Record<string, unknown>, current =
   for (const row of changes) {
     const part = goal.parts[Number(row.part) - 1]
     if (!part) continue
+    // She asked to see a result before it is used. Only she can let go what uses it, on the page.
+    const unseen = part.status === 'next' && (statusOf(row.status) ?? 'next') !== 'next' ? openBefore(goal, part).find(one => one.look) : undefined
+    if (unseen) return { why: `Nothing changed: "${part.name}" uses "${unseen.name}", and she asked to see that first. It waits for her yes to review ${unseen.look} on the page. Go on with another part.` }
     part.status = statusOf(row.status) ?? part.status
     part.name = text(row.name, 80) || part.name
     // Taken up or done, it waits for nothing any more, unless the same call says what.
@@ -206,6 +209,7 @@ export function goalLine(goal: Goal) {
     }),
     free.length ? `Can start: ${free.map(name).join(', ')}.` : '',
     ...goal.parts.filter(part => waitOf(part) !== '' && !openBefore(goal, part).length).map(part => `Waiting: ${name(part)}, for ${waitOf(part)}.`),
+    ...goal.parts.filter(part => part.look).map(part => `What comes after ${name(part)} waits for her yes to review ${part.look}, on the page.`),
     goal.doneWhen?.length === 0 && goal.isAgreed ? 'Its results are not written down: send done_when, what she asked to have, as results a person can see.' : '',
     isUnverified(goal) && goal.doneWhen?.length ? VERIFY(goal) : '',
   ].filter(line => line !== '').join(' ')
